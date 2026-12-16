@@ -10,10 +10,19 @@ describe('Home', () => {
     vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})))
     render(Home)
 
+    // One query for every link, not one per game: each getByRole walks the
+    // whole page computing accessible names, and fifty of them ran past the
+    // 5s timeout on a slow CI runner.
+    const hrefs = new Map(
+      screen
+        .getAllByRole('link')
+        .map((link) => [
+          link.querySelector('.title')?.textContent,
+          link.getAttribute('href'),
+        ]),
+    )
     for (const game of GAMES.filter((g) => g.status === 'ready')) {
-      expect(
-        screen.getByRole('link', { name: (name) => name === game.title }),
-      ).toHaveAttribute('href', `/play/#/game/${game.id}`)
+      expect(hrefs.get(game.title), game.title).toBe(`/play/#/game/${game.id}`)
     }
   })
 
