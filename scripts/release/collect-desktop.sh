@@ -62,7 +62,7 @@ case $platform in
     tar -czf "$out/$prefix.tar.gz" -C "$staging" .
 
     # Arch Linux, which Tauri doesn't bundle for, made with nfpm from the same files
-    (cd "$root" && NFPM_VERSION=${NFPM_VERSION:-0.0.0} \
+    (cd "$root" && NFPM_VERSION=${NFPM_VERSION:-0.0.1} \
       nfpm package --config scripts/release/nfpm.yaml --packager archlinux \
       --target "$out/$prefix.pkg.tar.zst")
     ;;

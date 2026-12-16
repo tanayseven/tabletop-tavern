@@ -137,7 +137,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The version every platform's app carries, from the date tag, or 0.0.0 for a build
+      # The version every platform's app carries, from the date tag, or 0.0.1 for a build
       # that isn't released; and the label its files are named with
       - name: Work out the version
         run: |
@@ -145,7 +145,7 @@ jobs:
             echo "APP_VERSION=$(scripts/release/version.sh "$TAG" semver)" >> "$GITHUB_ENV"
             echo "LABEL=$TAG" >> "$GITHUB_ENV"
           else
-            echo "APP_VERSION=0.0.0" >> "$GITHUB_ENV"
+            echo "APP_VERSION=0.0.1" >> "$GITHUB_ENV"
             echo "LABEL=dev" >> "$GITHUB_ENV"
           fi
 

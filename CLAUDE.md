@@ -357,7 +357,7 @@ the whole of it, and the secrets each store needs.
   `android-check.yml` builds an arm64 APK for pull requests.
 - `itch.yml` — every form of the release on its own itch.io channel.
 
-**Versions come from the date tag, never from a file.** The `0.0.0` in
+**Versions come from the date tag, never from a file.** The `0.0.1` in
 `package.json`, `tauri.conf.json` and `Cargo.toml` is what a local build
 carries; `scripts/release/version.sh` maps a tag to Tauri's semver and
 Android's versionCode, and the workflows pass them in with `--config`.

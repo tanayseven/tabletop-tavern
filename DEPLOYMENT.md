@@ -36,7 +36,8 @@ One date tag, mapped to whatever each platform requires by
 | Tauri app version, Windows MSI (`semver`) | `YY.M.(D×100+N)`                | `26.12.1602`              | Tauri wants semver with no leading zeros; MSI caps parts at 255.255.65535 |
 | Android `versionCode` (`code`)            | days since 2026-01-01 × 100 + N | `34902`                   | Same as celebrations; always increasing; Play refuses a code it's seen    |
 
-The files say `0.0.0`, the version of a local build. Builds pass the real one in
+The files say `0.0.1`, the version of a local build (Tauri refuses `0.0.0` for
+Android). Builds pass the real one in
 with `tauri build --config`; Android's version name comes from `RELEASE_TAG` in
 `src-tauri/gen/android/app/build.gradle.kts`. Tauri's own versionCode formula
 (major × 1,000,000 + minor × 1,000 + patch) would go backwards across a month
