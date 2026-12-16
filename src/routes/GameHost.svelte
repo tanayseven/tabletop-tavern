@@ -73,15 +73,21 @@
     /* The auto right margin is what pushes the theme toggle to the far end of
        the header. */
     margin: 0 auto 0 0;
-    font-size: 1.5rem;
+    /* A little smaller in a narrow window, never below 1.125rem. */
+    font-size: clamp(1.125rem, 5vw, 1.5rem);
     font-weight: 600;
-    /* The title gives way before the toggle does, rather than pushing it off
-       the edge on a narrow screen. */
+    /* One line, always. The title gives way before the toggle does, and it is
+       truncated rather than wrapped: a wrapped title grew the header by a
+       line, and with a wider system font (Linux's DejaVu Sans) that line was
+       the difference between a game fitting the 400x600 window and not. */
     min-width: 0;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .back {
+    white-space: nowrap;
     padding: 8px 12px;
     border: 1px solid var(--border);
     background: var(--btn);

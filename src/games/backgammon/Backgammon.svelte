@@ -731,10 +731,13 @@
     text-align: center;
   }
 
-  /* The shared sizing rule. Fourteen columns: six points, the bar, six
-     points and the tray; two rows for the two halves of the board. */
+  /* The shared sizing rule, also capped by the height left after the header,
+     status, dice, info and endgame rows: with a wider system font (Linux's
+     DejaVu Sans) the status wraps and the shared rule alone overflowed the
+     400x600 window. Fourteen columns: six points, the bar, six points and the
+     tray; two rows for the two halves of the board. */
   .board {
-    --board-size: min(90vw, 55vh, 420px);
+    --board-size: min(90vw, 55vh, 420px, calc(100vh - 290px));
     display: grid;
     /* Both axes set, so a point's size never depends on what stands on it. */
     grid-template-columns: repeat(6, 1fr) 0.9fr repeat(6, 1fr) 1fr;

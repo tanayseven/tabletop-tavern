@@ -294,11 +294,20 @@ wants a different shape.
 
 Most of the fifty games are square boards, which is what keeps portrait the
 right shape, but the card tables (Klondike, Spider, FreeCell) are genuinely
-wide and several screens are tight at 400×600: Backgammon has about 8px to
-spare, and Darts caps its board by the height left after its other rows
-(`calc(100vh - 392px)`) because the shared rule alone overflowed the stage.
-A game that carries more than a status line and an endgame row under its
-board needs the same check.
+wide and several screens are tight at 400×600. Darts, Backgammon, Blackjack
+and Sea Battle cap their board by the height left after their other rows
+(`calc(100vh - …px)`) because the shared rule alone overflowed the stage. A
+game that carries more than a status line and an endgame row under its board
+needs the same check.
+
+**Fit it with Linux's fonts, not just the Mac's.** CI runs on Ubuntu, where
+`system-ui` resolves to DejaVu Sans: noticeably wider and taller than San
+Francisco, so text that fits on one line locally wraps there. Seven layouts
+passed every e2e test on macOS and overflowed in CI by 4–69px. Verdana has
+near-identical metrics and is on every Mac: put it first in the `body`
+font stack in `src/app.css` (temporarily, never committed) and run the e2e
+specs to reproduce CI's numbers. The game header is pinned to one line (the
+title truncates) for the same reason.
 
 ## CI/CD
 

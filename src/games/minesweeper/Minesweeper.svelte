@@ -434,7 +434,10 @@
     flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    /* Tight on purpose: at the 330px minimum the row has only a few pixels to
+       spare, and with a wider system font (Linux's DejaVu Sans) more generous
+       gaps and padding pushed it past the board's edge. */
+    gap: 4px;
     width: min(90vw, 55vh, 420px);
     font-size: 0.875rem;
     white-space: nowrap;
@@ -452,7 +455,7 @@
   }
 
   .tool {
-    padding: 6px 8px;
+    padding: 6px;
     font-size: inherit;
   }
 

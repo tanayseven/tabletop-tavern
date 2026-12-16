@@ -428,9 +428,12 @@
    * The shared sizing rule, so one number governs every board in the app:
    * 420px in the 600x900 window, 330px at the 400x600 minimum. Its height is
    * set by the card size alone, never by how many cards have arrived.
+   * Also capped by the height left for it: with a wider system font (Linux's
+   * DejaVu Sans) the status and note wrap and the shared rule alone overflowed
+   * the 400x600 window by a few pixels.
    */
   .game {
-    --board-size: min(90vw, 55vh, 420px);
+    --board-size: min(90vw, 55vh, 420px, calc(100vh - 285px));
   }
 
   .table {

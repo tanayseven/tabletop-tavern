@@ -23,8 +23,12 @@ test('plays a hand of Blackjack', async ({ page }) => {
 
   // The shoe is random, so the hand may already be over (a blackjack either
   // side). If it isn't, stand and let the dealer play it out.
+  // Wait for one or the other: on a blackjack the play row never appears, so
+  // asking the Stand button whether it is enabled would wait for it forever.
   const stand = page.getByRole('button', { name: 'Stand' })
-  if (await stand.isEnabled()) await stand.click()
+  const settled = page.getByText(/this hand\. Place your next bet\./)
+  await expect(stand.or(settled).first()).toBeVisible()
+  if (await stand.isVisible()) await stand.click()
   await expect(status).toHaveText(/this hand\. Place your next bet\./, {
     timeout: 10_000,
   })

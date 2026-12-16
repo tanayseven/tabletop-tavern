@@ -940,8 +940,11 @@
     container-type: inline-size;
   }
 
+  /* The shared rule, also capped by the height left after the header, status,
+     tally and endgame rows: with a wider system font (Linux's DejaVu Sans)
+     the tally wraps and the shared rule alone overflowed 400x600. */
   .board.main {
-    width: min(90vw, 55vh, 420px);
+    width: min(90vw, 55vh, 420px, calc(100vh - 285px));
   }
 
   /* Only looked at, never tapped: a quarter of the window height. */
@@ -1051,8 +1054,11 @@
     min-height: 2em;
   }
 
+  /* Narrow padding so each row of four placement buttons stays on one line
+     at 400px wide even with a wider system font (Linux's DejaVu Sans); a
+     wrapped row cost a whole extra line and overflowed the 400x600 window. */
   .tool {
-    padding: 6px 10px;
+    padding: 6px;
     border: 1px solid var(--border);
     background: var(--btn);
     color: var(--text);
