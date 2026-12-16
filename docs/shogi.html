@@ -1,0 +1,3421 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shogi — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --sq: color-mix(in srgb, var(--game-win-highlight) 28%, var(--game-bg));
+        --sq-last: color-mix(
+          in srgb,
+          var(--game-win-highlight) 60%,
+          var(--game-bg)
+        );
+        --sq-check: color-mix(in srgb, var(--game-x) 50%, var(--game-bg));
+        --piece-face: color-mix(
+          in srgb,
+          var(--tavern-bg) 85%,
+          var(--game-win-highlight)
+        );
+        --piece-edge: var(--game-grid);
+        --promoted-ink: var(--game-x);
+        --target: var(--game-o);
+        --select: var(--game-o);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Shogi board --- */
+      .board-wrap {
+        position: relative;
+        width: min(100%, max(260px, 55vh), 420px);
+      }
+
+      .hand-label {
+        margin: 0;
+        width: min(100%, max(260px, 55vh), 420px);
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+
+      .hand {
+        width: min(100%, max(260px, 55vh), 420px);
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        grid-template-rows: 1fr;
+        gap: 4px;
+      }
+
+      .hand-pc {
+        min-width: 0;
+        min-height: 0;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 0;
+        background: var(--sq);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .hand-pc .pc {
+        width: 26px;
+        height: 30px;
+        font-size: 17px;
+      }
+
+      .hand-pc .count {
+        font-weight: 700;
+        color: var(--game-ink);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .hand-pc.empty {
+        cursor: default;
+        background: var(--muted-cell);
+      }
+
+      .hand-pc.empty .pc {
+        background: var(--muted-cell);
+        color: var(--text-muted);
+      }
+
+      .hand-pc[aria-pressed='true'] {
+        box-shadow: inset 0 0 0 3px var(--select);
+        font-weight: 700;
+      }
+
+      .board9 {
+        width: 100%;
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(9, 1fr);
+        grid-template-rows: repeat(9, 1fr);
+        gap: 1px;
+        background: var(--grid);
+        border: 3px solid var(--grid);
+        border-radius: 4px;
+        container-type: inline-size;
+      }
+
+      .sq {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        display: grid;
+        place-items: center;
+        background: var(--sq);
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .sq.last {
+        background: var(--sq-last);
+      }
+
+      .sq.check {
+        background: var(--sq-check);
+      }
+
+      .sq.sel {
+        box-shadow: inset 0 0 0 0.8cqi var(--select);
+      }
+
+      .board9 .sq:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -3px;
+        z-index: 1;
+      }
+
+      /* A piece: a five-sided tile pointing at the opponent. Ownership is
+         shown by which way it points, never by colour. */
+      .pc {
+        width: 82%;
+        height: 90%;
+        display: grid;
+        place-items: center;
+        padding-top: 8%;
+        clip-path: polygon(50% 0, 86% 16%, 100% 100%, 0 100%, 14% 16%);
+        background: var(--piece-face);
+        color: var(--game-ink);
+        font-size: 6.2cqi;
+        font-weight: 700;
+        line-height: 1;
+        pointer-events: none;
+      }
+
+      .sq .pc {
+        position: absolute;
+        box-shadow: inset 0 -0.4cqi 0 var(--piece-edge);
+      }
+
+      .pc.away {
+        transform: rotate(180deg);
+      }
+
+      .pc.promoted {
+        color: var(--promoted-ink);
+      }
+
+      .dot {
+        position: absolute;
+        width: 30%;
+        height: 30%;
+        border-radius: 50%;
+        background: var(--target);
+        pointer-events: none;
+      }
+
+      .dot.capture {
+        width: 92%;
+        height: 92%;
+        background: none;
+        border: 0.7cqi solid var(--target);
+      }
+
+      .coord {
+        position: absolute;
+        font-size: 2.2cqi;
+        font-weight: 700;
+        color: var(--game-ink);
+        pointer-events: none;
+      }
+
+      .coord.file {
+        top: 0.2cqi;
+        left: 0.5cqi;
+      }
+
+      .coord.rank {
+        bottom: 0.2cqi;
+        right: 0.5cqi;
+      }
+
+      .promo {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .promo[hidden] {
+        display: none;
+      }
+
+      .promo-panel {
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto auto auto;
+        gap: 8px;
+        padding: 12px;
+        background: var(--surface);
+        border: 2px solid var(--border);
+        border-radius: 10px;
+        text-align: center;
+      }
+
+      .promo-panel > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .promo-panel p {
+        margin: 0;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Shogi — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Shogi" menu button: a full game of shogi —
+          Japanese chess, where captured pieces change sides and can be dropped
+          back onto the board — played with the mouse, touch or keyboard, either
+          hot-seat between two people sharing the screen or against a computer
+          opponent of a chosen difficulty. The standard rules are enforced
+          completely, including the restrictions on drops that newcomers most
+          often get wrong, so the app can be trusted to teach the game. No
+          networking and no saved games: each game starts from a fresh setup.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            The shared coin toss, whose winner chooses to play Sente (who moves
+            first) or Gote.
+          </li>
+          <li>
+            The standard nine-by-nine board and starting position, with all
+            eight kinds of piece and their promoted forms.
+          </li>
+          <li>
+            Captured pieces held "in hand" beside the board, and dropping them
+            back onto the board, with every drop restriction enforced.
+          </li>
+          <li>
+            Promotion: offered as a choice whenever it is optional, and made
+            automatically whenever it is compulsory.
+          </li>
+          <li>
+            Check, checkmate, the loss for having no legal move, the pawn-drop
+            checkmate ban, draw by fourfold repetition, the loss for perpetual
+            check, and a move limit.
+          </li>
+          <li>
+            A status line showing whose move it is (and check), or the result
+            and how it came about.
+          </li>
+          <li>
+            "Play Again" (a fresh game with the same setup) and "Back to Menu"
+            once the game ends.
+          </li>
+          <li>
+            Full keyboard play and screen-reader descriptions of every square.
+          </li>
+          <li>
+            Automated tests for every rule below and for the computer's move
+            choice at each level.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            Handicap games, where the stronger player starts without some
+            pieces.
+          </li>
+          <li>
+            Impasse by declaration and point counting, when both kings have
+            entered the enemy camp.
+          </li>
+          <li>Clocks, including byoyomi overtime.</li>
+          <li>
+            Alternative piece faces, such as Western letters or pictures of how
+            each piece moves.
+          </li>
+          <li>Resigning a game.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as both Tic Tac Toe games and Chess.
+          Clicking the "Shogi" button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — whoever won the toss picks
+            <strong>Sente</strong> or <strong>Gote</strong>. Sente always moves
+            first; that is a rule of the game, as Light moving first is in
+            Chess. The screen says so in plain words ("Sente moves first") so
+            nobody picks Gote expecting to open. If the computer wins the toss,
+            it picks its side automatically and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          The two sides are traditionally called Sente ("the first move") and
+          Gote ("the second move"). Some English sources call them Black and
+          White; this app does not, because the pieces are all the same colour
+          and the names would suggest otherwise.
+        </p>
+        <p>
+          The board is drawn from Player 1's side: Sente at the bottom if Player
+          1 plays Sente, Gote at the bottom if they play Gote. As in Chess it
+          does not turn round between moves in hot-seat play. Each setup screen
+          has its own "Back" button, exactly as in the other games (stepping
+          back from the toss or the side choice un-does the toss). "Back to
+          Menu" appears once the game has ended; starting Shogi again from the
+          menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>Four levels with the same names as the other games:</p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks a legal move completely at
+            random, drops included.
+          </li>
+          <li>
+            <strong>Easy</strong> — greedy: makes whichever move gains the most
+            material right now (a capture, or a promotion), and otherwise moves
+            almost at random. It never looks at the reply, so it will happily
+            take a guarded piece and lose a bigger one, and it does not look for
+            checkmate.
+          </li>
+          <li>
+            <strong>Medium</strong> — looks at each of its moves and at every
+            reply, then finishes any capture still hanging, and chooses the move
+            that leaves it best off in material. It sees a checkmate in one move
+            and will not drop a piece where it is simply lost, but it does not
+            notice a checkmate the player is threatening next move. A little
+            randomness keeps its games from repeating.
+          </li>
+          <li>
+            <strong>Hard</strong> — looks three moves deep (its move, the reply,
+            and its next move), and a fourth when there is time, then follows
+            pending captures to the end of the exchange. It defends against
+            threatened checkmates and punishes loose pieces. Its thinking is
+            capped by a fixed budget, so it always answers within about a
+            second.
+          </li>
+        </ul>
+        <p>
+          Honestly put, in the same spirit as the Advanced Tic Tac Toe and Chess
+          plans: Tic Tac Toe's Hard plays perfectly because that game can be
+          examined to the end. Shogi cannot — drops keep the number of possible
+          moves high right to the end of the game, so it is even further out of
+          reach than Chess. Hard is <strong>strong but beatable</strong>: a
+          player who builds a slow attack, or plans a mating net more than a
+          couple of moves ahead, can beat it. The difficulty screen must not
+          suggest otherwise. The computer only ever plays legal moves; in
+          particular it never checkmates with a dropped pawn.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>These are the standard rules of shogi as played in Japan today.</p>
+        <p>The board and the start:</p>
+        <ul>
+          <li>
+            A board of nine by nine squares, all the same colour. Columns
+            ("files") are numbered 1 to 9 from Sente's right to Sente's left;
+            rows ("ranks") are lettered a to i from Gote's side to Sente's side,
+            so Sente's king starts on 5i and Gote's on 5a. These coordinates are
+            printed along the top and right edges of the board.
+          </li>
+          <li>
+            Each side has twenty pieces. On its back rank, from left to right:
+            lance, knight, silver, gold, king, gold, silver, knight, lance. On
+            the second rank: a bishop in front of its own left-hand knight and a
+            rook in front of its own right-hand knight. On the third rank: nine
+            pawns.
+          </li>
+          <li>
+            All pieces are the same colour. Each is a flat five-sided tile
+            pointing towards the opponent; which way a piece points is what
+            shows who owns it. Every piece is labelled with its traditional
+            character.
+          </li>
+          <li>Sente moves first, then the sides alternate.</li>
+        </ul>
+        <p>
+          How the pieces move ("forward" means towards the opponent). No piece
+          except the knight may jump over another; a piece captures by moving
+          onto an enemy piece's square, and may never move onto a square held by
+          its own side.
+        </p>
+        <ul>
+          <li>
+            <strong>King</strong> (玉 for Sente, 王 for Gote — a common
+            convention; they move identically) — one square in any direction.
+          </li>
+          <li>
+            <strong>Rook</strong> (飛) — any distance along a rank or file.
+          </li>
+          <li><strong>Bishop</strong> (角) — any distance along a diagonal.</li>
+          <li>
+            <strong>Gold general</strong> (金) — one square in any direction
+            except diagonally backwards (six squares in all).
+          </li>
+          <li>
+            <strong>Silver general</strong> (銀) — one square diagonally in any
+            direction or straight forward (five squares); never sideways or
+            straight back.
+          </li>
+          <li>
+            <strong>Knight</strong> (桂) — jumps to one of the two squares two
+            forward and one to the side. Only forwards; it is the only piece
+            that jumps.
+          </li>
+          <li><strong>Lance</strong> (香) — any distance straight forward.</li>
+          <li>
+            <strong>Pawn</strong> (歩) — one square straight forward, and it
+            captures the same way (unlike a chess pawn).
+          </li>
+        </ul>
+        <p>Promotion:</p>
+        <ul>
+          <li>
+            The <strong>promotion zone</strong> is the three ranks furthest from
+            each player: ranks a–c for Sente, g–i for Gote.
+          </li>
+          <li>
+            A rook, bishop, silver, knight, lance or pawn may promote at the end
+            of any move that starts in the zone, ends in it, or both. So moving
+            into the zone, moving within it, and moving out of it all offer the
+            choice. Promoting is optional, and a piece that declines may promote
+            on a later move that qualifies.
+          </li>
+          <li>
+            Promotion is <strong>compulsory</strong> when the piece could
+            otherwise never move again: a pawn or lance arriving on the last
+            rank, or a knight arriving on either of the last two ranks. These
+            promote with no question asked.
+          </li>
+          <li>
+            Kings and golds never promote. A promoted piece stays promoted until
+            it is captured; it can never turn back.
+          </li>
+          <li>
+            A promoted rook (<strong>dragon</strong>, 龍) moves as a rook plus
+            one square diagonally. A promoted bishop (<strong>horse</strong>,
+            馬) moves as a bishop plus one square straight in any direction. A
+            promoted silver (全), knight (圭), lance (杏) or pawn
+            (<strong>tokin</strong>, と) moves exactly like a gold. Promoted
+            pieces are drawn with a different character and, as a secondary cue,
+            in a different ink.
+          </li>
+        </ul>
+        <p>Captures and drops — the heart of the game:</p>
+        <ul>
+          <li>
+            A captured piece changes sides. It goes into the capturer's
+            <strong>hand</strong>, unpromoted, whatever it was on the board.
+            Each hand is shown beside the board as a row of the seven kinds of
+            piece that can be held, each with a count.
+          </li>
+          <li>
+            Instead of moving a piece, a player may <strong>drop</strong> one
+            piece from their hand onto any empty square. A drop is a whole move.
+            Dropped pieces always arrive unpromoted, even inside the promotion
+            zone; they may promote on a later move.
+          </li>
+          <li>
+            A drop may not leave a piece that could never move: no pawn or lance
+            on the last rank, no knight on the last two ranks.
+          </li>
+          <li>
+            <strong>Two pawns</strong>: a pawn may not be dropped on a file that
+            already holds an unpromoted pawn of the same side. A tokin does not
+            count; nor do the opponent's pawns.
+          </li>
+          <li>
+            <strong>Pawn-drop checkmate</strong>: a pawn may not be dropped to
+            give immediate checkmate. Dropping a pawn to give check is fine if
+            the king can escape; moving a pawn already on the board to give
+            checkmate is fine; dropping any other piece to give checkmate is
+            fine.
+          </li>
+        </ul>
+        <p>Check, and the end of the game:</p>
+        <ul>
+          <li>
+            A king attacked by an enemy piece is <strong>in check</strong>. A
+            player may never make a move or drop that leaves their own king
+            attacked, so a player in check must move the king, capture the
+            attacker, or block the line (including by dropping a piece in the
+            way). A piece shielding its king may move only along that line.
+          </li>
+          <li>
+            <strong>Checkmate</strong> — the player to move is in check and has
+            no legal move or drop. The other player wins.
+          </li>
+          <li>
+            <strong>No legal move</strong> — if the player to move is
+            <em>not</em> in check but still has no legal move or drop, they also
+            lose. This differs from Chess, where that is a stalemate and a draw.
+            In shogi it almost never happens, because there is nearly always
+            something to drop.
+          </li>
+          <li>
+            <strong>Repetition</strong> — if the same position (the same pieces
+            on the same squares, the same pieces in both hands, and the same
+            player to move) occurs for the fourth time, the game is a draw. It
+            need not be four times in a row. This differs from Chess, which
+            draws on the third occurrence. In professional play a repetition
+            draw is replayed with the sides swapped; the app simply ends the
+            game as a draw.
+          </li>
+          <li>
+            <strong>Perpetual check</strong> — if, between the first and the
+            fourth occurrence of that position, every move made by one player
+            gave check, that player loses instead of drawing.
+          </li>
+          <li>
+            <strong>Move limit</strong> — if a game reaches 256 moves (counting
+            each player's move separately) without ending, it is a draw. This is
+            not a traditional rule; it is the limit many online servers use, and
+            it is here so that no game, and in particular no computer game, can
+            go on forever. It is the app's stand-in for the impasse rules (see
+            "Out of scope").
+          </li>
+          <li>
+            In over-the-board play an illegal move, such as a second pawn on a
+            file, loses the game at once. The app instead never lets an illegal
+            move be made, so that rule never comes up.
+          </li>
+        </ul>
+        <p>What the screen always shows:</p>
+        <ul>
+          <li>
+            A status line: whose move it is and which side they play, with "in
+            check" added when it applies; or the result and how it came about
+            (checkmate, no legal move, repetition, perpetual check, or the move
+            limit).
+          </li>
+          <li>
+            Both hands, every kind always present with its count, so the layout
+            never shifts when a piece is captured. Gote's hand is above the
+            board and Sente's below it (reversed when Player 1 plays Gote).
+          </li>
+          <li>
+            The selected piece, and every legal destination for it: a dot on an
+            empty square, a ring around a piece that can be captured. A piece
+            with no legal move cannot be selected, and the status line says why.
+          </li>
+          <li>
+            The two squares of the last move, and a king in check, tinted on its
+            own square; the status line names both in words.
+          </li>
+          <li>
+            Once the game ends, two options: a fresh game (same mode, difficulty
+            and sides) or return to the menu.
+          </li>
+        </ul>
+        <p>Playing a move:</p>
+        <ul>
+          <li>
+            Click (or tap) one of your pieces to select it, then one of its
+            marked squares to move there. Clicking the selected piece again, or
+            any unmarked square, cancels; clicking another of your own pieces
+            selects that one instead.
+          </li>
+          <li>
+            To drop, click the piece in your hand, then one of the marked empty
+            squares. Clicking the same hand piece again cancels. Empty slots in
+            a hand cannot be clicked.
+          </li>
+          <li>
+            When a move may promote, a choice appears over the board: Promote,
+            Do not promote, or Cancel (which takes the move back). When
+            promotion is compulsory there is no question.
+          </li>
+          <li>
+            From the keyboard: the board is a single stop in the tab order;
+            arrow keys move between squares, Enter or Space acts as a click, and
+            Escape cancels a selection. The hands are ordinary buttons in the
+            tab order. Every square announces its coordinate and what stands on
+            it ("7g, Sente pawn"), and a legal destination says so.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row: there is no
+            coin toss, you simply pick the side Player 1 plays. Changing a
+            control starts a fresh game, standing in for "Back to Menu". Every
+            rule is in force, drops and their restrictions included, but the
+            computer here is a rough sketch of the four levels, not their final
+            strength. The test cases below the board load ready-made positions;
+            some of them hand all the pieces not on the board to one side, which
+            is legal, if unusual.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="side">
+                <option value="0">Sente (moves first)</option>
+                <option value="1">Gote</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="hand-label" aria-hidden="true"></p>
+            <div class="hand" id="hand-top" role="group"></div>
+            <div class="board-wrap">
+              <div
+                class="board9"
+                id="board"
+                role="group"
+                aria-label="Shogi board. Arrow keys move between squares."
+              ></div>
+              <div class="promo" id="promo" hidden>
+                <div
+                  class="promo-panel"
+                  role="dialog"
+                  aria-label="Promote this piece?"
+                >
+                  <p>Promote this piece?</p>
+                  <button class="btn" id="promo-yes" type="button">
+                    Promote
+                  </button>
+                  <button class="btn" id="promo-no" type="button">
+                    Do not promote
+                  </button>
+                  <button class="btn" id="promo-cancel" type="button">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p class="hand-label" aria-hidden="true"></p>
+            <div class="hand" id="hand-bottom" role="group"></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below, plus the computer's behaviour
+              from "Computer difficulty". Pick one to set the board up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Shogi" is currently a placeholder with a grayed-out "Coming soon"
+          label, in the "Board &amp; strategy" group. It becomes a playable
+          entry like the other finished games, leading into the setup sequence
+          above. Its title does not change. Because the menu lists playable
+          games first, it moves up to join them; the remaining placeholders keep
+          their relative order and behave exactly as before.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other board in the app
+          — square, centred, and the smallest of 90% of the window width, 55% of
+          its height and 420 pixels — so there is still only one number to
+          reason about. In the default 600×900 window the board reaches its
+          420-pixel cap, about 46 pixels a square. At the 400×600 minimum the
+          board is about 330 pixels across and a square about 36 pixels: smaller
+          than Chess's but roomier than Advanced Tic Tac Toe's 29, and still big
+          enough to tap. The piece characters are about 20 pixels tall at that
+          size, which is the smallest that stays readable; they must not shrink
+          further.
+        </p>
+        <p>
+          <strong
+            >This game strains the portrait window more than Chess does</strong
+          >, and in height rather than width. Besides the board it needs two
+          hands, one above and one below. Each hand is a single row of seven
+          equal slots, as wide as the board, about 40 pixels tall; each slot
+          shows the piece's character and its count side by side. At the 400×600
+          minimum the budget is roughly: the game-host header, the status line,
+          two hand rows, a 330-pixel board, the end-of-game row and the gaps
+          between them — just under 600 pixels. It fits, but only if each hand's
+          name ("Gote's hand") sits inside its row as a small tag rather than on
+          a line of its own. The sketch above puts each name on its own line for
+          simplicity; the app must not copy that. In the default window there is
+          room to spare. The portrait shape remains right for this game; a
+          landscape window would let the hands sit either side of the board, but
+          that is not needed.
+        </p>
+        <p>
+          All 81 squares must stay equally sized whatever stands on them, so the
+          board sets both its rows and its columns explicitly, and every square
+          is allowed to shrink below its content. The pieces, the move marks and
+          the coordinates are laid over the squares rather than sized into them.
+          The hand rows are always the same size: every kind of piece is shown
+          even at a count of zero, so capturing the first piece never pushes the
+          board down. The promotion choice appears over the board instead of
+          pushing it, and the end-of-game buttons keep their space reserved
+          throughout, hidden until the game ends.
+        </p>
+        <p>
+          Squares, pieces and highlights are blends of the existing palette — no
+          new colours. Ownership is shown by the way a piece points, never by
+          colour. Promoted pieces have their own characters; their different ink
+          is only a second cue. The legal-move marks, the last move and check
+          must be told apart by shape as well as tint: a dot, a ring, a tint
+          plus the status line's words. Check both palettes once the square
+          transitions have settled.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules are the bulk of the work and the easiest place to hide a
+          mistake, so they get the most thorough automated coverage, including
+          the standard published counts of possible move sequences from the
+          starting position (30 after one move, 900 after two, 25,470 after
+          three) — any rule that is subtly wrong shows up as a count that is
+          off. The computer's move choice is covered too. The cases below should
+          all be verified, by an automated test or by hand; the mockup's test
+          cases load a position for each one that can be shown there.
+        </p>
+
+        <h3>Piece movement</h3>
+        <ul>
+          <li>
+            At the start a knight cannot move: both its landing squares hold its
+            own pawns. Selecting it is refused and the status line says why.
+          </li>
+          <li>
+            A pawn moves one square straight forward, and captures the same way.
+          </li>
+          <li>
+            A lance slides straight forward until it meets a piece, and may
+            capture that piece; it never moves sideways or back.
+          </li>
+          <li>
+            A silver steps one square diagonally or straight forward, never
+            sideways or straight back.
+          </li>
+          <li>
+            A gold steps one square in any direction except diagonally
+            backwards.
+          </li>
+          <li>
+            A knight jumps two forward and one sideways, over anything in
+            between.
+          </li>
+          <li>
+            A promoted bishop (horse) keeps its diagonals and adds one step
+            straight in each direction. (Likewise a dragon keeps the rook's
+            lines and adds one diagonal step.)
+          </li>
+        </ul>
+
+        <h3>Promotion</h3>
+        <ul>
+          <li>Moving into the promotion zone offers a choice.</li>
+          <li>Moving out of the promotion zone also offers the choice.</li>
+          <li>A pawn reaching the last rank promotes automatically.</li>
+          <li>
+            A knight landing on either of the last two ranks promotes
+            automatically.
+          </li>
+          <li>
+            A lance may stay unpromoted on the second-to-last rank but must
+            promote on the last.
+          </li>
+          <li>Golds and kings never promote.</li>
+          <li>
+            A captured promoted piece goes to the captor's hand unpromoted.
+          </li>
+        </ul>
+
+        <h3>Drops</h3>
+        <ul>
+          <li>
+            A captured piece joins the captor's hand and can be dropped on any
+            empty square — never an occupied one — and the hand count goes down.
+          </li>
+          <li>A piece dropped in the promotion zone arrives unpromoted.</li>
+          <li>
+            A pawn may not be dropped on a file that already has an unpromoted
+            pawn of its own side.
+          </li>
+          <li>
+            A promoted pawn (tokin) does not block a pawn drop on its file.
+          </li>
+          <li>
+            Pawns and lances cannot be dropped on the last rank, nor knights on
+            the last two.
+          </li>
+          <li>A pawn drop that gives check but leaves an escape is allowed.</li>
+          <li>A pawn drop that would checkmate is not allowed.</li>
+          <li>Moving a pawn forward to give checkmate is allowed.</li>
+          <li>Dropping any other piece to give checkmate is allowed.</li>
+        </ul>
+
+        <h3>Check and the end of the game</h3>
+        <ul>
+          <li>
+            A piece shielding its own king may move only along the line of
+            attack.
+          </li>
+          <li>
+            In check, only moves that end the check are allowed, including drops
+            that block it.
+          </li>
+          <li>Checkmate ends the game and names the winner.</li>
+          <li>A player with no legal move loses, even when not in check.</li>
+        </ul>
+
+        <h3>Repetition and the move limit</h3>
+        <ul>
+          <li>The same position four times is a draw.</li>
+          <li>
+            A repetition made by giving check on every move loses for the
+            checking side.
+          </li>
+          <li>
+            A game reaching 256 moves without a result is a draw — and a
+            checkmate delivered on the 256th move still counts as a win.
+          </li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>
+            Sente always moves first, and only the side to move can select a
+            piece or a hand piece.
+          </li>
+          <li>
+            Clicking the selected piece again, or an unmarked square, cancels;
+            another own piece switches.
+          </li>
+          <li>Cancelling the promotion choice takes the move back.</li>
+          <li>After the game ends, the board ignores clicks.</li>
+          <li>Play Again starts a fresh game with the same setup.</li>
+          <li>
+            Playing Gote against the computer: the board turns to face you and
+            the computer opens. Clicks are ignored while the computer is
+            thinking.
+          </li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy plays legal but aimless moves.</li>
+          <li>Easy takes a piece left for free.</li>
+          <li>Easy grabs a guarded piece and loses its rook for it.</li>
+          <li>Medium declines the same guarded piece.</li>
+          <li>Medium and Hard take a checkmate in one.</li>
+          <li>Hard sees a checkmate threat and stops it.</li>
+          <li>The computer never checkmates with a dropped pawn.</li>
+          <li>Hard always replies promptly.</li>
+          <li>
+            Many complete computer-against-computer games, at every pairing of
+            levels, end legally — by checkmate, no legal move, repetition or the
+            move limit — and never with an illegal move.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>Arrow keys move between squares; Enter selects and moves.</li>
+          <li>
+            Every square announces its coordinate, its piece and its owner.
+          </li>
+          <li>
+            Status changes, including check and the result, are announced.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400×600 the board, both hands and the end-of-game row fit without
+            scrolling.
+          </li>
+          <li>
+            The board never moves when a hand gains its first piece or the game
+            ends.
+          </li>
+          <li>All 81 squares stay square and equal, in both themes.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          below takes an item from the "Out of scope" list and works it out in
+          enough detail to build from later, without changing anything the first
+          version promises.
+        </p>
+
+        <h3>
+          Handicap games, where the stronger player starts without some pieces.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Shogi has a long tradition of handicap games: the stronger player
+          gives up one or more pieces before the start, and in return moves
+          first. It is the normal way for players of different strength to have
+          a fair game, and the gentlest way for a beginner to face the computer.
+          It was left out because the first version's job is to get the even
+          game right, and because handicaps change who moves first, which the
+          setup flow's side choice would have to explain.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A handicap is chosen before the game. The choices are the standard
+            ones: None (the default and the first version's behaviour), Lance
+            (the giver's left lance removed), Bishop, Rook, Rook and Lance, Two
+            pieces (rook and bishop), Four pieces (rook, bishop and both
+            lances), and Six pieces (rook, bishop, both lances and both
+            knights).
+          </li>
+          <li>
+            The side giving the handicap is always Gote, and in a handicap game
+            <strong>Gote moves first</strong>. This is the traditional rule and
+            the one exception to "Sente moves first"; the status line names it
+            on the first move so nobody is surprised.
+          </li>
+          <li>
+            The removed pieces are simply absent: they are not in anyone's hand.
+            Every other rule is unchanged — promotion, drops, repetition,
+            perpetual check and the move limit.
+          </li>
+          <li>
+            The position key used for repetition includes the handicap
+            implicitly (the pieces differ), so nothing special is needed there.
+          </li>
+          <li>
+            Against the computer, the player chooses whether to give or receive
+            the handicap. The computer plays the side it is given at the chosen
+            difficulty; with a large handicap, Very Easy and Easy may lose very
+            quickly, which is acceptable.
+          </li>
+          <li>
+            "Play Again" keeps the handicap along with the rest of the setup.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The setup flow gains one screen, <strong>Choose a handicap</strong>,
+            after the difficulty (or after the mode in Player vs Player) and
+            before the coin toss. With a handicap other than None, the toss
+            decides who <em>gives</em> it, and the side screen is skipped
+            because the giver is always Gote.
+          </li>
+          <li>
+            The handicap screen is a single column of eight large buttons, each
+            with a small diagram-free description ("Rook: Gote plays without the
+            rook"). It fits the 400×600 minimum without scrolling at about 52
+            pixels per button.
+          </li>
+          <li>
+            The Play screen is unchanged apart from the missing pieces and a
+            short note in the status line on the first move ("Handicap: Rook —
+            Gote moves first").
+          </li>
+          <li>
+            Touch, mouse and keyboard use are the same as on the other setup
+            screens.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing beyond the first version. It changes the setup flow (one
+            more screen, and a toss whose meaning depends on the choice) and the
+            rule that Sente always moves first.
+          </li>
+          <li>
+            Risk: the shared setup flow is used by every two-player game. The
+            extra screen must belong to this game only, without forcing a
+            handicap step on the others.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>With None, the game is exactly the first version's.</li>
+          <li>
+            Each handicap removes exactly the listed pieces from Gote's side and
+            nothing else, and neither hand holds them.
+          </li>
+          <li>In every handicap game Gote moves first.</li>
+          <li>
+            In a Lance handicap, the missing piece is Gote's left-hand lance,
+            the one on 1a.
+          </li>
+          <li>Play Again keeps the handicap and Gote again moves first.</li>
+          <li>
+            Against the computer, choosing to give the handicap makes the human
+            Gote; choosing to receive it makes the human Sente.
+          </li>
+          <li>
+            Repetition and the move limit behave exactly as in an even game.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the non-standard handicaps (such as Ten pieces or Naked king)
+            be offered? Assumed <strong>no</strong>; the common ones cover
+            nearly every real use.
+          </li>
+          <li>
+            Should the toss be skipped in handicap games, since the stronger
+            player is usually known? Assumed <strong>no</strong> for Player vs
+            Player (the toss stays as a neutral way to choose) and
+            <strong>yes</strong> against the computer, where the player simply
+            picks give or receive.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — the rules engine already handles any
+          position, so this is a setup screen and a handful of starting
+          positions.
+        </p>
+
+        <h3>
+          Impasse by declaration and point counting, when both kings have
+          entered the enemy camp.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          When both kings have marched into the opponent's promotion zone they
+          are usually impossible to checkmate, and the game would go on forever.
+          Real shogi settles this by counting pieces: the impasse rule. It was
+          left out because the rule comes in several versions (agreement and
+          counting in professional play, a declaration by one player in amateur
+          play), it is rare in casual games, and the first version's 256-move
+          limit already stops such a game, if less precisely.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The app adopts the common amateur <strong>declaration</strong>
+            rule. On their turn, instead of moving, a player may declare. The
+            declaration wins if all of these hold at that moment:
+            <ul>
+              <li>
+                the declarer's king is inside the opponent's promotion zone;
+              </li>
+              <li>
+                the declarer has at least ten other pieces inside that zone;
+              </li>
+              <li>the declarer's king is not in check;</li>
+              <li>
+                the declarer's points reach the target: each rook and bishop
+                (promoted or not, on the board in the zone or in hand) counts 5,
+                every other piece except the king counts 1. Sente needs 28
+                points; Gote needs 27.
+              </li>
+            </ul>
+          </li>
+          <li>
+            A declaration that does not meet every condition loses the game for
+            the declarer, as in the real rule. To avoid that trap the app only
+            offers the declaration when it would succeed, so in practice a
+            declaration always wins.
+          </li>
+          <li>
+            The 256-move limit stays as the last resort for games in which
+            neither side can reach the target.
+          </li>
+          <li>
+            The computer declares as soon as it legally can, at every
+            difficulty, so it never plays on in a won impasse. Hard also counts
+            points when both kings are nearly through, and steers towards
+            keeping its pieces rather than trading them.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Declare win" button appears in a reserved slot beside the status
+            line, hidden (and out of the focus order) until a declaration would
+            succeed for the side to move. Reserving the slot keeps the board
+            from moving when it appears.
+          </li>
+          <li>
+            While both kings are in the enemy camps, the status line shows both
+            sides' point counts in words ("Sente 25 points of 28, Gote 30 of
+            27").
+          </li>
+          <li>
+            The slot shares the status line's row, so it costs no height at the
+            400×600 minimum; at that width the button text shortens to
+            "Declare".
+          </li>
+          <li>It is an ordinary button for touch, mouse and keyboard.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing beyond the first version. It adds a result ("Sente wins by
+            declaration") and a button on the Play screen.
+          </li>
+          <li>
+            Risk: players who know the professional 24-point rule may expect it
+            instead. The rule page and the status line must say which rule is in
+            use.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the king in the zone, ten pieces in the zone and 28 points,
+            Sente can declare and wins.
+          </li>
+          <li>With 27 points Sente cannot declare; Gote with 27 can.</li>
+          <li>
+            With only nine other pieces in the zone, no declaration is offered.
+          </li>
+          <li>With the king in check, no declaration is offered.</li>
+          <li>
+            Pieces in hand count towards the points but not towards the ten.
+          </li>
+          <li>Promoted rooks and bishops count 5, like unpromoted ones.</li>
+          <li>The declaration button never moves the board when it appears.</li>
+          <li>The computer declares at the first legal opportunity.</li>
+          <li>
+            The move limit still ends a game where neither side can declare.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Declaration rule or the professional 24-point rule? Assumed
+            <strong>declaration</strong>, because it needs no agreement between
+            the players and works against the computer.
+          </li>
+          <li>
+            Should a failing declaration be allowed (and lose)? Assumed
+            <strong>no</strong>; the button is only offered when it would win.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — the counting is simple; most of the care is
+          in explaining the rule and testing its boundaries.
+        </p>
+
+        <h3>Clocks, including byoyomi overtime.</h3>
+        <h4>Summary</h4>
+        <p>
+          A game clock for each player, in the shogi style: a main allowance of
+          time, then <strong>byoyomi</strong>, where each move must be made
+          within a fixed number of seconds or the game is lost. It was left out
+          for the same reasons as in Chess: no game in the collection has a
+          timer, hot-seat players have no physical clock to press, and the first
+          version's job is the rules.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Time controls are chosen before the game: None (the default and the
+            first version's behaviour); 10 minutes then 30 seconds a move; 5
+            minutes then 30 seconds a move; and 30 seconds a move from the
+            start. No custom times.
+          </li>
+          <li>
+            Only the side to move has its clock running. A move or a drop stops
+            it. Opening and closing the promotion choice is part of the move, so
+            the clock keeps running while the choice is open.
+          </li>
+          <li>
+            When the main time is used up, that player enters byoyomi: each of
+            their moves must be made within the per-move limit, which refills
+            after every move. Running out of the per-move limit loses the game.
+          </li>
+          <li>
+            Neither clock runs before Sente's first move; Gote's starts the
+            moment Sente's first move lands.
+          </li>
+          <li>
+            Every result on the board (checkmate, no legal move, repetition,
+            perpetual check, the move limit, or a declaration if that exists)
+            stops both clocks at once and beats a clock running out in the same
+            instant.
+          </li>
+          <li>
+            The computer has a clock too. Its thinking is already capped at
+            about a second, so it never loses on time.
+          </li>
+          <li>
+            Both clocks pause when the window is hidden or the app goes to the
+            background, and resume when it returns. There is no pause button.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The setup flow gains a <strong>Choose a time control</strong>
+            screen after the difficulty (or after the mode) and before the coin
+            toss, with its own Back button.
+          </li>
+          <li>
+            Each clock sits inside its player's hand row, at the end, rather
+            than on a line of its own — the height budget at the 400×600 minimum
+            has no room for another line. The hand's seven slots narrow slightly
+            to make room; at the minimum each slot is about 40 pixels wide,
+            still enough for a character and a count.
+          </li>
+          <li>
+            The running clock is marked by a shape and bold weight, not by
+            colour alone, and its digits are fixed-width so nothing jiggles. In
+            byoyomi the clock shows the seconds left for this move and a warning
+            mark under ten seconds.
+          </li>
+          <li>
+            Screen readers are told when a player enters byoyomi and at ten
+            seconds left, not every second.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing beyond the first version, though if Chess gains clocks
+            first, the two should share their behaviour and look. It changes the
+            setup flow, the list of results ("Gote wins on time") and the hand
+            rows.
+          </li>
+          <li>
+            Risk: a hidden browser tab slows timers down, so the clocks must
+            measure real elapsed time rather than count ticks.
+          </li>
+          <li>Risk: automated tests must be able to control time.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>With None, no clock is shown and play is unchanged.</li>
+          <li>No clock runs before Sente's first move.</li>
+          <li>
+            A move or a drop stops the mover's clock and starts the other.
+          </li>
+          <li>The clock keeps running while the promotion choice is open.</li>
+          <li>
+            After the main time runs out, each move refills the per-move limit;
+            exceeding it loses on time and names the winner.
+          </li>
+          <li>Checkmate stops both clocks.</li>
+          <li>Hiding the window pauses both clocks with no time lost.</li>
+          <li>The computer never loses on time at any difficulty.</li>
+          <li>
+            At 400×600, with clocks shown, nothing scrolls and the board does
+            not move as the digits change.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should there be a pure sudden-death option with no byoyomi? Assumed
+            <strong>no</strong>; byoyomi is how shogi is normally timed.
+          </li>
+          <li>
+            Should a spoken countdown be offered, as in tournament play? Assumed
+            <strong>no</strong>; there is no sound in the app.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the clock is simple, but the setup screen,
+          background pausing and the squeeze on the hand rows each need care.
+        </p>
+
+        <h3>
+          Alternative piece faces, such as Western letters or pictures of how
+          each piece moves.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A setting that replaces the traditional characters with faces a
+          newcomer can read: a letter for each piece, or a small picture of the
+          squares it can reach. The characters are a real barrier for players
+          who do not read them. It was left out because the characters are what
+          the game looks like everywhere it is played, because a second face set
+          doubles the visual checking, and because the first version already
+          names every piece in words for screen readers and in the rules on this
+          page.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Three face sets: <strong>Characters</strong> (the default and the
+            first version's look), <strong>Letters</strong> (K, R, B, G, S, N,
+            L, P, with promoted pieces written as a plus sign and the letter,
+            and the dragon and horse as +R and +B), and
+            <strong>Movement pictures</strong> (each tile shows small marks on
+            the sides it can step to, and lines for directions it can slide).
+          </li>
+          <li>
+            The choice is purely visual. No rule, result or computer behaviour
+            changes, and the screen-reader descriptions stay the same.
+          </li>
+          <li>
+            The choice is remembered on the device, like the theme, and applies
+            to both hands and to the promotion choice as well as the board.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A small "Faces" button in the game-host header, next to the theme
+            toggle, cycles through the three sets; its label names the current
+            set. It is reachable by keyboard and has a clear accessible name.
+          </li>
+          <li>
+            Movement pictures are the hardest to fit: at 36-pixel squares the
+            marks must be at least 3 pixels thick and the tile must keep its
+            pointed shape so ownership still reads. Letters fit easily.
+          </li>
+          <li>Nothing else on the screen moves or resizes.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A place to remember the setting. The theme setting already does this
+            and the same approach applies.
+          </li>
+          <li>
+            Risk: the header has limited room at 400 pixels wide alongside the
+            back button and the theme toggle; the button may need to become an
+            icon with a text label for screen readers.
+          </li>
+          <li>
+            Risk: three face sets triple the screenshots to check in both
+            themes.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each face set shows every piece and promoted piece distinctly.
+          </li>
+          <li>Switching sets mid-game changes no position, hand or turn.</li>
+          <li>
+            The setting survives leaving and re-entering the game and a reload.
+          </li>
+          <li>Gote's pieces still point the other way in every set.</li>
+          <li>
+            At 400×600 every face stays legible and the board does not resize
+            when switching.
+          </li>
+          <li>Screen-reader descriptions are identical in every set.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the letters follow the English names or the romanised
+            Japanese ones? Assumed <strong>English</strong>, matching the names
+            used throughout this page.
+          </li>
+          <li>
+            Should Movement pictures be the default for new players? Assumed
+            <strong>no</strong>; characters stay the default.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — letters are trivial, but movement pictures
+          are a small piece of design work in their own right.
+        </p>
+
+        <h3>Resigning a game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A way to concede: in shogi almost every serious game ends by
+          resignation rather than by the final checkmate, and a lost position
+          can take many moves to finish. It was left out to match every other
+          game's rule that a round is played out, and Chess made the same choice
+          (see its open questions); the two should be decided together.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            On their own turn, a human player may resign. The game ends at once
+            as a win for the other side, and the end-of-game buttons appear.
+          </li>
+          <li>
+            In hot-seat play only the side to move can resign, so a player
+            cannot resign on the other's behalf by mistake.
+          </li>
+          <li>
+            The computer never resigns; it plays on to the end, so a beginner
+            always gets to finish their mate.
+          </li>
+          <li>
+            Resigning is confirmed by a second press ("Resign? Yes / No"), so a
+            stray tap never ends a game.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Resign" button sits in the end-of-game row's reserved space while
+            the game is in progress, and is replaced by "Play Again" and "Back
+            to Menu" when it ends. It therefore costs no height at the 400×600
+            minimum.
+          </li>
+          <li>
+            The confirmation replaces the button in place rather than opening
+            over the board.
+          </li>
+          <li>It is a normal button for touch, mouse and keyboard.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A decision for the whole collection, since every other game plays
+            rounds out. It changes the end-of-game row from "hidden until the
+            end" to "always holds something".
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Resigning ends the game as a win for the other side and names it.
+          </li>
+          <li>Pressing Resign once does nothing until it is confirmed.</li>
+          <li>Only the side to move can resign in hot-seat play.</li>
+          <li>The button is unavailable while the computer is thinking.</li>
+          <li>
+            The board does not move when Resign gives way to the end-of-game
+            buttons.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the computer resign hopeless positions? Assumed
+            <strong>no</strong>.
+          </li>
+          <li>
+            Should resigning be added to Chess at the same time? Assumed
+            <strong>yes</strong>, so the two games behave alike.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — one button, one confirmation and one new
+          result.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Sente and Gote, or Black and White? Assumed
+            <strong>Sente and Gote</strong>, with one line on the side screen
+            explaining that Sente moves first, because the pieces are not
+            coloured.
+          </li>
+          <li>
+            Should the impasse be handled in the first version? Assumed
+            <strong>no</strong>; the 256-move limit stands in for it, and the
+            declaration rule is planned above.
+          </li>
+          <li>
+            Should repetition end the game as a draw, or replay it with the
+            sides swapped as professionals do? Assumed <strong>draw</strong>,
+            since a replay would need a second setup in the middle of a game.
+          </li>
+          <li>
+            Should the computer ever decline an optional promotion? Assumed
+            <strong>yes, when its search prefers it</strong> — declining is
+            occasionally right (an unpromoted silver can retreat diagonally), so
+            both choices are considered.
+          </li>
+          <li>
+            Should the board turn round between moves in hot-seat play? Assumed
+            <strong>no</strong>, as in Chess.
+          </li>
+          <li>
+            Should the kings carry different characters (玉 and 王)? Assumed
+            <strong>yes</strong>, Sente's 玉 and Gote's 王; ownership is still
+            shown by direction, so the difference is only traditional.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ENGINE START
+        // ---- Rules ----
+        // Squares run 0..80 from 9a (top left, Gote's back rank) across to 1i.
+        // Row 0 is rank a; column 0 is file 9. Sente (side 0) moves up the
+        // screen, Gote (side 1) moves down it.
+        const SIDE = ['Sente', 'Gote']
+        const RANKS = 'abcdefghi'
+        const HAND_ORDER = ['R', 'B', 'G', 'S', 'N', 'L', 'P']
+        const TOTAL = { K: 2, R: 2, B: 2, G: 4, S: 4, N: 4, L: 4, P: 18 }
+        const VALUE = { P: 1, L: 3, N: 4, S: 5, G: 6, B: 8, R: 10, K: 0 }
+        const PVALUE = { P: 7, L: 6, N: 6, S: 6, B: 11, R: 13 }
+        const CAN_PROMOTE = { P: 1, L: 1, N: 1, S: 1, B: 1, R: 1 }
+        const NAME = {
+          K: 'king',
+          R: 'rook',
+          B: 'bishop',
+          G: 'gold',
+          S: 'silver',
+          N: 'knight',
+          L: 'lance',
+          P: 'pawn',
+        }
+        const PNAME = {
+          R: 'dragon',
+          B: 'horse',
+          S: 'promoted silver',
+          N: 'promoted knight',
+          L: 'promoted lance',
+          P: 'tokin',
+        }
+        const FACE = {
+          R: '飛',
+          B: '角',
+          G: '金',
+          S: '銀',
+          N: '桂',
+          L: '香',
+          P: '歩',
+        }
+        const PFACE = { R: '龍', B: '馬', S: '全', N: '圭', L: '杏', P: 'と' }
+        const MOVE_LIMIT = 256
+        const MATE = 10000
+
+        const sqName = (i) => `${9 - (i % 9)}${RANKS[(i / 9) | 0]}`
+        const parseSq = (s) => RANKS.indexOf(s[1]) * 9 + (9 - Number(s[0]))
+        const rowOf = (i) => (i / 9) | 0
+        const inZone = (i, s) => (s === 0 ? rowOf(i) <= 2 : rowOf(i) >= 6)
+        // How many ranks from the far edge (0 = the last rank) for side s.
+        const depthFromEnd = (i, s) => (s === 0 ? rowOf(i) : 8 - rowOf(i))
+
+        const ORTH = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ]
+        const DIAG = [
+          [-1, -1],
+          [-1, 1],
+          [1, -1],
+          [1, 1],
+        ]
+        const ALL8 = ORTH.concat(DIAG)
+
+        function moveSet(k, p, s) {
+          const f = s === 0 ? -1 : 1
+          const gold = [
+            [f, -1],
+            [f, 0],
+            [f, 1],
+            [0, -1],
+            [0, 1],
+            [-f, 0],
+          ]
+          if (p && k !== 'B' && k !== 'R') return { steps: gold, slides: [] }
+          if (k === 'K') return { steps: ALL8, slides: [] }
+          if (k === 'G') return { steps: gold, slides: [] }
+          if (k === 'S')
+            return {
+              steps: [
+                [f, -1],
+                [f, 0],
+                [f, 1],
+                [-f, -1],
+                [-f, 1],
+              ],
+              slides: [],
+            }
+          if (k === 'N')
+            return {
+              steps: [
+                [2 * f, -1],
+                [2 * f, 1],
+              ],
+              slides: [],
+            }
+          if (k === 'L') return { steps: [], slides: [[f, 0]] }
+          if (k === 'P') return { steps: [[f, 0]], slides: [] }
+          if (k === 'B') return { steps: p ? ORTH : [], slides: DIAG }
+          return { steps: p ? DIAG : [], slides: ORTH }
+        }
+
+        // One shared, immutable object per kind of piece, so a board is just
+        // an array of references and copying it is cheap.
+        const PIECES = [{}, {}]
+        for (const s of [0, 1])
+          for (const k of ['K', 'R', 'B', 'G', 'S', 'N', 'L', 'P'])
+            for (const p of CAN_PROMOTE[k] ? [false, true] : [false]) {
+              const m = moveSet(k, p, s)
+              const near = new Array(9).fill(false)
+              const line = new Array(9).fill(false)
+              for (const [dr, dc] of m.steps)
+                if (Math.abs(dr) <= 1) near[(dr + 1) * 3 + dc + 1] = true
+              for (const [dr, dc] of m.slides)
+                line[(dr + 1) * 3 + dc + 1] = true
+              const ch = (p ? '+' : '') + (s === 0 ? k : k.toLowerCase())
+              PIECES[s][k + (p ? '+' : '')] = { k, s, p, ...m, near, line, ch }
+            }
+        const piece = (s, k, p) => PIECES[s][k + (p ? '+' : '')]
+
+        const pieceName = (pc) => (pc.p ? PNAME[pc.k] : NAME[pc.k])
+        const pieceFace = (pc) =>
+          pc.k === 'K'
+            ? pc.s === 0
+              ? '玉'
+              : '王'
+            : pc.p
+              ? PFACE[pc.k]
+              : FACE[pc.k]
+
+        const emptyHand = () => ({ R: 0, B: 0, G: 0, S: 0, N: 0, L: 0, P: 0 })
+
+        function findKings(b) {
+          const kings = [-1, -1]
+          for (let i = 0; i < 81; i++)
+            if (b[i] && b[i].k === 'K') kings[b[i].s] = i
+          return kings
+        }
+
+        // A position: board, both hands, and the side to move. Board rows are
+        // written in the usual shogi notation (uppercase Sente, lowercase
+        // Gote, "+" for promoted, digits for empty runs). Any piece not on the
+        // board or in a named hand goes to the hand of side `rest`.
+        function fromSfen(rows, turn, hands, rest) {
+          const b = []
+          let promoted = false
+          for (const ch of rows.replace(/\//g, '')) {
+            if (ch >= '1' && ch <= '9') {
+              for (let i = 0; i < +ch; i++) b.push(null)
+            } else if (ch === '+') promoted = true
+            else {
+              const s = ch === ch.toUpperCase() ? 0 : 1
+              b.push(piece(s, ch.toUpperCase(), promoted))
+              promoted = false
+            }
+          }
+          if (b.length !== 81) throw new Error('bad board: ' + rows)
+          const h = [emptyHand(), emptyHand()]
+          let n = 1
+          for (const ch of hands === '-' ? '' : hands) {
+            if (ch >= '0' && ch <= '9') {
+              n = +ch
+              continue
+            }
+            h[ch === ch.toUpperCase() ? 0 : 1][ch.toUpperCase()] += n
+            n = 1
+          }
+          if (rest === 0 || rest === 1) {
+            const used = { R: 0, B: 0, G: 0, S: 0, N: 0, L: 0, P: 0, K: 0 }
+            for (const pc of b) if (pc) used[pc.k]++
+            for (const k of HAND_ORDER) {
+              used[k] += h[0][k] + h[1][k]
+              h[rest][k] += TOTAL[k] - used[k]
+            }
+          }
+          return { b, h, turn: turn === 'w' ? 1 : 0, kings: findKings(b) }
+        }
+
+        const START = [
+          'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL',
+          'b',
+          '-',
+          null,
+        ]
+
+        // Is square t attacked by side `by`? Walks out from t, so it is fast.
+        function attacked(b, t, by) {
+          const tr = rowOf(t)
+          const tc = t % 9
+          for (const [dr, dc] of ALL8) {
+            let r = tr + dr
+            let c = tc + dc
+            let d = 1
+            while (r >= 0 && r < 9 && c >= 0 && c < 9) {
+              const pc = b[r * 9 + c]
+              if (pc) {
+                if (pc.s === by) {
+                  const idx = (-dr + 1) * 3 + -dc + 1
+                  if ((d === 1 && pc.near[idx]) || pc.line[idx]) return true
+                }
+                break
+              }
+              r += dr
+              c += dc
+              d++
+            }
+          }
+          const f = by === 0 ? -1 : 1
+          const r = tr - 2 * f
+          if (r >= 0 && r < 9)
+            for (const dc of [-1, 1]) {
+              const c = tc + dc
+              if (c < 0 || c > 8) continue
+              const pc = b[r * 9 + c]
+              if (pc && pc.s === by && pc.k === 'N' && !pc.p) return true
+            }
+          return false
+        }
+
+        const inCheck = (st, s) => attacked(st.b, st.kings[s], 1 - s)
+
+        // Must this piece promote on arriving at `to`? (Pawns and lances on
+        // the last rank, knights on the last two: they could never move again.)
+        function mustPromote(k, to, s) {
+          const d = depthFromEnd(to, s)
+          return ((k === 'P' || k === 'L') && d === 0) || (k === 'N' && d <= 1)
+        }
+        function dropAllowed(k, to, s) {
+          const d = depthFromEnd(to, s)
+          if ((k === 'P' || k === 'L') && d === 0) return false
+          if (k === 'N' && d <= 1) return false
+          return true
+        }
+
+        // Every move the rules of movement allow, ignoring whether it leaves
+        // the mover's own king attacked. `capturesOnly` skips quiet moves and
+        // drops (used by the computer's search).
+        function pseudoMoves(st, capturesOnly) {
+          const { b, turn: s } = st
+          const out = []
+          const add = (from, to, pc, cap) => {
+            if (
+              CAN_PROMOTE[pc.k] &&
+              !pc.p &&
+              (inZone(from, s) || inZone(to, s))
+            ) {
+              out.push({ from, to, promo: true, cap, pc })
+              if (!mustPromote(pc.k, to, s))
+                out.push({ from, to, promo: false, cap, pc })
+            } else out.push({ from, to, promo: false, cap, pc })
+          }
+          for (let i = 0; i < 81; i++) {
+            const pc = b[i]
+            if (!pc || pc.s !== s) continue
+            const r0 = rowOf(i)
+            const c0 = i % 9
+            for (const [dr, dc] of pc.steps) {
+              const r = r0 + dr
+              const c = c0 + dc
+              if (r < 0 || r > 8 || c < 0 || c > 8) continue
+              const t = b[r * 9 + c]
+              if (t && t.s === s) continue
+              if (capturesOnly && !t) continue
+              add(i, r * 9 + c, pc, t)
+            }
+            for (const [dr, dc] of pc.slides) {
+              let r = r0 + dr
+              let c = c0 + dc
+              while (r >= 0 && r < 9 && c >= 0 && c < 9) {
+                const t = b[r * 9 + c]
+                if (t && t.s === s) break
+                if (!capturesOnly || t) add(i, r * 9 + c, pc, t)
+                if (t) break
+                r += dr
+                c += dc
+              }
+            }
+          }
+          if (capturesOnly) return out
+          const hand = st.h[s]
+          const pawnFiles = new Array(9).fill(false)
+          for (let i = 0; i < 81; i++) {
+            const pc = b[i]
+            if (pc && pc.s === s && pc.k === 'P' && !pc.p)
+              pawnFiles[i % 9] = true
+          }
+          for (const k of HAND_ORDER) {
+            if (!hand[k]) continue
+            for (let to = 0; to < 81; to++) {
+              if (b[to] || !dropAllowed(k, to, s)) continue
+              if (k === 'P' && pawnFiles[to % 9]) continue
+              out.push({
+                drop: k,
+                to,
+                promo: false,
+                cap: null,
+                pc: piece(s, k, false),
+              })
+            }
+          }
+          return out
+        }
+
+        function apply(st, m) {
+          const s = st.turn
+          const b = st.b.slice()
+          const h = [{ ...st.h[0] }, { ...st.h[1] }]
+          const kings = st.kings.slice()
+          if (m.drop) {
+            h[s][m.drop]--
+            b[m.to] = piece(s, m.drop, false)
+          } else {
+            const pc = b[m.from]
+            if (m.cap && m.cap.k !== 'K') h[s][m.cap.k]++
+            b[m.to] = m.promo ? piece(s, pc.k, true) : pc
+            b[m.from] = null
+            if (pc.k === 'K') kings[s] = m.to
+          }
+          if (m.cap && m.cap.k === 'K') kings[1 - s] = -1
+          return { b, h, turn: 1 - s, kings }
+        }
+
+        function hasLegalMove(st) {
+          for (const m of pseudoMoves(st, false))
+            if (!inCheck(apply(st, m), st.turn)) return true
+          return false
+        }
+
+        // Moves that are actually allowed: the mover's king is not left
+        // attacked, and a pawn drop may not deliver checkmate.
+        function legalMoves(st) {
+          const s = st.turn
+          const out = []
+          for (const m of pseudoMoves(st, false)) {
+            const next = apply(st, m)
+            if (inCheck(next, s)) continue
+            if (m.drop === 'P' && isPawnDropMate(st, m, next)) {
+              m.illegalReason = 'pawn-drop-mate'
+              continue
+            }
+            out.push(m)
+          }
+          return out
+        }
+
+        function isPawnDropMate(st, m, next) {
+          const f = st.turn === 0 ? -1 : 1
+          if (m.to + f * 9 !== st.kings[1 - st.turn]) return false
+          return !hasLegalMove(next)
+        }
+
+        const posKey = (st) =>
+          st.b.map((pc) => (pc ? pc.ch : '.')).join('') +
+          '|' +
+          HAND_ORDER.map((k) => st.h[0][k]).join(',') +
+          '|' +
+          HAND_ORDER.map((k) => st.h[1][k]).join(',') +
+          '|' +
+          st.turn
+
+        // ---- A game: a position plus its history and result ----
+        function newGame(st) {
+          return {
+            st,
+            keys: [posKey(st)],
+            gave: [false],
+            ply: 0,
+            last: null,
+            over: null,
+            legal: legalMoves(st),
+          }
+        }
+
+        function play(game, m) {
+          const mover = game.st.turn
+          const st = apply(game.st, m)
+          const check = inCheck(st, st.turn)
+          game.st = st
+          game.ply++
+          game.last = { ...m, side: mover }
+          game.keys.push(posKey(st))
+          game.gave.push(check)
+          game.legal = legalMoves(st)
+          const key = game.keys[game.keys.length - 1]
+          if (game.legal.length === 0) {
+            game.over = {
+              winner: mover,
+              how: check ? 'checkmate' : 'no-moves',
+            }
+          } else if (game.keys.filter((k) => k === key).length >= 4) {
+            const first = game.keys.indexOf(key)
+            // Moves first+1..now. The move that produced keys[i] was made by
+            // the side not to move in that position.
+            const checker = [0, 1].find((side) => {
+              let any = false
+              for (let i = first + 1; i < game.keys.length; i++) {
+                const madeBy = Number(game.keys[i].slice(-1)) === 0 ? 1 : 0
+                if (madeBy !== side) continue
+                any = true
+                if (!game.gave[i]) return false
+              }
+              return any
+            })
+            game.over =
+              checker === undefined
+                ? { winner: null, how: 'repetition' }
+                : { winner: 1 - checker, how: 'perpetual-check' }
+          } else if (game.ply >= MOVE_LIMIT) {
+            game.over = { winner: null, how: 'move-limit' }
+          }
+          return game
+        }
+
+        // Moves written the usual way: "7g7f", "8h2b+" (promote), "2d2c="
+        // (decline), "P*5e" (drop). A move into a choice with no suffix means
+        // "do not promote".
+        function findMove(st, text) {
+          const legal = legalMoves(st)
+          if (text[1] === '*') {
+            const to = parseSq(text.slice(2))
+            return legal.find((m) => m.drop === text[0] && m.to === to)
+          }
+          const from = parseSq(text.slice(0, 2))
+          const to = parseSq(text.slice(2, 4))
+          const promo = text[4] === '+'
+          return legal.find(
+            (m) =>
+              !m.drop && m.from === from && m.to === to && m.promo === promo,
+          )
+        }
+
+        function describe(m, side) {
+          const who = SIDE[side]
+          if (m.drop) return `${who} drops a ${NAME[m.drop]} on ${sqName(m.to)}`
+          const name = pieceName(m.pc)
+          const promo = m.promo ? ', promoting' : ''
+          const cap = m.cap ? `, taking a ${pieceName(m.cap)}` : ''
+          return `${who} ${name} ${sqName(m.from)}–${sqName(m.to)}${cap}${promo}`
+        }
+
+        function resultText(over) {
+          if (!over) return ''
+          const w = over.winner === null ? '' : SIDE[over.winner]
+          const l = over.winner === null ? '' : SIDE[1 - over.winner]
+          if (over.how === 'checkmate') return `Checkmate — ${w} wins.`
+          if (over.how === 'no-moves')
+            return `${w} wins — ${l} has no legal move.`
+          if (over.how === 'repetition')
+            return 'Draw — the same position has occurred four times.'
+          if (over.how === 'perpetual-check')
+            return `${w} wins — ${l} repeated the position by giving check on every move.`
+          return `Draw — the ${MOVE_LIMIT}-move limit was reached.`
+        }
+
+        // ---- The computer ----
+        function mulberry(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        const worth = (pc) => (pc.p ? PVALUE[pc.k] : VALUE[pc.k])
+
+        // Material from the side to move's point of view. A piece in hand is
+        // worth a little more than the same piece on the board.
+        function evaluate(st) {
+          let v = 0
+          for (const pc of st.b)
+            if (pc) v += pc.s === st.turn ? worth(pc) : -worth(pc)
+          for (const k of HAND_ORDER)
+            v += (st.h[st.turn][k] - st.h[1 - st.turn][k]) * VALUE[k] * 1.1
+          return v
+        }
+
+        const gain = (m) =>
+          (m.cap ? (m.cap.k === 'K' ? 1000 : worth(m.cap)) : 0) +
+          (m.promo ? PVALUE[m.pc.k] - VALUE[m.pc.k] : 0)
+
+        function ordered(moves) {
+          return moves
+            .map((m) => [
+              m,
+              gain(m) * 16 - (m.drop ? 1 : 0) - (m.cap ? worth(m.pc) : 0),
+            ])
+            .sort((a, b) => b[1] - a[1])
+            .map((x) => x[0])
+        }
+
+        const ABORT = {}
+
+        // Negamax with alpha-beta over moves the pieces can make; a move that
+        // takes the king ends the line, so illegal replies score as lost.
+        function search(st, depth, alpha, beta, q, ctx) {
+          if (++ctx.nodes > ctx.limit) throw ABORT
+          const quiet = depth <= 0
+          const moves = pseudoMoves(st, quiet)
+          for (const m of moves) if (m.cap && m.cap.k === 'K') return MATE
+          if (quiet) {
+            const stand = evaluate(st)
+            if (q <= 0 || stand >= beta) return stand
+            let best = stand
+            if (stand > alpha) alpha = stand
+            for (const m of ordered(moves)) {
+              const v = -search(apply(st, m), 0, -beta, -alpha, q - 1, ctx)
+              if (v > best) best = v
+              if (v > alpha) alpha = v
+              if (alpha >= beta) break
+            }
+            return best
+          }
+          if (moves.length === 0) return -MATE
+          let best = -Infinity
+          for (const m of ordered(moves)) {
+            let v = -search(apply(st, m), depth - 1, -beta, -alpha, q, ctx)
+            if (v > MATE / 2) v--
+            if (best < v) best = v
+            if (v > alpha) alpha = v
+            if (alpha >= beta) break
+          }
+          return best
+        }
+
+        const LEVELS = {
+          'very-easy': { kind: 'random' },
+          easy: { kind: 'greedy', noise: 0.9 },
+          medium: {
+            kind: 'search',
+            depths: [2],
+            q: 1,
+            noise: 0.5,
+            limit: 400000,
+          },
+          hard: {
+            kind: 'search',
+            depths: [1, 2, 3, 4],
+            q: 2,
+            noise: 0.2,
+            limit: 150000,
+          },
+        }
+
+        function chooseMove(game, level, rng) {
+          const st = game.st
+          const legal = game.legal
+          const cfg = LEVELS[level]
+          if (legal.length === 0) return null
+          if (cfg.kind === 'random')
+            return legal[Math.floor(rng() * legal.length)]
+          if (cfg.kind === 'greedy') {
+            let best = null
+            let bestV = -Infinity
+            for (const m of legal) {
+              const v = -evaluate(apply(st, m)) + rng() * cfg.noise
+              if (v > bestV) {
+                bestV = v
+                best = m
+              }
+            }
+            return best
+          }
+          let order = ordered(legal)
+          let best = order[0]
+          const ctx = { nodes: 0, limit: cfg.limit }
+          for (const depth of cfg.depths) {
+            const scored = []
+            try {
+              let alpha = -Infinity
+              for (const m of order) {
+                let v = -search(
+                  apply(st, m),
+                  depth - 1,
+                  -Infinity,
+                  -alpha + 1,
+                  cfg.q,
+                  ctx,
+                )
+                if (v > MATE / 2) v--
+                v += rng() * cfg.noise
+                scored.push([m, v])
+                if (v > alpha) alpha = v
+              }
+            } catch (e) {
+              if (e !== ABORT) throw e
+              break
+            }
+            scored.sort((a, b) => b[1] - a[1])
+            order = scored.map((x) => x[0])
+            best = order[0]
+          }
+          return best
+        }
+        // ---- Test case presets (plain data, so they can be checked offline) ----
+        // `sfen` is [board rows, side to move, hands, side that holds every
+        // piece not otherwise placed]. `moves` are replayed through the rules
+        // above, so every position is one a game can reach. `check` is what a
+        // checker replays to confirm the "Expected" text.
+        const pvp = { mode: 'pvp', p1: 0 }
+        const SHUFFLE = ['2h3h', '8b7b', '3h2h', '7b8b']
+        const PERPETUAL = ['1a2a', '1c2c', '2a1a', '2c1c']
+        const HEAD_GOLD = ['4k4/9/4P4/9/9/9/9/9/4K4', 'b', '-', 0]
+        const NO_PAWN_MATE = ['7lk/9/8G/9/9/9/9/9/K8', 'b', '-', 0]
+        const PROMO_SILVER = ['8k/9/9/4S4/9/9/9/9/K8', 'b', '-', 1]
+        const BLOCK = ['4r3k/9/9/9/9/9/G8/9/4K4', 'b', '-', 0]
+
+        function buildGame(setup) {
+          const g = newGame(fromSfen(...(setup.sfen || START)))
+          for (const text of setup.moves || []) {
+            const m = findMove(g.st, text)
+            if (!m || g.over) throw new Error('preset move not legal: ' + text)
+            play(g, m)
+          }
+          return g
+        }
+
+        const CASES = [
+          {
+            group: 'Piece movement',
+            items: [
+              {
+                text: 'At the start a knight cannot move: both its landing squares hold its own pawns',
+                setup: { ...pvp },
+                do: 'Click the knight on 8i.',
+                expect:
+                  'Nothing is selected and the status line says the knight has no legal move. It is still Sente to move.',
+                check: { targets: { from: '8i', squares: [] } },
+              },
+              {
+                text: 'A pawn moves one square straight forward, and captures the same way',
+                setup: {
+                  ...pvp,
+                  moves: ['7g7f', '3c3d', '7f7e', '3d3e', '7e7d', '3e3f'],
+                },
+                do: 'Click the Sente pawn on 7d.',
+                expect:
+                  'Only 7c is marked, as a capture (a ring rather than a dot). Clicking it takes the Gote pawn and puts a pawn in Sente’s hand (a choice to promote appears first, because 7c is in the promotion zone).',
+                check: { targets: { from: '7d', squares: ['7c'] } },
+              },
+              {
+                text: 'A lance slides straight forward until it meets a piece, and may capture that piece',
+                setup: {
+                  ...pvp,
+                  sfen: ['8k/9/4p4/9/9/9/9/9/K3L4', 'b', '-', 1],
+                },
+                do: 'Click the lance on 5i.',
+                expect:
+                  '5h, 5g, 5f, 5e and 5d are marked with dots and 5c with a ring. Nothing beyond 5c, and nothing sideways or backwards.',
+                check: {
+                  targets: {
+                    from: '5i',
+                    squares: ['5h', '5g', '5f', '5e', '5d', '5c'],
+                  },
+                },
+              },
+              {
+                text: 'A silver steps one square diagonally or straight forward, never sideways or straight back',
+                setup: { ...pvp, sfen: ['8k/9/9/9/4S4/9/9/9/K8', 'b', '-', 1] },
+                do: 'Click the silver on 5e.',
+                expect:
+                  'Exactly five squares are marked: 6d, 5d, 4d, 6f and 4f.',
+                check: {
+                  targets: {
+                    from: '5e',
+                    squares: ['6d', '5d', '4d', '6f', '4f'],
+                  },
+                },
+              },
+              {
+                text: 'A gold steps one square in any direction except diagonally backwards',
+                setup: { ...pvp, sfen: ['8k/9/9/9/4G4/9/9/9/K8', 'b', '-', 1] },
+                do: 'Click the gold on 5e.',
+                expect:
+                  'Exactly six squares are marked: 6d, 5d, 4d, 6e, 4e and 5f.',
+                check: {
+                  targets: {
+                    from: '5e',
+                    squares: ['6d', '5d', '4d', '6e', '4e', '5f'],
+                  },
+                },
+              },
+              {
+                text: 'A knight jumps two forward and one sideways, over anything in between',
+                setup: {
+                  ...pvp,
+                  sfen: ['8k/9/9/3PPP3/4N4/9/9/9/K8', 'b', '-', 1],
+                },
+                do: 'Click the knight on 5e.',
+                expect:
+                  'Only 6c and 4c are marked, even though Sente’s own pawns stand directly in front of the knight.',
+                check: { targets: { from: '5e', squares: ['6c', '4c'] } },
+              },
+              {
+                text: 'A promoted bishop (horse) keeps its diagonals and adds one step straight in each direction',
+                setup: {
+                  ...pvp,
+                  sfen: ['7k1/9/9/9/4+B4/9/9/8K/9', 'b', '-', 1],
+                },
+                do: 'Click the horse (馬) on 5e.',
+                expect:
+                  'All four diagonals are marked to the edge of the board (16 squares), plus 5d, 4e, 6e and 5f — 20 squares in all.',
+                check: { targets: { from: '5e', count: 20 } },
+              },
+            ],
+          },
+          {
+            group: 'Promotion',
+            items: [
+              {
+                text: 'Moving into the promotion zone offers a choice',
+                setup: { ...pvp, sfen: PROMO_SILVER },
+                do: 'Move the silver from 5d to 5c, then press Promote.',
+                expect:
+                  'A choice of Promote or Do not promote appears over the board before the move happens. After Promote, 5c shows 全 (promoted silver) and it is Gote to move.',
+                check: { play: ['5d5c+'], face: ['5c', '全'] },
+              },
+              {
+                text: 'Moving out of the promotion zone also offers the choice',
+                setup: { ...pvp, sfen: ['8k/9/5S3/9/9/9/9/9/K8', 'b', '-', 1] },
+                do: 'Move the silver from 4c diagonally back to 5d.',
+                expect:
+                  'The choice appears even though 5d is outside the zone, because the move started inside it.',
+                check: { choice: ['4c', '5d'] },
+              },
+              {
+                text: 'A pawn reaching the last rank promotes automatically',
+                setup: { ...pvp, sfen: ['8k/4P4/9/9/9/9/9/9/K8', 'b', '-', 1] },
+                do: 'Move the pawn from 5b to 5a.',
+                expect:
+                  'No choice is offered. 5a shows と (tokin) straight away.',
+                check: {
+                  play: ['5b5a+'],
+                  face: ['5a', 'と'],
+                  noChoice: ['5b', '5a'],
+                },
+              },
+              {
+                text: 'A knight landing on either of the last two ranks promotes automatically',
+                setup: { ...pvp, sfen: ['8k/9/9/4N4/9/9/9/9/K8', 'b', '-', 1] },
+                do: 'Move the knight from 5d to 4b.',
+                expect: 'No choice is offered. 4b shows 圭 (promoted knight).',
+                check: {
+                  play: ['5d4b+'],
+                  face: ['4b', '圭'],
+                  noChoice: ['5d', '4b'],
+                },
+              },
+              {
+                text: 'A lance may stay unpromoted on the second-to-last rank but must promote on the last',
+                setup: { ...pvp, sfen: ['4k4/9/9/9/8L/9/9/9/K8', 'b', '-', 1] },
+                do: 'Move the lance from 1e to 1b and press Cancel at the choice. Then move it from 1e to 1a.',
+                expect:
+                  'At 1b you are asked. At 1a there is no question: it becomes 杏 (promoted lance).',
+                check: {
+                  choice: ['1e', '1b'],
+                  noChoice: ['1e', '1a'],
+                  play: ['1e1a+'],
+                  face: ['1a', '杏'],
+                },
+              },
+              {
+                text: 'Golds and kings never promote',
+                setup: { ...pvp, sfen: ['8k/9/9/4G4/9/9/9/9/K8', 'b', '-', 1] },
+                do: 'Move the gold from 5d into the zone at 5c.',
+                expect:
+                  'No choice is offered; it is still a gold (金) and it is Gote to move.',
+                check: {
+                  noChoice: ['5d', '5c'],
+                  play: ['5d5c'],
+                  face: ['5c', '金'],
+                },
+              },
+              {
+                text: 'A captured promoted piece goes to the captor’s hand unpromoted',
+                setup: {
+                  ...pvp,
+                  sfen: ['8k/9/9/9/9/4+p4/4G4/9/K8', 'b', '-', 1],
+                },
+                do: 'Take the Gote tokin on 5f with the gold from 5g.',
+                expect: 'Sente’s hand shows 歩 1 — a plain pawn, not a tokin.',
+                check: { play: ['5g5f'], hand: [0, 'P', 1] },
+              },
+            ],
+          },
+          {
+            group: 'Drops',
+            items: [
+              {
+                text: 'A captured piece joins the captor’s hand and can be dropped on any empty square',
+                setup: { ...pvp, moves: ['7g7f', '3c3d', '8h2b+', '3a2b'] },
+                do: 'Each side has traded bishops. Click the bishop (角) in Sente’s hand, then click 5e.',
+                expect:
+                  'Every one of the 43 empty squares is marked and no occupied one is. The bishop lands on 5e unpromoted, and Sente’s hand shows 角 0.',
+                check: {
+                  targets: { drop: 'B', count: 43 },
+                  play: ['B*5e'],
+                  face: ['5e', '角'],
+                  hand: [0, 'B', 0],
+                },
+              },
+              {
+                text: 'A piece dropped in the promotion zone arrives unpromoted',
+                setup: { ...pvp, sfen: ['8k/9/9/9/9/9/9/9/K8', 'b', 'S', 1] },
+                do: 'Drop the silver from Sente’s hand on 5c.',
+                expect:
+                  'No choice is offered. 5c shows 銀 (unpromoted). It may promote on a later move.',
+                check: { play: ['S*5c'], face: ['5c', '銀'] },
+              },
+              {
+                text: 'A pawn may not be dropped on a file that already has an unpromoted pawn of its own side',
+                setup: {
+                  ...pvp,
+                  moves: [
+                    '2g2f',
+                    '8c8d',
+                    '2f2e',
+                    '8d8e',
+                    '2e2d',
+                    '2c2d',
+                    '2h2d',
+                    '3a3b',
+                  ],
+                },
+                do: 'After a pawn exchange on file 2, click the pawn (歩) in Sente’s hand.',
+                expect:
+                  'Only empty squares on file 2 are marked — 2c, 2e, 2f, 2g and 2h. Every other file already has a Sente pawn.',
+                check: {
+                  targets: {
+                    drop: 'P',
+                    squares: ['2c', '2e', '2f', '2g', '2h'],
+                  },
+                },
+              },
+              {
+                text: 'A promoted pawn (tokin) does not block a pawn drop on its file',
+                setup: {
+                  ...pvp,
+                  sfen: ['8k/9/4+P4/9/9/9/PPPP1PPPP/9/K8', 'b', 'P', 1],
+                },
+                do: 'Click the pawn in Sente’s hand.',
+                expect:
+                  'File 5, the one with the tokin, is the only file offered: 5b, 5d, 5e, 5f, 5g, 5h and 5i are marked. 5a is not.',
+                check: {
+                  targets: {
+                    drop: 'P',
+                    squares: ['5b', '5d', '5e', '5f', '5g', '5h', '5i'],
+                  },
+                },
+              },
+              {
+                text: 'Pawns and lances cannot be dropped on the last rank, nor knights on the last two',
+                setup: { ...pvp, sfen: ['8k/9/9/9/9/9/9/9/K8', 'b', 'PLN', 1] },
+                do: 'Click the pawn, then the lance, then the knight in Sente’s hand, looking at rank a and rank b each time.',
+                expect:
+                  'For the pawn and the lance nothing on rank a is marked, but rank b is. For the knight neither rank a nor rank b is marked.',
+                check: { dropRanks: { P: 'a', L: 'a', N: 'ab' } },
+              },
+              {
+                text: 'A pawn drop that gives check but leaves an escape is allowed',
+                setup: { ...pvp, sfen: ['8k/9/8G/9/9/9/9/9/K8', 'b', '-', 0] },
+                do: 'Drop a pawn from Sente’s hand on 1b.',
+                expect:
+                  '1b is marked and the drop is made. The status says Gote is to move and in check; Gote’s king can still step to 2a.',
+                check: { play: ['P*1b'], status: 'check' },
+              },
+              {
+                text: 'A pawn drop that would checkmate is not allowed',
+                setup: { ...pvp, sfen: NO_PAWN_MATE },
+                do: 'Click the pawn in Sente’s hand and look at 1b.',
+                expect:
+                  '1b is not marked: a pawn there would checkmate, which a dropped pawn may never do. The other empty squares on file 1, 1d to 1i, are marked.',
+                check: {
+                  targets: {
+                    drop: 'P',
+                    excludes: ['1b'],
+                    includes: ['1d', '1e'],
+                  },
+                  illegal: 'P*1b',
+                },
+              },
+              {
+                text: 'Moving a pawn forward to give checkmate is allowed',
+                setup: {
+                  ...pvp,
+                  sfen: ['7lk/9/7GP/9/9/9/9/9/K8', 'b', '-', 0],
+                },
+                do: 'Move the pawn from 1c to 1b and press Do not promote.',
+                expect:
+                  'The move is made and the game ends: "Checkmate — Sente wins."',
+                check: { play: ['1c1b'], over: 'checkmate', winner: 0 },
+              },
+              {
+                text: 'Dropping any other piece to give checkmate is allowed',
+                setup: { ...pvp, sfen: NO_PAWN_MATE },
+                do: 'Drop a gold from Sente’s hand on 1b.',
+                expect: 'The game ends: "Checkmate — Sente wins."',
+                check: { play: ['G*1b'], over: 'checkmate', winner: 0 },
+              },
+            ],
+          },
+          {
+            group: 'Check and the end of the game',
+            items: [
+              {
+                text: 'A piece shielding its own king may move only along the line of attack',
+                setup: {
+                  ...pvp,
+                  sfen: ['4r3k/9/9/9/9/9/9/4S4/4K4', 'b', '-', 1],
+                },
+                do: 'Click the silver on 5h, which stands between Sente’s king and Gote’s rook.',
+                expect:
+                  'Only 5g is marked. Its diagonal moves would expose the king.',
+                check: { targets: { from: '5h', squares: ['5g'] } },
+              },
+              {
+                text: 'In check, only moves that end the check are allowed, including drops that block it',
+                setup: { ...pvp, sfen: BLOCK },
+                do: 'Sente’s king on 5i is in check from the rook on 5a. Click the gold on 9g, then the pawn in Sente’s hand, then the knight in Sente’s hand.',
+                expect:
+                  'The gold has no legal move (the status says so). The pawn may be dropped only on 5b–5h (7 squares), the knight only on 5c–5h (6 squares).',
+                check: {
+                  targets: { from: '9g', squares: [] },
+                  targets2: {
+                    drop: 'P',
+                    squares: ['5b', '5c', '5d', '5e', '5f', '5g', '5h'],
+                  },
+                  targets3: {
+                    drop: 'N',
+                    squares: ['5c', '5d', '5e', '5f', '5g', '5h'],
+                  },
+                },
+              },
+              {
+                text: 'Checkmate ends the game and names the winner',
+                setup: { ...pvp, sfen: HEAD_GOLD },
+                do: 'Drop a gold from Sente’s hand on 5b, directly in front of Gote’s king and backed by the pawn on 5c.',
+                expect:
+                  '"Checkmate — Sente wins." The Play Again and Back to Menu buttons appear below the board.',
+                check: { play: ['G*5b'], over: 'checkmate', winner: 0 },
+              },
+              {
+                text: 'A player with no legal move loses, even when not in check',
+                setup: {
+                  ...pvp,
+                  sfen: ['8k/9/6SG1/9/9/9/9/9/K8', 'b', '-', 0],
+                },
+                do: 'Move the silver from 3c to 3b and press Do not promote.',
+                expect:
+                  'Gote’s king is not in check but every square it could reach is covered: "Sente wins — Gote has no legal move."',
+                check: { play: ['3c3b'], over: 'no-moves', winner: 0 },
+              },
+            ],
+          },
+          {
+            group: 'Repetition and the move limit',
+            items: [
+              {
+                text: 'The same position four times is a draw',
+                setup: {
+                  ...pvp,
+                  moves: [...SHUFFLE, ...SHUFFLE, ...SHUFFLE.slice(0, 3)],
+                },
+                do: 'Both rooks have shuffled to and fro. Move Gote’s rook from 7b back to 8b.',
+                expect:
+                  'The starting position has now occurred for the fourth time: "Draw — the same position has occurred four times."',
+                check: { play: ['7b8b'], over: 'repetition', winner: null },
+              },
+              {
+                text: 'A repetition made by giving check on every move loses for the checking side',
+                setup: {
+                  ...pvp,
+                  sfen: ['6l1k/9/8+R/9/9/9/9/9/K8', 'w', '-', 0],
+                  moves: [...PERPETUAL, ...PERPETUAL, ...PERPETUAL.slice(0, 3)],
+                },
+                do: 'Sente’s dragon has chased Gote’s king between 1a and 2a. Move the dragon from 2c to 1c to check again.',
+                expect:
+                  'The position occurs for the fourth time, and Sente checked every move of it: "Gote wins — Sente repeated the position by giving check on every move."',
+                check: { play: ['2c1c'], over: 'perpetual-check', winner: 1 },
+              },
+              {
+                text: 'A game reaching 256 moves without a result is a draw',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: 'Sente always moves first, and only the side to move can select',
+                setup: { ...pvp },
+                do: 'Click a Gote pawn (3c), then a Sente pawn (7g).',
+                expect:
+                  'The Gote pawn does nothing. The Sente pawn is selected with 7f marked.',
+                check: { targets: { from: '7g', squares: ['7f'] }, turn: 0 },
+              },
+              {
+                text: 'Clicking the selected piece again, or an unmarked square, cancels; another own piece switches',
+                setup: { ...pvp },
+                do: 'Click the pawn on 7g, then 7g again, then the pawn on 2g, then the empty square 5e.',
+                expect:
+                  'Selected, unselected, the 2g pawn selected with 2f marked, then nothing selected. No move is made and it is still Sente to move.',
+                check: { turn: 0 },
+              },
+              {
+                text: 'Cancelling the promotion choice takes the move back',
+                setup: { ...pvp, sfen: PROMO_SILVER },
+                do: 'Move the silver from 5d to 5c, then press Cancel.',
+                expect:
+                  'The silver is still on 5d, nothing is selected, and it is still Sente to move.',
+                check: { choice: ['5d', '5c'] },
+              },
+              {
+                text: 'After the game ends, the board ignores clicks',
+                setup: { ...pvp, sfen: HEAD_GOLD, moves: ['G*5b'] },
+                do: 'The game is already over. Click any Sente piece or hand piece.',
+                expect:
+                  'Nothing is selected and the result in the status line does not change.',
+                check: { over: 'checkmate', winner: 0 },
+              },
+              {
+                text: 'Play Again starts a fresh game with the same setup',
+                setup: { ...pvp, sfen: HEAD_GOLD, moves: ['G*5b'] },
+                do: 'Press Play Again.',
+                expect:
+                  'The standard starting position, both hands empty, Sente to move, still Player vs Player. The end-of-game buttons are hidden again.',
+                check: { over: 'checkmate', winner: 0 },
+              },
+              {
+                text: 'Playing Gote against the computer: the board turns to face you and the computer opens',
+                setup: { mode: 'pvc', p1: 1, diff: 'medium' },
+                do: 'Watch, and try clicking a piece before the computer has moved.',
+                expect:
+                  'Gote’s pieces are at the bottom. Clicks do nothing until the computer (Sente) has made its first move; then it is your turn.',
+                check: { turn: 0 },
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy plays legal but aimless moves',
+                setup: { mode: 'pvc', p1: 0, diff: 'very-easy' },
+                do: 'Play a dozen moves, leaving a piece where it can be taken.',
+                expect:
+                  'Every reply is legal, but they show no plan and often ignore a free piece.',
+                check: {},
+              },
+              {
+                text: 'Easy takes a piece left for free',
+                setup: {
+                  mode: 'pvc',
+                  p1: 1,
+                  diff: 'easy',
+                  sfen: ['8k/9/9/9/4r4/4G4/9/9/K8', 'b', '-', 1],
+                },
+                do: 'You are Gote; your rook on 5e is unguarded. Wait for the computer.',
+                expect: 'The computer’s gold takes the rook on 5e.',
+                check: { ai: 'easy', move: '5f5e' },
+              },
+              {
+                text: 'Easy grabs a guarded piece and loses its rook for it',
+                setup: {
+                  mode: 'pvc',
+                  p1: 1,
+                  diff: 'easy',
+                  sfen: ['8k/9/9/4p4/4s4/9/9/4R4/K8', 'b', '-', 1],
+                },
+                do: 'You are Gote; your silver on 5e is guarded by the pawn on 5d. Wait for the computer.',
+                expect:
+                  'The rook takes the silver on 5e. Your pawn can now take the rook.',
+                check: { ai: 'easy', move: '5h5e' },
+              },
+              {
+                text: 'Medium declines the same guarded piece',
+                setup: {
+                  mode: 'pvc',
+                  p1: 1,
+                  diff: 'medium',
+                  sfen: ['8k/9/9/4p4/4s4/9/9/4R4/K8', 'b', '-', 1],
+                },
+                do: 'The same position at Medium. Wait for the computer.',
+                expect:
+                  'The rook does not take on 5e: Medium sees the pawn recapture.',
+                check: { ai: 'medium', notMove: ['5h5e', '5h5e+'] },
+              },
+              {
+                text: 'Medium and Hard take a checkmate in one',
+                setup: { mode: 'pvc', p1: 1, diff: 'medium', sfen: HEAD_GOLD },
+                do: 'You are Gote, with a bare king on 5a. Wait for the computer.',
+                expect:
+                  'The computer checkmates at once (a gold dropped on 5b) and the game ends.',
+                check: { ai: 'medium', mates: true, also: 'hard' },
+              },
+              {
+                text: 'Hard sees a checkmate threat and stops it',
+                setup: {
+                  mode: 'pvc',
+                  p1: 0,
+                  diff: 'hard',
+                  sfen: ['4k4/9/4P4/9/9/9/9/9/K8', 'w', 'G', 1],
+                },
+                do: 'You are Sente and threaten to drop your gold on 5b for checkmate. Wait for the computer’s move, then try it.',
+                expect:
+                  'The computer defends. After its move no Sente move checkmates at once; dropping the gold on 5b is no longer mate.',
+                check: { ai: 'hard', defends: true },
+              },
+              {
+                text: 'The computer never checkmates with a dropped pawn',
+                setup: {
+                  mode: 'pvc',
+                  p1: 1,
+                  diff: 'hard',
+                  sfen: ['7lk/9/8G/9/9/9/9/9/K8', 'b', 'P', 1],
+                },
+                do: 'You are Gote. The computer’s only piece in hand is a pawn, and a pawn on 1b would be mate. Wait for it to move.',
+                expect: 'It plays something else; no pawn appears on 1b.',
+                check: { ai: 'hard', notMove: ['P*1b'] },
+              },
+              {
+                text: 'Hard always replies promptly',
+                setup: { mode: 'pvc', p1: 1, diff: 'hard' },
+                do: 'You are Gote, so the computer opens. Play on for a few moves.',
+                expect:
+                  'Each reply arrives within about a second, and the page never freezes.',
+                check: { turn: 0 },
+              },
+              {
+                text: 'Many complete computer-against-computer games end legally',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Arrow keys move between squares; Enter selects and moves',
+                setup: { ...pvp, focus: '7g' },
+                do: 'Focus is on 7g. Press Enter, then the Up arrow, then Enter.',
+                expect:
+                  'The pawn on 7g is selected, focus moves to 7f, and the pawn moves there. Escape would have cancelled the selection.',
+                check: { targets: { from: '7g', squares: ['7f'] } },
+              },
+              {
+                text: 'Every square announces its coordinate, its piece and its owner',
+                manual: true,
+              },
+              {
+                text: 'Status changes, including check and the result, are announced',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400×600 the board, both hands and the end-of-game row fit without scrolling',
+                manual: true,
+              },
+              {
+                text: 'The board never moves when a hand gains its first piece or the game ends',
+                manual: true,
+              },
+              {
+                text: 'All 81 squares stay square and equal, in both themes',
+                manual: true,
+              },
+            ],
+          },
+        ]
+        // ENGINE END
+
+        // ---- The page ----
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const handEls = [$('hand-bottom'), $('hand-top')]
+        const statusEl = $('status')
+        const promoEl = $('promo')
+        const endgameEl = $('endgame')
+
+        let game
+        let setup = { mode: 'pvc', diff: 'medium', p1: 0 }
+        let sel = null // { from } or { drop }
+        let pending = null // { from, to } waiting on the promotion choice
+        let note = ''
+        let busy = false
+        let timer = null
+        let rng = mulberry(Date.now())
+        const cells = []
+
+        const flipped = () => setup.p1 === 1
+        const squareAt = (d) => (flipped() ? 80 - d : d)
+        const handSideAt = (slot) => (flipped() ? 1 - slot : slot) // slot 0 = bottom
+        const computerSide = () => (setup.mode === 'pvc' ? 1 - setup.p1 : -1)
+        const humanTurn = () =>
+          !game.over && !busy && game.st.turn !== computerSide()
+
+        for (let d = 0; d < 81; d++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'sq'
+          btn.tabIndex = d === 0 ? 0 : -1
+          btn.addEventListener('click', () => onSquare(squareAt(d)))
+          boardEl.append(btn)
+          cells.push(btn)
+        }
+
+        for (const slot of [0, 1]) {
+          for (const k of HAND_ORDER) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'hand-pc'
+            btn.dataset.k = k
+            btn.addEventListener('click', () => onHand(handSideAt(slot), k))
+            handEls[slot].append(btn)
+          }
+        }
+
+        function targets() {
+          if (!sel || game.over) return []
+          return game.legal.filter((m) =>
+            sel.drop ? m.drop === sel.drop : !m.drop && m.from === sel.from,
+          )
+        }
+
+        function onSquare(s) {
+          if (!humanTurn() || pending) return
+          note = ''
+          const pc = game.st.b[s]
+          const opts = targets().filter((m) => m.to === s)
+          if (opts.length === 2) {
+            pending = { opts }
+            render()
+            $('promo-yes').focus()
+            return
+          }
+          if (opts.length === 1) return move(opts[0])
+          if (pc && pc.s === game.st.turn && !(sel && sel.from === s)) {
+            const any = game.legal.some((m) => !m.drop && m.from === s)
+            if (any) sel = { from: s }
+            else {
+              sel = null
+              note = `That ${pieceName(pc)} has no legal move.`
+            }
+          } else sel = null
+          render()
+        }
+
+        function onHand(side, k) {
+          if (!humanTurn() || pending || side !== game.st.turn) return
+          note = ''
+          if (!game.st.h[side][k]) return
+          if (sel && sel.drop === k) sel = null
+          else if (game.legal.some((m) => m.drop === k)) sel = { drop: k }
+          else {
+            sel = null
+            note = `A ${NAME[k]} cannot be dropped anywhere right now.`
+          }
+          render()
+        }
+
+        function move(m) {
+          play(game, m)
+          sel = null
+          pending = null
+          note = ''
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          clearTimeout(timer)
+          if (game.over || game.st.turn !== computerSide()) return
+          busy = true
+          render()
+          timer = setTimeout(() => {
+            const m = chooseMove(game, setup.diff, rng)
+            busy = false
+            if (m) move(m)
+            else render()
+          }, 350)
+        }
+
+        function statusText() {
+          if (game.over) return resultText(game.over)
+          const s = game.st.turn
+          let who = SIDE[s]
+          if (setup.mode === 'pvc')
+            who += s === setup.p1 ? ' (you)' : ' (computer)'
+          else who += s === setup.p1 ? ' (Player 1)' : ' (Player 2)'
+          let t = busy ? `${who} is thinking…` : `${who} to move`
+          if (inCheck(game.st, s)) t += ' — in check!'
+          else if (!busy) t += '.'
+          if (note) t += ' ' + note
+          else if (game.last)
+            t += ` Last move: ${describe(game.last, game.last.side)}.`
+          return t
+        }
+
+        function render() {
+          const tg = targets()
+          const tset = new Set(tg.map((m) => m.to))
+          const last = game.last
+          const checkSq =
+            !game.over && inCheck(game.st, game.st.turn)
+              ? game.st.kings[game.st.turn]
+              : -1
+          for (let d = 0; d < 81; d++) {
+            const s = squareAt(d)
+            const btn = cells[d]
+            const pc = game.st.b[s]
+            btn.textContent = ''
+            btn.className = 'sq'
+            if (last && (last.to === s || last.from === s))
+              btn.classList.add('last')
+            if (s === checkSq) btn.classList.add('check')
+            if (sel && sel.from === s) btn.classList.add('sel')
+            let label = sqName(s)
+            if (pc) {
+              const span = document.createElement('span')
+              const away = (pc.s === 1) !== flipped()
+              span.className =
+                'pc' + (away ? ' away' : '') + (pc.p ? ' promoted' : '')
+              span.textContent = pieceFace(pc)
+              btn.append(span)
+              label += `, ${SIDE[pc.s]} ${pieceName(pc)}`
+            } else label += ', empty'
+            if (tset.has(s)) {
+              const dot = document.createElement('span')
+              dot.className = pc ? 'dot capture' : 'dot'
+              btn.append(dot)
+              label += pc ? ', can be captured' : ', legal move'
+            }
+            if (sel && sel.from === s) label += ', selected'
+            if (s === checkSq) label += ', in check'
+            if (d < 9) {
+              const f = document.createElement('span')
+              f.className = 'coord file'
+              f.textContent = String(9 - (s % 9))
+              btn.append(f)
+            }
+            if (d % 9 === 8) {
+              const r = document.createElement('span')
+              r.className = 'coord rank'
+              r.textContent = RANKS[rowOf(s)]
+              btn.append(r)
+            }
+            btn.setAttribute('aria-label', label)
+          }
+          for (const slot of [0, 1]) {
+            const side = handSideAt(slot)
+            handEls[slot].setAttribute('aria-label', `${SIDE[side]}’s hand`)
+            handEls[slot].previousElementSibling.textContent =
+              `${SIDE[side]}’s hand`
+            for (const btn of handEls[slot].children) {
+              const k = btn.dataset.k
+              const n = game.st.h[side][k]
+              btn.textContent = ''
+              const face = document.createElement('span')
+              face.className = 'pc' + (slot === 1 ? ' away' : '')
+              face.textContent = FACE[k]
+              const count = document.createElement('span')
+              count.className = 'count'
+              count.textContent = String(n)
+              btn.append(face, count)
+              btn.disabled = n === 0
+              btn.classList.toggle('empty', n === 0)
+              const on = sel && sel.drop === k && side === game.st.turn
+              btn.setAttribute('aria-pressed', on ? 'true' : 'false')
+              btn.setAttribute(
+                'aria-label',
+                `${SIDE[side]}’s ${NAME[k]}s in hand: ${n}`,
+              )
+            }
+          }
+          statusEl.textContent = statusText()
+          promoEl.hidden = !pending
+          if (pending) {
+            const pc = pending.opts[0].pc
+            $('promo-yes').textContent = `Promote (${PFACE[pc.k]})`
+            $('promo-no').textContent = `Do not promote (${FACE[pc.k]})`
+          }
+          const over = !!game.over
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+          if (over) endgameEl.removeAttribute('aria-hidden')
+          else endgameEl.setAttribute('aria-hidden', 'true')
+        }
+
+        $('promo-yes').addEventListener('click', () => {
+          if (pending) move(pending.opts.find((m) => m.promo))
+        })
+        $('promo-no').addEventListener('click', () => {
+          if (pending) move(pending.opts.find((m) => !m.promo))
+        })
+        $('promo-cancel').addEventListener('click', () => {
+          pending = null
+          sel = null
+          render()
+        })
+
+        // Keyboard: the board is one tab stop; arrows move, Enter/Space click.
+        boardEl.addEventListener('keydown', (e) => {
+          const d = cells.indexOf(document.activeElement)
+          if (d < 0) return
+          const step = {
+            ArrowUp: -9,
+            ArrowDown: 9,
+            ArrowLeft: -1,
+            ArrowRight: 1,
+          }[e.key]
+          if (e.key === 'Escape') {
+            sel = null
+            render()
+            return
+          }
+          if (step === undefined) return
+          e.preventDefault()
+          const r = ((d / 9) | 0) + (step === 9 ? 1 : step === -9 ? -1 : 0)
+          const c = (d % 9) + (step === 1 ? 1 : step === -1 ? -1 : 0)
+          if (r < 0 || r > 8 || c < 0 || c > 8) return
+          focusCell(r * 9 + c)
+        })
+        function focusCell(d) {
+          for (const c of cells) c.tabIndex = -1
+          cells[d].tabIndex = 0
+          cells[d].focus()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            diff: $('difficulty').value,
+            p1: Number($('side').value),
+          }
+          $('difficulty').disabled = setup.mode !== 'pvc'
+        }
+
+        function restart(st) {
+          clearTimeout(timer)
+          busy = false
+          sel = null
+          pending = null
+          note = ''
+          game = newGame(st || fromSfen(...START))
+          render()
+          maybeComputer()
+        }
+
+        for (const id of ['mode', 'difficulty', 'side'])
+          $(id).addEventListener('change', () => {
+            clearCase()
+            readSetup()
+            rng = mulberry(Date.now())
+            restart()
+          })
+        $('again').addEventListener('click', () => {
+          clearCase()
+          restart()
+        })
+        $('menu').addEventListener('click', () => {
+          clearCase()
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('side').value = '0'
+          readSetup()
+          restart()
+          $('mode').focus()
+        })
+
+        // ---- Test cases panel ----
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.diff || 'medium'
+          $('side').value = String(s.p1)
+          readSetup()
+          rng = mulberry(1)
+          clearTimeout(timer)
+          busy = false
+          sel = null
+          pending = null
+          note = ''
+          game = buildGame(s)
+          render()
+          maybeComputer()
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+          if (s.focus) {
+            const sq0 = parseSq(s.focus)
+            focusCell(flipped() ? 80 - sq0 : sq0)
+          }
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        readSetup()
+        restart()
+      })()
+    </script>
+  </body>
+</html>

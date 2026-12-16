@@ -1,0 +1,2047 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Memory Match — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --card-back: color-mix(in srgb, var(--game-o) 55%, var(--game-bg));
+        --card-back-ink: color-mix(in srgb, var(--game-bg) 75%, var(--game-o));
+        --card-face: var(--game-bg);
+        --card-claimed: color-mix(
+          in srgb,
+          var(--game-win-highlight) 30%,
+          var(--game-bg)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Memory Match --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .score-line {
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+      }
+
+      .mm-board {
+        width: min(80vw, 360px);
+        aspect-ratio: 1;
+        display: grid;
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .card {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        padding: 0;
+        line-height: 1;
+        font-weight: 700;
+        cursor: pointer;
+        overflow: hidden;
+        transition: background-color 120ms;
+      }
+
+      .card.down {
+        background: var(--card-back);
+        color: var(--card-back-ink);
+        font-size: 14px;
+      }
+
+      .card.up {
+        background: var(--card-face);
+        color: var(--game-ink);
+        outline: 3px solid var(--win);
+        outline-offset: -3px;
+      }
+
+      .card.claimed {
+        background: var(--card-claimed);
+        color: var(--game-ink);
+      }
+
+      .mm-board.size-4 .card.up,
+      .mm-board.size-4 .card.claimed {
+        font-size: 34px;
+      }
+
+      .mm-board.size-6 .card.up,
+      .mm-board.size-6 .card.claimed {
+        font-size: 22px;
+      }
+
+      .card .badge {
+        position: absolute;
+        right: 2px;
+        bottom: 2px;
+        font-size: 10px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Memory Match — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Memory Match" menu button, also known as
+          Concentration: a grid of face-down cards hides matching pairs, and
+          players take turns turning two cards over, trying to remember where
+          each symbol lies. It can be played alone (find every pair in as few
+          turns as possible), hot-seat against another local player, or against
+          a computer opponent whose difficulty is set by how much it remembers.
+          No networking, and nothing is saved between rounds.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Two board sizes: Small, a 4×4 grid of 16 cards (8 pairs), and Large,
+            a 6×6 grid of 36 cards (18 pairs).
+          </li>
+          <li>
+            Three ways to play: Solo, Player vs Player (local hot-seat) and
+            Player vs Computer.
+          </li>
+          <li>
+            Four computer difficulty levels, which differ in how many recently
+            seen cards the computer remembers — see "Computer difficulty".
+          </li>
+          <li>
+            The standard rules: turn two cards; a match is kept and the same
+            player goes again; a mismatch is turned back and the turn passes.
+          </li>
+          <li>
+            A score line (pairs for each player, or pairs and turns in Solo), a
+            status line, and "Play Again" / "Back to Menu" once the game ends.
+          </li>
+          <li>
+            Every card is a real button, playable by touch, mouse and keyboard,
+            and every symbol has a spoken name.
+          </li>
+          <li>
+            Automated tests for matching, turn passing, scoring, the end of the
+            game, and the computer's choices at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Three or four players at one device.</li>
+          <li>Matching sets of three instead of pairs.</li>
+          <li>A saved best result for solo play.</li>
+          <li>Card-flip animation and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Clicking "Memory Match" in the menu starts a short sequence of setup
+          screens. Every card in this game is public — whatever one player turns
+          over, everyone at the device sees — so there is no hidden hand and no
+          need for a "pass the device" screen in hot-seat play.
+        </p>
+        <ol>
+          <li><strong>Choose a board</strong> — Small (4×4) or Large (6×6).</li>
+          <li>
+            <strong>Choose a mode</strong> — Solo, Player vs Player, or Player
+            vs Computer. This is the app's shared mode step with one extra
+            choice, Solo, which Tic Tac Toe and Advanced Tic Tac Toe do not
+            offer.
+          </li>
+          <li>
+            <strong>Solo goes straight to play.</strong> It skips the rest of
+            the shared setup flow: there is no opponent, so there is no
+            difficulty, toss or side to choose.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails; the
+            winner of the toss takes the first turn.
+          </li>
+          <li>
+            <strong>No side to pick.</strong> The shared flow's last step lets
+            the toss winner choose a mark; both sides here are identical, so the
+            step is skipped and play starts at once. This is the one place this
+            game differs from the shared flow for two players.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          Each setup screen has a "Back" button to the screen before it;
+          stepping back from the coin toss un-does it, as in Tic Tac Toe. Once
+          the game ends, "Play Again" deals a freshly shuffled grid of the same
+          size with the same mode, difficulty and starting player (no new toss),
+          and "Back to Menu" returns to the menu. As in the other games, the
+          Play screen has no way out mid-game.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          The computer never peeks at face-down cards. It sees exactly what a
+          human at the table sees, and the levels differ only in how much of it
+          the computer remembers. Memory counts card turns by anyone, the
+          computer's own included; a card that has been claimed is forgotten
+          because it no longer matters.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — remembers nothing. Both of its cards
+            are chosen at random from the face-down cards, so it finds pairs
+            only by luck, even when the partner was turned a moment ago.
+          </li>
+          <li>
+            <strong>Easy</strong> — remembers only the previous turn (the last
+            two cards turned before its turn started, plus whatever it has
+            turned itself this turn). If its first card matches one of those, it
+            takes the match; otherwise it guesses.
+          </li>
+          <li>
+            <strong>Medium</strong> — remembers the last four turns (eight card
+            turns). If it remembers both cards of a pair it claims them straight
+            away; otherwise it turns a card it does not remember and, if the
+            partner is in its memory, takes it.
+          </li>
+          <li>
+            <strong>Hard</strong> — remembers every card turned since the deal.
+            It claims every pair it knows and never turns a card it already
+            knows when it is exploring. It is
+            <strong>strong but beatable</strong>: the shuffle decides a great
+            deal, and every unknown card it turns also shows its location to the
+            other player. Unlike Tic Tac Toe's Hard, it does not promise that it
+            never loses — Memory Match involves chance and cannot be played
+            perfectly.
+          </li>
+        </ul>
+        <p>
+          When the computer guesses, it picks uniformly at random among the
+          face-down cards it does not remember (or among all face-down cards if
+          it remembers every one of them). When it remembers more than one
+          complete pair, it claims the one that includes the card nearest the
+          top-left first (reading order); it will claim the others on the same
+          turn, since a match lets it go again. The computer turns its cards one
+          at a time with a short pause between them, so the other player can
+          watch and remember them too.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The deck has two cards of each symbol: 8 symbols on the Small board,
+            18 on the Large. Each symbol is a distinct shape with a name (for
+            example Star, Moon, Anchor); no two symbols differ only by colour.
+          </li>
+          <li>
+            The cards are shuffled and dealt face down into a square grid. Every
+            arrangement is equally likely.
+          </li>
+          <li>
+            A turn: the player turns any face-down card face up, then turns a
+            second, different face-down card face up. A card that is already
+            face up, or already claimed, cannot be chosen. A card seen on an
+            earlier turn may be chosen again — that is the point of the game.
+          </li>
+          <li>
+            <strong>Match</strong> — if the two cards show the same symbol, the
+            player claims the pair. Both cards stay face up for the rest of the
+            game, marked with the name of whoever claimed them, the player's
+            score goes up by one pair, and the same player takes another turn.
+            There is no limit on how many turns in a row a player may earn.
+          </li>
+          <li>
+            <strong>Mismatch</strong> — if the symbols differ, both cards stay
+            face up for a short pause (about one and a half seconds) so everyone
+            can see them, then turn face down again in the same places. The turn
+            passes to the other player. During the pause no card can be turned;
+            a tap or click on the board ends the pause early, turning the cards
+            back, but does not itself turn a card.
+          </li>
+          <li>
+            <strong>End of the game</strong> — the game ends the moment the last
+            pair is claimed; there is no extra turn. In a two-player game the
+            player with more pairs wins. If both have the same number (only
+            possible on an even number of pairs, so 4–4 on Small or 9–9 on
+            Large) the game is a draw.
+          </li>
+          <li>
+            <strong>Solo</strong> — there is no opponent: a mismatch simply ends
+            the turn and the player goes again. Every two cards turned count as
+            one turn, match or not. The game ends when every pair is found, and
+            the result is the number of turns taken. The best possible result
+            equals the number of pairs (8 or 18), which needs luck as well as
+            memory.
+          </li>
+          <li>
+            Once the game ends, no card can be turned. The status line shows the
+            result and "Play Again" and "Back to Menu" become available.
+          </li>
+          <li>
+            Scoring is pairs only. There are no points for streaks, no penalties
+            for mismatches, and no chips or wagers.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and the coin
+            toss is replaced by choosing who starts. "Fixed deal" uses the same
+            practice layout every time, for trying things out repeatedly.
+            Changing a control starts a fresh game. The symbols are stand-ins
+            for the app's own card art.
+          </p>
+          <div class="controls">
+            <label
+              >Board
+              <select id="size">
+                <option value="4">Small (4×4)</option>
+                <option value="6">Large (6×6)</option>
+              </select>
+            </label>
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+                <option value="solo">Solo</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >First turn
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+            <label
+              >Deal
+              <select id="deal">
+                <option value="random">Shuffled</option>
+                <option value="fixed">Fixed deal</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="score-line" id="score"></p>
+            <div
+              class="mm-board"
+              id="board"
+              role="group"
+              aria-label="Cards"
+            ></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cards are named by row and position,
+              counting from the top left. Cases marked "check in the app" can't
+              be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Memory Match" is a placeholder today, showing the grayed-out "Coming
+          soon" label. It becomes a real entry, listed with the card games, that
+          leads into the setup screens above. Searching the menu for "memory",
+          "match" or "concentration" should find it. Nothing about the other
+          games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The grid is square, so it uses the same sizing rule as every other
+          board in the app: the smallest of 90% of the window width, 55% of its
+          height, and 420 pixels. In the default 600×900 window that gives a
+          420-pixel board: Small cards are about 100 pixels across and Large
+          cards about 65. At the 400×600 minimum the board is about 330 pixels:
+          Small cards are about 77 pixels and Large cards about 50 — still a
+          comfortable touch target, larger than Advanced Tic Tac Toe's cells at
+          the same size.
+        </p>
+        <p>
+          Above the board sit the status line and one score line ("Player 1: 3
+          pairs · Player 2: 2 pairs", or "Pairs: 3 of 8 · Turns: 5" in Solo).
+          Both are always present and keep their height as the game goes on, and
+          the end-of-game buttons are always rendered below the board and only
+          hidden, so nothing moves when the game ends. Each symbol is drawn
+          inside its own card and the name badge on a claimed card is overlaid
+          in a corner, so no card's content ever changes the size of the grid.
+          The game does <strong>not</strong> strain the portrait window; unlike
+          Solitaire, its layout is a square grid.
+        </p>
+        <p>
+          Face-down, face-up and claimed cards are told apart by their content,
+          not only their colour: a face-down card shows only the card back, a
+          face-up card shows its symbol with a highlighted border, and a claimed
+          card shows its symbol with the claimer's name in the corner. Each
+          card's spoken label gives its position, its state, its symbol if
+          visible, and who claimed it.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — dealing, turning, matching, passing the turn, scoring and
+          the end of the game — and the computer's choices should be covered by
+          automated tests independent of the screen, using fixed deals so each
+          case is repeatable. The cases below should all be verified, whether by
+          an automated test or by hand.
+        </p>
+
+        <h3>Dealing</h3>
+        <ul>
+          <li>
+            A fresh Small deal shows 16 face-down cards and nothing face up.
+          </li>
+          <li>
+            A fresh Large deal shows 36 face-down cards and nothing face up.
+          </li>
+          <li>
+            Every symbol appears on exactly two cards, and each new deal is
+            shuffled independently.
+          </li>
+        </ul>
+
+        <h3>Turning cards</h3>
+        <ul>
+          <li>
+            Clicking a face-down card turns it face up and shows its symbol.
+          </li>
+          <li>Clicking the card already face up this turn does nothing.</li>
+          <li>Clicking a claimed card does nothing.</li>
+          <li>
+            During the pause after a mismatch, a click turns the pair back early
+            but does not turn another card.
+          </li>
+          <li>Cards can be reached with Tab and turned with Enter or Space.</li>
+        </ul>
+
+        <h3>Matches and mismatches</h3>
+        <ul>
+          <li>
+            A match stays face up, is marked with the claimer's name, scores one
+            pair, and the same player goes again.
+          </li>
+          <li>
+            A mismatch turns back face down after the pause and the turn passes
+            to the other player.
+          </li>
+          <li>A card seen on an earlier turn can be chosen again.</li>
+          <li>
+            In Solo, every two cards turned count as one turn, match or not.
+          </li>
+        </ul>
+
+        <h3>Scoring and the end of the game</h3>
+        <ul>
+          <li>
+            Claiming the last pair ends the game at once, and the player with
+            more pairs wins.
+          </li>
+          <li>Equal pairs at the end is a draw.</li>
+          <li>A Solo game ends by reporting the number of turns taken.</li>
+          <li>Once the game is over, clicking cards does nothing.</li>
+        </ul>
+
+        <h3>Computer players</h3>
+        <ul>
+          <li>Very Easy turns cards at random, ignoring what it has seen.</li>
+          <li>Easy matches a card it saw on the previous turn.</li>
+          <li>Easy forgets a pair revealed across two different turns.</li>
+          <li>Medium remembers the last four turns and claims that pair.</li>
+          <li>Hard remembers a pair seen long ago and claims it first.</li>
+          <li>Medium has forgotten that older pair and guesses instead.</li>
+          <li>
+            The computer keeps its turn after a match, and clicks during its
+            turn do nothing.
+          </li>
+          <li>
+            Hard is strong but beatable: a careful player can still win some
+            games.
+          </li>
+        </ul>
+
+        <h3>Status line and round end</h3>
+        <ul>
+          <li>
+            The status line names whose turn it is and whether they are picking
+            a first or a second card.
+          </li>
+          <li>
+            After a mismatch the status line names both symbols and who plays
+            next.
+          </li>
+          <li>
+            The end-of-game buttons are hidden, and skipped by Tab, until the
+            game ends.
+          </li>
+          <li>
+            "Play Again" deals a new shuffled grid and the same player starts
+            again.
+          </li>
+          <li>"Back to Menu" returns to the setup choices.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At the 400×600 minimum the Large grid stays square, with cards about
+            50 pixels across and no sideways scrolling.
+          </li>
+          <li>
+            Face-down, face-up and claimed cards can be told apart in both
+            palettes without relying on colour.
+          </li>
+          <li>
+            The board never changes size as cards are turned or claimed, or when
+            the game ends.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>Three or four players at one device.</h3>
+        <h4>Summary</h4>
+        <p>
+          Memory Match is often played by a whole table, so three or four seats,
+          any mix of people and computer players, is a natural extension. It was
+          left out because the first version reuses the app's two-player setup
+          flow (mode, difficulty, coin toss), which has no room for a third
+          seat; supporting more needs its own seat setup, as Ludo has.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Two to four seats, each set to Player, Computer (with its own
+            difficulty) or Empty; at least one seat must be a Player and at
+            least two seats must be filled.
+          </li>
+          <li>
+            Turn order runs around the seats in a fixed order. The first player
+            is drawn at random by the app and announced, replacing the coin
+            toss.
+          </li>
+          <li>
+            The rules are unchanged: a match keeps the turn, a mismatch passes
+            it to the next filled seat.
+          </li>
+          <li>
+            The game still ends when the last pair is claimed. The player with
+            the most pairs wins; if two or more share the highest count they
+            share the win, and the status line names all of them. With four
+            players a three-way or four-way tie is possible and is reported the
+            same way.
+          </li>
+          <li>
+            Each computer seat remembers according to its own difficulty; every
+            seat sees every card turned, including other computers'.
+          </li>
+          <li>
+            "Play Again" keeps the seats and the same first player, matching the
+            two-player rule.
+          </li>
+          <li>
+            The Large board is recommended for three or four seats, since eight
+            pairs shared four ways makes for a very short game; Small remains
+            allowed.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new seat setup screen replaces the mode, difficulty and toss steps
+            when "More players" is chosen: one row per seat with its type and,
+            for computers, difficulty.
+          </li>
+          <li>
+            The score line becomes a compact row of up to four entries ("P1 3 ·
+            P2 1 · P3 4 · CPU 2"), with the current seat marked by a text arrow,
+            not by colour. At 400×600 it must stay on one line, using short
+            names.
+          </li>
+          <li>
+            Claimed-card badges use the same short names (P1 to P4, CPU 1 to CPU
+            3). The board is unchanged in size.
+          </li>
+          <li>
+            The seat screen is fully usable by keyboard and touch; each seat's
+            controls are labelled with the seat number.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs a seat setup screen; if Ludo's is built first and is genuinely
+            game-agnostic, it should be shared rather than copied.
+          </li>
+          <li>
+            Changes the end-of-game result from "winner or draw" to "one or more
+            winners", which the status line and tests must allow for.
+          </li>
+          <li>
+            Risk: the score line is the only addition above the board and
+            already takes height that the board would otherwise use.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Seat setup refuses fewer than two filled seats or no Player seat.
+          </li>
+          <li>
+            The turn passes around the filled seats in order, skipping empty
+            ones.
+          </li>
+          <li>
+            A match keeps the turn with the same seat in a three-seat game.
+          </li>
+          <li>A two-way tie for most pairs names both winners.</li>
+          <li>
+            A four-way tie on the Large board is impossible (18 pairs do not
+            split four ways evenly) and a three-way 6–6–6 tie is reported
+            correctly.
+          </li>
+          <li>Each computer seat behaves according to its own difficulty.</li>
+          <li>At 400×600 the four-entry score line stays on one line.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Small be allowed for four seats? Assumed: yes, with the Large
+            board suggested but not forced.
+          </li>
+          <li>
+            Should "Play Again" rotate the first player? Assumed: no, the same
+            first player, as in two-player games.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules barely change, but a new setup screen and a
+          many-winner result touch the flow, the score line and the tests.
+        </p>
+
+        <h3>Matching sets of three instead of pairs.</h3>
+        <h4>Summary</h4>
+        <p>
+          A common harder variant in which each symbol appears three times and a
+          player must turn up all three in one turn to claim them. Left out
+          because it changes the core turn and the board sizes, and the standard
+          pairs game should be proven first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Each symbol appears on three cards. A turn turns up to three cards.
+          </li>
+          <li>
+            If the second card does not match the first, the turn ends at once
+            as a mismatch (the pause, then both turn back); there is no point
+            turning a third.
+          </li>
+          <li>
+            If the first two match, the player turns a third. If it matches too,
+            the player claims all three and goes again; otherwise all three turn
+            back and the turn passes.
+          </li>
+          <li>
+            The board must hold a multiple of three cards. Among square grids,
+            3×3 holds only three sets, which is over almost at once, and 9×9
+            would shrink the cards below a comfortable touch size; 4×4 and 5×5
+            are not multiples of three. So 6×6 (12 sets) is the only size
+            offered for this variant.
+          </li>
+          <li>
+            Two-player results are as before; a draw is a 6–6 split. Solo counts
+            turns as each sequence of turned cards ending in a claim or a
+            mismatch.
+          </li>
+          <li>
+            Computer memory works the same way, counted in cards turned; a
+            computer claims a set only when it remembers all three, or two plus
+            the one it just turned.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Pairs / Sets of three" choice is added to the board step. The
+            board is the existing Large grid, so nothing new about sizing.
+          </li>
+          <li>
+            The status line says how many cards are still to turn ("pick a third
+            card"), and after a failed third card names all three symbols
+            ("Star, Star and Moon don't match").
+          </li>
+          <li>
+            The board keeps the Large sizing: about 65-pixel cards in the
+            600×900 window and about 50 pixels at the 400×600 minimum, so three
+            cards face up at once need no extra room. The score line reads
+            "Sets: 3 of 12" in Solo and counts sets, not pairs, for two players.
+          </li>
+          <li>
+            Touch and keyboard are unchanged: each card is still a button,
+            reached with Tab and turned with Enter or Space, and the spoken
+            label of a claimed card says "claimed in a set of three".
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's rules being written so the set size
+            is a setting, not a hard-coded two.
+          </li>
+          <li>
+            Risk: the computer's memory windows need retuning for the longer
+            turns.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Every symbol appears exactly three times.</li>
+          <li>
+            A mismatch on the second card ends the turn without allowing a
+            third.
+          </li>
+          <li>
+            Two matching then a different third turns all three back and passes
+            the turn.
+          </li>
+          <li>
+            Three matching cards are claimed and the same player goes again.
+          </li>
+          <li>The game ends when the last set is claimed; 6–6 is a draw.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a non-square board be allowed for this variant? Assumed: no;
+            the square Large grid only.
+          </li>
+          <li>
+            Should the pause after a failed third card be longer, since there
+            are three cards to remember? Assumed: no, the same length; a tap
+            still ends it early.
+          </li>
+          <li>
+            Should the variant be offered against the computer? Assumed: yes, at
+            all four levels, with each level's memory counted in card turns
+            exactly as for pairs.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one extra card per turn and one new setup choice, on top of
+          rules that already exist.
+        </p>
+
+        <h3>A saved best result for solo play.</h3>
+        <h4>Summary</h4>
+        <p>
+          Solo play reports how many turns it took; a remembered best for each
+          board size would give a reason to play again. Left out because it
+          would be the first game data saved on the device, and the first
+          version promises nothing is kept.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One best (fewest turns) is kept per board size, on this device only.
+          </li>
+          <li>
+            Only a finished Solo game can set a best. Two-player games never do.
+          </li>
+          <li>
+            A result equal to the best does not replace it; a lower one does,
+            and the end-of-game status says "New best!".
+          </li>
+          <li>
+            The best can be cleared from the Solo board step, after a
+            confirmation.
+          </li>
+          <li>
+            If saved data is missing or unreadable the game behaves as if there
+            were no best, and never fails to start.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The Solo score line gains "Best: 12" (or "Best: none"); it is
+            present from the start so nothing shifts when the game ends.
+          </li>
+          <li>
+            At 400×600 the line must still fit on one row; it shortens its
+            labels before wrapping.
+          </li>
+          <li>
+            The "Clear best" control is a real button reachable by keyboard and
+            large enough to tap; its confirmation takes focus and defaults to
+            "Keep".
+          </li>
+          <li>
+            At the 600×900 default the best sits on the same line as the pairs
+            and turns, so the board keeps its 420-pixel size.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs saved data on the device, which should be designed once for
+            all games (the theme choice is the only thing saved today).
+          </li>
+          <li>Risk: older saved data must be read safely after updates.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The first finished Solo game sets the best for its board size.
+          </li>
+          <li>A worse result leaves the best alone; an equal one does too.</li>
+          <li>A better result replaces it and shows "New best!".</li>
+          <li>Small and Large keep separate bests.</li>
+          <li>The best survives a reload and an app restart.</li>
+          <li>Clearing the best, after confirming, shows "Best: none".</li>
+          <li>Unreadable saved data is ignored without an error.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should there be a list of several past results? Assumed: no, one
+            best per board.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one number per board size, provided the app-wide way of saving
+          data exists.
+        </p>
+
+        <h3>Card-flip animation and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A short turning-over motion when a card is turned or turned back, a
+          brief glow on a claimed pair, and soft sounds for a turn, a match and
+          the end of the game. Left out because the first version is about the
+          rules, and motion and sound bring accessibility and asset costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animation never changes the rules or timing: a card counts as turned
+            the moment it is chosen, and the mismatch pause is the same length
+            with or without motion.
+          </li>
+          <li>
+            A card turns over in about a fifth of a second; a claimed pair glows
+            once.
+          </li>
+          <li>
+            Sound is off until the player turns it on, and the choice is
+            remembered, sharing the app-wide sound switch planned in the Tic Tac
+            Toe document.
+          </li>
+          <li>
+            With reduced motion requested, cards change instantly; the claimed
+            badge still appears.
+          </li>
+          <li>
+            "Play Again" or leaving the game cancels any running motion or
+            sound.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Motion stays within each card's own box, so the grid never changes
+            size at any window size, including 400×600.
+          </li>
+          <li>
+            The sound switch sits in the game header beside the theme switch,
+            reachable by keyboard and labelled by its state.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Needs original or freely licensed sounds.</li>
+          <li>Shares the app-wide sound switch and its saved setting.</li>
+          <li>
+            Risk: audio can be blocked in some webviews until the player
+            interacts.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A turned card shows its symbol at once for screen readers, before
+            the motion finishes.
+          </li>
+          <li>
+            The mismatch pause has the same length with motion on and off.
+          </li>
+          <li>
+            Reduced motion turns cards instantly, and claimed badges still show.
+          </li>
+          <li>"Play Again" mid-motion leaves a clean new deal.</li>
+          <li>
+            Sound is off on first launch and the setting survives a restart.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the mismatch pause be adjustable? Assumed: no, a single
+            length; tapping the board already ends it early.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — small effects, but sound brings assets, licensing and a
+          shared setting.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the mismatch pause end only on a tap, never on a timer, for
+            players who need more time? Assumed: a timer of about one and a half
+            seconds, which a tap can cut short; revisit if players find it too
+            fast.
+          </li>
+          <li>
+            Should "Play Again" give the first turn to the other player?
+            Assumed: no — the same player starts, as in Tic Tac Toe.
+          </li>
+          <li>
+            Should the app use original tavern-themed card pictures (a mug, a
+            barrel, a lantern) instead of plain symbols? Assumed: plain named
+            symbols first; original pictures can replace them later, as long as
+            no two differ only by colour.
+          </li>
+          <li>
+            Should there be a board size between Small and Large? Assumed: no; a
+            5×5 grid has an odd number of cards, and every board in the app is
+            square.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- rules start
+        const FACES = [
+          ['★', 'Star', 'Stars'],
+          ['☾', 'Moon', 'Moons'],
+          ['☀', 'Sun', 'Suns'],
+          ['♥', 'Heart', 'Hearts'],
+          ['♠', 'Spade', 'Spades'],
+          ['♣', 'Club', 'Clubs'],
+          ['♦', 'Diamond', 'Diamonds'],
+          ['⚓', 'Anchor', 'Anchors'],
+          ['✿', 'Flower', 'Flowers'],
+          ['❄', 'Snowflake', 'Snowflakes'],
+          ['♪', 'Note', 'Notes'],
+          ['♛', 'Crown', 'Crowns'],
+          ['✚', 'Plus', 'Pluses'],
+          ['●', 'Circle', 'Circles'],
+          ['■', 'Square', 'Squares'],
+          ['▲', 'Triangle', 'Triangles'],
+          ['☂', 'Umbrella', 'Umbrellas'],
+          ['☘', 'Clover', 'Clovers'],
+        ]
+        // How many earlier card turns each level remembers.
+        const WINDOW = { 'very-easy': 0, easy: 2, medium: 8, hard: Infinity }
+
+        function makeRng(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 1831565813) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function deal(size, rng) {
+          const cards = []
+          for (let f = 0; f < (size * size) / 2; f++) cards.push(f, f)
+          for (let i = cards.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1))
+            ;[cards[i], cards[j]] = [cards[j], cards[i]]
+          }
+          return cards
+        }
+
+        function newGame(layout, players, starter) {
+          return {
+            layout,
+            size: Math.round(Math.sqrt(layout.length)),
+            players,
+            owner: layout.map(() => -1),
+            up: [],
+            pending: false,
+            turn: players === 1 ? 0 : starter,
+            scores: [0, 0],
+            turns: 0,
+            log: [],
+            last: null,
+            over: false,
+          }
+        }
+
+        function canFlip(s, i) {
+          return (
+            !s.over &&
+            !s.pending &&
+            i >= 0 &&
+            i < s.layout.length &&
+            s.owner[i] === -1 &&
+            !s.up.includes(i) &&
+            s.up.length < 2
+          )
+        }
+
+        // Returns 'first', 'match', 'miss', or null if the card can't be turned.
+        function flip(s, i) {
+          if (!canFlip(s, i)) return null
+          s.up.push(i)
+          s.log.push(i)
+          if (s.up.length < 2) return 'first'
+          s.turns++
+          const [a, b] = s.up
+          if (s.layout[a] === s.layout[b]) {
+            s.owner[a] = s.owner[b] = s.turn
+            s.scores[s.turn]++
+            s.up = []
+            s.last = { a, b, match: true, by: s.turn }
+            s.over = s.owner.every((o) => o !== -1)
+            return 'match'
+          }
+          s.last = { a, b, match: false, by: s.turn }
+          s.pending = true
+          return 'miss'
+        }
+
+        // Ends a mismatch pause: the pair turns back and the turn passes.
+        function resolve(s) {
+          if (!s.pending) return false
+          s.up = []
+          s.pending = false
+          if (s.players === 2) s.turn = 1 - s.turn
+          return true
+        }
+
+        function outcome(s) {
+          if (!s.over) return null
+          if (s.players === 1) return { solo: true, turns: s.turns }
+          const [p, q] = s.scores
+          return { winner: p > q ? 0 : q > p ? 1 : null, scores: [p, q] }
+        }
+
+        function replay(layout, players, starter, moves) {
+          const s = newGame(layout, players, starter)
+          for (const i of moves) {
+            resolve(s)
+            if (flip(s, i) === null)
+              throw new Error('Preset turns a card that cannot be turned: ' + i)
+          }
+          return s
+        }
+
+        function faceDown(s) {
+          return s.layout
+            .map((_, i) => i)
+            .filter((i) => s.owner[i] === -1 && !s.up.includes(i))
+        }
+
+        // What the computer remembers: the last few card turns before this
+        // turn of its own, plus the cards it has turned up this turn.
+        function memory(s, level) {
+          const w = WINDOW[level]
+          const before = s.log.slice(0, s.log.length - s.up.length)
+          const recent = w === 0 ? [] : before.slice(-w)
+          const known = new Map()
+          for (const i of [...recent, ...s.up])
+            if (s.owner[i] === -1) known.set(i, s.layout[i])
+          return known
+        }
+
+        function aiPick(s, level, rng) {
+          const known = memory(s, level)
+          const down = faceDown(s)
+          const unknown = down.filter((i) => !known.has(i))
+          const pool = unknown.length ? unknown : down
+          const guess = () => pool[Math.floor(rng() * pool.length)]
+          if (s.up.length === 0) {
+            const seen = new Map()
+            for (const i of [...known.keys()].sort((a, b) => a - b)) {
+              const f = known.get(i)
+              if (seen.has(f)) return seen.get(f)
+              seen.set(f, i)
+            }
+            return guess()
+          }
+          const first = s.up[0]
+          for (const [i, f] of known)
+            if (i !== first && f === s.layout[first]) return i
+          return guess()
+        }
+        // --- rules end
+
+        // --- Mockup wiring -------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const scoreEl = $('score')
+        const endgameEl = $('endgame')
+        // The practice layout used by "Fixed deal" and by the test cases.
+        const FIXED4 = [0, 1, 2, 3, 4, 5, 6, 7, 1, 0, 3, 2, 5, 4, 7, 6]
+        const fixedLayout = (size) =>
+          size === 4 ? FIXED4.slice() : deal(6, makeRng(7))
+        const randomSeed = () => Math.floor(Math.random() * 1e9)
+
+        let s, setup, rng, starter
+        let round = 0
+        let pauseToken = 0
+        let cpuScheduled = false
+        let pauseMs = 1500
+        let cpuMs = 600
+
+        const players = () => (setup.mode === 'solo' ? 1 : 2)
+        function seatName(seat) {
+          if (setup.mode === 'solo') return 'You'
+          if (setup.mode === 'pvp') return seat === 0 ? 'Player 1' : 'Player 2'
+          return seat === 0 ? 'You' : 'The computer'
+        }
+        function badge(seat) {
+          if (setup.mode === 'solo') return 'Found'
+          if (setup.mode === 'pvp') return seat === 0 ? 'P1' : 'P2'
+          return seat === 0 ? 'You' : 'CPU'
+        }
+        const where = (i) =>
+          `row ${Math.floor(i / s.size) + 1}, card ${(i % s.size) + 1}`
+        const face = (i) => FACES[s.layout[i]]
+        const pairs = (n) => `${n} ${n === 1 ? 'pair' : 'pairs'}`
+
+        function statusText() {
+          const r = outcome(s)
+          if (r) {
+            if (r.solo)
+              return `All ${s.layout.length / 2} pairs found in ${r.turns} turns.`
+            const [p, q] = r.scores
+            if (r.winner === null) return `It's a draw, ${p} pairs each.`
+            const who = seatName(r.winner)
+            const hi = Math.max(p, q)
+            const lo = Math.min(p, q)
+            return who === 'You'
+              ? `You win, ${hi} pairs to ${lo}.`
+              : `${who} wins, ${hi} pairs to ${lo}.`
+          }
+          const who = seatName(s.turn)
+          if (s.pending) {
+            const a = face(s.last.a)[1]
+            const b = face(s.last.b)[1]
+            const next =
+              players() === 1
+                ? 'Turning them back.'
+                : `Next: ${seatName(1 - s.turn)}.`
+            return `${a} and ${b} don't match. ${next}`
+          }
+          if (s.up.length === 0 && s.last?.match) {
+            const pair = FACES[s.layout[s.last.a]][2]
+            return who === 'You'
+              ? `You found a pair of ${pair}. Pick another card.`
+              : `${who} found a pair of ${pair} and goes again.`
+          }
+          const lead = who === 'You' ? 'Your turn' : `${who}'s turn`
+          return s.up.length === 0
+            ? `${lead}: pick a card.`
+            : `${lead}: pick a second card.`
+        }
+
+        function render() {
+          if (boardEl.children.length !== s.layout.length) buildBoard()
+          boardEl.className = `mm-board size-${s.size}`
+          ;[...boardEl.children].forEach((btn, i) => {
+            const owner = s.owner[i]
+            const up = s.up.includes(i)
+            const [glyph, name] = face(i)
+            if (owner !== -1) {
+              btn.className = 'card claimed'
+              btn.innerHTML = ''
+              const g = document.createElement('span')
+              g.textContent = glyph
+              const b = document.createElement('span')
+              b.className = 'badge'
+              b.textContent = badge(owner)
+              btn.append(g, b)
+              btn.setAttribute(
+                'aria-label',
+                `${where(i)}, ${name}, ${setup.mode === 'solo' ? 'found' : 'claimed by ' + seatName(owner)}`,
+              )
+            } else if (up) {
+              btn.className = 'card up'
+              btn.textContent = glyph
+              btn.setAttribute('aria-label', `${where(i)}, ${name}, face up`)
+            } else {
+              btn.className = 'card down'
+              btn.textContent = '✦'
+              btn.setAttribute('aria-label', `${where(i)}, face down`)
+            }
+          })
+          statusEl.textContent = statusText()
+          if (players() === 1) {
+            scoreEl.textContent = `Pairs: ${s.scores[0]} of ${s.layout.length / 2} · Turns: ${s.turns}`
+          } else {
+            scoreEl.textContent = `${seatName(0)}: ${pairs(s.scores[0])} · ${seatName(1)}: ${pairs(s.scores[1])}`
+          }
+          endgameEl.classList.toggle('hidden', !s.over)
+          endgameEl.inert = !s.over
+        }
+
+        function buildBoard() {
+          boardEl.innerHTML = ''
+          boardEl.style.gridTemplateColumns = `repeat(${s.size}, 1fr)`
+          boardEl.style.gridTemplateRows = `repeat(${s.size}, 1fr)`
+          for (let i = 0; i < s.layout.length; i++) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'card down'
+            btn.addEventListener('click', () => onCard(i))
+            boardEl.append(btn)
+          }
+        }
+
+        const cpuTurn = () => setup.mode === 'pvc' && s.turn === 1 && !s.over
+
+        function onCard(i) {
+          if (s.pending) {
+            endPause()
+            return
+          }
+          if (cpuTurn()) return
+          const r = flip(s, i)
+          if (!r) return
+          render()
+          afterFlip(r)
+        }
+
+        function afterFlip(r) {
+          if (r === 'miss') {
+            const token = ++pauseToken
+            const rd = round
+            setTimeout(() => {
+              if (rd === round && token === pauseToken) endPause()
+            }, pauseMs)
+          } else {
+            maybeComputer()
+          }
+        }
+
+        function endPause() {
+          if (!resolve(s)) return
+          pauseToken++
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!cpuTurn() || s.pending || cpuScheduled) return
+          cpuScheduled = true
+          const rd = round
+          setTimeout(() => {
+            if (rd !== round) return
+            cpuScheduled = false
+            if (!cpuTurn() || s.pending) return
+            const r = flip(s, aiPick(s, setup.difficulty, rng))
+            render()
+            if (r) afterFlip(r)
+          }, cpuMs)
+        }
+
+        function readSetup() {
+          setup = {
+            size: Number($('size').value),
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            deal: $('deal').value,
+          }
+          $('difficulty').disabled = setup.mode !== 'pvc'
+          $('first').disabled = setup.mode === 'solo'
+          starter = $('first').value === 'p1' ? 0 : 1
+        }
+
+        function startGame(layout, moves = []) {
+          round++
+          cpuScheduled = false
+          pauseToken++
+          s = replay(layout, players(), starter, moves)
+          render()
+          if (s.pending) afterFlip('miss')
+          else maybeComputer()
+        }
+
+        function freshLayout() {
+          return setup.deal === 'fixed'
+            ? fixedLayout(setup.size)
+            : deal(setup.size, makeRng(randomSeed()))
+        }
+
+        function restart() {
+          pauseMs = 1500
+          cpuMs = 600
+          clearCase()
+          readSetup()
+          rng = makeRng(randomSeed())
+          startGame(freshLayout())
+        }
+
+        ;['size', 'mode', 'difficulty', 'first', 'deal'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', () => {
+          rng = makeRng(randomSeed())
+          startGame(freshLayout())
+        })
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach(
+              (el) => (el.selectedIndex = el.id === 'difficulty' ? 2 : 0),
+            )
+          restart()
+          $('size').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Every preset starts from a fixed layout and replays card turns
+        // through the same rules as a real game, so each position is
+        // reachable. Seeds fix the computer's guesses.
+        //
+        // Practice layout (4×4), by row:
+        //   Star  Moon  Sun    Heart
+        //   Spade Club  Diamond Anchor
+        //   Moon  Star  Heart  Sun
+        //   Club  Spade Anchor Diamond
+        const ALL_PAIRS = [0, 9, 1, 8, 2, 11, 3, 10, 4, 13, 5, 12, 6, 15, 7, 14]
+        const P1_LEADS = [
+          0, 9, 1, 8, 2, 11, 3, 10, 4, 13, 5, 6, 5, 12, 6, 15, 7,
+        ]
+        const LEVEL = [0, 9, 1, 8, 2, 11, 3, 10, 4, 5, 4, 13, 5, 12, 6, 15, 7]
+        const SOLO_LAST = [
+          0, 1, 0, 9, 1, 8, 2, 11, 3, 10, 4, 13, 5, 12, 6, 15, 7,
+        ]
+        const RECENT = [2, 3, 9, 4, 0, 1]
+        const LONG_AGO = [2, 3, 9, 4, 5, 6, 7, 1, 2, 3, 4, 5, 0, 6]
+        const pvp = { mode: 'pvp', first: 'p1' }
+        const pvc = (difficulty, more) => ({
+          mode: 'pvc',
+          first: 'p1',
+          difficulty,
+          ...more,
+        })
+
+        const CASES = [
+          {
+            group: 'Dealing',
+            items: [
+              {
+                text: 'A fresh Small deal shows 16 face-down cards and nothing face up',
+                setup: { mode: 'solo', moves: [] },
+                do: 'Look at the board, the status line and the score line.',
+                expect:
+                  'Sixteen face-down cards in a 4×4 grid, none face up. The status says Your turn: pick a card, and the score reads Pairs: 0 of 8 · Turns: 0.',
+              },
+              {
+                text: 'A fresh Large deal shows 36 face-down cards and nothing face up',
+                setup: { mode: 'solo', size: 6, moves: [] },
+                do: 'Look at the board and the score line.',
+                expect:
+                  'Thirty-six face-down cards in a 6×6 grid, none face up, and the score reads Pairs: 0 of 18 · Turns: 0.',
+              },
+              {
+                text: 'Every symbol appears on exactly two cards, and each new deal is shuffled independently',
+                manual:
+                  "covered by the app's automated tests over many deals — check in the app",
+              },
+            ],
+          },
+          {
+            group: 'Turning cards',
+            items: [
+              {
+                text: 'Clicking a face-down card turns it face up and shows its symbol',
+                setup: { mode: 'solo', moves: [] },
+                do: 'Click row 1, card 1.',
+                expect:
+                  'It turns face up showing a Star with a highlighted border, and the status says Your turn: pick a second card.',
+              },
+              {
+                text: 'Clicking the card already face up this turn does nothing',
+                setup: { mode: 'solo', moves: [0] },
+                do: 'Row 1, card 1 (a Star) is face up. Click it again.',
+                expect:
+                  'Nothing changes: still one card face up, still pick a second card, and Turns stays 0.',
+              },
+              {
+                text: 'Clicking a claimed card does nothing',
+                setup: { mode: 'solo', moves: [0, 9] },
+                do: 'The Stars at row 1, card 1 and row 3, card 2 are found. Click either of them.',
+                expect:
+                  'Nothing changes. They stay marked Found, Pairs stays 1, and the status still says to pick another card.',
+              },
+              {
+                text: 'During the pause after a mismatch, a click turns the pair back early but does not turn another card',
+                setup: { ...pvp, moves: [0, 1], pause: 8000 },
+                do: 'A Star and a Moon are showing, with an 8-second pause here. Click row 1, card 3 during the pause.',
+                expect:
+                  "The Star and Moon turn face down at once, it becomes Player 2's turn, and row 1, card 3 stays face down.",
+              },
+              {
+                text: 'Cards can be reached with Tab and turned with Enter or Space',
+                setup: { mode: 'solo', moves: [] },
+                do: 'Click the status line, then press Tab until a card is focused and press Enter, then Tab to another card and press Space.',
+                expect:
+                  'Focus moves card by card in reading order with a visible ring, and each key press turns the focused card.',
+              },
+            ],
+          },
+          {
+            group: 'Matches and mismatches',
+            items: [
+              {
+                text: "A match stays face up, is marked with the claimer's name, scores one pair, and the same player goes again",
+                setup: { ...pvp, moves: [0] },
+                do: 'Player 1 has turned a Star at row 1, card 1. Click row 3, card 2.',
+                expect:
+                  'Both Stars stay face up marked P1, the score reads Player 1: 1 pair, and the status says Player 1 found a pair of Stars and goes again.',
+              },
+              {
+                text: 'A mismatch turns back face down after the pause and the turn passes to the other player',
+                setup: { ...pvp, moves: [0], pause: 2500 },
+                do: 'Player 1 has turned a Star. Click row 1, card 2, then wait without clicking. The pause is lengthened to 2.5 seconds here so it is easy to watch; the game itself uses about one and a half.',
+                expect:
+                  "A Moon shows; the status says Star and Moon don't match. Next: Player 2. After 2.5 seconds both turn face down and it is Player 2's turn.",
+              },
+              {
+                text: 'A card seen on an earlier turn can be chosen again',
+                setup: { ...pvp, moves: [0, 1, 2, 3] },
+                do: "Both players have missed, and the Star at row 1, card 1 was seen. Wait for Player 2's Sun and Heart to turn back, then click row 1, card 1, then row 3, card 2.",
+                expect: 'Both turn face up and Player 1 claims the Stars.',
+              },
+              {
+                text: 'In Solo, every two cards turned count as one turn, match or not',
+                setup: { mode: 'solo', moves: [0, 1] },
+                do: 'One miss is showing (Turns: 1). Wait for it to turn back, then click row 1, card 1 and row 3, card 2.',
+                expect:
+                  'The Stars are found and the score reads Pairs: 1 of 8 · Turns: 2.',
+              },
+            ],
+          },
+          {
+            group: 'Scoring and the end of the game',
+            items: [
+              {
+                text: 'Claiming the last pair ends the game at once, and the player with more pairs wins',
+                setup: { ...pvp, moves: P1_LEADS },
+                do: 'Player 1 has 5 pairs and Player 2 has 2. Only the Anchors are left, and Player 2 has turned one. Click row 4, card 3.',
+                expect:
+                  'Player 2 claims the Anchors (3 pairs), the game ends at once, the status says Player 1 wins, 5 pairs to 3, and Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'Equal pairs at the end is a draw',
+                setup: { ...pvp, moves: LEVEL },
+                do: 'Player 1 has 4 pairs and Player 2 has 3, with an Anchor face up. Click row 4, card 3.',
+                expect: "The status says It's a draw, 4 pairs each.",
+              },
+              {
+                text: 'A Solo game ends by reporting the number of turns taken',
+                setup: { mode: 'solo', moves: SOLO_LAST },
+                do: 'Seven pairs found in 8 turns, one Anchor face up. Click row 4, card 3.',
+                expect: 'The status says All 8 pairs found in 9 turns.',
+              },
+              {
+                text: 'Once the game is over, clicking cards does nothing',
+                setup: { ...pvp, moves: [...P1_LEADS, 14] },
+                do: 'The game is over. Click several cards.',
+                expect:
+                  'Nothing changes; the status still says Player 1 wins, 5 pairs to 3.',
+              },
+            ],
+          },
+          {
+            group: 'Computer players',
+            items: [
+              {
+                text: 'Very Easy turns cards at random, ignoring what it has seen',
+                setup: pvc('very-easy', {
+                  moves: [0, 1],
+                  pause: 800,
+                  cpu: 900,
+                }),
+                do: 'You just missed with a Star and a Moon. Watch the computer, then load this case several times.',
+                expect:
+                  'Its cards differ from run to run, and it often turns cards nowhere near the Star or Moon partners even after seeing them.',
+              },
+              {
+                text: 'Easy matches a card it saw on the previous turn',
+                setup: pvc('easy', {
+                  moves: [0, 1],
+                  seed: 6,
+                  pause: 800,
+                  cpu: 900,
+                }),
+                do: 'You just missed with the Star at row 1, card 1 and a Moon. Watch the computer.',
+                expect:
+                  'It turns the Star at row 3, card 2 by guessing, then remembers your Star and turns row 1, card 1 to claim the pair, and goes again.',
+              },
+              {
+                text: 'Easy forgets a pair revealed across two different turns',
+                setup: pvc('easy', {
+                  moves: RECENT,
+                  seed: 1,
+                  pause: 800,
+                  cpu: 900,
+                }),
+                do: 'The computer turned a Star at row 3, card 2 last turn; you just turned the other Star at row 1, card 1. Watch.',
+                expect:
+                  'It does not claim the Stars. It turns a Heart at row 3, card 3 and then a Sun at row 1, card 3: a miss, and your turn.',
+              },
+              {
+                text: 'Medium remembers the last four turns and claims that pair',
+                setup: pvc('medium', {
+                  moves: RECENT,
+                  seed: 1,
+                  pause: 800,
+                  cpu: 900,
+                }),
+                do: 'Same position as the Easy case. Watch.',
+                expect:
+                  'It turns row 1, card 1 and then row 3, card 2, claims the Stars, and goes again.',
+              },
+              {
+                text: 'Hard remembers a pair seen long ago and claims it first',
+                setup: pvc('hard', {
+                  moves: LONG_AGO,
+                  seed: 1,
+                  pause: 800,
+                  cpu: 900,
+                }),
+                do: 'The computer turned the Star at row 3, card 2 ten card turns before you turned the other Star (row 1, card 1) on your last turn. Watch.',
+                expect:
+                  'It turns row 1, card 1 and row 3, card 2 first, claiming the Stars, and goes again.',
+              },
+              {
+                text: 'Medium has forgotten that older pair and guesses instead',
+                setup: pvc('medium', {
+                  moves: LONG_AGO,
+                  seed: 1,
+                  pause: 800,
+                  cpu: 900,
+                }),
+                do: 'Same position as the Hard case. Watch.',
+                expect:
+                  'Its first card is a Spade at row 4, card 2, not a Star; it then matches it with the Spade it saw recently at row 2, card 1.',
+              },
+              {
+                text: 'The computer keeps its turn after a match, and clicks during its turn do nothing',
+                setup: pvc('hard', { first: 'p2', moves: [], cpu: 2500 }),
+                do: 'The computer starts, turning a card every 2.5 seconds. Click face-down cards while it plays.',
+                expect:
+                  'Your clicks turn nothing. Whenever it finds a pair it plays again, and only after it misses (and the pause ends) does a click turn your card.',
+              },
+              {
+                text: 'Hard is strong but beatable: a careful player can still win some games',
+                setup: pvc('hard', { moves: [], random: true }),
+                do: 'Play a full game, remembering every card, then use Play Again for a few more.',
+                expect:
+                  'Hard claims everything it has seen, but some games go your way, and its own guesses often show you where pairs are.',
+              },
+            ],
+          },
+          {
+            group: 'Status line and round end',
+            items: [
+              {
+                text: 'The status line names whose turn it is and whether they are picking a first or a second card',
+                setup: { ...pvp, moves: [] },
+                do: 'Click row 1, card 1, then row 1, card 2.',
+                expect:
+                  "It reads Player 1's turn: pick a card, then pick a second card, then names the Star and Moon and says Next: Player 2.",
+              },
+              {
+                text: 'After a mismatch the status line names both symbols and who plays next',
+                setup: pvc('medium', { moves: [0], pause: 4000, cpu: 900 }),
+                do: 'Click row 2, card 1.',
+                expect:
+                  "The status says Star and Spade don't match. Next: The computer.",
+              },
+              {
+                text: 'The end-of-game buttons are hidden, and skipped by Tab, until the game ends',
+                setup: { ...pvp, moves: [0, 9] },
+                do: 'Look below the board, then Tab past the last card.',
+                expect:
+                  'No Play Again or Back to Menu yet; their space is already reserved, and Tab skips past it.',
+              },
+              {
+                text: 'Play Again deals a new shuffled grid and the same player starts again',
+                setup: { ...pvp, first: 'p2', moves: ALL_PAIRS },
+                do: 'Player 2 started and claimed every pair. Click Play Again.',
+                expect:
+                  "All cards turn face down in a new arrangement, the scores reset to 0, and the status says Player 2's turn: pick a card.",
+              },
+              {
+                text: 'Back to Menu returns to the setup choices',
+                setup: { ...pvp, moves: [...P1_LEADS, 14] },
+                do: 'Click Back to Menu.',
+                expect:
+                  "Every control returns to its default, focus moves to Board, which stands in for the app's first setup screen, and a fresh game starts.",
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At the 400×600 minimum the Large grid stays square, with cards about 50 pixels across and no sideways scrolling',
+                manual: 'this page is not the real screen — check in the app',
+              },
+              {
+                text: 'Face-down, face-up and claimed cards can be told apart in both palettes without relying on colour',
+                manual:
+                  'compare light and dark after the transitions settle — check in the app',
+              },
+              {
+                text: 'The board never changes size as cards are turned or claimed, or when the game ends',
+                manual: 'measure the board before and after — check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const c = item.setup
+          const size = c.size ?? 4
+          $('size').value = String(size)
+          $('mode').value = c.mode
+          $('difficulty').value = c.difficulty ?? 'medium'
+          $('first').value = c.first ?? 'p1'
+          $('deal').value = 'random'
+          readSetup()
+          pauseMs = c.pause ?? 1500
+          cpuMs = c.cpu ?? 600
+          rng = makeRng(c.seed ?? randomSeed())
+          const layout = c.random
+            ? deal(size, makeRng(randomSeed()))
+            : fixedLayout(size)
+          startGame(layout, c.moves)
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

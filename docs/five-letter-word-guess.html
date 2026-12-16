@@ -1,0 +1,2345 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Five-Letter Word Guess — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --tile-right: color-mix(in srgb, var(--game-o) 55%, var(--game-bg));
+        --tile-near: color-mix(
+          in srgb,
+          var(--game-win-highlight) 55%,
+          var(--game-bg)
+        );
+        --tile-out: color-mix(in srgb, var(--game-grid) 28%, var(--game-bg));
+        --tile-edge: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Five-Letter Word Guess --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .controls input[type='number'] {
+        width: 6em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .answer-note {
+        min-height: 1.4em;
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+
+      .guess-grid {
+        width: min(70vw, 260px);
+        aspect-ratio: 5 / 6;
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        grid-template-rows: repeat(6, 1fr);
+        gap: 5px;
+        margin-inline: auto;
+      }
+
+      .tile {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid var(--tile-edge);
+        border-radius: 4px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: clamp(18px, 6vw, 28px);
+        font-weight: 700;
+        line-height: 1;
+        transition: background-color 120ms;
+      }
+
+      .tile.typed {
+        border-color: var(--grid);
+      }
+
+      .tile.right {
+        background: var(--tile-right);
+        border-color: var(--tile-right);
+      }
+
+      .tile.near {
+        background: var(--tile-near);
+        border-color: var(--tile-near);
+      }
+
+      .tile.out {
+        background: var(--tile-out);
+        border-color: var(--tile-out);
+      }
+
+      .mark {
+        position: absolute;
+        top: 1px;
+        right: 3px;
+        font-size: 12px;
+        font-weight: 400;
+      }
+
+      .keyboard {
+        width: min(90vw, 420px);
+        margin-inline: auto;
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: repeat(3, 42px);
+        gap: 6px;
+      }
+
+      .key-row {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-rows: 1fr;
+        gap: 4px;
+      }
+
+      .key-row.r1 {
+        grid-template-columns: repeat(10, 1fr);
+      }
+
+      .key-row.r2 {
+        grid-template-columns: 0.5fr repeat(9, 1fr) 0.5fr;
+      }
+
+      .key-row.r3 {
+        grid-template-columns: 1.5fr repeat(7, 1fr) 1.5fr;
+      }
+
+      .key-row .spacer {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .key {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--btn);
+        color: var(--game-ink);
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .key.wide {
+        font-size: 13px;
+      }
+
+      .key:active {
+        background: var(--btn-active);
+      }
+
+      .key.right {
+        background: var(--tile-right);
+      }
+
+      .key.near {
+        background: var(--tile-near);
+      }
+
+      .key.out {
+        background: var(--tile-out);
+      }
+
+      .key .mark {
+        font-size: 10px;
+        top: 0;
+        right: 2px;
+      }
+
+      .legend {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Five-Letter Word Guess — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A solo word puzzle behind the "Five-Letter Word Guess" menu button.
+          The game picks a hidden five-letter English word, and the player has
+          six guesses to find it. After each guess every letter is marked as in
+          the right place, in the word but elsewhere, or not in the word at all,
+          and the player narrows the answer down from those marks. It is played
+          with the mouse, by touch on an on-screen keyboard, or on a physical
+          keyboard. There is no opponent, no networking and no score kept
+          between puzzles.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A hidden five-letter answer drawn from a list of common English
+            words, new for each puzzle.
+          </li>
+          <li>Six rows of five letter tiles; one row is filled per guess.</li>
+          <li>
+            Typing a guess on an on-screen keyboard (letters, Enter, Back) or a
+            physical one.
+          </li>
+          <li>
+            Checking every guess: it must be five letters and a word on the
+            guess list. Refused guesses cost nothing.
+          </li>
+          <li>
+            Per-letter results — right place, elsewhere, not in the word — with
+            the standard handling of repeated letters, shown by colour and by a
+            symbol on every tile.
+          </li>
+          <li>
+            The on-screen keyboard showing the best result found so far for each
+            letter.
+          </li>
+          <li>
+            Two rule options chosen before play: Standard and Strict (see
+            "Difficulty").
+          </li>
+          <li>
+            A status line that reads out whose guess this is, the last result in
+            words, any refusal, and the final result.
+          </li>
+          <li>
+            "Play Again" (a new answer with the same rules) and "Back to Menu"
+            once the puzzle ends.
+          </li>
+          <li>
+            Automated tests for result marking, repeated letters, guess
+            checking, Strict rules and the win and loss conditions.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            A daily puzzle that is the same for every player on a given date.
+          </li>
+          <li>Statistics and streaks across puzzles.</li>
+          <li>
+            Word lengths other than five letters, or a different number of
+            guesses.
+          </li>
+          <li>A spoiler-free result grid to copy and share.</li>
+          <li>Languages other than English.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          This is a one-player puzzle, so it does <strong>not</strong> use the
+          pre-game setup flow the two-player games share (mode, then difficulty,
+          then coin toss, then mark, then play). There is nobody to toss against
+          and no side to choose. Clicking the "Five-Letter Word Guess" button
+          starts this shorter sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose the rules</strong> — Standard or Strict. This screen
+            has a "Back" button that returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — a fresh hidden word and six empty rows.
+          </li>
+        </ol>
+        <p>
+          As in Sudoku, the game screen's existing "Menu" button leaves at any
+          time; there is no opponent waiting on a move, and a puzzle the player
+          is stuck on must not trap them. Leaving abandons the puzzle without
+          revealing the answer, and nothing is saved. Starting the game again
+          from the menu always begins at the rules choice. This differs from the
+          Tic Tac Toe docs, which keep the player on the board until the round
+          ends.
+        </p>
+        <p>
+          There are no computer players: the game itself sets the puzzle and
+          marks the guesses, and nobody plays against the player.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          Here difficulty describes the rules, not an opponent, so there are two
+          options rather than the four computer levels. Both draw from the same
+          list of common answer words; the answer list is not made harder or
+          easier.
+        </p>
+        <ul>
+          <li>
+            <strong>Standard</strong> — any five-letter word on the guess list
+            may be played at any time, even one that ignores what earlier
+            guesses have shown. Playing a word full of letters already ruled out
+            is a legitimate way to test several new letters at once.
+          </li>
+          <li>
+            <strong>Strict</strong> — every guess must use what has already been
+            found. A letter marked right place must stay in that place in every
+            later guess. A letter marked elsewhere must appear somewhere in
+            every later guess (if two copies of a letter were marked, two copies
+            must appear). Letters marked not in the word may still be played;
+            Strict only insists on what has been found, it does not forbid
+            anything. A guess that breaks this is refused with a message naming
+            the first problem, and costs nothing.
+          </li>
+        </ul>
+        <p>
+          The rule option is chosen before play and cannot be changed in the
+          middle of a puzzle. "Play Again" keeps it.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The game picks one answer at random from the answer list. Every
+            answer is a common five-letter English word with no capital letter,
+            hyphen or apostrophe.
+          </li>
+          <li>
+            The player has six guesses. Each guess is typed letter by letter
+            into the current row. Back removes the last letter typed. A sixth
+            letter is ignored once the row holds five. Only the letters A to Z
+            count; digits, spaces and punctuation are ignored.
+          </li>
+          <li>
+            Enter submits the row. It is refused, with a message and without
+            using a guess, if the row has fewer than five letters, if the word
+            is not on the guess list, or (under Strict) if it ignores a finding
+            as described above. The row keeps its letters so the player can
+            correct them.
+          </li>
+          <li>
+            The guess list is larger than the answer list: it holds every answer
+            plus other real words a player might reasonably try. Upper and lower
+            case are the same.
+          </li>
+          <li>
+            The same word may be guessed again; it is accepted and uses a guess
+            like any other.
+          </li>
+          <li>
+            An accepted guess is marked letter by letter:
+            <ul>
+              <li>
+                <strong>Right place</strong> — the answer has this letter in
+                this position.
+              </li>
+              <li>
+                <strong>Elsewhere</strong> — the answer contains this letter,
+                but not in this position.
+              </li>
+              <li>
+                <strong>Not in the word</strong> — the answer does not contain
+                this letter, or every copy of it is already accounted for.
+              </li>
+            </ul>
+          </li>
+          <li>
+            <strong>Repeated letters.</strong> Each copy of a letter in the
+            answer can be claimed by only one copy in the guess. Right-place
+            matches claim their copies first, wherever they are in the row.
+            Then, reading the guess from left to right, each remaining copy of a
+            letter is marked elsewhere while unclaimed copies of it remain in
+            the answer, and not in the word after that. So if the answer has one
+            T and the guess has two, at most one T is marked; if one of them is
+            in the right place, that is the one marked, even if the other comes
+            first.
+          </li>
+          <li>
+            The on-screen keyboard shows, for each letter, the best result it
+            has had in any guess so far: right place beats elsewhere, which
+            beats not in the word. A key never moves back down. Every key stays
+            pressable whatever its mark.
+          </li>
+          <li>
+            The puzzle is <strong>won</strong> the moment a guess is marked
+            right place in all five positions, on any of the six guesses
+            including the last.
+          </li>
+          <li>
+            The puzzle is <strong>lost</strong> when the sixth guess is accepted
+            and is not the answer. The answer is then shown.
+          </li>
+          <li>
+            Once the puzzle is won or lost, typing and the keyboard do nothing.
+            "Play Again" and "Back to Menu" appear. "Play Again" picks a new
+            answer, never the one just played, with the same rules.
+          </li>
+          <li>
+            There is no score. The result is simply solved in so many guesses,
+            or not solved.
+          </li>
+          <li>
+            Every result is shown by colour <em>and</em> by a symbol on the tile
+            and key — a tick for right place, a two-way arrow for elsewhere, a
+            cross for not in the word — and announced in words, so nothing
+            depends on telling colours apart.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The rules
+            screen is shortened to the controls on the first row. The answer
+            comes from a small built-in list of about 470 answers and 830 guess
+            words, chosen by a puzzle number so a game can be repeated; the
+            "Show answer" box is a testing aid the real game does not have.
+            Changing a control starts a fresh puzzle, standing in for "Back to
+            Menu". There is no animation.
+          </p>
+          <div class="controls">
+            <label
+              >Rules
+              <select id="rules">
+                <option value="standard">Standard</option>
+                <option value="strict">Strict</option>
+              </select>
+            </label>
+            <label
+              >Puzzle number
+              <input id="seed" type="number" min="1" max="9999" value="1" />
+            </label>
+            <label
+              ><input id="reveal" type="checkbox" /> Show answer (testing
+              aid)</label
+            >
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="answer-note" id="answer-note"></p>
+            <div
+              class="guess-grid"
+              id="grid"
+              role="group"
+              aria-label="Guesses"
+            ></div>
+            <div
+              class="keyboard"
+              id="keyboard"
+              role="group"
+              aria-label="Keyboard"
+            ></div>
+            <p class="legend">
+              ✓ right place · ↔ elsewhere · × not in the word
+            </p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the puzzle up
+              with a fixed answer, then follow its instructions; typing works on
+              the on-screen keys or a physical keyboard. Cases marked "check in
+              the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Five-Letter Word Guess" is a new entry in the menu's Word games
+          group. Until it is built its button shows the usual grayed-out "Coming
+          soon" label and does nothing; once built, it leads to the rules
+          choice. Nothing about the menu's look, its order or the other entries
+          changes. The word lists load only when the game is opened, so the menu
+          does not pay for them.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          This screen is not one square board: its playing surface is two
+          stacked parts: a grid of guesses five tiles wide and six tall, and a
+          three-row on-screen keyboard beneath it. The shared board rule — the
+          smallest of nine-tenths of the window width, 55% of its height, or 420
+          pixels — cannot be applied to the guess grid as it is, because the
+          keyboard needs height of its own.
+          <strong>This game departs from the shared rule</strong>, and says so
+          plainly: the guess grid takes at most 40% of the window height (and is
+          never wider than the shared 420-pixel cap), and the keyboard takes the
+          full shared board width beneath it.
+        </p>
+        <p>
+          In the default 600×900 window the grid is about 360 pixels tall and
+          300 wide, so each tile is roughly 55 pixels square; the keyboard rows
+          are 42 pixels tall and each letter key about 38 pixels wide. At the
+          400×600 minimum the grid is 240 pixels tall, so each tile is about 36
+          pixels; the keyboard is 360 pixels wide, so each of the ten keys on
+          the top row is about 32 pixels wide and still 42 pixels tall. Adding
+          up the header, status line, grid, keyboard and the reserved end-game
+          row gives roughly 530 pixels, which fits 600 with little to spare.
+        </p>
+        <p>
+          <strong>The portrait window suits this game</strong> — it is a tall
+          stack — but <strong>it strains the minimum height</strong>: at 400×600
+          there is about 70 pixels of slack, so any extra line (a tally, a hint)
+          would push the screen into scrolling. Keys of 32 pixels are narrower
+          than the 44 pixels usually wanted for a finger, which is tolerable
+          because they are full height and sit in a regular grid; the widest
+          keys, Enter and Back, are one and a half keys wide.
+        </p>
+        <p>
+          Both grids set both axes, so a row never grows when its letters
+          arrive, and every tile and key may shrink below its letter rather than
+          stretch a track. The tile symbols sit in the corner, overlaid, so they
+          never change a tile's size. The end-game buttons are always laid out
+          and only hidden until the puzzle ends, so nothing shifts when it does.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The marking of a guess against the answer — especially repeated
+          letters — and the guess checking are real logic and should be covered
+          by automated tests independent of the screen. The cases below should
+          all be verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Marking a guess</h3>
+        <ul>
+          <li>
+            With answer PLANT, the guess BLAST marks L, A and T right place and
+            B and S not in the word.
+          </li>
+          <li>
+            With answer PLANT, the guess TALON marks T, A, L and N elsewhere and
+            O not in the word.
+          </li>
+          <li>
+            With answer PLANT, the guess CHOIR marks every letter not in the
+            word.
+          </li>
+          <li>
+            Guessing the answer itself marks all five right place and wins on
+            that guess.
+          </li>
+        </ul>
+
+        <h3>Repeated letters</h3>
+        <ul>
+          <li>
+            Two of a letter in the guess, one in the answer, neither in place:
+            with answer STAIR, TOTAL marks the first T elsewhere and the second
+            T not in the word.
+          </li>
+          <li>
+            Right place takes priority over an earlier copy: with answer PLANT,
+            TREAT marks the last T right place and the first T not in the word.
+          </li>
+          <li>
+            One copy in the guess, two in the answer: with answer LEVER, EARTH
+            marks its single E elsewhere.
+          </li>
+          <li>
+            Two copies in each, one in place: with answer LEVER, EERIE marks the
+            first E elsewhere, the second E right place and the last E not in
+            the word.
+          </li>
+        </ul>
+
+        <h3>Entering a guess</h3>
+        <ul>
+          <li>
+            Enter with fewer than five letters is refused with "Not enough
+            letters", and no guess is used.
+          </li>
+          <li>
+            A five-letter string not on the guess list is refused with a message
+            naming it, and no guess is used.
+          </li>
+          <li>Back removes the last letter typed.</li>
+          <li>A sixth letter is ignored when the row already holds five.</li>
+          <li>Repeating an earlier guess is accepted and uses a guess.</li>
+          <li>
+            Digits, spaces and punctuation on a physical keyboard are ignored.
+          </li>
+          <li>
+            Typing on a physical keyboard and on the on-screen keys behaves the
+            same.
+          </li>
+        </ul>
+
+        <h3>Strict rules</h3>
+        <ul>
+          <li>
+            A right-place letter must stay in place: after TREAT against PLANT,
+            STAIR is refused because the fifth letter must be T.
+          </li>
+          <li>
+            An elsewhere letter must be used again: after TREAT against PLANT,
+            BLUNT is refused because the guess must contain A.
+          </li>
+          <li>
+            Letters already ruled out may be played again: after TREAT against
+            PLANT, GRANT is accepted although R was ruled out.
+          </li>
+          <li>
+            Standard rules accept a guess Strict would refuse: after TREAT
+            against PLANT, STAIR is accepted.
+          </li>
+          <li>
+            Changing the rules mid-puzzle is not possible; the rule choice
+            starts a fresh puzzle.
+          </li>
+        </ul>
+
+        <h3>Keyboard hints</h3>
+        <ul>
+          <li>
+            A key takes the best result seen for its letter and never moves back
+            down: after A is marked right place, a later guess with A elsewhere
+            leaves the A key at right place.
+          </li>
+          <li>Keys marked not in the word can still be pressed.</li>
+        </ul>
+
+        <h3>Winning and losing</h3>
+        <ul>
+          <li>Solving on the sixth and last guess counts as a win.</li>
+          <li>Six wrong guesses lose the puzzle, and the answer is shown.</li>
+          <li>Typing after the puzzle has ended does nothing.</li>
+          <li>
+            The end-of-game buttons keep their space during play but are hidden
+            and skipped by Tab; they appear only when the puzzle ends.
+          </li>
+          <li>
+            "Play Again" clears the grid and keyboard, picks a new answer and
+            keeps the rules.
+          </li>
+          <li>
+            "Back to Menu" returns to the menu, and opening the game again
+            starts at the rules choice.
+          </li>
+          <li>
+            Leaving mid-puzzle with the game screen's "Menu" button abandons it
+            without revealing the answer.
+          </li>
+        </ul>
+
+        <h3>Answers</h3>
+        <ul>
+          <li>The same puzzle number always gives the same answer.</li>
+          <li>"Play Again" never repeats the answer just played.</li>
+          <li>
+            Every answer is five letters, on the guess list, and a common word.
+          </li>
+        </ul>
+
+        <h3>Status line and accessibility</h3>
+        <ul>
+          <li>
+            After each guess, the status line reads every letter's result in
+            words and says which guess comes next.
+          </li>
+          <li>
+            Every tile and key carries a symbol and a spoken label for its
+            result, so nothing depends on colour alone.
+          </li>
+          <li>
+            A screen reader hears each result once, and refusals are announced.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400×600 the whole grid, keyboard and end-game row fit without
+            scrolling, and tiles stay square.
+          </li>
+          <li>Rows do not change size when letters are typed or marked.</li>
+          <li>
+            Tile and key results read clearly in both the light and the dark
+            palette.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>
+          A daily puzzle that is the same for every player on a given date.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          One puzzle per calendar day, with the same answer for everyone who
+          plays on that date, so friends can compare results. It was left out
+          because the first version should prove the rules with random puzzles,
+          and because a daily puzzle needs a fixed, ordered answer schedule and
+          saved progress, both larger decisions.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules screen gains a third choice beside "New puzzle": "Today's
+            puzzle". The rules of play are unchanged, and Standard or Strict
+            still applies.
+          </li>
+          <li>
+            The day's answer comes from a fixed, shuffled schedule built into
+            the app: day 1 is a set starting date, and each later date takes the
+            next word. Every copy of the app picks the same word for the same
+            date without any network.
+          </li>
+          <li>
+            The date is the player's local date, so the puzzle changes at local
+            midnight. A player who travels may see a puzzle twice or skip one;
+            that is accepted.
+          </li>
+          <li>
+            Each daily puzzle can be played once. Its progress is saved on the
+            device after every accepted guess, so leaving and returning resumes
+            it. Once finished, choosing it again shows the finished grid and
+            result instead of a new attempt.
+          </li>
+          <li>
+            The schedule never repeats a word until the whole answer list has
+            been used. If the schedule runs out, it starts again from day 1.
+          </li>
+          <li>
+            "Play Again" after a daily puzzle offers a random puzzle, never a
+            second try at the daily one.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The rules screen shows two large buttons, "Today's puzzle" and
+            "Random puzzle", above the Standard / Strict choice; they stack
+            vertically and fit the 400×600 minimum.
+          </li>
+          <li>
+            The status line names the puzzle ("Daily puzzle, 16 December") so
+            the player knows which they are playing. No new line is added under
+            the grid, because the minimum height has no room for one.
+          </li>
+          <li>Everything is reachable by touch and keyboard as before.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs saved data on the device for in-progress and finished daily
+            puzzles; this is the game's first saved data.
+          </li>
+          <li>
+            Needs a fixed answer schedule that is shipped with the app and must
+            never be reordered, or every player's history shifts.
+          </li>
+          <li>
+            Risk: a schedule built into the app can be read by anyone who looks,
+            spoiling future answers. Accepted for an offline game.
+          </li>
+          <li>
+            Risk: the device clock can be changed to play ahead; accepted, as
+            nothing is at stake.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Two installs with the same date pick the same answer.</li>
+          <li>
+            Changing the date to the next day picks the next scheduled answer.
+          </li>
+          <li>
+            Leaving mid-puzzle and returning restores every guess and the
+            keyboard marks.
+          </li>
+          <li>
+            A finished daily puzzle cannot be replayed; it shows its result.
+          </li>
+          <li>"Play Again" after a daily puzzle starts a random puzzle.</li>
+          <li>
+            Strict rules apply to the daily puzzle exactly as to a random one.
+          </li>
+          <li>The rules screen fits at 400×600 with no scrolling.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the daily answer follow local time or one shared time zone?
+            Assumed: local time, as there is no network to compare against.
+          </li>
+          <li>
+            Can a player switch between Standard and Strict after starting the
+            daily puzzle? Assumed: no, the choice is fixed at the first guess.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are untouched, but saved progress, the schedule and
+          a revised rules screen are new.
+        </p>
+
+        <h3>Statistics and streaks across puzzles.</h3>
+        <h4>Summary</h4>
+        <p>
+          A record of puzzles played, the share won, the current and best run of
+          wins, and how many puzzles were solved in one guess, two guesses and
+          so on. Left out because the Goal keeps no score between puzzles, and
+          statistics are only meaningful once they are saved.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A puzzle counts once it ends, won or lost. An abandoned puzzle is
+            not counted and does not break a streak.
+          </li>
+          <li>
+            The current streak is the number of wins in a row; a loss resets it
+            to zero. The best streak is the longest ever.
+          </li>
+          <li>
+            The guess chart counts wins by the number of guesses used, one to
+            six. Losses are counted only in the played total.
+          </li>
+          <li>
+            Standard and Strict puzzles are counted separately, since Strict is
+            harder; the chart can be switched between them.
+          </li>
+          <li>
+            Statistics are saved on the device and can be reset by the player
+            after a confirmation.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Statistics" button on the rules screen opens a panel with the
+            numbers and a horizontal bar chart of six bars, each labelled with
+            its guess count and its number so the chart does not depend on bar
+            length or colour.
+          </li>
+          <li>
+            After a puzzle ends, the end-game row gains a third button,
+            "Statistics". The three buttons must fit side by side at 400 wide,
+            so they shrink their padding there.
+          </li>
+          <li>
+            The panel scrolls within itself if needed and has a close button
+            reachable by keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Needs saved data on the device.</li>
+          <li>
+            Changes the Goal's "no score kept between puzzles", which should be
+            restated when this ships.
+          </li>
+          <li>
+            Risk: a third end-game button is tight at the minimum width; it must
+            be checked at 400×600.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A win in three guesses adds one to the played total, the win share,
+            the streak and the "3" bar.
+          </li>
+          <li>
+            A loss adds to the played total and resets the current streak but
+            not the best.
+          </li>
+          <li>An abandoned puzzle changes nothing.</li>
+          <li>Standard and Strict counts are kept apart.</li>
+          <li>
+            Statistics survive a reload and an app restart, and reset only after
+            confirmation.
+          </li>
+          <li>The panel and the three end-game buttons fit at 400×600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should random and daily puzzles share one streak? Assumed: no; the
+            streak counts daily puzzles only once those exist.
+          </li>
+          <li>
+            Should a reset be undoable? Assumed: no, a confirmation is enough.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium — simple counting, plus saved data and one new panel.
+        </p>
+
+        <h3>
+          Word lengths other than five letters, or a different number of
+          guesses.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Variants with four-, six- or seven-letter answers, or with more or
+          fewer than six guesses. Left out because the game is named for five
+          letters, because each length needs its own curated word lists, and
+          because longer words strain the layout.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are the same at every length, including repeated letters
+            and Strict. The row length matches the answer length; guesses of any
+            other length are refused.
+          </li>
+          <li>
+            Suggested guess counts: four letters with six guesses, six letters
+            with six guesses, seven letters with seven guesses. A custom count
+            between four and eight may be chosen.
+          </li>
+          <li>
+            Each length has its own answer list and guess list. A length is
+            offered only once its lists are ready.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The rules screen gains "Word length" and "Guesses" choices with five
+            and six preselected.
+          </li>
+          <li>
+            The grid keeps the same height share, so with seven letters and
+            seven guesses at 400×600 each tile drops to about 30 pixels, and
+            with eight guesses to about 27. Eight guesses of seven letters is
+            the largest grid allowed, because below that tiles become too small
+            to read.
+          </li>
+          <li>The keyboard is unchanged.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            New, reviewed word lists for each length; the source and licence
+            question below applies to each.
+          </li>
+          <li>
+            The game's name says five letters; whether the variants live under
+            it or a broader name is a naming question.
+          </li>
+          <li>Risk: smaller tiles at the minimum window.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Each length refuses guesses of any other length.</li>
+          <li>Repeated-letter marking is correct at four and seven letters.</li>
+          <li>
+            The chosen number of guesses ends the puzzle on the right row.
+          </li>
+          <li>
+            Seven letters and eight guesses fit at 400×600 with square tiles.
+          </li>
+          <li>
+            Five letters and six guesses behaves exactly like the first version.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Which lengths come first? Assumed: four and six, which have the
+            richest lists of common words.
+          </li>
+          <li>
+            Should statistics be kept per length? Assumed: yes, if statistics
+            exist.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules generalise easily; the word lists and layout checks
+          are the work.
+        </p>
+
+        <h3>A spoiler-free result grid to copy and share.</h3>
+        <h4>Summary</h4>
+        <p>
+          After a puzzle ends, a button copies a text picture of the result —
+          one line per guess, one symbol per letter — that shows how the puzzle
+          went without giving away any letters. Left out because the copy action
+          behaves differently across web, desktop and mobile, and is most useful
+          only once daily puzzles exist.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The copied text starts with a title line ("Five-Letter Word Guess,
+            solved in 4 of 6, Strict"), then one line per accepted guess.
+          </li>
+          <li>
+            Each letter becomes a plain symbol for its result — the same tick,
+            arrow and cross as the tiles — so the text means something without
+            colour and in any message app.
+          </li>
+          <li>
+            A lost puzzle shows "not solved" in the title and never includes the
+            answer.
+          </li>
+          <li>
+            Nothing is sent anywhere; the text goes to the clipboard and the
+            player decides what to do with it.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Copy result" button joins the end-game row, which must then fit
+            three buttons at 400 wide.
+          </li>
+          <li>
+            After copying, the status line says "Result copied" for screen
+            readers and sighted players alike. If copying fails, it says so and
+            shows the text in a selectable box.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Clipboard access, which some webviews limit; the fallback box covers
+            it.
+          </li>
+          <li>
+            Pairs naturally with the daily puzzle, but does not require it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The copied text has one line per guess and the right symbol for
+            every letter.
+          </li>
+          <li>No letter of the guesses or the answer appears in the text.</li>
+          <li>A loss is reported as not solved.</li>
+          <li>
+            When the clipboard is unavailable, the fallback box appears with the
+            same text.
+          </li>
+          <li>The end-game row fits at 400×600 with the extra button.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the text include the date or puzzle number? Assumed: the date
+            for daily puzzles, nothing for random ones.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the text is easy to build; the work is the clipboard fallback
+          across platforms.
+        </p>
+
+        <h3>Languages other than English.</h3>
+        <h4>Summary</h4>
+        <p>
+          Playing with answers and guesses in another language, such as Spanish
+          or German. Left out because every language needs its own lists, its
+          own keyboard layout and a decision about accented letters.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are unchanged; only the lists and the keyboard change.
+          </li>
+          <li>
+            Each language decides whether accented letters are separate letters
+            or count as their plain forms. The proposed default is that accents
+            are ignored for marking, so a plain E matches an accented one, but
+            the answer is shown with its accents at the end.
+          </li>
+          <li>
+            Letters that a language treats as one (for example a letter with a
+            tilde in Spanish) are their own key and their own letter.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Language" choice on the rules screen. The keyboard rearranges for
+            that language; extra keys go on a shorter fourth row only if
+            unavoidable, which costs about 48 pixels at the minimum height and
+            must be checked.
+          </li>
+          <li>
+            Messages and the status line follow the app's language, not the
+            puzzle's.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Word lists for each language with a licence that allows
+            redistribution.
+          </li>
+          <li>
+            Someone fluent to review each list for offensive or obscure words.
+          </li>
+          <li>Risk: a fourth keyboard row may not fit at 400×600.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Each language's answers are all on its guess list.</li>
+          <li>
+            Accent handling matches the chosen rule in marking and in Strict.
+          </li>
+          <li>The keyboard for each language fits at 400×600.</li>
+          <li>
+            Switching back to English behaves exactly like the first version.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Which language comes first? Assumed: whichever has a well-licensed
+            list and a reviewer available.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Medium per language — mostly list curation and keyboard layout.</p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Tiles turning over one at a time to reveal their marks, a short shake
+          for a refused guess, and soft sounds for key presses, a win and a
+          loss. Left out because the first version is about correct marking, and
+          motion and sound carry accessibility and asset costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A guess is marked the instant Enter is accepted; the reveal is
+            decoration. Typing for the next row may begin during it.
+          </li>
+          <li>
+            The keyboard marks update after the row's reveal finishes, so they
+            never give away a letter early.
+          </li>
+          <li>
+            A refused guess shakes its row briefly; the message is the real
+            signal.
+          </li>
+          <li>
+            Sound is off until turned on, and the choice is remembered. With
+            reduced motion requested, tiles change at once without turning.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Motion stays inside each tile's box, so nothing moves the layout at
+            400×600.
+          </li>
+          <li>
+            The sound control is the app-wide one planned in the Tic Tac Toe
+            doc, beside the theme switch.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Freely licensed or original sound effects.</li>
+          <li>The shared sound setting planned for the whole app.</li>
+          <li>
+            Risk: animated reveals delay what screen readers announce; the
+            announcement must wait for the reveal or come at once, but not
+            twice.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Typing the next guess during a reveal works.</li>
+          <li>Keyboard marks change only after the reveal finishes.</li>
+          <li>With reduced motion requested, nothing turns or shakes.</li>
+          <li>Each result is announced exactly once.</li>
+          <li>Sound is off on first launch and remembered once turned on.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            How long should the reveal take? Assumed: about a quarter of a
+            second per tile.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium — simple animations, with sound sharing the app-wide
+          work.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Where do the full answer and guess lists come from, and under what
+            licence? Assumed: an openly licensed English word list, filtered by
+            hand for common answers and to remove offensive words; the source
+            and licence are still to be decided. The mockup's small list is
+            written for this page only.
+          </li>
+          <li>
+            Should plural forms ending in S be possible answers? Assumed: no,
+            they are valid guesses but not answers, which keeps answers fair.
+          </li>
+          <li>
+            Should Strict refuse letters already ruled out? Assumed: no; Strict
+            only requires using what was found, which is the common form of this
+            variant.
+          </li>
+          <li>
+            Should "Play Again" avoid every answer seen this session, not just
+            the last? Assumed: only the last, in the first version.
+          </li>
+          <li>
+            Is a 32-pixel-wide key acceptable at the minimum window? Assumed:
+            yes, because keys are full height; revisit if touch testing says
+            otherwise.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // A small word list written for this page. Answers are common words;
+        // the guess list is every answer plus other real words.
+        const ANSWER_TEXT = `
+          about above actor adult after again agent agree ahead alarm album
+          alert alike alive allow alone along alter among anger angle angry
+          apart apple apply arena argue arise aside audio avoid award aware
+          badly baker basic beach begin below bench birth black blade blame
+          blank blast blend bless blind block blood board boost booth bound
+          brain brand bread break brick bride brief bring broad brown brush
+          build buyer cabin cable candy cargo carry catch cause chain chair
+          chalk charm chart chase cheap check chest chief child civil claim
+          class clean clear clerk click climb clock close cloud coach coast
+          count court cover craft crane crash cream crime cross crowd crown
+          curve cycle daily dance death delay depth dirty doubt dozen draft
+          drama dream dress drink drive eager early earth eight elect empty
+          enemy enjoy enter entry equal error event every exact exist extra
+          faith false fault feast field fifth fifty fight final first flame
+          flash fleet floor fluid focus force forty found frame fresh front
+          frost fruit funny giant given glass globe glove grace grade grain
+          grand grant grape grass great green greet group guard guess guest
+          guide habit happy heart heavy honey horse hotel house human humor
+          ideal image index inner input issue ivory joint judge juice knife
+          label large laser later laugh layer learn least leave legal lemon
+          level lever light limit local lodge logic loose lower loyal lucky
+          lunch magic major maker march match mayor medal metal meter minor
+          model money month moral motor mount mouse mouth movie music nerve
+          never night noble noise north novel nurse ocean offer often olive
+          onion order other outer owner paint panel paper party peace pearl
+          penny phase phone photo piano piece pilot pitch place plain plane
+          plant plate point pound power press price pride prime print prize
+          proof proud prove queen quick quiet quite radio raise range rapid
+          ratio reach ready refer relax reply rider ridge right rival river
+          robin rough round route royal rural salad scale scene scope score
+          sense serve seven shade shake shape share sharp sheep sheet shelf
+          shell shift shine shirt shock shore short sight silly skill sleep
+          slice slide small smart smile smoke snake solid solve sorry sound
+          south space spare speak speed spend spice spine split spoke sport
+          staff stage stair stake stand start state steam steel stick still
+          stock stone store storm story stove strip study style sugar sunny
+          sweet swing table taste teach thank theme thick thing think third
+          three throw tiger tight timer tired title toast today token topic
+          total touch tough tower track trade trail train treat trend trial
+          tribe trick truck truly trust truth twice uncle under union unity
+          until upper upset urban usual valid value video visit vital voice
+          waste watch water wheel while white whole woman world worry worth
+          write wrong young youth
+        `
+        const EXTRA_TEXT = `
+          aback abbey abide abode adore aisle algae alley aloft alpha amaze
+          amber ample angel ankle annex apron arrow ashes atlas attic bacon
+          badge bagel baton beard beast berry bible bingo birch bison blaze
+          bleak blink bliss bloom blown bluff blunt blurt blush boast bonus
+          boxer brave brine brisk broom broth brute buddy bugle bulky bunch
+          burst cacao camel canal canoe caper cedar chant cheer chess chick
+          chili chirp choir chord chunk cider cigar cinch civic clamp clang
+          clash clasp cliff cloak clove clown cobra cocoa comet coral couch
+          cough crate crawl crisp crumb crust cubic cumin daisy dairy decal
+          decoy dense diner disco ditch dodge doing dough dowel drift drill
+          drone dwell eagle easel ebony eerie elbow elder elves ember epoch
+          evade fable fancy fairy ferry fever fiber flock flora flour flute
+          foamy foggy forge frail fudge gauge gecko ghost giddy glade glare
+          gleam glide gloom glory goose gourd grasp gravy grill grind groan
+          grove growl gruff gusty hasty haunt hazel hedge heron hinge hippo
+          hobby holly hound hover icing igloo inlet irony jelly jewel jolly
+          kayak kebab kiosk koala kneel knelt knock ladle lance latch lilac
+          linen llama lofty lunar lyric mango manor maple marsh mirth mocha
+          moose mossy mound mural nacho nifty notch nudge oasis otter ounce
+          oxide pansy pasta patch pecan perch petal pinch plaid plank plaza
+          plume plush poppy porch prank prawn prism prune pulse puppy quail
+          quart quest quill quilt quota raven relay rhyme rinse robot rocky
+          rodeo roost rusty sable sauce scarf scout shawl shrub siege skate
+          skier skunk slant slate sling sloth snack snail sneak sniff snore
+          spark spear spoon spray squid stalk stamp steep stern sting stomp
+          stork straw stump surge swamp swirl sword syrup talon tango tapir
+          teddy tempo thorn thump tidal topaz torch tulip tuner tweet twirl
+          udder unzip usher vapor vault venom verse vigor vinyl viola viper
+          vivid vocal wafer waltz weave wedge whale wheat whisk widen witty
+          wrist yacht yeast zebra zesty plans tents mates boats cards hands
+          books lakes roads bells birds coins dolls ducks farms fires games
+          gifts hills homes kites lamps nests rings
+          ropes seeds ships shoes socks stars tools trees walls waves wings
+        `
+        const words = (t) =>
+          t
+            .trim()
+            .split(/\s+/)
+            .filter((w) => w.length === 5)
+        const ANSWERS = [...new Set(words(ANSWER_TEXT))]
+        const VALID = new Set([...ANSWERS, ...words(EXTRA_TEXT)])
+
+        const ROWS = 6
+        const LEN = 5
+        const RANK = { out: 1, near: 2, right: 3 }
+        const MARK = { right: '✓', near: '↔', out: '×' }
+        const SAY = {
+          right: 'right place',
+          near: 'elsewhere',
+          out: 'not in the word',
+        }
+        const ORD = ['first', 'second', 'third', 'fourth', 'fifth']
+        const up = (s) => s.toUpperCase()
+
+        // --- Rules ----------------------------------------------------------
+        function mark(guess, answer) {
+          const res = Array(LEN).fill('out')
+          const left = {}
+          for (let i = 0; i < LEN; i++) {
+            if (guess[i] === answer[i]) res[i] = 'right'
+            else left[answer[i]] = (left[answer[i]] || 0) + 1
+          }
+          for (let i = 0; i < LEN; i++) {
+            if (res[i] !== 'right' && left[guess[i]] > 0) {
+              res[i] = 'near'
+              left[guess[i]]--
+            }
+          }
+          return res
+        }
+
+        function strictProblem(guess, history) {
+          for (const { word, res } of history)
+            for (let i = 0; i < LEN; i++)
+              if (res[i] === 'right' && guess[i] !== word[i])
+                return `Strict rules: the ${ORD[i]} letter must be ${up(word[i])}.`
+          for (const { word, res } of history) {
+            const need = {}
+            for (let i = 0; i < LEN; i++)
+              if (res[i] !== 'out') need[word[i]] = (need[word[i]] || 0) + 1
+            for (const l of Object.keys(need)) {
+              const have = [...guess].filter((c) => c === l).length
+              if (have < need[l])
+                return `Strict rules: the guess must contain ${up(l)}${need[l] > 1 ? ` ${need[l]} times` : ''}.`
+            }
+          }
+          return null
+        }
+
+        function pickAnswer(seed, avoid) {
+          let t = (Number(seed) || 1) >>> 0
+          t = Math.imul(t ^ (t >>> 15), 2246822519) >>> 0
+          t = Math.imul(t ^ (t >>> 13), 3266489917) >>> 0
+          t = (t ^ (t >>> 16)) >>> 0
+          let i = t % ANSWERS.length
+          if (ANSWERS[i] === avoid) i = (i + 1) % ANSWERS.length
+          return ANSWERS[i]
+        }
+
+        // --- State ----------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const gridEl = $('grid')
+        const kbEl = $('keyboard')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+
+        let answer, strict, guesses, typed, over, won, message
+
+        function newPuzzle(word) {
+          answer = word
+          guesses = []
+          typed = ''
+          over = false
+          won = false
+          message = ''
+        }
+
+        function typeLetter(l) {
+          if (over || typed.length >= LEN) return
+          typed += l
+          message = ''
+        }
+
+        function backspace() {
+          if (over) return
+          typed = typed.slice(0, -1)
+          message = ''
+        }
+
+        // Returns an error message, or null if the guess was accepted.
+        function submit() {
+          if (over) return null
+          const n = guesses.length + 1
+          if (typed.length < LEN)
+            return (message = `Not enough letters — a guess needs five. Still guess ${n} of ${ROWS}.`)
+          if (!VALID.has(typed))
+            return (message = `${up(typed)} is not in the word list. Still guess ${n} of ${ROWS}.`)
+          if (strict) {
+            const p = strictProblem(typed, guesses)
+            if (p) return (message = `${p} Still guess ${n} of ${ROWS}.`)
+          }
+          guesses.push({ word: typed, res: mark(typed, answer) })
+          if (typed === answer) {
+            over = true
+            won = true
+          } else if (guesses.length === ROWS) over = true
+          typed = ''
+          message = ''
+          return null
+        }
+
+        function keyStates() {
+          const best = {}
+          for (const { word, res } of guesses)
+            for (let i = 0; i < LEN; i++)
+              if (!best[word[i]] || RANK[res[i]] > RANK[best[word[i]]])
+                best[word[i]] = res[i]
+          return best
+        }
+
+        function statusText() {
+          const n = guesses.length
+          if (won)
+            return `Solved in ${n} of ${ROWS}! The word was ${up(answer)}.`
+          if (over) return `Out of guesses. The word was ${up(answer)}.`
+          if (message) return message
+          if (!n) return `Guess 1 of ${ROWS}. Type a five-letter word.`
+          const { word, res } = guesses[n - 1]
+          const said = [...word]
+            .map((l, i) => `${up(l)} ${SAY[res[i]]}`)
+            .join(', ')
+          return `${up(word)}: ${said}. Guess ${n + 1} of ${ROWS}.`
+        }
+
+        // --- Rendering ------------------------------------------------------
+        const tiles = []
+        for (let r = 0; r < ROWS; r++)
+          for (let c = 0; c < LEN; c++) {
+            const t = document.createElement('div')
+            t.className = 'tile'
+            t.setAttribute('role', 'img')
+            gridEl.append(t)
+            tiles.push(t)
+          }
+
+        const keys = {}
+        const LAYOUT = [
+          ['r1', [...'qwertyuiop']],
+          ['r2', ['', ...'asdfghjkl', '']],
+          ['r3', ['enter', ...'zxcvbnm', 'back']],
+        ]
+        for (const [cls, row] of LAYOUT) {
+          const rowEl = document.createElement('div')
+          rowEl.className = 'key-row ' + cls
+          for (const k of row) {
+            if (!k) {
+              const s = document.createElement('span')
+              s.className = 'spacer'
+              rowEl.append(s)
+              continue
+            }
+            const b = document.createElement('button')
+            b.type = 'button'
+            b.className = 'key' + (k.length > 1 ? ' wide' : '')
+            b.dataset.key = k
+            b.textContent = k === 'enter' ? 'Enter' : k === 'back' ? '⌫' : up(k)
+            if (k === 'back')
+              b.setAttribute('aria-label', 'Back (delete last letter)')
+            if (k === 'enter')
+              b.setAttribute('aria-label', 'Enter (submit guess)')
+            b.addEventListener('click', () => press(k))
+            rowEl.append(b)
+            keys[k] = b
+          }
+          kbEl.append(rowEl)
+        }
+
+        function setTile(t, letter, state, label) {
+          t.textContent = letter ? up(letter) : ''
+          t.className = 'tile' + (state ? ' ' + state : letter ? ' typed' : '')
+          if (state) {
+            const m = document.createElement('span')
+            m.className = 'mark'
+            m.setAttribute('aria-hidden', 'true')
+            m.textContent = MARK[state]
+            t.append(m)
+          }
+          t.setAttribute('aria-label', label)
+        }
+
+        function render() {
+          for (let r = 0; r < ROWS; r++)
+            for (let c = 0; c < LEN; c++) {
+              const t = tiles[r * LEN + c]
+              const where = `Row ${r + 1}, letter ${c + 1}`
+              if (r < guesses.length) {
+                const { word, res } = guesses[r]
+                setTile(
+                  t,
+                  word[c],
+                  res[c],
+                  `${where}: ${up(word[c])}, ${SAY[res[c]]}`,
+                )
+              } else if (r === guesses.length && !over && typed[c]) {
+                setTile(
+                  t,
+                  typed[c],
+                  null,
+                  `${where}: ${up(typed[c])}, not yet checked`,
+                )
+              } else setTile(t, '', null, `${where}: empty`)
+            }
+          const best = keyStates()
+          for (const k of Object.keys(keys)) {
+            if (k.length > 1) continue
+            const b = keys[k]
+            const s = best[k]
+            b.className = 'key' + (s ? ' ' + s : '')
+            b.textContent = up(k)
+            if (s) {
+              const m = document.createElement('span')
+              m.className = 'mark'
+              m.setAttribute('aria-hidden', 'true')
+              m.textContent = MARK[s]
+              b.append(m)
+            }
+            b.setAttribute('aria-label', `${up(k)}${s ? ', ' + SAY[s] : ''}`)
+          }
+          statusEl.textContent = statusText()
+          $('answer-note').textContent = $('reveal').checked
+            ? `Answer: ${up(answer)}`
+            : ''
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function press(k) {
+          if (k === 'enter') submit()
+          else if (k === 'back') backspace()
+          else typeLetter(k)
+          render()
+        }
+
+        document.addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return
+          const tag = e.target && e.target.tagName
+          if (
+            tag === 'INPUT' ||
+            tag === 'SELECT' ||
+            tag === 'BUTTON' ||
+            tag === 'TEXTAREA'
+          )
+            return
+          if (e.key === 'Enter') press('enter')
+          else if (e.key === 'Backspace') press('back')
+          else if (/^[a-zA-Z]$/.test(e.key)) press(e.key.toLowerCase())
+          else return
+          e.preventDefault()
+        })
+
+        // --- Setup ----------------------------------------------------------
+        function readSetup() {
+          strict = $('rules').value === 'strict'
+        }
+
+        function restart() {
+          clearCase()
+          readSetup()
+          newPuzzle(pickAnswer($('seed').value))
+          render()
+        }
+
+        ;['rules', 'seed'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('reveal').addEventListener('change', render)
+        $('again').addEventListener('click', () => {
+          const next = (Number($('seed').value) || 1) + 1
+          $('seed').value = String(next)
+          newPuzzle(pickAnswer(next, answer))
+          render()
+        })
+        $('menu').addEventListener('click', () => {
+          $('rules').value = 'standard'
+          $('seed').value = '1'
+          $('reveal').checked = false
+          restart()
+          $('rules').focus()
+        })
+
+        // --- Test cases -----------------------------------------------------
+        // Each preset fixes the answer, then replays its guesses through the
+        // same rules as real play, so every position is reachable. The "auto"
+        // field is for an offline harness only: keys to press (">" is Enter,
+        // "<" is Back) and text the status line must then contain.
+        const five = ['choir', 'treat', 'blast', 'grant', 'agent']
+        const CASES = [
+          {
+            group: 'Marking a guess',
+            items: [
+              {
+                text: 'Right place: BLAST against PLANT',
+                setup: { answer: 'plant' },
+                do: 'Type BLAST and press Enter.',
+                expect:
+                  'L, A and T turn to right place with a tick; B and S turn to not in the word with a cross. The status reads every letter in words.',
+                auto: {
+                  keys: 'blast>',
+                  status:
+                    'BLAST: B not in the word, L right place, A right place, S not in the word, T right place',
+                },
+              },
+              {
+                text: 'Elsewhere: TALON against PLANT',
+                setup: { answer: 'plant' },
+                do: 'Type TALON and press Enter.',
+                expect:
+                  'T, A, L and N are marked elsewhere with a two-way arrow; O is not in the word.',
+                auto: {
+                  keys: 'talon>',
+                  status:
+                    'T elsewhere, A elsewhere, L elsewhere, O not in the word, N elsewhere',
+                },
+              },
+              {
+                text: 'Not in the word: CHOIR against PLANT',
+                setup: { answer: 'plant' },
+                do: 'Type CHOIR and press Enter.',
+                expect:
+                  'All five letters are marked not in the word with a cross, and so are their keys.',
+                auto: {
+                  keys: 'choir>',
+                  status:
+                    'C not in the word, H not in the word, O not in the word, I not in the word, R not in the word',
+                },
+              },
+              {
+                text: 'Guessing the answer wins on that guess',
+                setup: { answer: 'plant' },
+                do: 'Type PLANT and press Enter.',
+                expect:
+                  'All five tiles are right place, the status says Solved in 1 of 6, and Play Again and Back to Menu appear.',
+                auto: { keys: 'plant>', status: 'Solved in 1 of 6' },
+              },
+            ],
+          },
+          {
+            group: 'Repeated letters',
+            items: [
+              {
+                text: 'Two Ts guessed, one in the answer: TOTAL against STAIR',
+                setup: { answer: 'stair' },
+                do: 'Type TOTAL and press Enter.',
+                expect:
+                  'The first T is elsewhere, the second T is not in the word, A is elsewhere, O and L are not in the word.',
+                auto: {
+                  keys: 'total>',
+                  status:
+                    'T elsewhere, O not in the word, T not in the word, A elsewhere, L not in the word',
+                },
+              },
+              {
+                text: 'Right place beats an earlier copy: TREAT against PLANT',
+                setup: { answer: 'plant' },
+                do: 'Type TREAT and press Enter.',
+                expect:
+                  'The last T is right place and the first T is not in the word; A is elsewhere; R and E are not in the word.',
+                auto: {
+                  keys: 'treat>',
+                  status:
+                    'T not in the word, R not in the word, E not in the word, A elsewhere, T right place',
+                },
+              },
+              {
+                text: 'One E guessed, two in the answer: EARTH against LEVER',
+                setup: { answer: 'lever' },
+                do: 'Type EARTH and press Enter.',
+                expect:
+                  'E is elsewhere (once), R is elsewhere, A, T and H are not in the word.',
+                auto: {
+                  keys: 'earth>',
+                  status:
+                    'E elsewhere, A not in the word, R elsewhere, T not in the word, H not in the word',
+                },
+              },
+              {
+                text: 'Three Es guessed, two in the answer: EERIE against LEVER',
+                setup: { answer: 'lever' },
+                do: 'Type EERIE and press Enter.',
+                expect:
+                  'The first E is elsewhere, the second E is right place, R is elsewhere, I and the last E are not in the word. The E key shows right place.',
+                auto: {
+                  keys: 'eerie>',
+                  status:
+                    'E elsewhere, E right place, R elsewhere, I not in the word, E not in the word',
+                },
+              },
+            ],
+          },
+          {
+            group: 'Entering a guess',
+            items: [
+              {
+                text: 'Enter with too few letters is refused',
+                setup: { answer: 'plant', typed: 'pla' },
+                do: 'The row holds PLA. Press Enter.',
+                expect:
+                  'The status says Not enough letters, and it is still guess 1 of 6. PLA stays in the row.',
+                auto: { keys: '>', status: 'Not enough letters' },
+              },
+              {
+                text: 'A word not on the list is refused and costs nothing',
+                setup: { answer: 'plant' },
+                do: 'Type QWERT and press Enter.',
+                expect:
+                  'The status says QWERT is not in the word list, still guess 1 of 6. No tile is marked.',
+                auto: {
+                  keys: 'qwert>',
+                  status: 'QWERT is not in the word list. Still guess 1 of 6',
+                },
+              },
+              {
+                text: 'Back removes the last letter',
+                setup: { answer: 'plant', typed: 'plane' },
+                do: 'The row holds PLANE. Press Back, type T, then press Enter.',
+                expect:
+                  'The row becomes PLANT and the puzzle is solved in 1 of 6.',
+                auto: { keys: '<t>', status: 'Solved in 1 of 6' },
+              },
+              {
+                text: 'A sixth letter is ignored',
+                setup: { answer: 'plant', typed: 'plant' },
+                do: 'The row holds PLANT. Type S, then press Enter.',
+                expect:
+                  'The S does not appear; Enter solves the puzzle in 1 of 6.',
+                auto: { keys: 's>', status: 'Solved in 1 of 6' },
+              },
+              {
+                text: 'Repeating a guess is accepted and uses a guess',
+                setup: { answer: 'plant', guesses: ['choir'] },
+                do: 'Type CHOIR again and press Enter.',
+                expect:
+                  'A second CHOIR row is marked, and the status says guess 3 of 6.',
+                auto: { keys: 'choir>', status: 'Guess 3 of 6' },
+              },
+              {
+                text: 'Digits and punctuation are ignored',
+                setup: { answer: 'plant', typed: 'pl' },
+                do: 'Click an empty part of the page, then press 1, a space and a full stop on a physical keyboard.',
+                expect: 'Nothing is added; the row still holds PL.',
+              },
+              {
+                text: 'Physical keys and on-screen keys behave the same',
+                setup: { answer: 'plant' },
+                do: 'Click an empty part of the page, type PLA on a physical keyboard, then click N and T on screen and press Enter on the physical keyboard.',
+                expect:
+                  'The row fills as PLANT and the puzzle is solved in 1 of 6.',
+              },
+            ],
+          },
+          {
+            group: 'Strict rules',
+            items: [
+              {
+                text: 'Strict: a right-place letter must stay in place',
+                setup: { answer: 'plant', strict: true, guesses: ['treat'] },
+                do: 'T was found in the fifth place. Type STAIR and press Enter.',
+                expect:
+                  'Refused: the fifth letter must be T. Still guess 2 of 6.',
+                auto: { keys: 'stair>', status: 'the fifth letter must be T' },
+              },
+              {
+                text: 'Strict: an elsewhere letter must be used',
+                setup: { answer: 'plant', strict: true, guesses: ['treat'] },
+                do: 'A was found elsewhere. Type BLUNT and press Enter.',
+                expect:
+                  'Refused: the guess must contain A. Still guess 2 of 6.',
+                auto: { keys: 'blunt>', status: 'the guess must contain A' },
+              },
+              {
+                text: 'Strict: ruled-out letters may be played again',
+                setup: { answer: 'plant', strict: true, guesses: ['treat'] },
+                do: 'R was ruled out. Type GRANT and press Enter.',
+                expect:
+                  'Accepted: G and R not in the word, A, N and T right place. Guess 3 of 6.',
+                auto: { keys: 'grant>', status: 'Guess 3 of 6' },
+              },
+              {
+                text: 'Standard rules accept what Strict refuses',
+                setup: { answer: 'plant', guesses: ['treat'] },
+                do: 'Rules are Standard. Type STAIR and press Enter.',
+                expect: 'Accepted and marked; the status says guess 3 of 6.',
+                auto: { keys: 'stair>', status: 'Guess 3 of 6' },
+              },
+              {
+                text: 'Changing the rules starts a fresh puzzle',
+                setup: { answer: 'plant', guesses: ['treat'] },
+                do: 'Change Rules to Strict.',
+                expect:
+                  'The grid and keyboard clear and a new puzzle starts at guess 1 of 6; the rules are never switched in the middle of a puzzle.',
+              },
+            ],
+          },
+          {
+            group: 'Keyboard hints',
+            items: [
+              {
+                text: 'Keys keep the best result for their letter',
+                setup: { answer: 'plant', guesses: ['treat', 'blast'] },
+                do: 'The A key shows right place. Type AGENT and press Enter.',
+                expect:
+                  'AGENT marks its A elsewhere, but the A key stays at right place with its tick.',
+                auto: { keys: 'agent>', status: 'A elsewhere' },
+              },
+              {
+                text: 'Ruled-out keys can still be pressed',
+                setup: { answer: 'plant', guesses: ['choir'] },
+                do: 'Click the C key, which is marked not in the word.',
+                expect: 'A C appears in the second row.',
+              },
+            ],
+          },
+          {
+            group: 'Winning and losing',
+            items: [
+              {
+                text: 'Solving on the sixth guess is a win',
+                setup: { answer: 'plant', guesses: five },
+                do: 'Five rows are used. Type PLANT and press Enter.',
+                expect: 'Solved in 6 of 6, and the end-game buttons appear.',
+                auto: { keys: 'plant>', status: 'Solved in 6 of 6' },
+              },
+              {
+                text: 'Six wrong guesses lose and show the answer',
+                setup: { answer: 'plant', guesses: five },
+                do: 'Type SLANT and press Enter.',
+                expect:
+                  'SLANT is marked (S not in the word, the rest right place), then the status says Out of guesses. The word was PLANT.',
+                auto: {
+                  keys: 'slant>',
+                  status: 'Out of guesses. The word was PLANT',
+                },
+              },
+              {
+                text: 'Typing after the end does nothing',
+                setup: { answer: 'plant', guesses: ['choir', 'plant'] },
+                do: 'Type some letters and press Enter.',
+                expect:
+                  'Nothing changes; the status still says Solved in 2 of 6.',
+                auto: { keys: 'stair>', status: 'Solved in 2 of 6' },
+              },
+              {
+                text: 'End-game buttons are hidden but reserved during play',
+                setup: { answer: 'plant', guesses: ['choir'] },
+                do: 'Look below the keyboard, then press Tab through the page.',
+                expect:
+                  'No Play Again or Back to Menu is visible, their space is already reserved, and Tab skips past them.',
+              },
+              {
+                text: 'Play Again keeps the rules and picks a new answer',
+                setup: {
+                  answer: 'plant',
+                  strict: true,
+                  guesses: ['treat', 'plant'],
+                },
+                do: 'Tick Show answer, then click Play Again.',
+                expect:
+                  'The grid and keys clear, the shown answer is no longer PLANT, the puzzle number goes up by one, and Rules still says Strict.',
+              },
+              {
+                text: 'Back to Menu starts over from the rules choice',
+                setup: { answer: 'plant', strict: true, guesses: ['plant'] },
+                do: 'Click Back to Menu.',
+                expect:
+                  'Rules return to Standard, the puzzle number to 1, and focus moves to Rules, which stands in for the rules screen.',
+              },
+              {
+                text: 'Leaving mid-puzzle abandons it without revealing the answer',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Answers',
+            items: [
+              {
+                text: 'The same puzzle number gives the same answer',
+                setup: { seed: 42, reveal: true },
+                do: 'Note the answer. Change the puzzle number to 43, then back to 42.',
+                expect: 'Puzzle 42 shows the same answer both times.',
+              },
+              {
+                text: 'Play Again never repeats the answer just played',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Every answer is five letters, on the guess list and common',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Status line and accessibility',
+            items: [
+              {
+                text: 'The status reads each result in words',
+                setup: { answer: 'plant', guesses: ['treat'] },
+                do: 'Read the status line.',
+                expect:
+                  'It says TREAT: T not in the word, R not in the word, E not in the word, A elsewhere, T right place. Guess 2 of 6.',
+              },
+              {
+                text: 'Tiles and keys show results without colour',
+                setup: { answer: 'plant', guesses: ['treat', 'blast'] },
+                do: 'Look at the tiles and keys, or inspect their spoken labels.',
+                expect:
+                  'Every marked tile and key has a tick, arrow or cross, and a label such as "Row 2, letter 3: A, right place".',
+              },
+              {
+                text: 'A screen reader hears each result once and hears refusals',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Everything fits at 400×600 with square tiles',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Rows do not resize as letters arrive',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Results read clearly in both palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('rules').value = s.strict ? 'strict' : 'standard'
+          if (s.seed) $('seed').value = String(s.seed)
+          $('reveal').checked = Boolean(s.reveal)
+          readSetup()
+          newPuzzle(s.answer || pickAnswer($('seed').value))
+          for (const g of s.guesses || []) {
+            typed = g
+            const err = submit()
+            if (err)
+              throw new Error(`Preset "${item.text}" refused ${g}: ${err}`)
+          }
+          typed = s.typed || ''
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

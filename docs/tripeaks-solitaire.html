@@ -1,0 +1,2018 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TriPeaks Solitaire — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --card-face: color-mix(in srgb, var(--tavern-bg) 100%, var(--game-bg));
+        --suit-red: color-mix(in srgb, var(--game-x) 100%, var(--game-text));
+        --suit-black: color-mix(in srgb, var(--game-text) 100%, var(--game-x));
+        --card-back: color-mix(in srgb, var(--game-x) 100%, var(--game-bg));
+        --card-back-stripe: color-mix(
+          in srgb,
+          var(--game-x) 55%,
+          var(--game-bg)
+        );
+        --slot-line: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+        --just-played: color-mix(
+          in srgb,
+          var(--game-win-highlight) 30%,
+          var(--tavern-bg)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      input[type='number'] {
+        width: 6em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      input:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 3.2em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      .score-line {
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+      }
+
+      .table {
+        width: min(100%, 540px);
+        margin-inline: auto;
+        padding: 8px;
+        background: var(--felt);
+        border-radius: 10px;
+        container-type: inline-size;
+      }
+
+      .tableau {
+        width: 100%;
+        aspect-ratio: 20 / 7;
+        display: grid;
+        grid-template-columns: repeat(20, 1fr);
+        grid-template-rows: repeat(5, 1fr);
+      }
+
+      .lower {
+        margin-top: 10px;
+        display: grid;
+        grid-template-columns: repeat(2, 10cqi);
+        grid-template-rows: 14cqi;
+        column-gap: 6cqi;
+        justify-content: start;
+        margin-inline: auto;
+        width: max-content;
+      }
+
+      .card {
+        min-width: 0;
+        min-height: 0;
+        margin: 1px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--grid);
+        border-radius: 6px;
+        background: var(--card-face);
+        font-size: max(11px, 3.4cqi);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .card.red {
+        color: var(--suit-red);
+      }
+
+      .card.black {
+        color: var(--suit-black);
+      }
+
+      .card.down {
+        cursor: default;
+        background: repeating-linear-gradient(
+          45deg,
+          var(--card-back) 0 4px,
+          var(--card-back-stripe) 4px 8px
+        );
+      }
+
+      .card:disabled {
+        cursor: default;
+      }
+
+      .card.slot {
+        border: 2px dashed var(--slot-line);
+        background: transparent;
+        color: var(--slot-line);
+        font-size: max(10px, 2.6cqi);
+      }
+
+      .card.pile {
+        background: var(--just-played);
+        cursor: default;
+      }
+
+      .card.stock {
+        cursor: pointer;
+        color: var(--card-face);
+        font-size: max(10px, 2.6cqi);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>TriPeaks Solitaire — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The "TriPeaks Solitaire" entry in the Card games section of the menu
+          leads to a quick patience game for one player. Twenty-eight cards are
+          dealt in three overlapping peaks; the player clears them by moving
+          cards one at a time onto a single pile, each card one rank above or
+          below the card on top of it. Long unbroken runs score more, and
+          clearing each peak earns a bonus. A game takes a few minutes, can be
+          abandoned and redealt at any time, and is played with a mouse, a
+          finger or a keyboard. No networking, no opponent, and no score kept
+          between games.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            The standard three-peak layout from one 52-card deck, as described
+            under "Game rules".
+          </li>
+          <li>
+            A choice of whether King and Ace connect (the usual rule) or not (a
+            harder common variant) — see "Difficulty".
+          </li>
+          <li>One click or tap on a face-up card plays it, if it fits.</li>
+          <li>Cards turning face up on their own once nothing covers them.</li>
+          <li>A stock that is gone through once, a card at a time.</li>
+          <li>
+            Scoring for runs and cleared peaks within one game, with the score
+            on screen.
+          </li>
+          <li>
+            Detecting the end of the game automatically: a win when the peaks
+            are cleared, a loss when the stock is empty and nothing fits.
+          </li>
+          <li>Numbered deals, so the same deal can be played again.</li>
+          <li>
+            "New Deal" at any time; "Deal Again" and "Back to Menu" once the
+            game is over.
+          </li>
+          <li>Automated tests for the rules and the scoring.</li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Undo.</li>
+          <li>Scores and statistics kept across deals.</li>
+          <li>Dealing only layouts that can be won.</li>
+          <li>Animations of cards moving, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >TriPeaks Solitaire does not use the setup flow the two-player games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a side).
+          There is one player, no opponent and nothing to toss for. Like
+          Solitaire, the sequence is short:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose options</strong> — whether King and Ace connect (see
+            "Difficulty"). The screen also shows the next deal number, which the
+            player may change to replay a particular deal.
+          </li>
+          <li>
+            <strong>Deal</strong> — the cards are shuffled and laid out at once;
+            there is no separate screen.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          The options screen has a "Back" button to the menu. During play, "New
+          Deal" abandons the game and deals the next numbered deal with the same
+          options, without asking for confirmation; a game of patience can
+          stall, and making the player finish it would trap them. Once the game
+          is over, "Deal Again" does the same as "New Deal", and "Back to Menu"
+          returns to the menu. Opening the game again from the menu always
+          starts at the options screen, with the last options chosen in this
+          visit already selected.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There are no computer players — this is a game for one — so
+          "difficulty" is the single rule that most changes how often a deal can
+          be cleared. Two choices rather than the four computer levels the
+          two-player games use, because there is no opponent to make weaker or
+          stronger:
+        </p>
+        <ul>
+          <li>
+            <strong>King and Ace connect</strong> (the default and the usual
+            rule, easier) — ranks wrap around, so an Ace may go on a King and a
+            King on an Ace, as well as a Queen on a King and a 2 on an Ace.
+          </li>
+          <li>
+            <strong>King and Ace don't connect</strong> (harder) — the ranks
+            stop at both ends. Only a Queen may go on a King, and only a 2 on an
+            Ace. Kings and Aces in the peaks become noticeably harder to clear.
+          </li>
+        </ul>
+        <p>
+          Neither choice guarantees a deal can be won. Some deals are lost
+          whatever the player does; making every deal winnable is planned
+          separately below.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The cards and the deal</h3>
+        <ul>
+          <li>
+            One shuffled deck of 52 cards: four suits, Ace to King. Suit and
+            colour play no part in the rules.
+          </li>
+          <li>
+            Twenty-eight cards form the <strong>tableau</strong>: three peaks
+            side by side, in four rows. The top row has 3 cards (one at the tip
+            of each peak), the second 6 (two under each tip), the third 9, and
+            the bottom row 10 cards side by side. Each card in the upper three
+            rows is half covered by the two cards just below it.
+          </li>
+          <li>
+            The 10 cards in the bottom row are dealt face up; the other 18 face
+            down.
+          </li>
+          <li>
+            One card is turned face up to start the <strong>pile</strong>. The
+            remaining 23 cards form the <strong>stock</strong>, face down.
+          </li>
+        </ul>
+        <h3>Moves</h3>
+        <ul>
+          <li>
+            A face-up tableau card may be played onto the pile if its rank is
+            exactly one higher or one lower than the pile's top card, in any
+            suit. A 7 goes on a 6 or an 8; a Jack on a 10 or a Queen.
+          </li>
+          <li>
+            With "King and Ace connect" on, an Ace also goes on a King and a
+            King on an Ace. With it off, they do not.
+          </li>
+          <li>
+            A card of the same rank, or any other rank, cannot be played. The
+            move is refused, nothing changes, and the status line says why.
+          </li>
+          <li>
+            A card is face up exactly when no card covers it. As soon as the
+            second of the two cards covering a face-down card is played, that
+            card turns face up. Removing only one of the two leaves it face
+            down. Face-down cards cannot be chosen at all.
+          </li>
+          <li>
+            Instead of playing from the tableau, the player may turn the top
+            card of the stock onto the pile at any time, even when a tableau
+            card would fit. That card becomes the new top of the pile.
+          </li>
+          <li>
+            The stock is gone through only once. When it is empty it cannot be
+            turned over again.
+          </li>
+          <li>Cards on the pile never come back. Only its top card matters.</li>
+        </ul>
+        <h3>Scoring</h3>
+        <p>
+          Scoring varies between versions of this game. This one rewards long
+          runs and never takes points away, so the score can only rise:
+        </p>
+        <ul>
+          <li>
+            A <strong>run</strong> is a series of tableau cards played without
+            turning a stock card in between. The first card of a run scores 1
+            point, the second 2, the third 3, and so on.
+          </li>
+          <li>
+            Turning a stock card ends the run. It scores nothing and costs
+            nothing.
+          </li>
+          <li>
+            Playing the tip of a peak clears that peak. The first and second
+            peaks cleared each score a bonus of 15; the third scores 30.
+          </li>
+          <li>
+            On a win, every card still left in the stock scores a further 5.
+          </li>
+        </ul>
+        <h3>The end of the game</h3>
+        <ul>
+          <li>
+            The game is <strong>won</strong> the moment the last tableau card is
+            played. Because each tip can only be reached once everything beneath
+            it is gone, clearing all three tips always means the whole tableau
+            is clear.
+          </li>
+          <li>
+            The game is <strong>lost</strong> when the stock is empty and no
+            face-up tableau card fits the pile. This is detected automatically
+            straight after the move that causes it.
+          </li>
+          <li>
+            While the stock still has cards, the game is never over, even if no
+            tableau card fits — the player can always turn a card.
+          </li>
+          <li>
+            Once the game is over, no card or the stock can be played, the
+            status line shows the result and final score, and "Deal Again" and
+            "Back to Menu" become available.
+          </li>
+        </ul>
+        <h3>Deals</h3>
+        <ul>
+          <li>
+            Every deal has a number. The same number always produces the same
+            layout and the same stock order, so a deal can be replayed or shared
+            by its number. Changing the King-and-Ace option does not change the
+            cards a number deals.
+          </li>
+          <li>Each new deal uses the next number.</li>
+        </ul>
+        <h3>How this differs from Solitaire</h3>
+        <p>
+          The app's Solitaire (Klondike) doc and this one make different
+          choices, on purpose. Solitaire keeps no score, lets the stock be gone
+          through again without limit, and leaves "no moves left" detection out;
+          TriPeaks scores every game, goes through the stock once, and detects
+          the end itself, because with a single pass the end is certain and easy
+          to recognise. Solitaire moves cards by selecting and then choosing a
+          destination; here every card has only one possible destination, so a
+          single click plays it.
+        </p>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The options
+            screen is shortened to the controls on the first row; changing a
+            control deals afresh, and "Back to Menu" deals deal 1 again here
+            instead of leaving. Cards are shown as rank and suit symbol only,
+            with no animation. Deal numbers here are the sketch's own and will
+            not match the app's.
+          </p>
+          <div class="controls">
+            <label
+              >King and Ace
+              <select id="wrap">
+                <option value="on">Connect</option>
+                <option value="off">Don't connect</option>
+              </select>
+            </label>
+            <label
+              >Deal number
+              <input id="deal" type="number" min="1" value="1" />
+            </label>
+            <button class="btn" id="new-deal" type="button">New Deal</button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="score-line" id="score"></p>
+            <div class="table">
+              <div
+                class="tableau"
+                id="tableau"
+                role="group"
+                aria-label="Tableau"
+              ></div>
+              <div class="lower">
+                <button
+                  class="card stock down"
+                  id="stock"
+                  type="button"
+                ></button>
+                <div class="card pile" id="pile" role="img"></div>
+              </div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Deal Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the table up with
+              a fixed layout, then follow its instructions. Cases marked "check
+              in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "TriPeaks Solitaire" sits in the Card games section of the menu, after
+          Solitaire. Until it is built it shows the grayed-out "Coming soon"
+          label like the other unbuilt games; once built it leads to the options
+          screen. The menu's search bar finds it by any part of its name or its
+          section — "tripeaks", "peaks", "solitaire" or "card" — and searching
+          "solitaire" lists it beside Solitaire. Nothing about the other games
+          changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The tableau is wide and short: ten cards across, and two and a half
+          card heights tall, because each row overlaps the one below it by half
+          a card. Like Solitaire, it is sized by the width available rather than
+          by the square-board rule the Tic Tac Toe games share (no larger than
+          420 pixels, 90% of the width, or 55% of the height), because a
+          420-pixel row of ten cards would leave them needlessly small in a
+          600-pixel window. It is centred and capped at 540 pixels across.
+        </p>
+        <ul>
+          <li>
+            <strong>At the default 600 by 900 window</strong>, each card is
+            about 54 pixels wide and 76 tall. The tableau is about 190 pixels
+            tall; with the stock and pile row, the status line and the buttons,
+            the screen uses well under half the height.
+          </li>
+          <li>
+            <strong>At the 400 by 600 minimum</strong>, each card is about 36
+            pixels wide and 50 tall, and the tableau about 126 pixels tall.
+            Everything fits with no scrolling in either direction.
+          </li>
+          <li>
+            <strong>The smallest target</strong> is a whole card, about 36 by 50
+            pixels at the minimum. That is a little narrower than the usual
+            44-pixel guide for a finger, but unlike Solitaire's fanned columns
+            the target is never a thin strip: a card can only be played when
+            nothing covers it, so every playable card is fully visible. The
+            covered strips belong to face-down cards, which are not targets.
+          </li>
+          <li>
+            <strong>The portrait window is not strained</strong> — if anything
+            the game leaves height unused, and a landscape window would suit it
+            equally well. Nothing here argues for changing the window shape.
+          </li>
+        </ul>
+        <p>
+          The tableau is a fixed grid of equal tracks across and down, so cards
+          leaving it never move or resize the cards that remain. The end-of-game
+          buttons keep their space reserved so nothing shifts when they appear.
+          Red and black suits use the palette's mark colours, but every card
+          also shows its suit symbol, and the rules never depend on colour.
+          Face-down cards use a patterned back made from the palette, legible in
+          both light and dark. Nothing depends on hover; a card that does not
+          fit is not hidden or greyed, it is simply refused with a reason when
+          chosen.
+        </p>
+        <p>
+          With a keyboard, every face-up card and the stock are buttons in
+          reading order, top row first, and Enter or Space plays them. Face-down
+          cards are out of the focus order. Screen readers hear each card by
+          rank and suit ("8 of spades"), the stock with how many cards are left,
+          and the pile's top card; the status line announces each move's result
+          once.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Unit tests cover the rules and scoring with fixed layouts; the
+          interface cases are checked in the app. Every case below is also in
+          the mockup's Test cases panel.
+        </p>
+        <h3>Dealing</h3>
+        <ul>
+          <li>
+            A deal lays out three peaks with only the bottom row face up, one
+            card on the pile and 23 in the stock.
+          </li>
+          <li>The same deal number always gives the same layout.</li>
+          <li>Every deal uses each of the 52 cards exactly once.</li>
+        </ul>
+        <h3>Playing onto the pile</h3>
+        <ul>
+          <li>A card one rank higher goes onto the pile.</li>
+          <li>A card one rank lower goes onto the pile.</li>
+          <li>
+            A card of the same suit and colour is accepted if its rank fits.
+          </li>
+          <li>
+            A card of the same rank, or two ranks away, is refused with a
+            reason.
+          </li>
+          <li>Face-down cards cannot be chosen.</li>
+        </ul>
+        <h3>King and Ace</h3>
+        <ul>
+          <li>With King and Ace connecting, an Ace goes on a King.</li>
+          <li>With King and Ace connecting, a King goes on an Ace.</li>
+          <li>
+            With King and Ace not connecting, an Ace is refused on a King with a
+            reason, and a Queen is accepted.
+          </li>
+        </ul>
+        <h3>Uncovering</h3>
+        <ul>
+          <li>A card turns face up once both cards covering it are gone.</li>
+          <li>
+            Removing only one of the two covering cards leaves it face down.
+          </li>
+          <li>
+            A peak's tip turns face up only when both cards under it are gone.
+          </li>
+        </ul>
+        <h3>Stock and runs</h3>
+        <ul>
+          <li>Each card in a run scores one more than the last.</li>
+          <li>Turning a stock card ends the run without changing the score.</li>
+          <li>
+            The stock is gone through only once, and an empty stock cannot be
+            turned.
+          </li>
+        </ul>
+        <h3>Peaks and winning</h3>
+        <ul>
+          <li>Clearing a peak scores a 15-point bonus on top of the run.</li>
+          <li>
+            Clearing the third peak wins, with a 30-point bonus and 5 for each
+            card left in the stock.
+          </li>
+        </ul>
+        <h3>Losing</h3>
+        <ul>
+          <li>
+            With cards left in the stock, the game is never over, even when
+            nothing fits.
+          </li>
+          <li>With the stock empty and nothing fitting, the game is lost.</li>
+        </ul>
+        <h3>Game end and reset</h3>
+        <ul>
+          <li>
+            "Deal Again" and "Back to Menu" stay hidden and out of reach until
+            the game ends.
+          </li>
+          <li>
+            "Deal Again" deals the next layout with the same option and a score
+            of 0.
+          </li>
+          <li>"New Deal" abandons a game part-way through.</li>
+          <li>
+            "Back to Menu" returns to the menu, and opening the game again
+            starts at the options screen.
+          </li>
+        </ul>
+        <h3>Status line and screen reader</h3>
+        <ul>
+          <li>
+            The status line names the pile's top card and the ranks that fit.
+          </li>
+          <li>
+            Every face-up card is announced by rank and suit, face-down cards as
+            face-down, and the stock with its count.
+          </li>
+          <li>Each result is announced once, not repeated on every change.</li>
+        </ul>
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400 by 600 every card is about 36 pixels wide or more and nothing
+            scrolls sideways.
+          </li>
+          <li>
+            Cards leaving the tableau never move or resize the cards that
+            remain.
+          </li>
+          <li>The table does not move when the end-of-game buttons appear.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Undo.</h3>
+        <h4>Summary</h4>
+        <p>
+          Taking back the last move, and the one before it, back to the start of
+          the deal. It was left out because the first version's rules and
+          scoring stand on their own without it, and because undo changes what a
+          score means: a player who can take back every stock turn can search
+          for the best line, so scores with and without undo are not comparable.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            "Undo" reverses one action: a card played from the tableau goes back
+            to its place (and any card it had uncovered turns face down again),
+            or a card turned from the stock goes back on top of the stock.
+          </li>
+          <li>
+            The score, the run and the count of cleared peaks return exactly to
+            what they were before the action. A peak bonus is taken back with
+            the tip that earned it.
+          </li>
+          <li>
+            Undo can be pressed repeatedly, back to the deal itself. There is no
+            redo; a new move after undoing simply continues from there.
+          </li>
+          <li>
+            A lost game can be undone: the loss is withdrawn and play resumes. A
+            won game cannot; the win is final.
+          </li>
+          <li>"New Deal" and "Deal Again" clear the undo history.</li>
+          <li>
+            Undo carries no point penalty, but a game in which undo was used is
+            marked as such. If statistics are added (see below), such a game's
+            score is not eligible for "best score".
+          </li>
+          <li>
+            The option of whether King and Ace connect cannot change mid-game,
+            so undo never has to reconcile a change of rules.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Undo" button sits beside "New Deal" above the table, disabled
+            when there is nothing to undo and once the game is won.
+          </li>
+          <li>
+            At the 400 by 600 minimum both buttons fit on one row with the score
+            line; nothing moves the table.
+          </li>
+          <li>
+            It is a real button in the focus order, and is also reachable by a
+            keyboard shortcut announced in its label. After undoing, the status
+            line says what was undone ("Took back the 8 of spades").
+          </li>
+          <li>
+            When undo has been used, the score line adds "(undo used)" in words.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends only on the first version's rules; each action must be
+            recorded in order.
+          </li>
+          <li>
+            Changes the end-of-game rule: a lost game is no longer strictly
+            final, so the end-of-game buttons must hide again if a loss is
+            undone.
+          </li>
+          <li>
+            Risk: small. The main risk is getting the peak bonus or the run
+            count wrong on the way back, which the tests below pin.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undoing a tableau play puts the card back and restores the score and
+            run exactly.
+          </li>
+          <li>
+            Undoing a play that uncovered a card turns that card face down
+            again.
+          </li>
+          <li>
+            Undoing a stock turn returns the card to the stock and restores the
+            previous run.
+          </li>
+          <li>Undoing a peak tip takes its bonus back.</li>
+          <li>Undo is disabled at the start of a deal and after a win.</li>
+          <li>
+            Undoing the move that lost the game resumes play and hides the
+            end-of-game buttons.
+          </li>
+          <li>New Deal clears the history; Undo is disabled afterwards.</li>
+          <li>A game where undo was used says so on the score line.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should undo cost points? Assumed: no; it is marked instead.</li>
+          <li>
+            Should a limited number of undos be offered as a middle ground?
+            Assumed: no, unlimited or none.
+          </li>
+          <li>
+            Should a won game be undoable to try for a higher score? Assumed:
+            no, a win is final.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one history of actions and one button, with no new screens.
+        </p>
+
+        <h3>Scores and statistics kept across deals.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running record of games played, games won, best score, longest run
+          and current winning streak, kept on the device between visits. It was
+          left out because it needs saved data, which no game in the app yet
+          keeps, and because the first version's promise is that each game
+          stands alone.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A game counts as played once its first move is made. A deal
+            abandoned with "New Deal" after at least one move counts as played
+            and lost; one abandoned before any move does not count.
+          </li>
+          <li>
+            Records are kept separately for "King and Ace connect" and "don't
+            connect", since the two are not comparable.
+          </li>
+          <li>
+            Recorded per option: games played, games won, win percentage, best
+            score, longest run in any game, current and best winning streak, and
+            the total score across all games.
+          </li>
+          <li>
+            Games where undo was used (if undo exists) count towards played and
+            won but not towards best score or longest run.
+          </li>
+          <li>
+            Records survive closing the app. A "Reset statistics" action clears
+            them for one option or both, after a confirmation.
+          </li>
+          <li>
+            Nothing is shared or sent anywhere; records stay on the device.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Statistics" button on the options screen opens a simple list of
+            the records, one column per option. At 400 by 600 the two columns
+            fit side by side with short labels; if not, they stack.
+          </li>
+          <li>
+            At the end of a game the status line adds whether it set a new best
+            score, in words.
+          </li>
+          <li>
+            The play screen itself does not change, so the table never moves.
+          </li>
+          <li>
+            All of it is plain text and buttons, fully usable from a keyboard
+            and a screen reader.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs a way to save data on the device, which the app does not have
+            yet and which other games would also want.
+          </li>
+          <li>
+            Risk: saved data can be cleared by the browser or the user; the game
+            must start cleanly from no records or damaged records.
+          </li>
+          <li>
+            Changes the Goal's "no score kept between games", which should be
+            updated when this ships.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A fresh install shows zero for every record.</li>
+          <li>
+            A win increases played, won and the streak; a loss increases played
+            and resets the streak.
+          </li>
+          <li>
+            A deal abandoned before any move changes nothing; one abandoned
+            after a move counts as a loss.
+          </li>
+          <li>Best score and longest run update only when beaten.</li>
+          <li>Records for the two options never mix.</li>
+          <li>Records survive reloading the app.</li>
+          <li>
+            Reset asks for confirmation and clears only the chosen option.
+          </li>
+          <li>Damaged saved data is discarded and the game still opens.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should abandoning a deal count as a loss? Assumed: yes, once a move
+            has been made, so streaks cannot be protected by redealing.
+          </li>
+          <li>
+            Should statistics be per deal number? Assumed: no, only totals and
+            bests.
+          </li>
+          <li>Should statistics move between devices? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the counting is simple, but saved data is new to the app and
+          needs care around missing or damaged records.
+        </p>
+
+        <h3>Dealing only layouts that can be won.</h3>
+        <h4>Summary</h4>
+        <p>
+          An option that only deals layouts known to be winnable with perfect
+          play. It was left out because proving a deal winnable means searching
+          through every order of stock turns and plays, which is too slow to do
+          while the player waits, and because the standard game deals at random.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A setting on the options screen, "Winnable deals only", off by
+            default. When on, every deal is drawn from a list of deal numbers
+            already proven winnable for the chosen King-and-Ace option.
+          </li>
+          <li>
+            The proof is done in advance, not during play: a search tries every
+            sequence of plays and stock turns from the deal and keeps the deal
+            only if one sequence clears the tableau. Deals it cannot settle in
+            the time allowed are left out rather than guessed.
+          </li>
+          <li>
+            A deal winnable when King and Ace connect may not be winnable when
+            they don't, so the two options have separate lists.
+          </li>
+          <li>
+            The rules, scoring and end of game are unchanged. A player can still
+            lose a winnable deal by playing it badly; the status line on a loss
+            then says "This deal could be won" so the player knows to retry.
+          </li>
+          <li>
+            "Deal Again" goes to the next number in the list, and entering a
+            deal number not in the list deals it normally with a note that it is
+            not proven winnable.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One extra on/off control on the options screen, which fits at 400 by
+            600.
+          </li>
+          <li>
+            The score line shows "winnable deal" in words when the setting is
+            on.
+          </li>
+          <li>Nothing changes on the table, so no layout risk.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A search that can prove deals winnable, run while building the app
+            rather than in it.
+          </li>
+          <li>
+            The deal numbering must never change once lists are produced, or
+            every list goes stale.
+          </li>
+          <li>
+            Risk: the search may be slow for some deals; leaving those out is
+            acceptable as long as enough remain (a few thousand per option).
+          </li>
+          <li>
+            Risk: a deal list adds to the app's download size; it must stay
+            small.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the setting on, every deal dealt comes from the list for the
+            current option.
+          </li>
+          <li>
+            For a sample of listed deals, the stored winning sequence replays to
+            a win under the rules.
+          </li>
+          <li>Switching the King-and-Ace option switches lists.</li>
+          <li>
+            Losing a listed deal shows the "could be won" note; losing an
+            unlisted one does not.
+          </li>
+          <li>
+            With the setting off, dealing is exactly as in the first version.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the winning sequence be offered as a hint or a replay?
+            Assumed: no, that is a separate feature.
+          </li>
+          <li>
+            Should winnable be the default? Assumed: no; the standard game deals
+            at random.
+          </li>
+          <li>
+            How many deals should each list hold? Assumed: a few thousand,
+            enough that repeats are rare.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the setting is small, but the search and its upkeep are a
+          real piece of work.
+        </p>
+
+        <h3>Animations of cards moving, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Cards sliding from the tableau or stock to the pile, cards flipping
+          face up, a short flourish on clearing a peak, and quiet sounds for
+          each. Left out because the rules are the point of the first version,
+          and motion makes testing slower and harder.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A played card slides to the pile in about 150 milliseconds; a stock
+            card does the same.
+          </li>
+          <li>
+            A card uncovered by a play flips face up after the played card
+            lands.
+          </li>
+          <li>
+            Clearing a peak gives a brief highlight of the pile; a win gives a
+            short celebration.
+          </li>
+          <li>
+            Input is never blocked: a click during an animation finishes the
+            current animation at once and then applies the new move, so fast
+            players are never slowed down.
+          </li>
+          <li>
+            The rules and score are decided before any animation starts;
+            animation only shows them.
+          </li>
+          <li>
+            When the system asks for reduced motion, cards move instantly.
+          </li>
+          <li>
+            Sounds are original, short and quiet, off by default, and use no
+            sounds from any other product.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off control on the options screen; no change on the
+            table.
+          </li>
+          <li>
+            Animated cards move above the table and never resize or shift other
+            cards.
+          </li>
+          <li>
+            Sound never carries information that is not also on screen and in
+            the status line.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new in the rules. Ideally shares its motion and sound
+            settings with other card games.
+          </li>
+          <li>
+            Risk: animations hide what happened if too slow; keep them short and
+            skippable.
+          </li>
+          <li>
+            Risk: sound files must be original and add little to the download.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A played card ends on the pile and the score is right whether or not
+            the animation has finished.
+          </li>
+          <li>A click during an animation is applied, not lost.</li>
+          <li>With reduced motion requested, nothing slides or flips.</li>
+          <li>
+            With sound off, no sound plays; with it on, each kind of move has
+            its sound.
+          </li>
+          <li>Nothing on the table moves except the card being played.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should sound be on by default? Assumed: no.</li>
+          <li>
+            Should the win celebration be skippable? Assumed: yes, any click
+            ends it.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the motion itself is simple, but making it skippable and
+          shared with other card games takes care.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should King and Ace connect by default? Assumed: yes — it is the
+            usual rule, and "don't connect" is offered as the harder choice.
+          </li>
+          <li>
+            Should turning a stock card cost points, as some versions do?
+            Assumed: no; the score only rises, which suits a casual game and
+            keeps the meaning of the score simple.
+          </li>
+          <li>
+            Should the variant that deals every tableau card face up be offered?
+            Assumed: no; it removes most of the uncertainty, and could be added
+            later as another option.
+          </li>
+          <li>
+            Should "New Deal" ask for confirmation mid-game? Assumed: no,
+            matching Solitaire; nothing is saved, so little is lost.
+          </li>
+          <li>
+            Should cards that fit the pile be marked? Assumed: no — spotting
+            them is the game. Refusing a wrong card with a reason is enough
+            help.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+        const RANK_CH = 'A23456789TJQK'
+        const RANK_SHORT = [
+          'A',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'J',
+          'Q',
+          'K',
+        ]
+        const RANK_NAME = [
+          'Ace',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'Jack',
+          'Queen',
+          'King',
+        ]
+        const SUITS = {
+          S: { sym: '♠', name: 'spades', red: false },
+          H: { sym: '♥', name: 'hearts', red: true },
+          D: { sym: '♦', name: 'diamonds', red: true },
+          C: { sym: '♣', name: 'clubs', red: false },
+        }
+        const SUIT_ORDER = 'SHDC'
+        const FULL = []
+        for (const s of SUIT_ORDER) for (const r of RANK_CH) FULL.push(r + s)
+        const card = (code) => ({
+          rank: RANK_CH.indexOf(code[0]) + 1,
+          suit: code[1],
+          code,
+        })
+        const label = (c) => `${RANK_NAME[c.rank - 1]} of ${SUITS[c.suit].name}`
+        const short = (c) => RANK_SHORT[c.rank - 1] + SUITS[c.suit].sym
+        const article = (r) => (r === 1 || r === 8 ? 'an' : 'a')
+
+        // Geometry: 28 places. Rows 0-3 hold 3, 6, 9, 10 cards. Each place
+        // lists the two places that cover it; x is in card widths.
+        const POS = []
+        for (let p = 0; p < 3; p++)
+          POS.push({ row: 0, x: 3 * p + 1.5, cover: [3 + 2 * p, 4 + 2 * p] })
+        for (let k = 0; k < 6; k++) {
+          const p = k >> 1
+          const s = k & 1
+          POS.push({
+            row: 1,
+            x: 3 * p + s + 1,
+            cover: [9 + 3 * p + s, 10 + 3 * p + s],
+          })
+        }
+        for (let j = 0; j < 9; j++)
+          POS.push({ row: 2, x: j + 0.5, cover: [18 + j, 19 + j] })
+        for (let i = 0; i < 10; i++) POS.push({ row: 3, x: i, cover: [] })
+
+        function rng(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+        function shuffled(seed) {
+          const d = FULL.slice()
+          const r = rng(seed * 7919 + 17)
+          for (let i = d.length - 1; i > 0; i--) {
+            const j = Math.floor(r() * (i + 1))
+            ;[d[i], d[j]] = [d[j], d[i]]
+          }
+          return d
+        }
+
+        let wrap = true
+        let S = null
+
+        function newState(deck) {
+          if (deck.length !== 52 || new Set(deck).size !== 52)
+            throw new Error('A deal must use each of the 52 cards once')
+          return {
+            tab: deck.slice(0, 28).map(card),
+            pile: [card(deck[28])],
+            stock: deck.slice(29).map(card),
+            score: 0,
+            run: 0,
+            peaks: 0,
+            stockBonus: 0,
+            over: null,
+            msg: '',
+          }
+        }
+        const faceUp = (i) => !!S.tab[i] && POS[i].cover.every((j) => !S.tab[j])
+        const fits = (a, b) => {
+          const d = Math.abs(a - b)
+          return d === 1 || (wrap && d === 12)
+        }
+        const top = () => S.pile[S.pile.length - 1]
+        const anyPlay = () =>
+          S.tab.some((c, i) => faceUp(i) && fits(c.rank, top().rank))
+
+        function play(i) {
+          if (S.over || !faceUp(i)) return false
+          const c = S.tab[i]
+          const t = top()
+          if (!fits(c.rank, t.rank)) {
+            const ka = Math.abs(c.rank - t.rank) === 12
+            S.msg =
+              `The ${label(c)} can't go on the ${label(t)}: ` +
+              (ka
+                ? "King and Ace don't connect in this game."
+                : 'it must be exactly one rank higher or lower.')
+            return false
+          }
+          S.tab[i] = null
+          S.pile.push(c)
+          S.run++
+          S.score += S.run
+          S.msg = `Played the ${label(c)} for ${S.run} point${S.run === 1 ? '' : 's'}.`
+          if (i < 3) {
+            S.peaks++
+            const bonus = S.peaks === 3 ? 30 : 15
+            S.score += bonus
+            S.msg += ` Peak cleared: ${bonus} bonus points.`
+          }
+          settle()
+          return true
+        }
+        function turn() {
+          if (S.over || !S.stock.length) return false
+          S.pile.push(S.stock.shift())
+          S.run = 0
+          S.msg = 'Turned a card from the stock; the run starts again.'
+          settle()
+          return true
+        }
+        function settle() {
+          if (S.tab.every((c) => !c)) {
+            S.over = 'won'
+            S.stockBonus = 5 * S.stock.length
+            S.score += S.stockBonus
+          } else if (!S.stock.length && !anyPlay()) S.over = 'lost'
+        }
+
+        function fitText() {
+          const r = top().rank
+          const names = []
+          const lo = r === 1 ? (wrap ? 13 : 0) : r - 1
+          const hi = r === 13 ? (wrap ? 1 : 0) : r + 1
+          for (const x of [lo, hi])
+            if (x) names.push(`${article(x)} ${RANK_NAME[x - 1]}`)
+          return names.join(' or ')
+        }
+        function statusText() {
+          if (S.over === 'won') {
+            const n = S.stockBonus / 5
+            return `All three peaks cleared — you win! Final score ${S.score}, including ${S.stockBonus} for ${n} card${n === 1 ? '' : 's'} left in the stock.`
+          }
+          if (S.over === 'lost')
+            return `No moves left and the stock is empty — game over. Final score ${S.score}, ${S.peaks} of 3 peaks cleared.`
+          const head = S.msg ? S.msg + ' ' : ''
+          return `${head}Pile: ${label(top())}. Play ${fitText()}${S.stock.length ? ', or turn a card from the stock' : ''}.`
+        }
+
+        const tableau = $('tableau')
+        function render() {
+          tableau.textContent = ''
+          S.tab.forEach((c, i) => {
+            if (!c) return
+            const pos = POS[i]
+            const b = document.createElement('button')
+            b.type = 'button'
+            b.dataset.index = i
+            b.style.gridColumn = `${pos.x * 2 + 1} / span 2`
+            b.style.gridRow = `${pos.row + 1} / span 2`
+            if (faceUp(i)) {
+              b.className = 'card ' + (SUITS[c.suit].red ? 'red' : 'black')
+              b.textContent = short(c)
+              b.setAttribute('aria-label', label(c))
+              b.disabled = !!S.over
+              b.addEventListener('click', () => {
+                play(i)
+                render()
+              })
+            } else {
+              b.className = 'card down'
+              b.setAttribute('aria-label', 'Face-down card')
+              b.disabled = true
+            }
+            tableau.append(b)
+          })
+          const stock = $('stock')
+          const n = S.stock.length
+          stock.className = n ? 'card stock down' : 'card slot'
+          stock.textContent = n ? String(n) : 'Empty'
+          stock.setAttribute(
+            'aria-label',
+            n
+              ? `Stock, ${n} card${n === 1 ? '' : 's'} left. Turn one over`
+              : 'Stock, empty',
+          )
+          stock.disabled = !n || !!S.over
+          const t = top()
+          const pile = $('pile')
+          pile.className = 'card pile ' + (SUITS[t.suit].red ? 'red' : 'black')
+          pile.textContent = short(t)
+          pile.setAttribute('aria-label', `Pile: ${label(t)}`)
+          $('status').textContent = statusText()
+          $('score').textContent =
+            `Score ${S.score} · Run ${S.run} · Stock ${n} · Peaks cleared ${S.peaks} of 3`
+          const end = $('endgame')
+          end.classList.toggle('hidden', !S.over)
+          if (S.over) end.removeAttribute('inert')
+          else end.setAttribute('inert', '')
+        }
+
+        $('stock').addEventListener('click', () => {
+          turn()
+          render()
+        })
+
+        function readControls() {
+          wrap = $('wrap').value === 'on'
+          let n = parseInt($('deal').value, 10)
+          if (!(n >= 1)) n = 1
+          $('deal').value = n
+          return n
+        }
+        function dealNumber(n) {
+          $('deal').value = n
+          readControls()
+          S = newState(shuffled(n))
+          render()
+        }
+        function nextDeal() {
+          clearCase()
+          dealNumber(readControls() + 1)
+        }
+        $('new-deal').addEventListener('click', nextDeal)
+        $('again').addEventListener('click', nextDeal)
+        $('menu').addEventListener('click', () => {
+          clearCase()
+          $('wrap').value = 'on'
+          dealNumber(1)
+        })
+        $('wrap').addEventListener('change', () => {
+          clearCase()
+          dealNumber(readControls())
+        })
+        $('deal').addEventListener('change', () => {
+          clearCase()
+          dealNumber(readControls())
+        })
+
+        // --- Fixed layouts for the test cases ---
+        // A spec names some tableau places, the pile card, and cards to turn
+        // first or last from the stock; everything else is filled from a
+        // fixed order, so every preset is an ordinary, legal deal.
+        function buildDeck(spec) {
+          const used = new Set()
+          const tab = new Array(28).fill(null)
+          for (const [i, c] of Object.entries(spec.tab || {})) {
+            tab[+i] = c
+            used.add(c)
+          }
+          const first = spec.stockFirst || []
+          const last = spec.stockLast || []
+          used.add(spec.pile)
+          first.concat(last).forEach((c) => used.add(c))
+          const pool = shuffled(9001).filter((c) => !used.has(c))
+          for (let i = 0; i < 28; i++) if (!tab[i]) tab[i] = pool.shift()
+          return tab.concat([spec.pile], first, pool, last)
+        }
+        // One continuous run through the whole tableau: tips last in each peak.
+        const CHAIN = [
+          18, 19, 20, 21, 9, 10, 11, 3, 4, 0, 22, 23, 24, 12, 13, 14, 5, 6, 1,
+          25, 26, 27, 15, 16, 17, 7, 8, 2,
+        ]
+        function chainSpec() {
+          const count = {}
+          const take = (r) => {
+            const n = count[r] || 0
+            count[r] = n + 1
+            return RANK_CH[r - 1] + SUIT_ORDER[n]
+          }
+          const tab = {}
+          const pile = take(1)
+          let r = 1
+          for (const i of CHAIN) {
+            r = (r % 13) + 1
+            tab[i] = take(r)
+          }
+          return { tab, pile }
+        }
+        const sevens = {
+          tab: { 18: '8S', 19: '6C', 20: '7S', 21: '9D', 22: '8H' },
+          pile: '7H',
+        }
+        const run3 = {
+          tab: { 18: '8S', 19: '9D', 20: 'TC', 21: '6S' },
+          pile: '7H',
+          stockFirst: ['5H'],
+        }
+        const stuck = {
+          tab: {
+            18: '2C',
+            19: '2D',
+            20: '2H',
+            21: '2S',
+            22: '3C',
+            23: '3D',
+            24: '3H',
+            25: '3S',
+            26: '4C',
+            27: '4D',
+          },
+          pile: '9C',
+          stockLast: ['9D'],
+        }
+        const lastTurn = { tab: { 18: '8S' }, pile: 'KD', stockLast: ['7C'] }
+        const kings = { tab: { 18: 'AS', 19: 'QC' }, pile: 'KH' }
+        const aces = { tab: { 18: 'KS' }, pile: 'AH' }
+        const turns = (n) => new Array(n).fill('S')
+
+        const CASES = [
+          {
+            group: 'Dealing',
+            items: [
+              {
+                text: 'A deal lays out three peaks with only the bottom row face up, one card on the pile and 23 in the stock',
+                setup: { deal: 1 },
+                do: 'Look at the table and the score line.',
+                expect:
+                  'Three overlapping peaks of 28 cards: 18 patterned face-down cards in the top three rows and 10 face-up cards along the bottom. One card is on the pile and the stock shows 23.',
+              },
+              {
+                text: 'The same deal number always gives the same layout',
+                setup: { deal: 42 },
+                do: 'Note the bottom row and the pile. Press New Deal, then type 42 back into Deal number and press Tab.',
+                expect:
+                  'Deal 43 looks different; deal 42 comes back exactly as it was.',
+              },
+              {
+                text: 'Every deal uses each of the 52 cards exactly once',
+                manual:
+                  'a unit test deals many numbers and counts the cards — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Playing onto the pile',
+            items: [
+              {
+                text: 'A card one rank higher goes onto the pile',
+                setup: { spec: sevens },
+                do: 'The pile shows 7♥. Click the 8♠ at the bottom left.',
+                expect: 'The 8♠ moves to the pile. Score 1, Run 1.',
+              },
+              {
+                text: 'A card one rank lower goes onto the pile',
+                setup: { spec: sevens },
+                do: 'The pile shows 7♥. Click the 6♣, second from the left in the bottom row.',
+                expect: 'The 6♣ moves to the pile. Score 1, Run 1.',
+              },
+              {
+                text: 'A card of the same suit and colour is accepted if its rank fits',
+                setup: { spec: sevens },
+                do: 'The pile shows 7♥. Click the 8♥, fifth from the left in the bottom row.',
+                expect:
+                  'The 8♥ moves to the pile even though it is the same suit.',
+              },
+              {
+                text: 'A card of the same rank, or two ranks away, is refused with a reason',
+                setup: { spec: sevens },
+                do: 'The pile shows 7♥. Click the 7♠ (third in the bottom row), then the 9♦ (fourth).',
+                expect:
+                  'Neither moves; the score stays 0 and the status line says each must be exactly one rank higher or lower.',
+              },
+              {
+                text: 'Face-down cards cannot be chosen',
+                setup: { deal: 1 },
+                do: 'Click any patterned card in the top three rows, then press Tab from the New Deal button through the table.',
+                expect:
+                  'Nothing happens on click, and Tab skips every face-down card, landing only on the 10 face-up cards and the stock.',
+              },
+            ],
+          },
+          {
+            group: 'King and Ace',
+            items: [
+              {
+                text: 'With King and Ace connecting, an Ace goes on a King',
+                setup: { spec: kings, wrap: 'on' },
+                do: 'The pile shows K♥. Click the A♠ at the bottom left.',
+                expect:
+                  'The A♠ moves to the pile. The status line then offers a King or a 2.',
+              },
+              {
+                text: 'With King and Ace connecting, a King goes on an Ace',
+                setup: { spec: aces, wrap: 'on' },
+                do: 'The pile shows A♥. Click the K♠ at the bottom left.',
+                expect: 'The K♠ moves to the pile.',
+              },
+              {
+                text: 'With King and Ace not connecting, an Ace is refused on a King with a reason, and a Queen is accepted',
+                setup: { spec: kings, wrap: 'off' },
+                do: 'The pile shows K♥ and the status line offers only a Queen. Click the A♠, then the Q♣ beside it.',
+                expect:
+                  "The A♠ is refused — the status line says King and Ace don't connect in this game. The Q♣ moves to the pile.",
+              },
+            ],
+          },
+          {
+            group: 'Uncovering',
+            items: [
+              {
+                text: 'A card turns face up once both cards covering it are gone',
+                setup: { spec: run3 },
+                do: 'Click the 8♠, then the 9♦, the two leftmost bottom cards.',
+                expect:
+                  'Both go to the pile, and the card that sat on them (leftmost of the third row) turns face up.',
+              },
+              {
+                text: 'Removing only one of the two covering cards leaves it face down',
+                setup: { spec: run3 },
+                do: 'Click only the 8♠ at the bottom left.',
+                expect:
+                  'The 8♠ goes to the pile; the card above it stays face down because the 9♦ still covers it.',
+              },
+              {
+                text: "A peak's tip turns face up only when both cards under it are gone",
+                setup: {
+                  spec: chainSpec(),
+                  wrap: 'on',
+                  moves: CHAIN.slice(0, 8),
+                },
+                do: 'Eight cards of the left peak are already played; the pile shows 9♠ and the tip is still face down. Click the 10♠ just under the tip.',
+                expect:
+                  'The 10♠ goes to the pile and the tip of the left peak turns face up: the J♠.',
+              },
+            ],
+          },
+          {
+            group: 'Stock and runs',
+            items: [
+              {
+                text: 'Each card in a run scores one more than the last',
+                setup: { spec: run3 },
+                do: 'Click the 8♠, the 9♦, then the 10♣ — the first three bottom cards.',
+                expect: 'The score goes 1, then 3, then 6. Run 3.',
+              },
+              {
+                text: 'Turning a stock card ends the run without changing the score',
+                setup: { spec: run3, moves: [18, 19] },
+                do: 'Score is 3 and Run 2. Click the stock, then the 6♠ in the bottom row.',
+                expect:
+                  'The stock turns the 5♥ onto the pile: Run 0, Score still 3, Stock 22. The 6♠ then scores 1: Score 4, Run 1.',
+              },
+              {
+                text: 'The stock is gone through only once, and an empty stock cannot be turned',
+                setup: { spec: lastTurn, moves: turns(23) },
+                do: 'All 23 stock cards have been turned. Try clicking the empty stock.',
+                expect:
+                  'The stock reads Empty and cannot be clicked. The game is not over because the 8♠ fits the 7♣; the status line offers a 6 or an 8.',
+              },
+            ],
+          },
+          {
+            group: 'Peaks and winning',
+            items: [
+              {
+                text: 'Clearing a peak scores a 15-point bonus on top of the run',
+                setup: {
+                  spec: chainSpec(),
+                  wrap: 'on',
+                  moves: CHAIN.slice(0, 9),
+                },
+                do: 'Nine cards are already played in one run; Score 45. Click the J♠ at the tip of the left peak.',
+                expect:
+                  'Score 70: 10 for the tenth card of the run plus the 15-point peak bonus. Peaks cleared 1 of 3.',
+              },
+              {
+                text: 'Clearing the third peak wins, with a 30-point bonus and 5 for each card left in the stock',
+                setup: {
+                  spec: chainSpec(),
+                  wrap: 'on',
+                  moves: CHAIN.slice(0, 27),
+                },
+                do: 'Every card but the right peak tip is played in one run; Score 408 with 23 cards in the stock. Click the 3♦.',
+                expect:
+                  'You win: 28 for the card, 30 for the third peak and 115 for the 23 stock cards make a final score of 581. Deal Again and Back to Menu appear.',
+              },
+            ],
+          },
+          {
+            group: 'Losing',
+            items: [
+              {
+                text: 'With cards left in the stock, the game is never over, even when nothing fits',
+                setup: { spec: stuck },
+                do: 'The pile shows 9♣ and the bottom row is all 2s, 3s and 4s. Look at the status line, then click the stock once.',
+                expect:
+                  'No card fits, but the game goes on: the status line invites you to turn from the stock, and the end-of-game buttons stay hidden.',
+              },
+              {
+                text: 'With the stock empty and nothing fitting, the game is lost',
+                setup: { spec: stuck, moves: turns(22) },
+                do: 'One card is left in the stock. Click it.',
+                expect:
+                  'The 9♦ lands on the pile; nothing fits it, so the status line says no moves are left, game over, final score 0. Deal Again and Back to Menu appear.',
+              },
+            ],
+          },
+          {
+            group: 'Game end and reset',
+            items: [
+              {
+                text: '"Deal Again" and "Back to Menu" stay hidden and out of reach until the game ends',
+                setup: { deal: 1 },
+                do: 'Look under the table, and press Tab past the stock.',
+                expect:
+                  'The space for the two buttons is blank, and Tab never reaches them.',
+              },
+              {
+                text: '"Deal Again" deals the next layout with the same option and a score of 0',
+                setup: { spec: stuck, moves: turns(23), wrap: 'off', deal: 5 },
+                do: 'The game is lost. Click Deal Again.',
+                expect:
+                  "Deal 6 is dealt with King and Ace still set to Don't connect: Score 0, Stock 23, buttons hidden again.",
+              },
+              {
+                text: '"New Deal" abandons a game part-way through',
+                setup: { spec: run3, moves: [18, 19], deal: 9 },
+                do: 'Score is 3 mid-run. Click New Deal.',
+                expect:
+                  'Deal 10 is dealt at once with no question asked: Score 0, Run 0, Stock 23.',
+              },
+              {
+                text: '"Back to Menu" returns to the menu, and opening the game again starts at the options screen',
+                manual: 'the sketch has no menu — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Status line and screen reader',
+            items: [
+              {
+                text: "The status line names the pile's top card and the ranks that fit",
+                setup: { spec: kings, wrap: 'on' },
+                do: 'Read the status line.',
+                expect:
+                  'It reads "Pile: King of hearts. Play a Queen or an Ace, or turn a card from the stock." (The King and Ace cases above show a King offering only a Queen when they don’t connect.)',
+              },
+              {
+                text: 'Every face-up card is announced by rank and suit, face-down cards as face-down, and the stock with its count',
+                manual: 'listen with a screen reader — check in the app',
+              },
+              {
+                text: 'Each result is announced once, not repeated on every change',
+                manual: 'listen with a screen reader — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400 by 600 every card is about 36 pixels wide or more and nothing scrolls sideways',
+                manual: 'resize the app window — check in the app',
+              },
+              {
+                text: 'Cards leaving the tableau never move or resize the cards that remain',
+                manual:
+                  'compare positions before and after a play — check in the app',
+              },
+              {
+                text: 'The table does not move when the end-of-game buttons appear',
+                manual:
+                  'compare positions before and after a game ends — check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('wrap').value = s.wrap || 'on'
+          if (s.spec) {
+            $('deal').value = s.deal || 1
+            readControls()
+            S = newState(buildDeck(s.spec))
+            for (const m of s.moves || []) {
+              const ok = m === 'S' ? turn() : play(m)
+              if (!ok) throw new Error(`Preset move ${m} is not legal`)
+            }
+            S.msg = ''
+            render()
+          } else {
+            dealNumber(s.deal)
+          }
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        dealNumber(1)
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,3103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Xiangqi — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --piece-face: color-mix(
+          in srgb,
+          var(--game-bg) 82%,
+          var(--tavern-surface)
+        );
+        --piece-red: var(--game-x);
+        --piece-black: var(--game-text);
+        --target: var(--game-o);
+        --select: var(--game-o);
+        --last-move: var(--game-win-highlight);
+        --check-ring: var(--game-x);
+        --river-ink: color-mix(in srgb, var(--game-grid) 65%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Xiangqi board --- */
+      .xq-frame {
+        width: min(100%, calc(min(90vw, 55vh, 420px) * 0.9 + 22px));
+        display: grid;
+        grid-template-columns: 22px minmax(0, 1fr);
+        grid-template-rows: auto 22px;
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .xq-ranks {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: repeat(10, 1fr);
+      }
+
+      .xq-files {
+        grid-column: 2;
+        grid-row: 2;
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: repeat(9, 1fr);
+        grid-template-rows: 1fr;
+      }
+
+      .xq-ranks span,
+      .xq-files span {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        place-items: center;
+      }
+
+      .xq-board {
+        grid-column: 2;
+        grid-row: 1;
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        aspect-ratio: 9 / 10;
+        background: var(--board-bg);
+        border-radius: 6px;
+        container-type: inline-size;
+      }
+
+      .xq-lines {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      .xq-lines line {
+        stroke: var(--grid);
+        stroke-width: 1.5px;
+        vector-effect: non-scaling-stroke;
+      }
+
+      .xq-lines text {
+        fill: var(--river-ink);
+        font-family: system-ui, sans-serif;
+      }
+
+      .xq-points {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-columns: repeat(9, 1fr);
+        grid-template-rows: repeat(10, 1fr);
+      }
+
+      .pt {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+      }
+
+      .pt:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -2px;
+        z-index: 2;
+      }
+
+      .pt.last::after {
+        content: '';
+        position: absolute;
+        inset: 3%;
+        border: 0.5cqi dashed var(--last-move);
+        border-radius: 3px;
+        pointer-events: none;
+      }
+
+      .piece {
+        width: 86%;
+        height: 86%;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--piece-face);
+        font-size: 5.6cqi;
+        font-weight: 700;
+        line-height: 1;
+        pointer-events: none;
+        transition: background-color 120ms;
+      }
+
+      /* Red: one solid ring. Black: a double ring. Never colour alone. */
+      .piece.red {
+        color: var(--piece-red);
+        border: 0.6cqi solid currentColor;
+      }
+
+      .piece.black {
+        color: var(--piece-black);
+        border: 1.1cqi double currentColor;
+      }
+
+      .pt.sel .piece {
+        box-shadow:
+          0 0 0 0.6cqi var(--board-bg),
+          0 0 0 1.3cqi var(--select);
+      }
+
+      .pt.check .piece {
+        box-shadow:
+          0 0 0 0.6cqi var(--board-bg),
+          0 0 0 1.6cqi var(--check-ring);
+      }
+
+      .dot {
+        position: absolute;
+        width: 30%;
+        height: 30%;
+        border-radius: 50%;
+        background: var(--target);
+        pointer-events: none;
+      }
+
+      .dot.capture {
+        width: 100%;
+        height: 100%;
+        background: none;
+        border: 0.8cqi solid var(--target);
+      }
+
+      .note {
+        min-height: 1.5em;
+        margin: 0;
+        font-size: 15px;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Xiangqi — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A complete game of Xiangqi, Chinese chess, behind a new "Xiangqi"
+          button in the menu's Board &amp; strategy group. It is played to the
+          standard rules on the traditional board of nine lines by ten, with its
+          river and two palaces, either hot-seat against another local player or
+          against a computer opponent of a chosen difficulty, with a mouse, a
+          finger or the keyboard. No networking, no clocks, and no score that
+          survives leaving the game — each game starts from a fresh setup.
+        </p>
+        <p>
+          Xiangqi sits next to Chess in the collection and shares its shape —
+          two armies, check and checkmate, a computer that looks a few moves
+          ahead — but its rules differ in ways that catch chess players out:
+          pieces stand on the points where lines cross, not inside squares; the
+          general never leaves its palace; a cannon captures by jumping; the two
+          generals may never face each other; and a player who has no legal move
+          <strong>loses</strong>, where in chess that is a draw. The board
+          always shows which moves are legal, so nobody has to remember any of
+          this.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, identical to the other two-player games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss, after which the winner chooses a side: Red or Black.
+          </li>
+          <li>
+            All seven pieces moving by their own rules, including the elephant's
+            blocked eye, the hobbled horse, the cannon's jump capture, soldiers
+            turning sideways after crossing the river, and the rule that the two
+            generals may not face each other.
+          </li>
+          <li>
+            Check and checkmate; the loss for a player left with no legal move;
+            perpetual check losing for the side giving it; and three automatic
+            draws — any other threefold repetition, sixty moves each without a
+            capture, and neither side keeping a piece that can cross the river.
+          </li>
+          <li>
+            Selecting a piece shows every point it may legally move to, marked
+            on the board itself rather than on hover.
+          </li>
+          <li>
+            Highlighting of the last move played and of a general in check.
+          </li>
+          <li>
+            A choice of piece labels: the traditional characters, or plain
+            letters for players who do not read them.
+          </li>
+          <li>A status line showing whose move it is, check, or the result.</li>
+          <li>
+            "Play Again" (a fresh game, keeping the same setup) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for the rules and for the computer's move selection
+            at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            The full tournament rules on perpetual chasing and mixed repetition.
+          </li>
+          <li>Clocks or any form of timed play.</li>
+          <li>Resigning, offering a draw, undo, or a written move list.</li>
+          <li>
+            Loading or saving positions, endgame puzzles, or opening books.
+          </li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as Tic Tac Toe and Chess, so a player who
+          knows one knows them all. Clicking the "Xiangqi" button starts this
+          sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — whoever won the toss picks Red or
+            Black. This screen takes the place of choosing X or O. If the
+            computer wins the toss, it picks its side automatically and this
+            screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          As in Chess, and unlike Tic Tac Toe, the toss winner does not simply
+          move first: <strong>Red always moves first</strong>, by the rules of
+          the game. Choosing Red means choosing to open; choosing Black means
+          answering. The side screen says so in those words.
+        </p>
+        <p>
+          The board is drawn from Player 1's side — Red at the bottom if Player
+          1 plays Red, Black at the bottom if they play Black — and does not
+          turn round between moves in hot-seat play, for the same reason given
+          in the Chess plan. The piece-label choice (characters or letters) is a
+          small switch on the Play screen beside the theme switch, not a setup
+          step, because a player may want to flip it mid-game to check which
+          piece is which.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button exactly as in the other
+          games (stepping back from the toss or the side choice un-does the
+          toss). "Back to Menu" appears once the game has ended; starting
+          Xiangqi again from the menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>Four levels with the same names as the other games:</p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks a legal move completely at
+            random.
+          </li>
+          <li>
+            <strong>Easy</strong> — greedy: takes the most valuable piece it can
+            capture right now, and otherwise moves at random. It does not notice
+            when the capture loses its own piece in return, and it does not look
+            for checkmate.
+          </li>
+          <li>
+            <strong>Medium</strong> — looks at each of its moves and every reply
+            to it, and picks the move that leaves it best off once the reply has
+            been played, judging positions by material and simple principles
+            (soldiers across the river are worth more, horses and cannons prefer
+            the middle files). It takes a checkmate in one when it sees one and
+            avoids one-move traps, but not deeper combinations. A little
+            randomness keeps it from repeating itself.
+          </li>
+          <li>
+            <strong>Hard</strong> — looks three moves deep (its move, the reply,
+            and its next move), then keeps following any captures still pending
+            so it does not stop counting in the middle of an exchange. Its
+            thinking is capped, so it always answers within about a second.
+          </li>
+        </ul>
+        <p>
+          Medium and Hard steer away from repeating a position they have already
+          seen, so they do not drift into a draw by repetition — or a loss by
+          perpetual check — without meaning to.
+        </p>
+        <p>
+          An honest note, matching the Chess and Advanced Tic Tac Toe plans:
+          Xiangqi cannot be searched to the end, by this app or anyone. Hard is
+          <strong>strong but beatable</strong> — a player who plans further
+          ahead than three moves, or builds a slow attack, can beat it. The
+          difficulty screen must not suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The board and the start:</p>
+        <ul>
+          <li>
+            The board is nine vertical lines by ten horizontal lines, and the
+            pieces stand on the 90 points where lines cross. Columns are
+            lettered a to i from Red's left; rows are numbered 1 to 10 from
+            Red's side.
+          </li>
+          <li>
+            Between rows 5 and 6 runs the <strong>river</strong>: rows 1 to 5
+            are Red's half, rows 6 to 10 Black's. The vertical lines are broken
+            there except for the two outer ones; this is only a drawing, and
+            pieces that may cross it simply step over it.
+          </li>
+          <li>
+            Each side has a <strong>palace</strong>: the nine points in columns
+            d to f of its first three rows (d1 to f3 for Red, d8 to f10 for
+            Black), marked with a cross of diagonals.
+          </li>
+          <li>
+            Each side has sixteen pieces. Red starts with a chariot on a1 and
+            i1, horses on b1 and h1, elephants on c1 and g1, advisors on d1 and
+            f1, the general on e1, cannons on b3 and h3, and soldiers on a4, c4,
+            e4, g4 and i4. Black mirrors this across the river: chariots a10 and
+            i10, horses b10 and h10, elephants c10 and g10, advisors d10 and
+            f10, general e10, cannons b8 and h8, soldiers a7, c7, e7, g7, i7.
+          </li>
+          <li>
+            Red moves first, then the sides alternate. Passing is not allowed.
+          </li>
+        </ul>
+        <p>How the pieces move (one point means one step along a line):</p>
+        <ul>
+          <li>
+            <strong>General</strong> — one point up, down, left or right, and
+            never out of its own palace.
+          </li>
+          <li>
+            <strong>Advisor</strong> — one point diagonally, along the palace
+            diagonals, and never out of the palace. It can only ever stand on
+            the four corners and the centre of its palace.
+          </li>
+          <li>
+            <strong>Elephant</strong> — exactly two points diagonally. It may
+            not jump: if the point in between (the "elephant's eye") is occupied
+            by any piece, that move is blocked. It may never cross the river, so
+            it stays on seven points of its own half.
+          </li>
+          <li>
+            <strong>Horse</strong> — one point straight up, down, left or right,
+            then one point diagonally outward, landing two points away in one
+            direction and one in the other. It does not jump: if the point next
+            to it in the straight direction is occupied by any piece, it cannot
+            go that way (it is "hobbled").
+          </li>
+          <li>
+            <strong>Chariot</strong> — any distance along a line, up, down, left
+            or right, until it meets a piece; it may capture that piece if it is
+            an enemy.
+          </li>
+          <li>
+            <strong>Cannon</strong> — moves exactly like a chariot when it is
+            not capturing. To capture, it must jump over exactly one piece of
+            either side (the "screen") along a line, and takes the first piece
+            beyond it, if that is an enemy. It can never capture a piece next to
+            it in line with nothing between, nor across two or more pieces.
+          </li>
+          <li>
+            <strong>Soldier</strong> — one point straight forward. Once it has
+            crossed the river it may also move one point left or right. It never
+            moves backward, and on the far row it can only move sideways; there
+            is no promotion.
+          </li>
+          <li>
+            A piece captures by moving onto an enemy piece's point, which
+            removes the enemy piece. No piece may move onto a point held by its
+            own side.
+          </li>
+        </ul>
+        <p>The generals, check, and the end of the game:</p>
+        <ul>
+          <li>
+            A general attacked by an enemy piece is <strong>in check</strong>. A
+            player may never make a move that leaves their own general in check,
+            so a player in check must answer it — move the general, capture the
+            attacker, or block the line (for a cannon, a block can also be made
+            by removing or adding a screen).
+          </li>
+          <li>
+            <strong>The generals may not face each other.</strong> They may
+            never stand on the same column with no piece between them. Any move
+            that would leave them so — a general stepping onto the open column,
+            or the last piece between them stepping off it — is illegal, just as
+            if it left the general in check. In practice each general controls
+            its whole open column.
+          </li>
+          <li>
+            <strong>Checkmate</strong> — the player to move is in check and has
+            no legal move. The other player wins.
+          </li>
+          <li>
+            <strong>No legal move</strong> — if the player to move is not in
+            check but has no legal move, they also <strong>lose</strong>. This
+            differs from Chess, where that position is a draw; the status line
+            says "no legal move" so a chess player is not surprised.
+          </li>
+          <li>
+            <strong>Perpetual check</strong> — if the same position, with the
+            same player to move, arises for the third time, and every move one
+            player made since its first appearance gave check while the other
+            player's did not, the player giving those checks loses. This is the
+            core of the repetition rules used in tournament play; the full rules
+            on perpetual chasing are left out (see "Out of scope").
+          </li>
+          <li>
+            <strong>Draw by repetition</strong> — any other third appearance of
+            the same position with the same player to move ends the game as a
+            draw, including when both players were checking throughout. It need
+            not be three times in a row. The draw is automatic.
+          </li>
+          <li>
+            <strong>Sixty-move limit</strong> — sixty moves by each player with
+            no capture end the game as a draw, automatically.
+          </li>
+          <li>
+            <strong>No attackers left</strong> — once neither side has a
+            chariot, horse, cannon or soldier, no piece left can cross the river
+            and nobody can be checkmated, so the game ends as a draw at once.
+            Over the board players would simply agree to this; the app declares
+            it so the game cannot run on aimlessly.
+          </li>
+          <li>
+            If one move meets several of these at once, checkmate or no legal
+            move is decided first, then repetition, then the sixty-move limit,
+            then the attackers rule.
+          </li>
+        </ul>
+        <p>What the screen always shows:</p>
+        <ul>
+          <li>
+            A status line: whose move it is and which side they play, with "in
+            check" added when it applies; or the result and how it came about
+            once the game ends.
+          </li>
+          <li>
+            The selected piece, and every legal destination for it: a dot on an
+            empty point, a ring around a piece that can be captured. A piece
+            with no legal move cannot be selected, and a short note says why.
+          </li>
+          <li>The two points of the last move, outlined.</li>
+          <li>A general in check, ringed on its own point.</li>
+          <li>Column letters and row numbers along two edges of the board.</li>
+          <li>
+            Pieces as round discs bearing the traditional character, or a letter
+            if the player prefers: G general, A advisor, E elephant, H horse, R
+            chariot, C cannon, S soldier — capitals for Red, small letters for
+            Black. Red and Black discs also differ in shape of border (a single
+            ring for Red, a double ring for Black), and the two sides use
+            different characters for most pieces, so the sides are never told
+            apart by colour alone.
+          </li>
+          <li>
+            Once the game ends, two options: a fresh game (same mode, difficulty
+            and sides) or return to the menu.
+          </li>
+        </ul>
+        <p>Playing a move:</p>
+        <ul>
+          <li>
+            Click (or tap) one of your pieces to select it; click one of its
+            marked points to move there. Clicking the selected piece again, or
+            any point that isn't a destination, cancels the selection; clicking
+            another of your own pieces selects that one instead. Clicking an
+            opponent's piece when it is not a capture does nothing but a short
+            note saying whose move it is.
+          </li>
+          <li>
+            From the keyboard: the board is a single stop in the tab order;
+            arrow keys move between points, Enter or Space acts as a click, and
+            Escape cancels a selection. Every point announces its coordinate and
+            what stands on it ("e1, Red general"), and a legal destination says
+            so.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row: there is no
+            coin toss, you simply pick the side you play (Player 1's side in
+            hot-seat). Changing a control other than Piece labels starts a fresh
+            game, standing in for "Back to Menu". Every rule above is enforced,
+            but the computer here is a rough sketch of the four levels, not
+            their final strength. The test cases below the board load ready-made
+            positions.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >You play
+              <select id="side">
+                <option value="r">Red (moves first)</option>
+                <option value="b">Black</option>
+              </select>
+            </label>
+            <label
+              >Piece labels
+              <select id="labels">
+                <option value="chars">Characters</option>
+                <option value="letters">Letters</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="note" id="note" aria-live="polite"></p>
+            <div class="xq-frame">
+              <div class="xq-ranks" id="ranks" aria-hidden="true"></div>
+              <div class="xq-board">
+                <svg
+                  class="xq-lines"
+                  id="lines"
+                  viewBox="0 0 9 10"
+                  aria-hidden="true"
+                ></svg>
+                <div
+                  class="xq-points"
+                  id="points"
+                  role="group"
+                  aria-label="Xiangqi board. Arrow keys move between points."
+                ></div>
+              </div>
+              <div class="xq-files" id="files" aria-hidden="true"></div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Xiangqi is not in the menu yet. It is added as a new, playable entry
+          in the Board &amp; strategy group, beside Chess, titled "Xiangqi", and
+          leads into the setup sequence above. Because the menu lists playable
+          games first, it sits among them; no other entry changes its behaviour,
+          and the menu search finds it by its title.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board is nine points wide and ten tall, so it is a little taller
+          than wide — a shape the portrait window suits well. It follows the
+          same sizing rule as the other boards, applied to its taller side: the
+          board's height is the shared maximum (the smaller of 90% of the window
+          width, 55% of its height, or 420 pixels), and its width is nine-tenths
+          of that. A strip of row numbers and column letters sits outside two
+          edges.
+        </p>
+        <p>
+          In the default 600×900 window that makes the spacing between points 42
+          pixels and each piece about 36 pixels across. At the 400×600 minimum
+          the board is about 330 pixels tall and 297 wide, the spacing 33 pixels
+          and each piece about 28 pixels — a little smaller than Chess's
+          squares, a little roomier than Advanced Tic Tac Toe's cells, and still
+          tappable. Each point's touch target is the whole cell around it, not
+          just the disc. Nothing scrolls sideways, and nothing about the
+          portrait window needs to change for this game; it does not strain it.
+        </p>
+        <p>
+          All 90 points must stay equally spaced whatever stands on them: a
+          piece arriving, a mark appearing or a general coming under check must
+          never nudge a row or column. The lines, river and palace diagonals are
+          drawn underneath the points, and the markers are laid over them rather
+          than sized into them. The end-of-game buttons keep their space
+          reserved throughout, as in the other games.
+        </p>
+        <p>
+          The colours are blends of the existing palette — no new colours. Red
+          pieces use the game's first mark colour; Black pieces use the board's
+          ink, which is dark in the light theme and light in the dark one, so
+          they always contrast with the board. That differs from the Chess plan,
+          whose pieces keep a fixed lightness: here the side's name is a
+          tradition, not a shade, and the ring style and characters carry the
+          difference. Legal destinations, the last move and check differ by
+          shape as well as colour — a dot, a ring, a dashed outline, and the
+          status line naming the check.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules are the bulk of the work and the easiest place to hide a
+          mistake, so they get thorough automated coverage, including legal move
+          counts from the starting position and from known positions — a rule
+          that is subtly wrong shows up as a count that is off. The computer's
+          move choice is covered too, and automated games of every level against
+          every other must always end legally. The cases below should all be
+          verified, by an automated test or by hand; the mockup's test cases
+          load a position for each one that can be shown there.
+        </p>
+
+        <h3>Piece movement</h3>
+        <ul>
+          <li>
+            The general moves one point along a line and never leaves the palace
+          </li>
+          <li>The advisor moves one point diagonally inside the palace</li>
+          <li>
+            The elephant moves two points diagonally and never crosses the river
+          </li>
+          <li>A piece on the elephant's eye blocks that move</li>
+          <li>The horse is hobbled by a piece beside it</li>
+          <li>
+            The chariot moves any distance along a line until something is in
+            the way
+          </li>
+          <li>The cannon captures only by jumping exactly one piece</li>
+          <li>A cannon cannot capture across two pieces</li>
+          <li>
+            A soldier moves only forward until it crosses the river, then
+            sideways too
+          </li>
+          <li>A soldier on the far row can only move sideways</li>
+          <li>No piece may move onto a point held by its own side</li>
+        </ul>
+
+        <h3>Flying general</h3>
+        <ul>
+          <li>
+            A general may not step onto an open column facing the other general
+          </li>
+          <li>
+            The only piece between the two generals may not leave the column
+          </li>
+        </ul>
+
+        <h3>Check, checkmate and stalemate</h3>
+        <ul>
+          <li>In check, only moves that answer the check are offered</li>
+          <li>Checkmate ends the game and the checking side wins</li>
+          <li>A player with no legal move loses even when not in check</li>
+        </ul>
+
+        <h3>Repetition and draws</h3>
+        <ul>
+          <li>Perpetual check loses for the side giving it</li>
+          <li>Three repetitions without perpetual check are a draw</li>
+          <li>Sixty moves each without a capture is a draw</li>
+          <li>A capture restarts the sixty-move count</li>
+          <li>
+            When neither side has a piece that can cross the river, the game is
+            a draw
+          </li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>Red always moves first</li>
+          <li>
+            Selecting shows legal points, clicking elsewhere cancels, clicking
+            another piece switches
+          </li>
+          <li>Clicks after the game ends do nothing</li>
+          <li>Against the computer, clicks only count on your turn</li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy moves at random</li>
+          <li>Easy takes the most valuable capture on offer</li>
+          <li>Easy falls for a guarded piece</li>
+          <li>Medium sees the reply and declines the bait</li>
+          <li>Medium takes a checkmate in one</li>
+          <li>Hard takes a checkmate in one</li>
+          <li>Hard answers promptly and plays sensibly</li>
+          <li>The computer never makes an illegal move, at any level</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            The board is one tab stop and the arrow keys move between points
+          </li>
+          <li>Every point announces its coordinate and contents</li>
+          <li>Pieces can be shown with letters instead of characters</li>
+          <li>The result is announced once when the game ends</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 90 points stay equally spaced and the board keeps its shape at
+            every window size
+          </li>
+          <li>
+            At the 400×600 minimum the pieces stay tappable with no sideways
+            scrolling
+          </li>
+          <li>
+            The board does not move when a piece is selected, a check is shown
+            or the game ends
+          </li>
+          <li>
+            Both palettes keep Red, Black, the marks and the lines legible
+          </li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>The end-of-game buttons are hidden during play</li>
+          <li>Play Again starts a fresh game with the same setup</li>
+          <li>Back to Menu always starts over from the setup</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>
+          The full tournament rules on perpetual chasing and mixed repetition.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Tournament Xiangqi forbids not only perpetual check but also perpetual
+          <em>chasing</em> — attacking the same unprotected piece over and over
+          so the opponent must keep running — and has detailed rulings for
+          cycles that mix checks, chases and idle moves. The first version
+          applies only the perpetual-check part and calls every other repetition
+          a draw. The full rules were left out because they are long, differ
+          between rule books, and need a careful definition of "chase" that is
+          easy to get subtly wrong.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A move <strong>chases</strong> a piece if, after it, the moving side
+            threatens to capture that enemy piece next move, the threat was not
+            there before the move, and the piece is not protected (or is a
+            chariot attacked by a horse or cannon, which counts even when
+            protected). Threats by the general and by soldiers that have not
+            crossed the river do not count as chases.
+          </li>
+          <li>
+            At the third appearance of a position, the app classifies each
+            side's moves in the cycle as checks, chases or idle. One side
+            continually checking or chasing while the other is idle loses. If
+            both sides do the same kind of forbidden thing, or both are idle,
+            the game is drawn. Perpetual check still outranks chasing: a side
+            checking every move loses to a side chasing every move.
+          </li>
+          <li>
+            Mixing checks and chases in one cycle counts as forbidden for that
+            side, the same as pure perpetual check.
+          </li>
+          <li>
+            The rules still apply automatically; no claim is needed. Checkmate
+            and no-legal-move results still come first, and the sixty-move and
+            attackers draws are unchanged.
+          </li>
+          <li>
+            The computer at Medium and Hard must recognise a forbidden cycle a
+            move before it completes, and vary its play rather than lose; Very
+            Easy and Easy may still blunder into one.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            When a forbidden cycle ends the game, the status line says which
+            kind it was: "Black wins: Red kept chasing the horse".
+          </li>
+          <li>
+            Before that, at the second appearance of a position in a cycle that
+            is heading towards a loss, a one-line note under the status warns
+            the player whose move it is ("Repeating this chase will lose the
+            game"). It uses the existing note line, so nothing moves.
+          </li>
+          <li>No change to the setup screens, the board, touch or keyboard.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's repetition detection and history of
+            moves.
+          </li>
+          <li>
+            Changes the outcome of some games the first version calls a draw;
+            the Game rules section must be updated when it ships.
+          </li>
+          <li>
+            Risk: rule books disagree on edge cases (for example whether a chase
+            of a piece that is only nominally protected counts). The doc must
+            name one rule book and follow it consistently.
+          </li>
+          <li>
+            Risk: chase detection is costly; it must not slow the computer's
+            replies.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A chariot attacking an unprotected horse back and forth three times
+            loses for the chasing side.
+          </li>
+          <li>
+            The same cycle where the horse is protected (and the chaser is not a
+            horse or cannon on a chariot) is a draw.
+          </li>
+          <li>
+            A side giving perpetual check against a side chasing every move
+            loses.
+          </li>
+          <li>
+            Both sides chasing each other's pieces in one cycle is a draw.
+          </li>
+          <li>
+            Threats made by the general or by an uncrossed soldier never count
+            as chasing.
+          </li>
+          <li>
+            The warning note appears on the second appearance and never shifts
+            the board.
+          </li>
+          <li>
+            Medium and Hard never lose a game to a forbidden cycle in automated
+            play.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Which rule book should be followed? Assumed: the Asian rules, as the
+            most widely used in international play.
+          </li>
+          <li>
+            Should the losing side be forced to vary instead of losing? Assumed:
+            no — the app declares the result, since it cannot ask a human to
+            "change the move" mid-game without a confusing dialogue.
+          </li>
+          <li>
+            Should the warning appear in hot-seat play? Assumed: yes, for both
+            players.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the result screen barely changes, but defining and testing
+          "chase" correctly is real rules work with many edge cases.
+        </p>
+
+        <h3>Clocks or any form of timed play.</h3>
+        <h4>Summary</h4>
+        <p>
+          A clock for each player that runs down during their own moves, with
+          the game lost when a player's time runs out. Left out because the
+          other games have no timing, local hot-seat play rarely wants it, and a
+          clock in a sharing-one-screen game raises questions about pausing.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A setup choice of time control: none (the default), 5, 10 or 20
+            minutes each, with no increment.
+          </li>
+          <li>
+            Only the player to move has their clock running. It starts on Red's
+            first move, so the first player is not penalised for reading the
+            board.
+          </li>
+          <li>
+            A player whose time reaches zero loses, unless the opponent has no
+            chariot, horse, cannon or soldier, in which case the game is a draw
+            — the opponent could never have won.
+          </li>
+          <li>
+            Against the computer, only the human's time runs; the computer's
+            thinking is not timed.
+          </li>
+          <li>
+            The clocks pause when the app is hidden or the window loses focus,
+            and when a menu or dialogue is open, and resume on return.
+          </li>
+          <li>All other results end the game and stop both clocks.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new setup screen, "Time", after the difficulty screen, with its
+            own Back button.
+          </li>
+          <li>
+            Two clocks, one above and one below the board on the side of their
+            player, each with the side's name so the clock is never told apart
+            by position or colour alone. They reserve their space from the
+            start.
+          </li>
+          <li>
+            At the 400×600 minimum, the two clocks take about 50 pixels of
+            height, which the board loses; the board shrinks under the shared
+            rule and points fall to about 29 pixels apart. That must be checked
+            before shipping.
+          </li>
+          <li>
+            Screen readers hear the time only at one minute and ten seconds
+            left, not every second.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version; nothing about the rules changes.
+          </li>
+          <li>Changes the Flow by adding one setup screen.</li>
+          <li>
+            Risk: timers in hidden browser tabs are throttled, so time must be
+            measured, not counted.
+          </li>
+          <li>
+            Risk: the extra height squeezes the board at the minimum window.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With no time control, no clock appears and nothing else changes.
+          </li>
+          <li>
+            Only the player to move has a running clock, and it switches on
+            every move.
+          </li>
+          <li>Red's clock does not start until Red's first move.</li>
+          <li>
+            Running out of time loses, except against a side with no attacking
+            pieces, which draws.
+          </li>
+          <li>
+            Hiding the app pauses both clocks; returning resumes them with the
+            same times.
+          </li>
+          <li>Checkmate, no legal move and every draw stop both clocks.</li>
+          <li>At 400×600 the clocks and board fit with no scrolling.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should there be increments per move? Assumed: no, for simplicity.
+          </li>
+          <li>Should the computer be timed too? Assumed: no.</li>
+          <li>
+            Should hot-seat players be able to pause? Assumed: yes, with one
+            pause button that stops both clocks.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — a new setup step, two timers and a new result, plus the
+          layout check at the minimum window.
+        </p>
+
+        <h3>Resigning, offering a draw, undo, or a written move list.</h3>
+        <h4>Summary</h4>
+        <p>
+          Ways to end or revisit a game other than playing it out: resign, offer
+          a draw, take back a move, and see the moves played so far. Left out to
+          keep the first version's Play screen the same shape as the other
+          games', and because the app has not yet decided whether a game may be
+          left mid-round.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Resign</strong> ends the game at once as a win for the other
+            side, after a confirmation. Allowed on your own turn only.
+          </li>
+          <li>
+            <strong>Offer a draw</strong> in hot-seat play asks the other
+            player, who accepts or declines; against the computer, the computer
+            accepts only if its evaluation of the position is level or worse for
+            it. One offer per player per move.
+          </li>
+          <li>
+            <strong>Undo</strong> takes back the last move (against the
+            computer, the last move pair, so it is the human's turn again). It
+            also removes those positions from the repetition count and restores
+            the sixty-move count. Undo is not available after the game ends.
+          </li>
+          <li>
+            <strong>Move list</strong> records each move as piece, from point
+            and to point ("Horse h1–g3"), numbered in pairs, with "check" or the
+            result noted. It is read-only.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A row of three buttons — Resign, Offer draw, Undo — under the board
+            in the space the end-of-game row already reserves, swapped for "Play
+            Again" and "Back to Menu" when the game ends, so nothing moves.
+          </li>
+          <li>
+            The move list opens as a panel over the board from a "Moves" button
+            and closes with Escape or its Close button, rather than taking
+            height from the board.
+          </li>
+          <li>
+            At 400×600 the three buttons fit in one row with shorter labels if
+            needed.
+          </li>
+          <li>
+            All are real buttons, reachable by keyboard, with clear labels.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on deciding, for all games, whether leaving a game mid-round
+            is allowed.
+          </li>
+          <li>
+            Changes the end-of-game row from hidden to
+            always-visible-but-swapped.
+          </li>
+          <li>
+            Risk: undo interacting with repetition and the sixty-move count must
+            be exact.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Resign, once confirmed, ends the game as a win for the other side.
+          </li>
+          <li>Cancelling the confirmation changes nothing.</li>
+          <li>
+            A draw offer in hot-seat play can be accepted or declined; declining
+            continues the game.
+          </li>
+          <li>The computer accepts a draw only when it is level or behind.</li>
+          <li>
+            Undo against the computer takes back two moves and gives the turn
+            back to the human.
+          </li>
+          <li>Undo restores the repetition and sixty-move counts exactly.</li>
+          <li>
+            The move list matches the moves played and marks checks and the
+            result.
+          </li>
+          <li>None of these controls moves the board when shown or hidden.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should undo be limited? Assumed: unlimited against the computer, one
+            move in hot-seat with the opponent's agreement.
+          </li>
+          <li>
+            Should the move list use traditional Xiangqi notation? Assumed: no,
+            plain from–to coordinates matching the board labels.
+          </li>
+          <li>
+            Should a resigned game count as a loss in any score? Assumed: yes,
+            if score tracking ever exists.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — four small features, each simple, but they touch the end of
+          game, the counts and the layout.
+        </p>
+
+        <h3>Loading or saving positions, endgame puzzles, or opening books.</h3>
+        <h4>Summary</h4>
+        <p>
+          Saving a game to finish later, loading a position, a set of classic
+          endgame puzzles, and an opening book so the computer varies its first
+          moves sensibly. Left out because each needs saved data or content the
+          app does not yet have.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Save and resume</strong>: leaving a game mid-way (if that is
+            allowed) keeps it on the device; reopening Xiangqi offers "Resume"
+            before the setup flow. Only one saved game at a time.
+          </li>
+          <li>
+            <strong>Load a position</strong>: a text box accepts a position in a
+            standard text format; it is checked for legality (piece counts,
+            elephants and advisors on their own points, soldiers not behind
+            their start, the side not to move not in check) before play.
+          </li>
+          <li>
+            <strong>Endgame puzzles</strong>: a short list of original
+            positions, each with a goal ("Red to move and win"). The computer
+            defends at Hard. Solving is detected by the game result.
+          </li>
+          <li>
+            <strong>Opening book</strong>: for its first few moves, Medium and
+            Hard choose from a small list of sound, common openings, weighted at
+            random, before thinking for themselves.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Resume" choice before the mode screen, only when a save exists.
+          </li>
+          <li>
+            "Puzzles" as a second mode on the mode screen, leading to a list.
+          </li>
+          <li>
+            Loading a position is a developer-facing text box, not shown to
+            players in the first release of this feature.
+          </li>
+          <li>
+            All lists fit in the portrait window and scroll vertically at
+            400×600.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Saved data on the device, which no game uses yet besides the theme.
+          </li>
+          <li>
+            Original puzzle content; no positions copied from published
+            collections.
+          </li>
+          <li>The decision on leaving a game mid-round.</li>
+          <li>
+            Risk: a corrupt save must be discarded safely, never crash the game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A saved game resumes with the same position, side to move,
+            repetition history and sixty-move count.
+          </li>
+          <li>
+            A corrupt or outdated save is discarded and the normal setup begins.
+          </li>
+          <li>Illegal loaded positions are rejected with a reason.</li>
+          <li>
+            Each puzzle's goal is reachable, and winning it marks it solved.
+          </li>
+          <li>Openings from the book are all legal and differ across games.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>How many puzzles? Assumed: about ten to start.</li>
+          <li>
+            Should solved puzzles be remembered? Assumed: yes, on the device.
+          </li>
+          <li>Should players see the opening's name? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — saved data, content creation, a new mode and validation, each
+          a project of its own.
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running record of wins, losses and draws kept beyond the current
+          game. Left out, as in the other games, because the Goal promises a
+          fresh start each time and nothing is yet saved between visits.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Results are counted per mode and difficulty: hot-seat Red against
+            Black, and the human against the computer at each level.
+          </li>
+          <li>
+            Every result counts, including "no legal move" losses and
+            perpetual-check losses.
+          </li>
+          <li>Nothing counts for a game abandoned before it ends.</li>
+          <li>
+            A "Reset scores" button clears the record after a confirmation.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One line under the status, always present so it never shifts the
+            board.
+          </li>
+          <li>At 400×600 it shortens its labels rather than wrapping.</li>
+          <li>Plain text, not a control; announced once after the result.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Saved data on the device.</li>
+          <li>Changes the Goal's "no score that survives leaving the game".</li>
+          <li>Should be built once for every game, not only Xiangqi.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A win, a loss and a draw each change exactly one count.</li>
+          <li>Counts survive leaving the game and reopening it.</li>
+          <li>Counts are kept separately per mode and difficulty.</li>
+          <li>Reset clears all counts after confirmation and not before.</li>
+          <li>The line never moves the board and fits at 400×600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the record be shared across games? Assumed: no, one per game.
+          </li>
+          <li>Should it sync between devices? Assumed: no, never.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — counters and one line of text, once saved data exists.</p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Pieces sliding to their new point, a capture fading out, and short
+          sounds for a move, a capture, check and the end of the game. Left out
+          because the first version is about correct rules, and motion and sound
+          bring accessibility and asset costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A move counts the moment it is made; animation is decoration and
+            never delays the next legal click.
+          </li>
+          <li>
+            A moving piece slides over about a fifth of a second; a captured
+            piece fades.
+          </li>
+          <li>
+            The computer's reply waits a fixed short pause at every level, so
+            the pause does not hint at difficulty.
+          </li>
+          <li>
+            Sounds: a soft click for a move, a heavier one for a capture, a
+            distinct cue for check, and end-of-game cues.
+          </li>
+          <li>
+            Sound is off until turned on; reduced-motion settings replace slides
+            with instant moves.
+          </li>
+          <li>Play Again or leaving cancels any animation still running.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off button beside the theme switch, shared by every game.
+          </li>
+          <li>
+            Animations stay within the board and never change its size, at any
+            window size.
+          </li>
+          <li>
+            The status line remains the source of truth for screen readers.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Sound effects whose licence allows free redistribution; original
+            sounds preferred.
+          </li>
+          <li>A remembered sound setting on the device.</li>
+          <li>
+            Risk: audio blocked or delayed in some webviews; sounds should load
+            only with the game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Moves take effect immediately; the next click works during an
+            animation.
+          </li>
+          <li>Captures fade the captured piece and leave the point empty.</li>
+          <li>
+            With reduced motion, nothing slides but the last move is still
+            outlined.
+          </li>
+          <li>
+            Sound is off on first launch and the setting survives a restart.
+          </li>
+          <li>Check and game-end cues play once, at the right moment.</li>
+          <li>
+            The board stays the same size throughout, at the default window and
+            at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should sound start on or off? Assumed: off.</li>
+          <li>
+            Should check have its own cue? Assumed: yes, as it is easy to miss
+            on a busy board.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the motion is small, but sound brings assets, licensing and a
+          shared setting.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should perpetual check lose at once, or force the checking player to
+            choose another move? Assumed <strong>it loses</strong> at the third
+            appearance of the position — the app cannot sensibly forbid a move
+            only because of what happened earlier without confusing players.
+          </li>
+          <li>
+            Which no-capture limit? Assumed <strong>sixty moves each</strong>,
+            the limit used in Chinese tournament rules, rather than Chess's
+            fifty.
+          </li>
+          <li>
+            Should the game end automatically when neither side has a piece that
+            can cross the river? Assumed <strong>yes</strong>, matching how the
+            Chess plan handles insufficient material.
+          </li>
+          <li>
+            Characters or letters by default? Assumed
+            <strong>characters</strong>, as tradition, with the letters switch
+            one tap away and remembered for the rest of the session.
+          </li>
+          <li>
+            Should the board turn round each move in hot-seat play? Assumed
+            <strong>no</strong>, as in Chess.
+          </li>
+          <li>
+            Should captured pieces be shown beside the board? Assumed
+            <strong>no</strong> for the first version; the layout must leave
+            room for it later without breaking the portrait window.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        /* ENGINE START */
+        // ---- Rules ----
+        // Points are numbered y * 9 + c: c is the column (a to i, 0 to 8) and
+        // y the row counted from Red's side (row 1 is y = 0).
+        const FILES = 'abcdefghi'
+        const ORTH = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]
+        const DIAG = [
+          [1, 1],
+          [1, -1],
+          [-1, 1],
+          [-1, -1],
+        ]
+        const HORSE = [
+          [1, 2],
+          [-1, 2],
+          [1, -2],
+          [-1, -2],
+          [2, 1],
+          [2, -1],
+          [-2, 1],
+          [-2, -1],
+        ]
+        const VALUE = { K: 0, R: 900, C: 450, H: 400, E: 200, A: 200, P: 100 }
+        const NAMES = {
+          K: 'general',
+          A: 'advisor',
+          E: 'elephant',
+          H: 'horse',
+          R: 'chariot',
+          C: 'cannon',
+          P: 'soldier',
+        }
+        const SIDE = { r: 'Red', b: 'Black' }
+        const START = {
+          a1: 'rR',
+          b1: 'rH',
+          c1: 'rE',
+          d1: 'rA',
+          e1: 'rK',
+          f1: 'rA',
+          g1: 'rE',
+          h1: 'rH',
+          i1: 'rR',
+          b3: 'rC',
+          h3: 'rC',
+          a4: 'rP',
+          c4: 'rP',
+          e4: 'rP',
+          g4: 'rP',
+          i4: 'rP',
+          a10: 'bR',
+          b10: 'bH',
+          c10: 'bE',
+          d10: 'bA',
+          e10: 'bK',
+          f10: 'bA',
+          g10: 'bE',
+          h10: 'bH',
+          i10: 'bR',
+          b8: 'bC',
+          h8: 'bC',
+          a7: 'bP',
+          c7: 'bP',
+          e7: 'bP',
+          g7: 'bP',
+          i7: 'bP',
+        }
+        const sqName = (i) => FILES[i % 9] + (Math.floor(i / 9) + 1)
+        const sqIdx = (n) => (Number(n.slice(1)) - 1) * 9 + FILES.indexOf(n[0])
+        const opp = (s) => (s === 'r' ? 'b' : 'r')
+        const onBoard = (c, y) => c >= 0 && c <= 8 && y >= 0 && y <= 9
+        const inPalace = (side, c, y) =>
+          c >= 3 &&
+          c <= 5 &&
+          (side === 'r' ? y >= 0 && y <= 2 : y >= 7 && y <= 9)
+        const ownHalf = (side, y) => (side === 'r' ? y <= 4 : y >= 5)
+
+        function pseudo(b, side) {
+          const out = []
+          for (let i = 0; i < 90; i++) {
+            const p = b[i]
+            if (!p || p[0] !== side) continue
+            const c = i % 9
+            const y = (i - c) / 9
+            const t = p[1]
+            const add = (nc, ny) => {
+              if (!onBoard(nc, ny)) return
+              const q = b[ny * 9 + nc]
+              if (q && q[0] === side) return
+              out.push({ f: i, t: ny * 9 + nc, cap: q || null })
+            }
+            if (t === 'K') {
+              for (const [dc, dy] of ORTH)
+                if (inPalace(side, c + dc, y + dy)) add(c + dc, y + dy)
+            } else if (t === 'A') {
+              for (const [dc, dy] of DIAG)
+                if (inPalace(side, c + dc, y + dy)) add(c + dc, y + dy)
+            } else if (t === 'E') {
+              for (const [dc, dy] of DIAG) {
+                const nc = c + 2 * dc
+                const ny = y + 2 * dy
+                if (!onBoard(nc, ny) || !ownHalf(side, ny)) continue
+                if (b[(y + dy) * 9 + c + dc]) continue
+                add(nc, ny)
+              }
+            } else if (t === 'H') {
+              for (const [dc, dy] of HORSE) {
+                if (!onBoard(c + dc, y + dy)) continue
+                const lc = c + (Math.abs(dc) === 2 ? Math.sign(dc) : 0)
+                const ly = y + (Math.abs(dy) === 2 ? Math.sign(dy) : 0)
+                if (b[ly * 9 + lc]) continue
+                add(c + dc, y + dy)
+              }
+            } else if (t === 'R' || t === 'C') {
+              for (const [dc, dy] of ORTH) {
+                let nc = c + dc
+                let ny = y + dy
+                let screen = false
+                while (onBoard(nc, ny)) {
+                  const q = b[ny * 9 + nc]
+                  if (!screen) {
+                    if (!q) out.push({ f: i, t: ny * 9 + nc, cap: null })
+                    else if (t === 'R') {
+                      if (q[0] !== side)
+                        out.push({ f: i, t: ny * 9 + nc, cap: q })
+                      break
+                    } else screen = true
+                  } else if (q) {
+                    if (q[0] !== side)
+                      out.push({ f: i, t: ny * 9 + nc, cap: q })
+                    break
+                  }
+                  nc += dc
+                  ny += dy
+                }
+              }
+            } else if (t === 'P') {
+              add(c, y + (side === 'r' ? 1 : -1))
+              if (!ownHalf(side, y)) {
+                add(c - 1, y)
+                add(c + 1, y)
+              }
+            }
+          }
+          return out
+        }
+
+        // Is point sq attacked by side `by`? A general "attacks" along an
+        // open column, which is how the facing-generals rule is enforced.
+        function attacked(b, sq, by) {
+          if (sq < 0) return true
+          const c = sq % 9
+          const y = (sq - c) / 9
+          for (const [dc, dy] of ORTH) {
+            let nc = c + dc
+            let ny = y + dy
+            let seen = false
+            while (onBoard(nc, ny)) {
+              const q = b[ny * 9 + nc]
+              if (q) {
+                if (!seen) {
+                  if (
+                    q[0] === by &&
+                    (q[1] === 'R' || (q[1] === 'K' && dc === 0))
+                  )
+                    return true
+                  seen = true
+                } else {
+                  if (q[0] === by && q[1] === 'C') return true
+                  break
+                }
+              }
+              nc += dc
+              ny += dy
+            }
+          }
+          for (const [dc, dy] of HORSE) {
+            const hc = c - dc
+            const hy = y - dy
+            if (!onBoard(hc, hy) || b[hy * 9 + hc] !== by + 'H') continue
+            const lc = hc + (Math.abs(dc) === 2 ? Math.sign(dc) : 0)
+            const ly = hy + (Math.abs(dy) === 2 ? Math.sign(dy) : 0)
+            if (!b[ly * 9 + lc]) return true
+          }
+          const fy = by === 'r' ? 1 : -1
+          if (onBoard(c, y - fy) && b[(y - fy) * 9 + c] === by + 'P')
+            return true
+          if (!ownHalf(by, y))
+            for (const dc of [-1, 1])
+              if (onBoard(c + dc, y) && b[y * 9 + c + dc] === by + 'P')
+                return true
+          return false
+        }
+
+        const kingSq = (b, side) => b.indexOf(side + 'K')
+        const inCheck = (b, side) => attacked(b, kingSq(b, side), opp(side))
+        const applyB = (b, m) => {
+          const n = b.slice()
+          n[m.t] = n[m.f]
+          n[m.f] = null
+          return n
+        }
+        const legal = (b, side) =>
+          pseudo(b, side).filter((m) => !inCheck(applyB(b, m), side))
+        const keyOf = (b, turn) => b.map((p) => p || '..').join('') + turn
+
+        function makeState(layout, turn, noCap) {
+          const b = Array(90).fill(null)
+          for (const k in layout) b[sqIdx(k)] = layout[k]
+          const s = {
+            b,
+            turn,
+            noCap: noCap || 0,
+            hist: [{ key: keyOf(b, turn), check: false, mover: null }],
+            last: null,
+            result: null,
+          }
+          s.result = judge(s)
+          return s
+        }
+
+        function play(s, m) {
+          const b = applyB(s.b, m)
+          const mover = s.turn
+          const turn = opp(mover)
+          const ns = {
+            b,
+            turn,
+            noCap: m.cap ? 0 : s.noCap + 1,
+            hist: s.hist.concat([
+              { key: keyOf(b, turn), check: inCheck(b, turn), mover },
+            ]),
+            last: m,
+            result: null,
+          }
+          ns.result = judge(ns)
+          return ns
+        }
+
+        function judge(s) {
+          if (!legal(s.b, s.turn).length)
+            return {
+              winner: opp(s.turn),
+              reason: inCheck(s.b, s.turn) ? 'checkmate' : 'stalemate',
+            }
+          const h = s.hist
+          const k = h[h.length - 1].key
+          const seen = []
+          h.forEach((e, i) => e.key === k && seen.push(i))
+          if (seen.length >= 3) {
+            const cycle = h.slice(seen[0] + 1)
+            const perpetual = (side) => {
+              const mine = cycle.filter((e) => e.mover === side)
+              return mine.length > 0 && mine.every((e) => e.check)
+            }
+            const pr = perpetual('r')
+            const pb = perpetual('b')
+            if (pr !== pb)
+              return { winner: pr ? 'b' : 'r', reason: 'perpetual' }
+            return { draw: true, reason: 'repetition' }
+          }
+          if (s.noCap >= 120) return { draw: true, reason: 'sixty' }
+          if (!s.b.some((p) => p && 'RHCP'.includes(p[1])))
+            return { draw: true, reason: 'material' }
+          return null
+        }
+
+        const resultCode = (r) =>
+          !r ? 'none' : r.draw ? 'draw:' + r.reason : r.winner + ':' + r.reason
+
+        function findMove(s, text) {
+          const [f, t] = text.split('-').map(sqIdx)
+          const m = legal(s.b, s.turn).find((x) => x.f === f && x.t === t)
+          if (!m) throw new Error('illegal preset move ' + text)
+          return m
+        }
+
+        function buildPreset(p) {
+          let s = p.layout
+            ? makeState(p.layout, p.turn || 'r', p.noCap)
+            : makeState(START, 'r', 0)
+          for (const mv of p.moves || []) s = play(s, findMove(s, mv))
+          return s
+        }
+
+        // ---- Computer ----
+        function evaluate(b, side) {
+          let score = 0
+          for (let i = 0; i < 90; i++) {
+            const p = b[i]
+            if (!p) continue
+            let v = VALUE[p[1]]
+            const c = i % 9
+            if (p[1] === 'P') {
+              const y = (i - c) / 9
+              const adv = p[0] === 'r' ? y : 9 - y
+              if (adv >= 5) v += adv === 9 ? 40 : 80 + (adv - 5) * 10
+            } else if (p[1] === 'H' || p[1] === 'C') {
+              v += 12 - Math.abs(c - 4) * 3
+            }
+            score += p[0] === side ? v : -v
+          }
+          return score
+        }
+
+        const MATE = 100000
+        const ABORT = { abort: true }
+        const byVictim = (x, y) =>
+          (y.cap ? VALUE[y.cap[1]] : -1) - (x.cap ? VALUE[x.cap[1]] : -1)
+
+        function tick(ctx) {
+          ctx.nodes++
+          if (
+            ctx.nodes > ctx.maxNodes ||
+            ((ctx.nodes & 63) === 0 && Date.now() > ctx.deadline)
+          )
+            throw ABORT
+        }
+
+        function quiesce(b, side, alpha, beta, ctx, ply) {
+          tick(ctx)
+          let best = evaluate(b, side)
+          if (ply >= ctx.qmax || best >= beta) return best
+          if (best > alpha) alpha = best
+          const caps = pseudo(b, side)
+            .filter((m) => m.cap)
+            .sort(byVictim)
+          for (const m of caps) {
+            const nb = applyB(b, m)
+            if (inCheck(nb, side)) continue
+            const sc = -quiesce(nb, opp(side), -beta, -alpha, ctx, ply + 1)
+            if (sc > best) best = sc
+            if (sc > alpha) alpha = sc
+            if (alpha >= beta) break
+          }
+          return best
+        }
+
+        function search(b, side, depth, alpha, beta, ctx, ply) {
+          tick(ctx)
+          const moves = legal(b, side)
+          if (!moves.length) return -MATE + ply
+          if (depth <= 0) return quiesce(b, side, alpha, beta, ctx, ply)
+          moves.sort(byVictim)
+          let best = -Infinity
+          for (const m of moves) {
+            const sc = -search(
+              applyB(b, m),
+              opp(side),
+              depth - 1,
+              -beta,
+              -alpha,
+              ctx,
+              ply + 1,
+            )
+            if (sc > best) best = sc
+            if (sc > alpha) alpha = sc
+            if (alpha >= beta) break
+          }
+          return best
+        }
+
+        function computerMove(s, level, rng) {
+          rng = rng || Math.random
+          const moves = legal(s.b, s.turn)
+          const pick = (xs) => xs[Math.floor(rng() * xs.length)]
+          if (level === 'very-easy') return pick(moves)
+          if (level === 'easy') {
+            const caps = moves.filter((m) => m.cap)
+            if (!caps.length) return pick(moves)
+            const top = Math.max(...caps.map((m) => VALUE[m.cap[1]]))
+            return pick(caps.filter((m) => VALUE[m.cap[1]] === top))
+          }
+          const hard = level === 'hard'
+          const depths = hard ? [1, 2, 3] : [2]
+          const jitter = hard ? 6 : 20
+          const ctx = {
+            nodes: 0,
+            maxNodes: hard ? 150000 : 60000,
+            deadline: Date.now() + (hard ? 900 : 700),
+            qmax: 0,
+          }
+          const seen = new Set(s.hist.map((h) => h.key))
+          const ordered = moves.slice().sort(byVictim)
+          let best = pick(moves)
+          for (const depth of depths) {
+            ctx.qmax = hard ? depth + 4 : 0
+            try {
+              let bestScore = -Infinity
+              let bestMove = null
+              for (const m of ordered) {
+                const nb = applyB(s.b, m)
+                let sc = -search(
+                  nb,
+                  opp(s.turn),
+                  depth - 1,
+                  -MATE * 2,
+                  MATE * 2,
+                  ctx,
+                  1,
+                )
+                if (sc < MATE / 2) {
+                  sc += rng() * jitter
+                  if (seen.has(keyOf(nb, opp(s.turn)))) sc -= 60
+                }
+                if (sc > bestScore) {
+                  bestScore = sc
+                  bestMove = m
+                }
+              }
+              best = bestMove
+              if (bestScore > MATE / 2) break
+            } catch (e) {
+              if (e !== ABORT) throw e
+              break
+            }
+          }
+          return best
+        }
+
+        // ---- Test case presets ----
+        // Positions either replay moves from the start through the rules
+        // above, or are fixed endgame layouts that ordinary play can reach.
+        const PVP = { mode: 'pvp', side: 'r' }
+        const MATE_LAYOUT = {
+          d1: 'rK',
+          a1: 'rR',
+          e8: 'rP',
+          e10: 'bK',
+          f10: 'bA',
+        }
+        const SIXTY = { d1: 'rK', a1: 'rR', f10: 'bK', i10: 'bR', a5: 'bH' }
+        const BAIT = {
+          d1: 'rK',
+          c1: 'rR',
+          c6: 'rP',
+          f10: 'bK',
+          c10: 'bR',
+          e9: 'bA',
+        }
+        const REPEAT = ['a1-a2', 'i10-i9', 'a2-a1', 'i9-i10']
+        const PERPETUAL = ['e10-f10', 'e5-f5', 'f10-e10', 'f5-e5']
+
+        const CASES = [
+          {
+            group: 'Piece movement',
+            items: [
+              {
+                text: 'The general moves one point along a line and never leaves the palace',
+                setup: { ...PVP, moves: ['e1-e2', 'a10-a9', 'e2-f2', 'a9-b9'] },
+                do: 'Red to move. Click the Red general on f2.',
+                expect:
+                  "Only e2 and f3 are marked. g2 is outside the palace, f1 holds Red's own advisor, and no diagonal point is offered.",
+                check: [{ sel: 'f2', targets: ['e2', 'f3'] }],
+              },
+              {
+                text: 'The advisor moves one point diagonally inside the palace',
+                setup: { ...PVP, moves: [] },
+                do: 'Click the Red advisor on d1.',
+                expect: 'Only e2, the centre of the palace, is marked.',
+                check: [{ sel: 'd1', targets: ['e2'] }],
+              },
+              {
+                text: 'The elephant moves two points diagonally and never crosses the river',
+                setup: { ...PVP, moves: ['c1-e3', 'a10-a9', 'e3-c5', 'a9-b9'] },
+                do: 'Red to move. Click the Red elephant on c5, on the river bank.',
+                expect:
+                  'Only a3 and e3 are marked. a7 and e7, across the river, are not.',
+                check: [{ sel: 'c5', targets: ['a3', 'e3'] }],
+              },
+              {
+                text: "A piece on the elephant's eye blocks that move",
+                setup: { ...PVP, moves: ['h3-h2', 'a10-a9'] },
+                do: "Red's cannon now stands on h2, the midpoint between g1 and i3. Click the Red elephant on g1.",
+                expect: 'Only e3 is marked; i3 is blocked.',
+                check: [{ sel: 'g1', targets: ['e3'] }],
+              },
+              {
+                text: 'The horse is hobbled by a piece beside it',
+                setup: { ...PVP, moves: [] },
+                do: 'Click the Red horse on b1.',
+                expect:
+                  'Only a3 and c3 are marked. d2 is not, because the elephant on c1 stands on the point the horse must pass first.',
+                check: [{ sel: 'b1', targets: ['a3', 'c3'] }],
+              },
+              {
+                text: 'The chariot moves any distance along a line until something is in the way',
+                setup: { ...PVP, moves: ['a1-a2', 'a10-a9'] },
+                do: 'Click the Red chariot on a2.',
+                expect:
+                  "a1, a3 and every point from b2 to i2 are marked. a4, Red's own soldier, stops it.",
+                check: [
+                  {
+                    sel: 'a2',
+                    targets: [
+                      'a1',
+                      'a3',
+                      'b2',
+                      'c2',
+                      'd2',
+                      'e2',
+                      'f2',
+                      'g2',
+                      'h2',
+                      'i2',
+                    ],
+                  },
+                ],
+              },
+              {
+                text: 'The cannon captures only by jumping exactly one piece',
+                setup: { ...PVP, moves: [] },
+                do: 'Click the Red cannon on h3.',
+                expect:
+                  'Dots on h2, h4 to h7, c3 to g3 and i3, and a capture ring on the Black horse at h10, jumping the Black cannon on h8. The cannon on h8 itself has no ring: nothing stands between.',
+                check: [
+                  {
+                    sel: 'h3',
+                    targets: [
+                      'h2',
+                      'h4',
+                      'h5',
+                      'h6',
+                      'h7',
+                      'g3',
+                      'f3',
+                      'e3',
+                      'd3',
+                      'c3',
+                      'i3',
+                      'h10',
+                    ],
+                  },
+                ],
+              },
+              {
+                text: 'A cannon cannot capture across two pieces',
+                setup: { ...PVP, moves: ['h3-e3', 'a10-a9'] },
+                do: 'Click the Red cannon on e3.',
+                expect:
+                  "The Black soldier on e7 has a capture ring, jumping Red's soldier on e4. The Black general on e10 does not — two pieces stand between — and Black is not in check.",
+                check: [
+                  {
+                    sel: 'e3',
+                    targets: ['e2', 'd3', 'c3', 'f3', 'g3', 'h3', 'i3', 'e7'],
+                  },
+                ],
+              },
+              {
+                text: 'A soldier moves only forward until it crosses the river, then sideways too',
+                setup: { ...PVP, moves: ['c4-c5', 'a10-a9', 'c5-c6', 'a9-b9'] },
+                do: 'Click the Red soldier on c6, then the one on g4.',
+                expect:
+                  'c6 offers b6, d6 and a capture ring on the Black soldier at c7, never c5 behind it. g4 offers only g5.',
+                check: [
+                  { sel: 'c6', targets: ['b6', 'd6', 'c7'] },
+                  { sel: 'g4', targets: ['g5'] },
+                ],
+              },
+              {
+                text: 'A soldier on the far row can only move sideways',
+                setup: {
+                  ...PVP,
+                  layout: { e1: 'rK', b10: 'rP', f10: 'bK', e9: 'bA' },
+                  turn: 'r',
+                },
+                do: 'Click the Red soldier on b10.',
+                expect:
+                  'Only a10 and c10 are marked. It does not promote and never moves back.',
+                check: [{ sel: 'b10', targets: ['a10', 'c10'] }],
+              },
+              {
+                text: 'No piece may move onto a point held by its own side',
+                setup: { ...PVP, moves: [] },
+                do: 'Click the Red chariot on a1.',
+                expect:
+                  "Only a2 and a3 are marked. b1 (Red's horse) and a4 (Red's soldier) are not.",
+                check: [{ sel: 'a1', targets: ['a2', 'a3'] }],
+              },
+            ],
+          },
+          {
+            group: 'Flying general',
+            items: [
+              {
+                text: 'A general may not step onto an open column facing the other general',
+                setup: {
+                  ...PVP,
+                  layout: { e1: 'rK', i1: 'rR', d10: 'bK', a10: 'bR' },
+                  turn: 'r',
+                },
+                do: 'Click the Red general on e1.',
+                expect:
+                  'e2 and f1 are marked. d1 is not: nothing stands between d1 and the Black general on d10.',
+                check: [{ sel: 'e1', targets: ['e2', 'f1'] }],
+              },
+              {
+                text: 'The only piece between the two generals may not leave the column',
+                setup: {
+                  ...PVP,
+                  layout: { e1: 'rK', e5: 'rH', e10: 'bK', i10: 'bR' },
+                  turn: 'r',
+                },
+                do: 'Click the Red horse on e5.',
+                expect:
+                  'Nothing is marked and the note says the horse has no legal move: any move would leave the generals facing.',
+                check: [{ sel: 'e5', targets: [] }],
+              },
+            ],
+          },
+          {
+            group: 'Check, checkmate and stalemate',
+            items: [
+              {
+                text: 'In check, only moves that answer the check are offered',
+                setup: {
+                  ...PVP,
+                  layout: {
+                    e1: 'rK',
+                    e5: 'rR',
+                    e10: 'bK',
+                    f10: 'bA',
+                    c8: 'bH',
+                  },
+                  turn: 'b',
+                },
+                do: 'Black is in check from the chariot on e5. Click the Black horse on c8, then the advisor on f10, then the general on e10.',
+                expect:
+                  'The status says Black is in check and the Black general is ringed. The horse offers only e7 and e9 (blocks), the advisor only e9, the general only d10.',
+                check: [
+                  { inCheck: true },
+                  { sel: 'c8', targets: ['e7', 'e9'] },
+                  { sel: 'f10', targets: ['e9'] },
+                  { sel: 'e10', targets: ['d10'] },
+                ],
+              },
+              {
+                text: 'Checkmate ends the game and the checking side wins',
+                setup: { ...PVP, layout: MATE_LAYOUT, turn: 'r' },
+                do: 'Move the Red chariot from a1 to a10.',
+                expect:
+                  'Red wins by checkmate. The general cannot go to d10 (the chariot and the facing Red general cover it) or e9 (the soldier covers it).',
+                check: [{ play: ['a1-a10'], result: 'r:checkmate' }],
+              },
+              {
+                text: 'A player with no legal move loses even when not in check',
+                setup: {
+                  ...PVP,
+                  layout: { d1: 'rK', e8: 'rP', f8: 'rP', e10: 'bK' },
+                  turn: 'r',
+                },
+                do: 'Move the Red soldier from f8 to f9.',
+                expect:
+                  'Black is not in check but has no legal move, so Red wins. Unlike Chess, this is not a draw.',
+                check: [{ play: ['f8-f9'], result: 'r:stalemate' }],
+              },
+            ],
+          },
+          {
+            group: 'Repetition and draws',
+            items: [
+              {
+                text: 'Perpetual check loses for the side giving it',
+                setup: {
+                  ...PVP,
+                  layout: { d1: 'rK', e5: 'rR', e10: 'bK', i10: 'bR' },
+                  turn: 'b',
+                },
+                do: 'Black is in check. Play general e10 to f10, chariot e5 to f5, general f10 to e10, chariot f5 to e5 — then the same four moves again.',
+                expect:
+                  'On the eighth move the position appears for the third time, and every Red move in between gave check: Black wins because Red gave perpetual check.',
+                check: [
+                  { play: PERPETUAL.concat(PERPETUAL), result: 'b:perpetual' },
+                ],
+              },
+              {
+                text: 'Three repetitions without perpetual check are a draw',
+                setup: {
+                  ...PVP,
+                  layout: { d1: 'rK', a1: 'rR', f10: 'bK', i10: 'bR' },
+                  turn: 'r',
+                },
+                do: 'Play chariot a1 to a2, chariot i10 to i9, a2 to a1, i9 to i10 — then the same four moves again.',
+                expect:
+                  'After the eighth move the starting position has appeared three times with nobody checking: a draw by repetition.',
+                check: [
+                  { play: REPEAT.concat(REPEAT), result: 'draw:repetition' },
+                ],
+              },
+              {
+                text: 'Sixty moves each without a capture is a draw',
+                setup: { ...PVP, layout: SIXTY, turn: 'r', noCap: 119 },
+                do: 'This position has gone 119 moves without a capture. Move the Red chariot from a1 to b1.',
+                expect:
+                  'That is the 120th move — sixty each — with no capture: the game is a draw.',
+                check: [{ play: ['a1-b1'], result: 'draw:sixty' }],
+              },
+              {
+                text: 'A capture restarts the sixty-move count',
+                setup: { ...PVP, layout: SIXTY, turn: 'r', noCap: 119 },
+                do: 'Same position, 119 moves without a capture. Capture the Black horse: move the Red chariot from a1 to a5.',
+                expect:
+                  'The game goes on with Black to move; the count starts again from zero.',
+                check: [{ play: ['a1-a5'], result: 'none', noCap: 0 }],
+              },
+              {
+                text: 'When neither side has a piece that can cross the river, the game is a draw',
+                setup: {
+                  ...PVP,
+                  layout: { d1: 'rK', g6: 'rP', f10: 'bK', e8: 'bE' },
+                  turn: 'b',
+                },
+                do: "Black to move. Capture Red's last soldier: move the Black elephant from e8 to g6.",
+                expect:
+                  'Only the generals and one elephant are left, none of which can cross the river: the game is drawn at once.',
+                check: [{ play: ['e8-g6'], result: 'draw:material' }],
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: 'Red always moves first',
+                setup: { mode: 'pvp', side: 'b', moves: [] },
+                do: 'Player 1 has chosen Black, so Black is at the bottom. Read the status, then click one of the Black pieces.',
+                expect:
+                  "The status says Red to move. Clicking a Black piece selects nothing, and the note says it is Red's move.",
+                check: [{ turn: 'r' }],
+              },
+              {
+                text: 'Selecting shows legal points, clicking elsewhere cancels, clicking another piece switches',
+                setup: { ...PVP, moves: [] },
+                do: 'Click the Red horse on h1, then the Red cannon on h3, then an empty point that is not marked.',
+                expect:
+                  'h1 marks g3 and i3; clicking h3 moves the selection to the cannon with its own points; the empty click clears every mark.',
+                check: [{ sel: 'h1', targets: ['g3', 'i3'] }],
+              },
+              {
+                text: 'Clicks after the game ends do nothing',
+                setup: {
+                  ...PVP,
+                  layout: MATE_LAYOUT,
+                  turn: 'r',
+                  moves: ['a1-a10'],
+                },
+                do: 'The game is over. Click pieces and points.',
+                expect:
+                  'Nothing is selected or moved, and the result stays: Red wins by checkmate.',
+                check: [{ result: 'r:checkmate' }],
+              },
+              {
+                text: 'Against the computer, clicks only count on your turn',
+                setup: {
+                  mode: 'pvc',
+                  diff: 'medium',
+                  side: 'b',
+                  moves: [],
+                  delay: 2500,
+                },
+                do: 'You play Black, so the computer (Red) opens; here it waits 2.5 seconds. Click your pieces while it is thinking.',
+                expect:
+                  "Nothing is selected until the computer's move appears; then your pieces respond.",
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy moves at random',
+                setup: {
+                  mode: 'pvc',
+                  diff: 'very-easy',
+                  side: 'r',
+                  moves: ['h3-e3'],
+                  delay: 1000,
+                },
+                do: "You opened with the cannon to e3. Watch Black's reply, then load this case a few more times.",
+                expect:
+                  'The replies differ from run to run and are often aimless.',
+              },
+              {
+                text: 'Easy takes the most valuable capture on offer',
+                setup: {
+                  mode: 'pvc',
+                  diff: 'easy',
+                  side: 'r',
+                  layout: { d1: 'rK', b5: 'rR', e6: 'rP', f10: 'bK', c7: 'bH' },
+                  turn: 'b',
+                  delay: 1000,
+                },
+                do: 'Watch the Black horse on c7, which can capture either the chariot on b5 or the soldier on e6.',
+                expect: 'It takes the chariot on b5, every time.',
+                check: [{ ai: 'easy', move: 'c7-b5' }],
+              },
+              {
+                text: 'Easy falls for a guarded piece',
+                setup: {
+                  mode: 'pvc',
+                  diff: 'easy',
+                  side: 'r',
+                  layout: BAIT,
+                  turn: 'b',
+                  delay: 1000,
+                },
+                do: "Watch the Black chariot on c10. The soldier on c6 is guarded by Red's chariot on c1.",
+                expect:
+                  'It captures the soldier on c6 anyway, and Red can take the chariot back with c1 to c6.',
+                check: [{ ai: 'easy', move: 'c10-c6' }],
+              },
+              {
+                text: 'Medium sees the reply and declines the bait',
+                setup: {
+                  mode: 'pvc',
+                  diff: 'medium',
+                  side: 'r',
+                  layout: BAIT,
+                  turn: 'b',
+                  delay: 1000,
+                },
+                do: 'Same position as the case before. Watch the Black chariot on c10, then load this case a few more times.',
+                expect: 'It never captures the soldier on c6.',
+                check: [{ ai: 'medium', not: 'c10-c6' }],
+              },
+              {
+                text: 'Medium takes a checkmate in one',
+                setup: {
+                  mode: 'pvc',
+                  diff: 'medium',
+                  side: 'b',
+                  layout: MATE_LAYOUT,
+                  turn: 'r',
+                  delay: 1000,
+                },
+                do: "You play Black. Watch Red's move.",
+                expect:
+                  'The computer checkmates at once: the status says Red wins by checkmate.',
+                check: [{ ai: 'medium', result: 'r:checkmate' }],
+              },
+              {
+                text: 'Hard takes a checkmate in one',
+                setup: {
+                  mode: 'pvc',
+                  diff: 'hard',
+                  side: 'b',
+                  layout: MATE_LAYOUT,
+                  turn: 'r',
+                  delay: 1000,
+                },
+                do: "You play Black. Watch Red's move.",
+                expect:
+                  'The computer checkmates at once: the status says Red wins by checkmate.',
+                check: [{ ai: 'hard', result: 'r:checkmate' }],
+              },
+              {
+                text: 'Hard answers promptly and plays sensibly',
+                setup: { mode: 'pvc', diff: 'hard', side: 'r', moves: [] },
+                do: 'Play an opening move, for example the cannon from h3 to e3, and keep going for a few moves.',
+                expect:
+                  'Each reply comes within about a second, defends attacked pieces and takes loose ones. It is strong but beatable.',
+              },
+              {
+                text: 'The computer never makes an illegal move, at any level',
+                manual:
+                  'covered by automated games of every level against every other',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'The board is one tab stop and the arrow keys move between points',
+                setup: { ...PVP, moves: [] },
+                do: 'Press Tab until a point on the board is focused, then use the arrow keys. Press Enter on the chariot at a1, Enter on a2 to move it, and try Escape after selecting another piece.',
+                expect:
+                  'Focus moves one point per key press and stays on the board; Enter acts as a click; Escape clears the selection.',
+              },
+              {
+                text: 'Every point announces its coordinate and contents',
+                setup: { ...PVP, moves: [] },
+                do: "With a screen reader or the browser's accessibility inspector, focus a1, then a2. Select the chariot and check a2 again.",
+                expect:
+                  'They read "a1, Red chariot" and "a2, empty"; once the chariot is selected, a2 adds "legal move".',
+              },
+              {
+                text: 'Pieces can be shown with letters instead of characters',
+                setup: { ...PVP, moves: [], labels: 'letters' },
+                do: 'Look at the board, then switch Piece labels back to Characters.',
+                expect:
+                  'Red pieces show capitals (G, A, E, H, R, C, S) and Black pieces small letters; the ring style still differs. Switching back keeps the game as it was.',
+              },
+              {
+                text: 'The result is announced once when the game ends',
+                manual:
+                  'a screen reader hears the status once, not repeated on later clicks',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'All 90 points stay equally spaced and the board keeps its shape at every window size',
+                manual:
+                  'down to the 400×600 minimum; this page is not the real screen',
+              },
+              {
+                text: 'At the 400×600 minimum the pieces stay tappable with no sideways scrolling',
+                manual: 'pieces about 28 pixels across, points 33 pixels apart',
+              },
+              {
+                text: 'The board does not move when a piece is selected, a check is shown or the game ends',
+                manual: 'compare the board position before and after each',
+              },
+              {
+                text: 'Both palettes keep Red, Black, the marks and the lines legible',
+                manual:
+                  'switch the theme mid-game and let the transitions settle',
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'The end-of-game buttons are hidden during play',
+                setup: { ...PVP, moves: ['h3-e3'] },
+                do: 'Look below the board, then press Tab through the page.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is reserved, and Tab skips past it.',
+              },
+              {
+                text: 'Play Again starts a fresh game with the same setup',
+                setup: {
+                  mode: 'pvp',
+                  side: 'b',
+                  layout: MATE_LAYOUT,
+                  turn: 'r',
+                  moves: ['a1-a10'],
+                },
+                do: 'Red has just won. Click Play Again.',
+                expect:
+                  'The full starting position returns with Red to move, Black still at the bottom and the mode unchanged; the end buttons hide again.',
+                check: [{ result: 'r:checkmate' }],
+              },
+              {
+                text: 'Back to Menu always starts over from the setup',
+                setup: {
+                  ...PVP,
+                  layout: MATE_LAYOUT,
+                  turn: 'r',
+                  moves: ['a1-a10'],
+                },
+                do: 'Click Back to Menu.',
+                expect:
+                  "Every setup control returns to its default and focus moves to Mode, standing in for the app's mode screen. The board shows a fresh start.",
+                check: [{ result: 'r:checkmate' }],
+              },
+            ],
+          },
+        ]
+        /* ENGINE END */
+
+        // ---- Screen ----
+        const CHARS = {
+          rK: '帥',
+          rA: '仕',
+          rE: '相',
+          rH: '傌',
+          rR: '俥',
+          rC: '炮',
+          rP: '兵',
+          bK: '將',
+          bA: '士',
+          bE: '象',
+          bH: '馬',
+          bR: '車',
+          bC: '砲',
+          bP: '卒',
+        }
+        const LETTERS = {
+          K: 'G',
+          A: 'A',
+          E: 'E',
+          H: 'H',
+          R: 'R',
+          C: 'C',
+          P: 'S',
+        }
+        const REASONS = {
+          checkmate: (w) => `${SIDE[w]} wins by checkmate.`,
+          stalemate: (w) =>
+            `${SIDE[w]} wins: ${SIDE[opp(w)]} has no legal move.`,
+          perpetual: (w) =>
+            `${SIDE[w]} wins: ${SIDE[opp(w)]} gave perpetual check.`,
+          repetition: () => 'Draw by repetition.',
+          sixty: () => 'Draw: sixty moves each without a capture.',
+          material: () =>
+            'Draw: neither side has a piece that can cross the river.',
+        }
+
+        const $ = (id) => document.getElementById(id)
+        const pointsEl = $('points')
+        const statusEl = $('status')
+        const noteEl = $('note')
+        const endgameEl = $('endgame')
+        const buttons = []
+        let S
+        let setup
+        let sel = null
+        let focusPos = 81
+        let round = 0
+        let delay = 350
+
+        const flipped = () => setup.p1 === 'b'
+        const idxAt = (pos) => {
+          const dr = Math.floor(pos / 9)
+          const dc = pos % 9
+          return flipped() ? dr * 9 + (8 - dc) : (9 - dr) * 9 + dc
+        }
+        const label = (p) =>
+          setup.labels === 'letters'
+            ? p[0] === 'r'
+              ? LETTERS[p[1]]
+              : LETTERS[p[1]].toLowerCase()
+            : CHARS[p]
+        const computersTurn = () =>
+          setup.mode === 'pvc' && S.turn !== setup.p1 && !S.result
+
+        function drawLines() {
+          const svg = $('lines')
+          const NS = 'http://www.w3.org/2000/svg'
+          const line = (x1, y1, x2, y2) => {
+            const l = document.createElementNS(NS, 'line')
+            l.setAttribute('x1', x1)
+            l.setAttribute('y1', y1)
+            l.setAttribute('x2', x2)
+            l.setAttribute('y2', y2)
+            svg.append(l)
+          }
+          for (let r = 0; r < 10; r++) line(0.5, r + 0.5, 8.5, r + 0.5)
+          for (let c = 0; c < 9; c++) {
+            if (c === 0 || c === 8) line(c + 0.5, 0.5, c + 0.5, 9.5)
+            else {
+              line(c + 0.5, 0.5, c + 0.5, 4.5)
+              line(c + 0.5, 5.5, c + 0.5, 9.5)
+            }
+          }
+          line(3.5, 0.5, 5.5, 2.5)
+          line(5.5, 0.5, 3.5, 2.5)
+          line(3.5, 7.5, 5.5, 9.5)
+          line(5.5, 7.5, 3.5, 9.5)
+          const text = document.createElementNS(NS, 'text')
+          text.setAttribute('x', '4.5')
+          text.setAttribute('y', '5.14')
+          text.setAttribute('text-anchor', 'middle')
+          text.setAttribute('font-size', '0.4')
+          text.textContent = 'River'
+          svg.append(text)
+        }
+
+        function note(t) {
+          noteEl.textContent = t
+        }
+
+        function render() {
+          const targets = new Map()
+          if (sel !== null)
+            for (const m of legal(S.b, S.turn))
+              if (m.f === sel) targets.set(m.t, m)
+          const checked = inCheck(S.b, S.turn) ? kingSq(S.b, S.turn) : -1
+          for (let pos = 0; pos < 90; pos++) {
+            const btn = buttons[pos]
+            const i = idxAt(pos)
+            const p = S.b[i]
+            const cls = ['pt']
+            if (i === sel) cls.push('sel')
+            if (i === checked) cls.push('check')
+            if (S.last && (S.last.f === i || S.last.t === i)) cls.push('last')
+            btn.className = cls.join(' ')
+            btn.replaceChildren()
+            if (p) {
+              const span = document.createElement('span')
+              span.className = 'piece ' + (p[0] === 'r' ? 'red' : 'black')
+              span.textContent = label(p)
+              btn.append(span)
+            }
+            const m = targets.get(i)
+            if (m) {
+              const dot = document.createElement('span')
+              dot.className = 'dot' + (m.cap ? ' capture' : '')
+              btn.append(dot)
+            }
+            let name =
+              sqName(i) + ', ' + (p ? `${SIDE[p[0]]} ${NAMES[p[1]]}` : 'empty')
+            if (i === sel) name += ', selected'
+            if (m) name += m.cap ? ', legal capture' : ', legal move'
+            if (i === checked) name += ', in check'
+            btn.setAttribute('aria-label', name)
+            btn.tabIndex = pos === focusPos ? 0 : -1
+          }
+          $('ranks').replaceChildren(
+            ...Array.from({ length: 10 }, (_, dr) => {
+              const s = document.createElement('span')
+              s.textContent = flipped() ? dr + 1 : 10 - dr
+              return s
+            }),
+          )
+          $('files').replaceChildren(
+            ...Array.from({ length: 9 }, (_, dc) => {
+              const s = document.createElement('span')
+              s.textContent = FILES[flipped() ? 8 - dc : dc]
+              return s
+            }),
+          )
+          if (S.result) {
+            const r = S.result
+            let t = REASONS[r.reason](r.winner)
+            if (setup.mode === 'pvc' && r.winner)
+              t += r.winner === setup.p1 ? ' You win!' : ' The computer wins.'
+            statusEl.textContent = t
+          } else {
+            let t = `${SIDE[S.turn]} to move`
+            if (setup.mode === 'pvc')
+              t +=
+                S.turn === setup.p1
+                  ? ' — your move'
+                  : ' — the computer is thinking'
+            if (checked >= 0) t += `. ${SIDE[S.turn]} is in check!`
+            statusEl.textContent = t
+          }
+          endgameEl.classList.toggle('hidden', !S.result)
+          endgameEl.inert = !S.result
+        }
+
+        function doMove(m) {
+          sel = null
+          S = play(S, m)
+          note('')
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const token = round
+          setTimeout(() => {
+            if (token !== round || !computersTurn()) return
+            doMove(computerMove(S, setup.difficulty))
+          }, delay)
+        }
+
+        function clickPoint(pos) {
+          focusPos = pos
+          if (S.result) return render()
+          if (computersTurn()) {
+            note('Wait for the computer to move.')
+            return render()
+          }
+          const i = idxAt(pos)
+          const moves = legal(S.b, S.turn)
+          if (sel !== null) {
+            const m = moves.find((x) => x.f === sel && x.t === i)
+            if (m) return doMove(m)
+          }
+          const p = S.b[i]
+          if (p && p[0] === S.turn && sel !== i) {
+            if (moves.some((x) => x.f === i)) {
+              sel = i
+              note('')
+            } else {
+              sel = null
+              note(
+                `That ${NAMES[p[1]]} has no legal move` +
+                  (inCheck(S.b, S.turn) ? ' — answer the check.' : '.'),
+              )
+            }
+          } else if (p && p[0] !== S.turn) {
+            sel = null
+            note(`It is ${SIDE[S.turn]}'s move.`)
+          } else {
+            sel = null
+            note('')
+          }
+          render()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('side').value,
+            labels: $('labels').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function newGame() {
+          round++
+          S = makeState(START, 'r', 0)
+          sel = null
+          note('')
+          render()
+          maybeComputer()
+        }
+
+        function restart() {
+          delay = 350
+          clearCase()
+          readSetup()
+          newGame()
+        }
+
+        for (let pos = 0; pos < 90; pos++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'pt'
+          btn.addEventListener('click', () => clickPoint(pos))
+          buttons.push(btn)
+          pointsEl.append(btn)
+        }
+        pointsEl.addEventListener('keydown', (e) => {
+          const moves = {
+            ArrowUp: [-1, 0],
+            ArrowDown: [1, 0],
+            ArrowLeft: [0, -1],
+            ArrowRight: [0, 1],
+          }
+          if (e.key === 'Escape') {
+            sel = null
+            note('')
+            render()
+            return
+          }
+          const d = moves[e.key]
+          if (!d) return
+          e.preventDefault()
+          const dr = Math.min(9, Math.max(0, Math.floor(focusPos / 9) + d[0]))
+          const dc = Math.min(8, Math.max(0, (focusPos % 9) + d[1]))
+          focusPos = dr * 9 + dc
+          buttons.forEach((b, k) => (b.tabIndex = k === focusPos ? 0 : -1))
+          buttons[focusPos].focus()
+        })
+
+        ;['mode', 'difficulty', 'side'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('labels').addEventListener('change', () => {
+          readSetup()
+          render()
+        })
+        $('again').addEventListener('click', () => {
+          delay = 350
+          newGame()
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('side').value = 'r'
+          $('labels').value = 'chars'
+          restart()
+          $('mode').focus()
+        })
+
+        // ---- Test cases panel ----
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const p = item.setup
+          $('mode').value = p.mode
+          $('difficulty').value = p.diff || 'medium'
+          $('side').value = p.side
+          $('labels').value = p.labels || 'chars'
+          readSetup()
+          round++
+          S = buildPreset(p)
+          sel = null
+          delay = p.delay ?? 350
+          focusPos = 81
+          note('')
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const row = document.createElement('div')
+          row.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            row.append(btn)
+          }
+          list.append(heading, row)
+          if (manual.children.length) list.append(manual)
+        }
+
+        drawLines()
+        restart()
+      })()
+    </script>
+  </body>
+</html>

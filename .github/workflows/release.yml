@@ -65,9 +65,11 @@ jobs:
           sudo apt-get install --no-install-recommends -y \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@v5
         with:
           cache: true
+          # butler is only needed by the itch.io publish job.
+          install_args: node pnpm rust
 
       - name: Add the macOS universal targets
         if: matrix.os == 'macos-latest'
@@ -97,9 +99,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@v5
         with:
           cache: true
+          # butler is only needed by the itch.io publish job.
+          install_args: node pnpm rust
 
       - run: pnpm install --frozen-lockfile
 
@@ -139,7 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@v5
         with:
           cache: true
 
@@ -165,5 +169,8 @@ jobs:
             echo "BUTLER_API_KEY is not set; skipping the itch.io publish."
             exit 0
           fi
+          # Some mise versions unpack the github: backend's zip without the
+          # execute bit on the binary.
+          chmod +x "$(mise where github:itchio/butler)/butler"
           mise x -- butler push dist/web "${{ vars.ITCH_TARGET }}:html5" \
             --userversion "${{ github.ref_name }}"

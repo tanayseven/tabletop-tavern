@@ -1,0 +1,3604 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Carrom — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(
+          in srgb,
+          var(--game-bg) 82%,
+          var(--game-win-highlight)
+        );
+        --coin-white: var(--game-bg);
+        --coin-black: var(--game-text);
+        --queen: var(--game-x);
+        --striker: var(--game-o);
+        --aim: var(--game-win-highlight);
+        --pocket: var(--game-grid);
+        --board-line: color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Carrom mockup --- */
+      .carrom {
+        display: block;
+        width: min(90vw, 55vh, 420px, 100%);
+        aspect-ratio: 1;
+        border-radius: 8px;
+        background: var(--felt);
+        touch-action: none;
+        cursor: crosshair;
+      }
+
+      .carrom:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .score-line,
+      .readout,
+      .frame {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .frame {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .shot {
+        width: min(90vw, 420px, 100%);
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(2, auto);
+        gap: 8px 12px;
+      }
+
+      .shot > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .shot label {
+        display: flex;
+        flex-direction: column;
+        font-size: 14px;
+      }
+
+      .shot input[type='range'] {
+        width: 100%;
+      }
+
+      .shot .btn {
+        min-width: 0;
+      }
+
+      .btn:disabled,
+      .btn:disabled:hover {
+        background: var(--btn);
+        color: var(--text-muted);
+        cursor: not-allowed;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      input:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .endgame .slot-hidden {
+        visibility: hidden;
+      }
+
+      .probe {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Carrom — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Carrom" menu button: two players take turns
+          flicking a heavy disc, the striker, across a square board to knock
+          their own coins into the four corner pockets. It is played hot-seat on
+          one device or against a computer opponent at one of four difficulties,
+          over a match of several boards scored the way the international
+          federation scores singles play. No networking, and nothing is kept
+          between matches.
+        </p>
+        <p>
+          It is the first game in the collection where the pieces move by
+          themselves after a turn. Every earlier game changes only when a player
+          clicks; here a stroke sets coins sliding, bouncing and colliding for a
+          few seconds, and the rules are applied once everything has come to
+          rest. This document says plainly wherever that breaks an assumption
+          the turn-by-turn games could rely on.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Singles carrom for two seats: Player vs Player on one device, or
+            Player vs Computer at Very Easy, Easy, Medium or Hard.
+          </li>
+          <li>
+            The app's shared setup flow: mode, difficulty, coin toss, and the
+            toss winner choosing White (breaks first) or Black.
+          </li>
+          <li>
+            Sliding, rebounding and colliding pieces with friction, and
+            pocketing when a piece's centre passes over a pocket.
+          </li>
+          <li>
+            Placing the striker on your baseline, aiming forwards and choosing
+            power, by dragging on the board, by touch, or by keyboard.
+          </li>
+          <li>
+            The break with three attempts, extra strokes for pocketing your own
+            coin, the queen and covering it, the striker foul, owed penalty
+            coins, the last-coin foul and the opponent's-last-coin rule.
+          </li>
+          <li>
+            Board scoring (coins left plus the queen's three points, which stop
+            counting at 22) and a match to 25 points or eight boards, with a
+            deciding board if level.
+          </li>
+          <li>
+            A status line, a score panel, "Next board" between boards, and "Play
+            Again" and "Back to Menu" once the match ends.
+          </li>
+          <li>
+            An "Instant result" setting that skips the sliding, on by default
+            when the device asks for reduced motion.
+          </li>
+          <li>
+            Automated tests for every rule in "Game rules", for the movement
+            model on fixed starting positions, and for the computer's shot
+            choice at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Doubles: four players in two partnerships.</li>
+          <li>Online play against someone on another device.</li>
+          <li>
+            The full federation foul list: direct hits behind the baseline,
+            coins leaving the board, and stroke time limits.
+          </li>
+          <li>Sound effects and alternative board finishes.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Carrom is a two-player game, so it reuses the shared setup flow the
+          two Tic Tac Toe games use. Clicking "Carrom" in the menu starts:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            "Computer difficulty".
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails, exactly
+            as in the other two-player games.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — the toss winner picks White or
+            Black. White always breaks, so this is the same choice as "break
+            first or second". If the computer wins the toss it always takes
+            White, and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the match itself.</li>
+        </ol>
+        <p>
+          Where Tic Tac Toe's "mark" screen offers X or O, this screen offers
+          White or Black; it is the same screen with different words. The
+          colours swap at every new board, because the break alternates and the
+          breaker always plays White. Player 1 always sits at the bottom of the
+          board and Player 2 (or the computer) at the top, whichever colour each
+          is playing. Each setup screen has a "Back" button as in the other
+          games; "Back to Menu" is offered between boards and once the match
+          ends.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          The computer plays from the top baseline. At every level it waits for
+          the pieces to stop, shows its aim for a moment so the player can see
+          what it is about to try, and then strikes. It always places the
+          striker legally and never aims backwards.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — places the striker at random along its
+            baseline and shoots in a random forward direction at random power.
+            It pockets coins only by luck.
+          </li>
+          <li>
+            <strong>Easy</strong> — picks one of the five simplest-looking
+            shots: one of its own coins lined up with a pocket, judged by eye,
+            without checking what else is in the way. Its aim wanders by up to
+            three degrees and its power by about an eighth, so it misses often.
+          </li>
+          <li>
+            <strong>Medium</strong> — tries the thirty most promising lined-up
+            shots in its head, playing each one out with the same movement rules
+            as the real board, and takes the one with the best result: its own
+            coins down, no foul, the queen covered when it can. Its aim then
+            wanders by up to one degree, so a long or thin shot can still miss.
+          </li>
+          <li>
+            <strong>Hard</strong> — tries sixty shots at two strengths each,
+            weighs fouls, the queen and the opponent's coins more carefully, and
+            aims almost exactly (a fifth of a degree). It is strong but
+            beatable. Unlike Tic Tac Toe, whose Hard plays perfectly because
+            that game can be searched to the end, carrom has endlessly many
+            possible strokes and no shot can be known to be best, so Hard
+            sometimes leaves an easy shot for its opponent and sometimes misses.
+            This matches what the Advanced Tic Tac Toe plan says about its own
+            Hard.
+          </li>
+        </ul>
+        <p>
+          Thinking is limited so the page never freezes: Medium plays out at
+          most thirty strokes and Hard at most one hundred and twenty, a few at
+          a time between screen updates, and the computer strikes within about a
+          second on an ordinary laptop.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the international federation's singles rules in a common
+          simplified form. Where the app simplifies, the rule says so.
+        </p>
+        <h3>The board and pieces</h3>
+        <ul>
+          <li>
+            A square board with a round pocket in each corner and a raised
+            cushion along each edge.
+          </li>
+          <li>
+            Nineteen coins, all the same size: nine white, nine black, and one
+            red coin called the queen. A larger, heavier disc, the striker, is
+            the only piece a player touches.
+          </li>
+          <li>
+            Each player has a baseline along their own side: two parallel lines
+            a coin's width apart, ending in a small circle at each end. Player 1
+            sits at the bottom, Player 2 at the top. The two side baselines on a
+            real board are only used in doubles.
+          </li>
+          <li>
+            A circle marks the centre spot, and the diagonal arrow lines towards
+            the pockets are decoration only in this app.
+          </li>
+        </ul>
+        <h3>Setting up and the break</h3>
+        <ul>
+          <li>
+            The queen sits on the centre spot, ringed by six coins alternating
+            white and black, with twelve more around those: the whole pack is a
+            tight hexagon. The nine whites form a Y, with one arm pointing
+            straight at the player at the bottom.
+          </li>
+          <li>
+            The breaker plays White. The coin toss decides who breaks the first
+            board; after that the break alternates, so colours swap each board.
+          </li>
+          <li>
+            The break is the first stroke of a board. The breaker has up to
+            three attempts to touch the pack with the striker. A stroke that
+            touches nothing uses up an attempt and the breaker goes again.
+          </li>
+          <li>
+            After three misses the turn passes and the other player breaks, also
+            with up to three attempts. Colours do not change.
+          </li>
+          <li>
+            Pocketing the striker during a missed break attempt is a foul (see
+            "Fouls and penalties") and passes the turn, and the other player
+            then breaks.
+          </li>
+          <li>
+            Once the striker touches the pack the break is over, and that stroke
+            and every later one follow the normal rules.
+          </li>
+        </ul>
+        <h3>Striking</h3>
+        <ul>
+          <li>
+            Before each stroke the striker goes on the striker's own baseline,
+            centred between its two lines, anywhere from the centre of one end
+            circle to the centre of the other. On a real board it must touch
+            both lines and either cover an end circle completely or not touch
+            it; the app turns that into the single allowed range.
+          </li>
+          <li>
+            The striker may not be placed overlapping a coin. If a coin rests on
+            the baseline, the striker must be moved along until it is clear.
+          </li>
+          <li>
+            Aim is forwards only: up to 85 degrees either side of straight
+            ahead, never back towards the striker's own edge. A coin behind or
+            on your baseline can be reached only off a cushion.
+          </li>
+          <li>Power runs from a gentle nudge to a full strike.</li>
+          <li>
+            Pieces slide and slow down steadily, and knock into one another. A
+            cushion bounce takes off some of the speed straight into the cushion
+            but none along it, so a piece leaves a little closer to the cushion
+            than the mirror of the angle it arrived at. The striker is three
+            times as heavy as a coin, so it drives coins ahead of it and keeps
+            rolling after a hit.
+          </li>
+          <li>
+            A piece is pocketed the moment its centre passes over a pocket. It
+            leaves the board at once and takes no further part in the stroke.
+          </li>
+          <li>
+            A stroke ends when every piece is at rest. Only then are the rules
+            below applied, and the striker comes back to the baseline of whoever
+            strikes next.
+          </li>
+        </ul>
+        <h3>Pocketing and turns</h3>
+        <ul>
+          <li>
+            Pocketing one or more of your own coins, without a foul, earns
+            another stroke. There is no limit to how many strokes in a row a
+            player can earn.
+          </li>
+          <li>A stroke that pockets none of your own coins passes the turn.</li>
+          <li>
+            Your opponent's coins pocketed by you stay pocketed and count for
+            your opponent, as if they had pocketed them.
+          </li>
+          <li>
+            Pocketing your own coin and an opponent's coin in the same stroke
+            leaves both down, and you strike again.
+          </li>
+        </ul>
+        <h3>The queen</h3>
+        <ul>
+          <li>
+            You may pocket the queen only once you have pocketed at least one of
+            your own coins, in an earlier stroke or in the same stroke. If you
+            pocket it any earlier it comes straight back to the centre spot;
+            that is not a foul.
+          </li>
+          <li>
+            Pocketing the queen on its own earns another stroke, in which you
+            must <strong>cover</strong> it by pocketing one of your own coins.
+            If you do, the queen is covered and stays down. If you do not, the
+            queen comes back to the centre spot and the turn passes.
+          </li>
+          <li>
+            Pocketing the queen and one of your own coins in the same stroke
+            covers it at once.
+          </li>
+          <li>
+            Whoever covers the queen earns its three points, but only if they go
+            on to win that board (see "Winning a board").
+          </li>
+          <li>
+            Any coin or queen returned to the board goes on the centre spot. If
+            something is in the way, it goes as close to the spot as it fits,
+            searching outwards and starting from the side towards the top of the
+            board.
+          </li>
+        </ul>
+        <h3>Fouls and penalties</h3>
+        <ul>
+          <li>
+            <strong>Pocketing the striker</strong> is a foul. Any of your own
+            coins pocketed in that stroke come back to the centre, as does the
+            queen if it was pocketed in that stroke or was waiting to be
+            covered. On top of that you pay one <strong>penalty coin</strong>:
+            one of your earlier pocketed coins comes back too. Your opponent's
+            coins pocketed in that stroke stay down. The turn passes.
+          </li>
+          <li>
+            If you have no pocketed coin to pay with, the penalty is
+            <strong>owed</strong>. The next time you pocket one of your own
+            coins it comes back to the centre instead of counting, and the debt
+            is cleared. Debts add up. Pocketing a coin that pays a debt still
+            earns another stroke.
+          </li>
+          <li>
+            <strong
+              >Pocketing your last coin before the queen is covered</strong
+            >
+            (by either player) is a foul: that coin and one penalty coin come
+            back to the centre, and the turn passes.
+          </li>
+          <li>
+            <strong>Pocketing your opponent's last coin</strong> loses you the
+            board at once, whatever else happened in that stroke, including a
+            striker foul or pocketing your own last coin. Your opponent scores
+            one point for each of your coins still on the board, plus three for
+            the queen unless you had already covered it (and only if their score
+            is below 22).
+          </li>
+        </ul>
+        <h3>Winning a board</h3>
+        <ul>
+          <li>
+            The first player to pocket all nine of their coins, with the queen
+            covered by either player, wins the board.
+          </li>
+          <li>
+            The winner scores one point for each of the opponent's coins still
+            on the board, plus three if the winner covered the queen. The
+            queen's three points count only while the winner's match score
+            before this board is below 22.
+          </li>
+          <li>
+            A board cannot be drawn, and the loser of a board scores nothing.
+          </li>
+        </ul>
+        <h3>The match</h3>
+        <ul>
+          <li>
+            The first player to reach 25 points wins the match, even part-way
+            through the planned boards.
+          </li>
+          <li>If nobody has 25 after eight boards, the higher score wins.</li>
+          <li>
+            If the scores are level after eight boards, one deciding board is
+            played, and whoever wins it wins the match.
+          </li>
+          <li>
+            Between boards the pack is set up again, the break passes to the
+            other player and the colours swap. Scores carry over.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the first row of controls, and the coin
+            toss is replaced by choosing Player 1's colour directly; changing
+            any of them starts a new match. The second row holds testing aids
+            the real game does not need: pause, slow motion and single frames.
+            Drag or tap on the board in front of the striker to aim, or use the
+            sliders. The computer always plays the top seat.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode" aria-label="Mode">
+                <option value="pvp">Player vs Player</option>
+                <option value="pvc">Player vs Computer</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="level" aria-label="Computer difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="p1" aria-label="Player 1 plays">
+                <option value="W">White (breaks first)</option>
+                <option value="B">Black</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input
+                id="seed"
+                type="number"
+                min="1"
+                max="9999"
+                value="1"
+                size="5"
+                aria-label="Seed for the computer's aim"
+              />
+            </label>
+          </div>
+          <div class="controls" role="group" aria-label="Playback">
+            <button
+              class="btn"
+              id="pause"
+              type="button"
+              aria-pressed="false"
+              aria-label="Pause"
+            >
+              Pause
+            </button>
+            <button
+              class="btn"
+              id="slow"
+              type="button"
+              aria-pressed="false"
+              aria-label="Slow motion"
+            >
+              Slow motion
+            </button>
+            <button
+              class="btn"
+              id="step"
+              type="button"
+              aria-label="Step one frame"
+            >
+              Step one frame
+            </button>
+            <label
+              ><input
+                id="instant"
+                type="checkbox"
+                aria-label="Instant result"
+              />
+              Instant result</label
+            >
+            <span class="frame" id="frame">Frame 0</span>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="score-line" id="score"></p>
+            <canvas
+              class="carrom"
+              id="board"
+              role="img"
+              tabindex="0"
+              aria-label="Carrom board"
+            ></canvas>
+            <div class="shot">
+              <label
+                >Position
+                <input
+                  id="pos"
+                  type="range"
+                  min="151"
+                  max="589"
+                  step="1"
+                  value="370"
+                  aria-label="Striker position along the baseline"
+                />
+              </label>
+              <label
+                >Aim
+                <input
+                  id="aim"
+                  type="range"
+                  min="-85"
+                  max="85"
+                  step="0.1"
+                  value="0"
+                  aria-label="Aim, degrees left or right of straight ahead"
+                />
+              </label>
+              <label
+                >Power
+                <input
+                  id="power"
+                  type="range"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value="60"
+                  aria-label="Power"
+                />
+              </label>
+              <button class="btn" id="strike" type="button" aria-label="Strike">
+                Strike
+              </button>
+            </div>
+            <p class="readout" id="readout"></p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button
+                class="btn"
+                id="next"
+                type="button"
+                aria-label="Next board"
+              >
+                Next board
+              </button>
+              <button
+                class="btn"
+                id="again"
+                type="button"
+                aria-label="Play Again"
+              >
+                Play Again
+              </button>
+              <button
+                class="btn"
+                id="menu"
+                type="button"
+                aria-label="Back to Menu"
+              >
+                Back to Menu
+              </button>
+            </div>
+            <span class="probe" id="probe"></span>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Each one fixes the positions, the
+              shot and the computer's seed, so it plays out the same way every
+              time. Cases marked "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Carrom" already has a menu card, in the Tabletop &amp; sports group,
+          showing "Coming soon". When this game ships the card becomes playable
+          and leads into the setup flow above; nothing else about the menu
+          changes. Searching the menu for "carrom" finds it, as for any other
+          game.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board is drawn square and sized by the same rule as every other
+          board in the app: the smallest of 90% of the window's width, 55% of
+          its height, and 420 pixels. It is drawn at the screen's full pixel
+          density so coin edges stay crisp on high-resolution displays, and
+          redrawn whenever the window is resized.
+        </p>
+        <ul>
+          <li>
+            <strong>Default window (600 by 900).</strong> The board is 420
+            pixels. A coin is about 18 pixels across, the striker about 23 and a
+            pocket about 25.
+          </li>
+          <li>
+            <strong>Minimum window (400 by 600).</strong> The board is 330
+            pixels (55% of 600). A coin shrinks to about 14 pixels, the striker
+            to about 18 and a pocket to about 20. That is small to look at but
+            nothing on the board is ever tapped as a target: a tap or drag only
+            chooses a direction, and the striker is moved along its baseline by
+            dragging or with the Position control. One pixel of board is about
+            two millimetres of real board, so fine aiming uses the keyboard,
+            where each arrow press turns the aim by a tenth of a degree.
+          </li>
+          <li>
+            <strong>Under the board.</strong> Status line, a one-line score
+            panel, then the shot controls in two rows: Position and Aim side by
+            side, then Power and Strike. At the minimum window that adds up to
+            about 550 pixels with the header, so it fits without scrolling, but
+            only just. The end-of-board row (Next board, Play Again, Back to
+            Menu) is always rendered and reserves its space, hidden and out of
+            the focus order until a board ends, so the board never moves.
+          </li>
+          <li>
+            <strong
+              >This game strains the minimum window more than any board game so
+              far</strong
+            >, because it needs a row of controls the click-to-move games do
+            not. If a later change adds anything else under the board, the
+            controls must fold into a single row at the minimum rather than push
+            the board up.
+          </li>
+          <li>
+            <strong>Portrait suits it.</strong> The board is square and the
+            controls stack below it, so a tall window loses nothing. The extra
+            width of a landscape window would be empty margin.
+          </li>
+          <li>
+            <strong>Real time.</strong> Movement is worked out in fixed steps,
+            120 to the second, whatever the screen's refresh rate, so a stroke
+            plays out identically on every device; a slow device simply draws
+            fewer of the steps. After a stall (for example a hidden tab) it
+            catches up at most a tenth of a second at once, rather than jumping.
+          </li>
+          <li>
+            <strong>Reduced motion.</strong> When the device asks for reduced
+            motion, "Instant result" starts switched on: after a strike the
+            pieces appear straight away where they come to rest, and the status
+            line reports what was pocketed. The aim line is still drawn before
+            the strike. The player can switch it off on the Play screen to watch
+            the pieces move. Nothing else in the game animates.
+          </li>
+          <li>
+            <strong>Telling pieces apart.</strong> White coins are drawn as open
+            rings with a dot in the middle, black coins as solid discs, the
+            queen with a "Q" on it and the striker with a hole in its centre, so
+            no piece relies on colour alone. The coins follow the board's
+            palette, so in the dark theme the shades swap along with the rest of
+            the board; the shapes, the score panel and the status line carry the
+            meaning. The score panel also counts every set in words.
+          </li>
+          <li>
+            <strong>Touch and keyboard.</strong> Nothing depends on hover.
+            Dragging on the board aims, and the aim line follows the finger. By
+            keyboard the Position, Aim and Power sliders take arrow keys (Home
+            and End jump to the limits) and Strike takes Enter or Space.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          The rules (break, pocketing, queen, fouls, scoring) and the movement
+          model should be covered by automated tests that run without drawing
+          anything, from fixed starting positions, so a stroke from a given
+          position always ends the same way. The computer's shot choice at each
+          level is tested with a fixed seed for its aim. The cases below should
+          all be verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Setup and the break</h3>
+        <ul>
+          <li>
+            A new board sets out the queen on the centre spot, six coins round
+            it alternating white and black, and twelve outside those, with the
+            nine whites forming a Y.
+          </li>
+          <li>If Player 1 chooses Black, Player 2 plays White and breaks.</li>
+          <li>
+            The striker can be placed anywhere between the centres of the two
+            end circles of its baseline, and nowhere else.
+          </li>
+          <li>
+            The striker cannot be placed overlapping a coin; Strike is
+            unavailable until it is moved clear.
+          </li>
+          <li>
+            A break that touches nothing uses an attempt; after three misses the
+            other player breaks.
+          </li>
+          <li>A break that touches the pack ends the break.</li>
+        </ul>
+
+        <h3>Striking and movement</h3>
+        <ul>
+          <li>
+            Aim stops at 85 degrees either side and never points backwards.
+          </li>
+          <li>
+            The striker bounces off a cushion at roughly a mirrored angle, more
+            slowly.
+          </li>
+          <li>
+            No controls work while pieces are moving; they come back once
+            everything has stopped.
+          </li>
+          <li>
+            A coin one frame from a pocket drops in after exactly one frame.
+          </li>
+          <li>
+            The same stroke from the same position always ends the same way.
+          </li>
+          <li>
+            Slow motion slows the pieces without changing where they end up.
+          </li>
+          <li>Pause freezes everything mid-stroke and Resume carries on.</li>
+        </ul>
+
+        <h3>Pocketing and turns</h3>
+        <ul>
+          <li>Pocketing your own coin earns another stroke.</li>
+          <li>A stroke that pockets nothing passes the turn.</li>
+          <li>
+            Pocketing only your opponent's coin leaves it down for them and
+            passes the turn.
+          </li>
+          <li>
+            Pocketing your own and your opponent's coin in one stroke leaves
+            both down, and you strike again.
+          </li>
+        </ul>
+
+        <h3>The queen</h3>
+        <ul>
+          <li>
+            The queen pocketed before any of your own coins comes back to the
+            centre spot.
+          </li>
+          <li>
+            The queen pocketed and then covered with the next stroke stays down.
+          </li>
+          <li>
+            The queen not covered with the next stroke comes back and the turn
+            passes.
+          </li>
+          <li>
+            The queen and your own coin in the same stroke covers it at once.
+          </li>
+          <li>
+            A returning queen with a coin on the centre spot is placed touching
+            it, as close to the spot as it fits.
+          </li>
+        </ul>
+
+        <h3>Fouls and penalties</h3>
+        <ul>
+          <li>
+            Pocketing the striker returns one of your pocketed coins and passes
+            the turn.
+          </li>
+          <li>
+            Pocketing the striker with your own coin returns that coin and a
+            penalty coin.
+          </li>
+          <li>
+            Pocketing the striker with nothing to pay leaves a penalty owed.
+          </li>
+          <li>
+            An owed penalty takes your next pocketed coin, and you still strike
+            again.
+          </li>
+          <li>
+            Pocketing your last coin before the queen is covered returns it and
+            a penalty coin.
+          </li>
+          <li>Pocketing your opponent's last coin loses you the board.</li>
+        </ul>
+
+        <h3>Winning a board and the match</h3>
+        <ul>
+          <li>
+            Pocketing your last coin with the queen covered by you scores the
+            coins left plus three.
+          </li>
+          <li>
+            Winning a board when your opponent covered the queen scores only the
+            coins left.
+          </li>
+          <li>The queen's three points stop counting once your score is 22.</li>
+          <li>Reaching 25 points wins the match.</li>
+          <li>After eight boards the higher score wins the match.</li>
+          <li>Level after eight boards means one deciding board.</li>
+          <li>
+            "Next board" sets out a new pack, gives the break to the other
+            player as White, and keeps the scores.
+          </li>
+        </ul>
+
+        <h3>Computer opponent</h3>
+        <ul>
+          <li>Very Easy strikes in a random forward direction.</li>
+          <li>Easy aims at one of its own coins lined up with a pocket.</li>
+          <li>Medium pockets a simple lined-up coin.</li>
+          <li>Hard covers the queen when it has the chance.</li>
+          <li>
+            Hard chooses its shot within about a second and the page stays
+            responsive.
+          </li>
+          <li>
+            The computer never places the striker off its baseline or on a coin,
+            and never aims backwards, over many complete games.
+          </li>
+        </ul>
+
+        <h3>Controls and accessibility</h3>
+        <ul>
+          <li>The whole game can be played from the keyboard.</li>
+          <li>Dragging on the board with a finger aims the striker.</li>
+          <li>
+            The status line announces what each stroke pocketed and whose turn
+            it is.
+          </li>
+          <li>Every kind of piece can be told apart without colour.</li>
+          <li>"Instant result" shows the end of a stroke straight away.</li>
+          <li>
+            "Instant result" starts switched on when the device asks for reduced
+            motion.
+          </li>
+          <li>
+            The end-of-board row is invisible and out of the focus order until a
+            board ends, and still takes up its space.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400 by 600 the board is 330 pixels and square, and the board,
+            status, score and controls all fit without scrolling.
+          </li>
+          <li>
+            The board is crisp on a high-resolution screen and redraws cleanly
+            when the window is resized mid-stroke.
+          </li>
+          <li>Both palettes keep every piece and line legible.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>Doubles: four players in two partnerships.</h3>
+        <h4>Summary</h4>
+        <p>
+          Carrom is very often played as doubles: four players, partners sitting
+          opposite each other, one partnership on White and one on Black. It was
+          left out because it needs a four-seat setup, which the shared
+          two-player flow does not offer, and because computer partners raise
+          questions (does the computer play for the partnership as a whole?)
+          that are best answered once singles works.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Four seats, one on each side of the board. Partners sit opposite:
+            the bottom and top seats are one partnership, the left and right
+            seats the other.
+          </li>
+          <li>
+            Turns go round the table anticlockwise from the breaker, so
+            partnerships alternate. A stroke that earns another stroke keeps the
+            turn with the same player, not their partner.
+          </li>
+          <li>
+            Each player strikes from their own baseline. The left and right
+            baselines, unused in singles, come into play, and "forwards" for
+            each seat is towards the opposite side.
+          </li>
+          <li>
+            Coins and the queen belong to the partnership. Either partner can
+            cover the queen, but only on that same player's next stroke, as in
+            singles.
+          </li>
+          <li>
+            Fouls and owed penalties belong to the partnership: a penalty coin
+            comes from the partnership's pocketed coins, and an owed penalty is
+            paid by whichever partner next pockets one.
+          </li>
+          <li>
+            Scoring, the 22 cap on the queen and the match to 25 or eight boards
+            are unchanged, counted per partnership. The break rotates round all
+            four seats board by board.
+          </li>
+          <li>
+            Each seat can be a person or the computer, like Ludo's seats. A
+            computer seat uses its own difficulty and plays for the partnership;
+            it does not coordinate with a human partner beyond the rules.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The mode screen gains "Doubles". Choosing it replaces the toss and
+            side screens with a seat screen like Ludo's: four seats, each Person
+            or Computer, with a difficulty per computer seat, and a toss for
+            which partnership breaks first.
+          </li>
+          <li>
+            The board does not rotate. The striker for the left and right seats
+            moves up and down their baselines, and the Position control reads
+            "towards the top" and "towards the bottom" for them.
+          </li>
+          <li>
+            The status line names the seat ("West, Black partnership") and the
+            score panel shows partnerships, not people.
+          </li>
+          <li>
+            Nothing new sits under the board, so the 400 by 600 minimum is
+            unchanged. Touch and keyboard work as in singles.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The singles game and its rules, unchanged.</li>
+          <li>
+            A four-seat setup screen. Ludo's could be promoted into the shared
+            setup code once two games need it, as the project's rules ask.
+          </li>
+          <li>
+            Risk: hot-seat doubles on a phone means passing the device round
+            four people; it suits a tablet on a table better.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Partners sit opposite and turns alternate between partnerships.
+          </li>
+          <li>
+            A side seat can only place the striker on its own side baseline.
+          </li>
+          <li>An earned extra stroke stays with the same player.</li>
+          <li>
+            Only the player who pocketed the queen can cover it, on their next
+            stroke.
+          </li>
+          <li>A penalty coin comes from the partnership's pocketed coins.</li>
+          <li>The break moves to the next seat round the table each board.</li>
+          <li>Computer seats play legally from every side.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the board rotate so the current player is always at the
+            bottom? Assumed: no; a fixed board is easier to follow when four
+            people share it.
+          </li>
+          <li>
+            Should partners be allowed to advise each other? Assumed: there is
+            nothing to enforce on one device, so yes.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the movement and most rules carry over, but four seats, side
+          baselines and a new setup screen touch every part of the screen.
+        </p>
+
+        <h3>Online play against someone on another device.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two players on separate devices, each seeing the board from their own
+          side. Left out because the app has no networking at all, and because a
+          real-time game is harder to share than a turn-by-turn one.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are unchanged. Only the striker's position, aim and power
+            travel between devices; each device then plays the stroke out
+            itself. Because movement uses fixed steps, both devices reach the
+            same result, and one of them (the host) is the referee if they ever
+            disagree.
+          </li>
+          <li>
+            Each player sees their own baseline at the bottom; the board is
+            turned round for the guest.
+          </li>
+          <li>
+            While one player is aiming, the other sees the aim line move, with a
+            short delay.
+          </li>
+          <li>
+            If the connection drops mid-match, the match pauses for up to two
+            minutes, then ends without a result. Nothing is scored.
+          </li>
+          <li>
+            No chat, no ranking and no strangers: games are by invitation code
+            only.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The mode screen gains "Online", which offers "Host" (shows a short
+            code) or "Join" (asks for one). The toss happens on the host and is
+            shown to both.
+          </li>
+          <li>
+            A small connection indicator sits in the score line, in words as
+            well as an icon.
+          </li>
+          <li>
+            Layout under the board is unchanged, so the minimum window still
+            fits.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The host and join screens are ordinary setup screens with large
+            buttons. The code is typed with the on-screen keyboard or a real
+            one, and pasting works.
+          </li>
+          <li>
+            Aiming and striking work exactly as now by touch, drag and keyboard;
+            only the player whose turn it is can use them, and the other sees
+            the controls disabled with the reason in the status line.
+          </li>
+          <li>
+            At 400 by 600 the connection indicator shortens to one word
+            ("Online", "Waiting") inside the existing score line, so no row is
+            added and the 330-pixel board keeps its size.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A networking service the app does not have, and a decision about who
+            runs it. This is the biggest risk and applies to every game.
+          </li>
+          <li>
+            Results must be identical on different devices and browsers. The
+            fixed-step movement is a good start, but tiny differences in
+            arithmetic could still drift, which is why the host referees.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A stroke sent to the other device ends in the same positions there.
+          </li>
+          <li>
+            The guest sees the board turned round, with their baseline at the
+            bottom.
+          </li>
+          <li>Neither player can strike out of turn.</li>
+          <li>
+            A dropped connection pauses the match and ends it after two minutes.
+          </li>
+          <li>A wrong invitation code is refused with a clear message.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should spectators be allowed? Assumed: no, two devices only.</li>
+          <li>
+            Should a disconnected player be able to rejoin? Assumed: yes, within
+            the two-minute pause.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — it needs a networking service and reconnection handling that
+          no game in the app has yet.
+        </p>
+
+        <h3>
+          The full federation foul list: direct hits behind the baseline, coins
+          leaving the board, and stroke time limits.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Tournament rules have fouls the first version replaces with simpler
+          limits: you may not strike a coin behind your baseline directly, a
+          coin can jump off the board, and each stroke has a time limit. They
+          were left out because forward-only aim already prevents most backward
+          play, a flat board cannot make coins jump, and a time limit is
+          unfriendly in a casual game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Direct hit behind the baseline.</strong> If the striker's
+            first contact, before touching any cushion, is a coin whose centre
+            is behind the front line of the striker's baseline or touching it,
+            the stroke is a foul: one penalty coin, and the turn passes. A coin
+            reached off a cushion first is fine.
+          </li>
+          <li>
+            <strong>Coins leaving the board.</strong> A stroke above a set
+            strength that lifts a coin is modelled as a small chance for a coin
+            hit very hard near a cushion to leave the board. A coin that leaves
+            goes back to the centre; the striker leaving the board is treated
+            like pocketing it.
+          </li>
+          <li>
+            <strong>Time limit.</strong> An optional limit of 15 seconds per
+            stroke, counted from when the pieces stop. Running out passes the
+            turn without a penalty.
+          </li>
+          <li>
+            Each is a separate switch on the setup screen, all off by default,
+            so the first version's rules remain the standard game here.
+          </li>
+          <li>
+            The computer obeys each switched-on rule; its shot search simply
+            rejects strokes that would break it.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Tournament rules" section on the difficulty or side screen with
+            three switches.
+          </li>
+          <li>
+            The time limit shows as a countdown in the score line, in words as
+            well as numbers, and is announced at five seconds left.
+          </li>
+          <li>
+            Nothing new under the board, so the minimum window is unaffected.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The switches are labelled checkboxes, at least 44 pixels tall,
+            reachable by Tab and toggled with Space.
+          </li>
+          <li>
+            At 400 by 600 the countdown takes the place of the board number in
+            the score line rather than adding a row, so the column still fits.
+          </li>
+          <li>
+            With the direct-hit rule on, coins lying on or behind the striker's
+            baseline get a small dashed ring while aiming, so touch players can
+            see which ones need a cushion; the ring is a shape, not a colour.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version's stroke model, which already records first
+            contact.
+          </li>
+          <li>
+            Risk: a random chance of a coin leaving the board breaks the "same
+            stroke, same result" promise unless it uses the match's seed.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A direct hit on a coin behind the baseline is a foul with one
+            penalty coin.
+          </li>
+          <li>The same coin reached off a cushion first is not a foul.</li>
+          <li>A coin leaving the board goes back to the centre.</li>
+          <li>
+            The time limit passes the turn at zero and does not charge a
+            penalty.
+          </li>
+          <li>
+            With every switch off, the game matches the first version exactly.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should coins leaving the board be modelled at all? Assumed: only as
+            an option, since on a flat screen it feels arbitrary.
+          </li>
+          <li>
+            Should the time limit apply to the computer? Assumed: no, it always
+            strikes within about a second anyway.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium — each rule is a small check at the end of a stroke,
+          but the off-board chance needs care to stay repeatable.
+        </p>
+
+        <h3>Sound effects and alternative board finishes.</h3>
+        <h4>Summary</h4>
+        <p>
+          The click of the striker, the knock of coins and the drop into a
+          pocket, plus a choice of board looks within the app's palette. Left
+          out so the first version could prove the movement and the rules, and
+          because no other game has sound yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A short sound for the strike, for each collision (louder for faster
+            hits, with no more than a few per frame), for a cushion bounce and
+            for a pocket drop. A foul has its own soft sound.
+          </li>
+          <li>
+            All sounds are original, made for the app. Sound is off until the
+            player switches it on, and the choice is remembered on the device.
+          </li>
+          <li>
+            Board finishes change only the board's surface shade and line style,
+            built from the existing palette, so both themes keep their contrast.
+            Pieces keep their shapes.
+          </li>
+          <li>No effect on rules, timing or the computer.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound switch and a finish picker in the Play screen's header,
+            beside the theme toggle, both real buttons with labels.
+          </li>
+          <li>Nothing is added under the board.</li>
+        </ul>
+        <ul>
+          <li>
+            Both header buttons are reachable by Tab and work with Enter or
+            Space; on touch they are at least 44 pixels square.
+          </li>
+          <li>
+            At 400 by 600 the header already holds Back and the theme toggle, so
+            the finish picker sits behind a single "Board" button that opens a
+            short list, rather than widening the header. No finish changes the
+            board's size.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>A shared sound switch across games, which does not exist yet.</li>
+          <li>
+            Risk: browsers block sound until the player has interacted; the
+            first sound must follow a tap or key press.
+          </li>
+          <li>Licensing: sounds must be made for the app, never borrowed.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>No sound plays until the player switches sound on.</li>
+          <li>A busy break does not play more than a few sounds at once.</li>
+          <li>Instant result plays one summary sound, not every collision.</li>
+          <li>Every finish keeps pieces and lines legible in both palettes.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sound follow a single app-wide switch? Assumed: yes, once a
+            second game has sound.
+          </li>
+          <li>How many finishes? Assumed: two besides the default.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — sounds hang off events the stroke already produces, and
+          finishes are a handful of colour roles.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the board turn round so the player striking is always at the
+            bottom? Assumed: no. Player 1 is always at the bottom and Player 2
+            (or the computer) at the top, which keeps hot-seat play readable and
+            matches sitting opposite at a real board.
+          </li>
+          <li>
+            Should the match length be adjustable (one board, or first to 25)?
+            Assumed: no; the federation's 25 points or eight boards is the only
+            match.
+          </li>
+          <li>
+            Should coins keep real-world white and black whatever the theme?
+            Assumed: no; they follow the board's palette and shapes carry the
+            meaning, so the dark board does not end up with glaring pieces.
+          </li>
+          <li>
+            Should the player be able to leave mid-board? Assumed: no, as in the
+            other games: "Back to Menu" is offered only between boards and once
+            the match ends.
+          </li>
+          <li>
+            Should pieces spin or swerve? Assumed: no; they slide straight
+            between collisions, which keeps strokes predictable on a screen.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ENGINE START
+        // Rules and movement only: no page access, so it can be replayed
+        // outside the page. Distances are millimetres of real board.
+        const SIZE = 740
+        const CENTRE = 370
+        const RADIUS = { W: 15.9, B: 15.9, Q: 15.9, S: 20.6 }
+        const MASS = { W: 5.5, B: 5.5, Q: 5.5, S: 15 }
+        const POCKET_R = 22.25
+        const POCKETS = [
+          [POCKET_R, POCKET_R],
+          [SIZE - POCKET_R, POCKET_R],
+          [POCKET_R, SIZE - POCKET_R],
+          [SIZE - POCKET_R, SIZE - POCKET_R],
+        ]
+        const BASE_Y = [622, 118]
+        const BASE_HALF = 15.9
+        const X_MIN = 151
+        const X_MAX = 589
+        const MAX_AIM = 85
+        const DT = 1 / 120
+        const SUB = 4
+        const DECEL = 900
+        const WALL_E = 0.7
+        const COIN_E = 0.9
+        const REST = 3
+        const V_MIN = 300
+        const V_MAX = 4000
+        const QUEEN_POINTS = 3
+        const QUEEN_CAP = 22
+        const MATCH_POINTS = 25
+        const MATCH_BOARDS = 8
+        const MAX_FRAMES = 3000
+        const COLOUR_NAME = { W: 'White', B: 'Black' }
+        const other = (s) => 1 - s
+        const speedFor = (power) => V_MIN + ((V_MAX - V_MIN) * power) / 100
+        const moving = (p) => p.vx !== 0 || p.vy !== 0
+
+        let nextId = 1
+        function piece(kind, x, y, vx = 0, vy = 0) {
+          return {
+            id: nextId++,
+            kind,
+            x,
+            y,
+            vx,
+            vy,
+            r: RADIUS[kind],
+            m: MASS[kind],
+          }
+        }
+
+        function formation() {
+          const d = 2 * RADIUS.W + 0.4
+          const out = [piece('Q', CENTRE, CENTRE)]
+          const at = (deg, dist, kind) => {
+            const a = (deg * Math.PI) / 180
+            out.push(
+              piece(
+                kind,
+                CENTRE + dist * Math.cos(a),
+                CENTRE + dist * Math.sin(a),
+              ),
+            )
+          }
+          for (let k = 0; k < 6; k++) {
+            const kind = k % 2 === 0 ? 'W' : 'B'
+            at(90 + 60 * k, d, kind)
+            at(90 + 60 * k, 2 * d, kind)
+            at(120 + 60 * k, d * Math.sqrt(3), k % 2 === 0 ? 'B' : 'W')
+          }
+          return out
+        }
+
+        function seatName(G, seat) {
+          if (G.mode === 'pvc') return seat === 0 ? 'You' : 'Computer'
+          return `Player ${seat + 1}`
+        }
+        const verb = (G, seat, s, plain) =>
+          G.mode === 'pvc' && seat === 0 ? plain : s
+
+        function newGame(opts) {
+          const G = {
+            mode: opts.mode || 'pvp',
+            level: opts.level || 'medium',
+            seed: opts.seed || 1,
+            firstBreaker: opts.p1 === 'B' ? 1 : 0,
+            scores: [0, 0],
+            boardNo: 1,
+            matchOver: null,
+          }
+          startBoard(G)
+          return G
+        }
+
+        function startBoard(G) {
+          const breaker =
+            G.boardNo % 2 === 1 ? G.firstBreaker : other(G.firstBreaker)
+          G.colour = []
+          G.colour[breaker] = 'W'
+          G.colour[other(breaker)] = 'B'
+          G.pieces = formation()
+          G.queen = { state: 'board', by: -1 }
+          G.due = [0, 0]
+          G.turn = breaker
+          G.breakDone = false
+          G.breakAttempts = 0
+          G.boardOver = null
+          G.stroke = null
+          G.strokes = 0
+          G.last = ''
+        }
+
+        function nextBoard(G) {
+          G.boardNo++
+          startBoard(G)
+        }
+
+        const onBoard = (G, kind) =>
+          G.pieces.filter((p) => p.kind === kind).length
+        const pocketedOf = (G, kind) => 9 - onBoard(G, kind)
+
+        function fits(G, x, y, r) {
+          if (x < r || y < r || x > SIZE - r || y > SIZE - r) return false
+          for (const p of G.pieces)
+            if (Math.hypot(p.x - x, p.y - y) < p.r + r) return false
+          for (const [px, py] of POCKETS)
+            if (Math.hypot(px - x, py - y) < POCKET_R + r) return false
+          return true
+        }
+
+        const canPlace = (G, seat, x) =>
+          x >= X_MIN && x <= X_MAX && fits(G, x, BASE_Y[seat], RADIUS.S)
+
+        function aimDir(seat, angle) {
+          const a = (angle * Math.PI) / 180
+          return [Math.sin(a), seat === 0 ? -Math.cos(a) : Math.cos(a)]
+        }
+
+        function angleTo(seat, x, tx, ty) {
+          const dx = tx - x
+          const dy = ty - BASE_Y[seat]
+          return (Math.atan2(dx, seat === 0 ? -dy : dy) * 180) / Math.PI
+        }
+
+        function strike(G, x, angle, power) {
+          const seat = G.turn
+          const [dx, dy] = aimDir(seat, angle)
+          const v = speedFor(power)
+          G.pieces.push(piece('S', x, BASE_Y[seat], dx * v, dy * v))
+          G.stroke = { seat, pocketed: [], touched: false, frames: 0 }
+        }
+
+        function clampToWalls(p) {
+          if (p.x < p.r) {
+            p.x = p.r
+            if (p.vx < 0) p.vx = -p.vx * WALL_E
+          } else if (p.x > SIZE - p.r) {
+            p.x = SIZE - p.r
+            if (p.vx > 0) p.vx = -p.vx * WALL_E
+          }
+          if (p.y < p.r) {
+            p.y = p.r
+            if (p.vy < 0) p.vy = -p.vy * WALL_E
+          } else if (p.y > SIZE - p.r) {
+            p.y = SIZE - p.r
+            if (p.vy > 0) p.vy = -p.vy * WALL_E
+          }
+        }
+
+        function subStep(G, h) {
+          const ps = G.pieces
+          for (const p of ps) {
+            if (!moving(p)) continue
+            p.x += p.vx * h
+            p.y += p.vy * h
+            clampToWalls(p)
+          }
+          for (let i = 0; i < ps.length; i++) {
+            for (let j = i + 1; j < ps.length; j++) {
+              const a = ps[i]
+              const b = ps[j]
+              if (!moving(a) && !moving(b)) continue
+              const dx = b.x - a.x
+              const dy = b.y - a.y
+              const min = a.r + b.r
+              const d2 = dx * dx + dy * dy
+              if (d2 >= min * min) continue
+              const d = Math.sqrt(d2) || 1e-6
+              const nx = dx / d
+              const ny = dy / d
+              const ia = 1 / a.m
+              const ib = 1 / b.m
+              const push = (min - d) / (ia + ib)
+              a.x -= nx * push * ia
+              a.y -= ny * push * ia
+              b.x += nx * push * ib
+              b.y += ny * push * ib
+              const vrel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
+              if (vrel < 0) {
+                const J = (-(1 + COIN_E) * vrel) / (ia + ib)
+                a.vx -= J * ia * nx
+                a.vy -= J * ia * ny
+                b.vx += J * ib * nx
+                b.vy += J * ib * ny
+              }
+              if (G.stroke && (a.kind === 'S') !== (b.kind === 'S'))
+                G.stroke.touched = true
+            }
+          }
+          for (const p of ps) clampToWalls(p)
+          for (let i = 0; i < ps.length; i++) {
+            const p = ps[i]
+            for (const [px, py] of POCKETS) {
+              if (Math.hypot(p.x - px, p.y - py) < POCKET_R) {
+                ps.splice(i, 1)
+                i--
+                if (G.stroke) G.stroke.pocketed.push(p.kind)
+                break
+              }
+            }
+          }
+          for (const p of ps) {
+            if (!moving(p)) continue
+            const s = Math.hypot(p.vx, p.vy)
+            const ns = s - DECEL * h
+            if (ns < REST) {
+              p.vx = 0
+              p.vy = 0
+            } else {
+              p.vx *= ns / s
+              p.vy *= ns / s
+            }
+          }
+        }
+
+        // One fixed frame. Returns whether anything is still moving.
+        function stepWorld(G) {
+          for (let k = 0; k < SUB; k++) subStep(G, DT / SUB)
+          G.stroke.frames++
+          if (G.stroke.frames >= MAX_FRAMES)
+            for (const p of G.pieces) {
+              p.vx = 0
+              p.vy = 0
+            }
+          return G.pieces.some(moving)
+        }
+
+        function runToRest(G) {
+          while (G.stroke && stepWorld(G)) {}
+        }
+
+        // Returned pieces go on the centre spot, or the nearest free point,
+        // searching outwards in rings and starting towards the top.
+        function placeNear(G, kind) {
+          const r = RADIUS[kind]
+          if (fits(G, CENTRE, CENTRE, r)) {
+            G.pieces.push(piece(kind, CENTRE, CENTRE))
+            return
+          }
+          for (let ring = 1; ring < 200; ring++) {
+            const rad = ring * 2
+            const n = Math.max(8, Math.round(Math.PI * rad))
+            for (let k = 0; k < n; k++) {
+              const a = (k / n) * 2 * Math.PI - Math.PI / 2
+              const x = CENTRE + rad * Math.cos(a)
+              const y = CENTRE + rad * Math.sin(a)
+              if (fits(G, x, y, r)) {
+                G.pieces.push(piece(kind, x, y))
+                return
+              }
+            }
+          }
+        }
+
+        const queenBonus = (G, seat) =>
+          G.scores[seat] < QUEEN_CAP ? QUEEN_POINTS : 0
+
+        function payPenalty(G, seat, notes) {
+          const mine = G.colour[seat]
+          const who = seatName(G, seat)
+          if (pocketedOf(G, mine) > 0) {
+            placeNear(G, mine)
+            notes.push(
+              `One of ${who === 'You' ? 'your' : who + '’s'} pocketed coins goes back to the centre as a penalty.`,
+            )
+          } else {
+            G.due[seat]++
+            notes.push(
+              `${who} ${verb(G, seat, 'has', 'have')} no pocketed coin to give, so a penalty coin is owed.`,
+            )
+          }
+        }
+
+        function endBoard(G, winner, pts, notes) {
+          G.scores[winner] += pts
+          G.boardOver = { winner, pts }
+          const who = seatName(G, winner)
+          notes.push(
+            `${who} ${verb(G, winner, 'wins', 'win')} board ${G.boardNo} and ${verb(G, winner, 'scores', 'score')} ${pts}.`,
+          )
+          const [a, b] = G.scores
+          if (G.scores[winner] >= MATCH_POINTS || G.boardNo > MATCH_BOARDS) {
+            G.matchOver = { winner }
+          } else if (G.boardNo === MATCH_BOARDS) {
+            if (a !== b)
+              G.matchOver = { winner: a > b ? 0 : 1, afterEight: true }
+            else notes.push('Level after eight boards: one deciding board.')
+          }
+          G.last = notes.join(' ')
+        }
+
+        function describe(G, st, seat) {
+          const mine = G.colour[seat]
+          const theirs = G.colour[other(seat)]
+          const n = (k) => st.pocketed.filter((x) => x === k).length
+          const parts = []
+          if (n(mine))
+            parts.push(`${n(mine)} ${COLOUR_NAME[mine].toLowerCase()}`)
+          if (n(theirs))
+            parts.push(`${n(theirs)} ${COLOUR_NAME[theirs].toLowerCase()}`)
+          if (n('Q')) parts.push('the queen')
+          if (n('S')) parts.push('the striker')
+          const who = seatName(G, seat)
+          return parts.length
+            ? `${who} pocketed ${parts.join(', ')}.`
+            : `${who} pocketed nothing.`
+        }
+
+        // Applies the rules once every piece is at rest.
+        function resolveStroke(G) {
+          const st = G.stroke
+          G.stroke = null
+          G.strokes++
+          G.pieces = G.pieces.filter((p) => p.kind !== 'S')
+          for (const p of G.pieces) {
+            p.vx = 0
+            p.vy = 0
+          }
+          const seat = st.seat
+          const opp = other(seat)
+          const mine = G.colour[seat]
+          const theirs = G.colour[opp]
+          const n = (k) => st.pocketed.filter((x) => x === k).length
+          const ownP = n(mine)
+          const oppP = n(theirs)
+          const queenP = n('Q') > 0
+          const strikerP = n('S') > 0
+          const who = seatName(G, seat)
+          const notes = [describe(G, st, seat)]
+          G.last = ''
+
+          if (!G.breakDone) {
+            if (st.touched) {
+              G.breakDone = true
+              G.breakAttempts = 0
+            } else {
+              if (strikerP) {
+                notes.push('Foul: the striker went in.')
+                payPenalty(G, seat, notes)
+                G.breakAttempts = 0
+                G.turn = opp
+                notes.push(`${seatName(G, opp)} breaks now.`)
+              } else if (++G.breakAttempts < 3) {
+                notes.push(
+                  `Missed the pack: break attempt ${G.breakAttempts + 1} of 3.`,
+                )
+              } else {
+                G.breakAttempts = 0
+                G.turn = opp
+                notes.push(
+                  `Three missed breaks: ${seatName(G, opp)} breaks now.`,
+                )
+              }
+              G.last = notes.join(' ')
+              return
+            }
+          }
+
+          if (oppP > 0 && onBoard(G, theirs) === 0) {
+            const coveredByMe =
+              G.queen.state === 'covered' && G.queen.by === seat
+            const pts =
+              onBoard(G, mine) + (coveredByMe ? 0 : queenBonus(G, opp))
+            notes.push(
+              `Pocketing the last ${COLOUR_NAME[theirs].toLowerCase()} coin loses the board.`,
+            )
+            endBoard(G, opp, pts, notes)
+            return
+          }
+
+          if (strikerP) {
+            notes.push('Foul: the striker went in.')
+            for (let i = 0; i < ownP; i++) placeNear(G, mine)
+            if (ownP)
+              notes.push(
+                `The ${COLOUR_NAME[mine].toLowerCase()} coin${ownP > 1 ? 's' : ''} pocketed with it come${ownP > 1 ? '' : 's'} back.`,
+              )
+            if (
+              queenP ||
+              (G.queen.state === 'pending' && G.queen.by === seat)
+            ) {
+              placeNear(G, 'Q')
+              G.queen = { state: 'board', by: -1 }
+              notes.push('The queen comes back to the centre.')
+            }
+            payPenalty(G, seat, notes)
+            G.turn = opp
+            G.last = notes.join(' ')
+            return
+          }
+
+          let again = ownP > 0
+          const before = pocketedOf(G, mine) - ownP
+          if (queenP) {
+            if (ownP > 0) {
+              G.queen = { state: 'covered', by: seat }
+              notes.push('The queen is covered at once.')
+            } else if (before > 0) {
+              G.queen = { state: 'pending', by: seat }
+              again = true
+              notes.push(`${who} must cover the queen with the next stroke.`)
+            } else {
+              placeNear(G, 'Q')
+              G.queen = { state: 'board', by: -1 }
+              notes.push(
+                'Too early for the queen: it comes back to the centre.',
+              )
+            }
+          } else if (G.queen.state === 'pending' && G.queen.by === seat) {
+            if (ownP > 0) {
+              G.queen = { state: 'covered', by: seat }
+              notes.push(
+                `${who} ${verb(G, seat, 'covers', 'cover')} the queen.`,
+              )
+            } else {
+              placeNear(G, 'Q')
+              G.queen = { state: 'board', by: -1 }
+              notes.push(
+                'The queen was not covered and comes back to the centre.',
+              )
+            }
+          }
+
+          if (G.due[seat] > 0 && ownP > 0) {
+            const k = Math.min(G.due[seat], ownP)
+            for (let i = 0; i < k; i++) placeNear(G, mine)
+            G.due[seat] -= k
+            notes.push(
+              `The owed penalty takes ${k === 1 ? 'that coin' : k + ' coins'} back to the centre.`,
+            )
+          }
+
+          if (onBoard(G, mine) === 0 && G.queen.state !== 'covered') {
+            placeNear(G, mine)
+            placeNear(G, mine)
+            notes.push(
+              'Foul: last coin pocketed before the queen was covered. It comes back with a penalty coin.',
+            )
+            G.turn = opp
+            G.last = notes.join(' ')
+            return
+          }
+
+          if (onBoard(G, mine) === 0) {
+            const pts =
+              onBoard(G, theirs) +
+              (G.queen.by === seat ? queenBonus(G, seat) : 0)
+            endBoard(G, seat, pts, notes)
+            return
+          }
+
+          G.turn = again ? seat : opp
+          G.last = notes.join(' ')
+        }
+
+        // --- Computer ---
+        function mulberry(a) {
+          return () => {
+            a = (a + 0x6d2b79f5) | 0
+            let t = Math.imul(a ^ (a >>> 15), 1 | a)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+        const rngFor = (G) =>
+          mulberry(G.seed * 7919 + G.boardNo * 131 + G.strokes * 17 + 1)
+
+        function cloneGame(G) {
+          return {
+            ...G,
+            scores: G.scores.slice(),
+            colour: G.colour.slice(),
+            due: G.due.slice(),
+            queen: { ...G.queen },
+            pieces: G.pieces.map((p) => ({ ...p })),
+            stroke: null,
+          }
+        }
+
+        function simulate(G, shot) {
+          const g = cloneGame(G)
+          strike(g, shot.x, shot.angle, shot.power)
+          runToRest(g)
+          resolveStroke(g)
+          return g
+        }
+
+        function evaluate(G, g, seat) {
+          if (g.boardOver)
+            return g.boardOver.winner === seat ? 1000 + g.boardOver.pts : -1000
+          const mine = G.colour[seat]
+          const theirs = G.colour[other(seat)]
+          let s = (onBoard(G, mine) - onBoard(g, mine)) * 10
+          s -= (onBoard(G, theirs) - onBoard(g, theirs)) * 6
+          if (g.queen.state === 'covered' && G.queen.state !== 'covered')
+            s += g.queen.by === seat ? 25 : -25
+          if (g.queen.state === 'pending' && g.queen.by === seat) s += 8
+          if (g.due[seat] > G.due[seat]) s -= 8
+          if (g.turn === seat) s += 4
+          return s
+        }
+
+        // Lined-up shots: straight at the coin, or off one cushion by aiming
+        // at the coin's mirror image in that cushion.
+        function candidates(G, seat) {
+          const mine = G.colour[seat]
+          const y = BASE_Y[seat]
+          const rs = RADIUS.S
+          const queenOk = G.queen.state === 'board' && pocketedOf(G, mine) > 0
+          const targets = G.pieces.filter(
+            (p) => p.kind === mine || (p.kind === 'Q' && queenOk),
+          )
+          const mirrors = [
+            [(gx, gy) => [gx, gy], [1, 1], 0],
+            [(gx, gy) => [2 * rs - gx, gy], [-1, 1], 300],
+            [(gx, gy) => [2 * (SIZE - rs) - gx, gy], [-1, 1], 300],
+            [
+              (gx, gy) => [gx, seat === 0 ? 2 * rs - gy : 2 * (SIZE - rs) - gy],
+              [1, -1],
+              400,
+            ],
+          ]
+          const out = []
+          for (const t of targets) {
+            for (const [px, py] of POCKETS) {
+              const L = Math.hypot(px - t.x, py - t.y)
+              if (L < 1) continue
+              const ux = (px - t.x) / L
+              const uy = (py - t.y) / L
+              const gx = t.x - ux * (t.r + rs)
+              const gy = t.y - uy * (t.r + rs)
+              for (const [mirror, [fx, fy], cost] of mirrors) {
+                const [mx, my] = mirror(gx, gy)
+                for (let k = 0; k <= 16; k++) {
+                  const x = Math.round(X_MIN + ((X_MAX - X_MIN) * k) / 16)
+                  if (!canPlace(G, seat, x)) continue
+                  const D = Math.hypot(mx - x, my - y)
+                  if (D < 1) continue
+                  // Direction of arrival at the coin, after any bounce.
+                  const cos = ((mx - x) * fx * ux + (my - y) * fy * uy) / D
+                  if (cos < 0.45) continue
+                  const angle = Math.round(angleTo(seat, x, mx, my) * 10) / 10
+                  if (Math.abs(angle) > MAX_AIM) continue
+                  const vc = Math.sqrt(2 * DECEL * L) * 1.25 + 150
+                  const vs = (vc / (1.39 * cos)) * (cost ? 1.4 : 1)
+                  const v = Math.sqrt(vs * vs + 2 * DECEL * D)
+                  const power = Math.round(
+                    Math.min(
+                      100,
+                      Math.max(5, ((v - V_MIN) / (V_MAX - V_MIN)) * 100),
+                    ),
+                  )
+                  out.push({
+                    x,
+                    angle,
+                    power,
+                    q: cos * 1000 - D * 0.3 - L * 0.3 - cost,
+                  })
+                }
+              }
+            }
+          }
+          out.sort((a, b) => b.q - a.q)
+          return out
+        }
+
+        // A fan of plain strokes, tried when few lined-up shots exist.
+        function fan(G, seat) {
+          const out = []
+          const xs = [X_MIN, CENTRE, X_MAX].map((x) =>
+            canPlace(G, seat, x) ? x : firstFree(G, seat),
+          )
+          for (const x of xs)
+            for (let a = -80; a <= 80; a += 10)
+              for (const power of [35, 65])
+                out.push({ x, angle: a, power, q: 0 })
+          return out
+        }
+
+        function firstFree(G, seat) {
+          for (let k = 0; k <= X_MAX - X_MIN; k++)
+            for (const x of [CENTRE - k, CENTRE + k])
+              if (canPlace(G, seat, x)) return x
+          return CENTRE
+        }
+
+        const NOISE = {
+          'very-easy': [0, 0],
+          easy: [3, 0.12],
+          medium: [1, 0.06],
+          hard: [0.2, 0.02],
+        }
+
+        // Plans one computer stroke a few trial strokes at a time.
+        function makePlanner(G, rng) {
+          const seat = G.turn
+          const level = G.level
+          const P = { done: false, shot: null }
+          const finish = (shot) => {
+            const [aimN, powN] = NOISE[level]
+            let angle = shot.angle + (rng() * 2 - 1) * aimN
+            angle = Math.max(
+              -MAX_AIM,
+              Math.min(MAX_AIM, Math.round(angle * 10) / 10),
+            )
+            let power = shot.power * (1 + (rng() * 2 - 1) * powN)
+            power = Math.max(1, Math.min(100, Math.round(power)))
+            P.shot = { x: shot.x, angle, power }
+            P.done = true
+          }
+          let list = []
+          let i = 0
+          let best = null
+          let bestScore = -Infinity
+          if (!G.breakDone) {
+            const x = canPlace(G, seat, CENTRE) ? CENTRE : firstFree(G, seat)
+            const power =
+              level === 'very-easy' ? 40 + Math.round(rng() * 40) : 85
+            finish({
+              x,
+              angle: Math.round(angleTo(seat, x, CENTRE, CENTRE) * 10) / 10,
+              power,
+            })
+          } else if (level === 'very-easy') {
+            let x = firstFree(G, seat)
+            for (let k = 0; k < 40; k++) {
+              const t = Math.round(X_MIN + rng() * (X_MAX - X_MIN))
+              if (canPlace(G, seat, t)) {
+                x = t
+                break
+              }
+            }
+            finish({
+              x,
+              angle: Math.round((rng() * 2 - 1) * 600) / 10,
+              power: 20 + Math.round(rng() * 60),
+            })
+          } else {
+            list = candidates(G, seat)
+            if (level === 'easy') {
+              const pool = list.length ? list.slice(0, 5) : fan(G, seat)
+              finish(pool[Math.floor(rng() * pool.length)])
+            } else {
+              if (list.length < 12) list = list.concat(fan(G, seat))
+              if (level === 'medium') list = list.slice(0, 30)
+              else {
+                const top = list.slice(0, 60)
+                list = []
+                for (const c of top) {
+                  list.push(c)
+                  list.push({
+                    ...c,
+                    power: Math.min(100, Math.round(c.power * 1.3)),
+                  })
+                }
+              }
+            }
+          }
+          P.next = (budget) => {
+            while (!P.done && budget-- > 0) {
+              const c = list[i++]
+              const score = evaluate(G, simulate(G, c), seat)
+              if (score > bestScore) {
+                bestScore = score
+                best = c
+              }
+              if (i >= list.length) finish(best)
+            }
+            return P.done
+          }
+          return P
+        }
+
+        // --- Fixed positions for the test cases ---
+        const PX = [270, 310, 350, 390, 430, 470]
+        const PY = [170, 210, 500, 540]
+        function parked(whites, blacks) {
+          const out = []
+          for (let i = 0; i < whites; i++)
+            out.push(['W', PX[i % 6], PY[Math.floor(i / 6)]])
+          for (let i = 0; i < blacks; i++)
+            out.push(['B', PX[i % 6], PY[3 - Math.floor(i / 6)]])
+          return out
+        }
+        // A point `dist` along the line from a baseline spot to a pocket.
+        function onLine(seat, x, pocket, dist) {
+          const [px, py] = POCKETS[pocket]
+          const y = BASE_Y[seat]
+          const L = Math.hypot(px - x, py - y)
+          return [x + ((px - x) * dist) / L, y + ((py - y) * dist) / L]
+        }
+        const TL = 0
+        const TR = 1
+        const BR = 3
+        const Q0 = ['Q', CENTRE, CENTRE]
+
+        function buildPreset(p) {
+          const G = newGame({
+            mode: p.mode,
+            level: p.level,
+            p1: p.p1,
+            seed: p.seed || 1,
+          })
+          if (p.boardNo) {
+            G.boardNo = p.boardNo
+            startBoard(G)
+          }
+          if (p.scores) G.scores = p.scores.slice()
+          if (p.colours) G.colour = p.colours.slice()
+          if (p.pieces) {
+            G.pieces = p.pieces.map(([k, x, y, vx, vy]) =>
+              piece(k, x, y, vx || 0, vy || 0),
+            )
+            G.breakDone = true
+          }
+          if (p.queen) G.queen = { ...p.queen }
+          if (p.due) G.due = p.due.slice()
+          if (p.turn !== undefined) G.turn = p.turn
+          if (p.moving)
+            G.stroke = { seat: G.turn, pocketed: [], touched: true, frames: 0 }
+          return G
+        }
+
+        function shotFor(G, s, seat) {
+          if (!s) return null
+          const angle =
+            s.angle !== undefined
+              ? s.angle
+              : Math.round(angleTo(seat, s.x, s.at[0], s.at[1]) * 10) / 10
+          return { x: s.x, angle, power: s.power }
+        }
+
+        const STRAIGHT = { x: 200, at: onLine(0, 200, TL, 300), power: 30 }
+        const BREAK = { x: 370, angle: 0, power: 100 }
+        const MISS = { x: 200, angle: 0, power: 10 }
+        const INTO_TL = { x: 200, at: POCKETS[TL], power: 40 }
+
+        const CASES = [
+          // Setup and the break
+          {
+            id: 'formation',
+            group: 'Setup and the break',
+            text: 'A new board sets out the queen on the centre spot, six coins round it alternating white and black, and twelve outside those, with the nine whites forming a Y.',
+            preset: {},
+            do: 'Look at the centre of the board and the score panel.',
+            expect:
+              'The queen (Q) is on the centre spot, ringed by six coins alternating open rings (white) and solid discs (black), with twelve more round those. The open rings form a Y with one arm pointing down at Player 1. The score panel counts White 9, Black 9, queen on the board, and the status says Player 1 (White) to break, attempt 1 of 3.',
+          },
+          {
+            id: 'black-first',
+            group: 'Setup and the break',
+            text: 'If Player 1 chooses Black, Player 2 plays White and breaks.',
+            preset: { p1: 'B' },
+            do: 'Read the status line and look at which baseline the striker sits on.',
+            expect:
+              'The status says Player 2 (White) to break, attempt 1 of 3, and the striker sits on the top baseline.',
+          },
+          {
+            id: 'baseline-limits',
+            group: 'Setup and the break',
+            text: 'The striker can be placed anywhere between the centres of the two end circles of its baseline, and nowhere else.',
+            preset: {},
+            do: 'Focus the Position slider and press Home, then End.',
+            expect:
+              'The striker stops with its centre over the centre of the left end circle, then over the right one. It never leaves the baseline.',
+          },
+          {
+            id: 'striker-on-coin',
+            group: 'Setup and the break',
+            text: 'The striker cannot be placed overlapping a coin; Strike is unavailable until it is moved clear.',
+            preset: {
+              pieces: [['W', 370, 622], ...parked(7, 9), Q0],
+              shot: { x: 370, angle: 0, power: 40 },
+            },
+            do: 'A white coin rests on the bottom baseline and the striker is set right on top of it. Then press the Right arrow on the Position slider until the striker clears the coin.',
+            expect:
+              'At first Strike is unavailable and the status says the striker would sit on a coin. From position 407 onwards the striker is clear and Strike becomes available.',
+          },
+          {
+            id: 'missed-break',
+            group: 'Setup and the break',
+            text: 'A break that touches nothing uses an attempt; after three misses the other player breaks.',
+            preset: { shot: { x: 589, angle: 85, power: 8 } },
+            do: 'The shot is set to a gentle sideways stroke from the right end of the baseline. Press Strike, wait for it to stop, and repeat until the status changes (the shot stays set each time).',
+            expect:
+              'After the first and second strokes the striker drifts right, touches nothing, and the status says break attempt 2 of 3, then 3 of 3. After the third, the status says Player 2 breaks now, and the striker moves to the top baseline. Colours do not change.',
+          },
+          {
+            id: 'good-break',
+            group: 'Setup and the break',
+            text: 'A break that touches the pack ends the break.',
+            preset: { shot: BREAK },
+            do: 'Press Strike and wait for the pieces to stop.',
+            expect:
+              'The pack scatters. Afterwards the status line no longer mentions break attempts: it reports what was pocketed and whose turn it is under the normal rules.',
+          },
+          // Striking and movement
+          {
+            id: 'aim-limits',
+            group: 'Striking and movement',
+            text: 'Aim stops at 85 degrees either side and never points backwards.',
+            preset: {},
+            do: 'Focus the Aim slider and press Home, then End. Then drag on the board below the baseline.',
+            expect:
+              'The aim line swings to 85 degrees left, then 85 degrees right, and never points down towards Player 1. Dragging behind the striker leaves the aim at the nearest allowed angle.',
+          },
+          {
+            id: 'cushion-rebound',
+            group: 'Striking and movement',
+            text: 'The striker bounces off a cushion at roughly a mirrored angle, more slowly.',
+            preset: {
+              pieces: [...parked(6, 9), Q0],
+              shot: { x: 450, angle: 50, power: 20 },
+              slow: true,
+            },
+            do: 'Slow motion is on. Press Strike and watch the striker reach the right-hand cushion.',
+            expect:
+              'The striker leaves the cushion at roughly the mirror of the angle it arrived at, a little closer to the cushion and noticeably slower, and comes to rest without touching anything. Nothing is pocketed and it becomes Player 2’s turn.',
+          },
+          {
+            id: 'rest-before-next',
+            group: 'Striking and movement',
+            text: 'No controls work while pieces are moving; they come back once everything has stopped.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(7, 9), Q0],
+              shot: STRAIGHT,
+              slow: true,
+            },
+            do: 'Slow motion is on. Press Strike, then try the Position, Aim and Power sliders, Strike, and dragging on the board while the coin is still rolling.',
+            expect:
+              'Nothing responds while anything is moving: the sliders and Strike are unavailable. They come back the moment the last piece stops.',
+          },
+          {
+            id: 'one-frame',
+            group: 'Striking and movement',
+            text: 'A coin one frame from a pocket drops in after exactly one frame.',
+            preset: {
+              pieces: [
+                ['W', 40, 40, -1200, -1200],
+                ['S', 300, 400],
+                ...parked(7, 9),
+                Q0,
+              ],
+              moving: true,
+              paused: true,
+            },
+            do: 'The stroke is frozen at frame 0 with a white coin rushing into the top-left pocket. Press Step one frame once.',
+            expect:
+              'The coin disappears into the pocket, the frame counter reads Frame 1, and because nothing else is moving the stroke ends there: Player 1 pocketed 1 white and strikes again.',
+          },
+          {
+            id: 'replay-break',
+            group: 'Striking and movement',
+            text: 'The same stroke from the same position always ends the same way.',
+            preset: { shot: BREAK },
+            do: 'Press Strike and note where a few coins end up. Load this case again and strike again.',
+            expect:
+              'Every piece ends in exactly the same place both times, and the status reports the same result.',
+          },
+          {
+            id: 'slow-motion',
+            group: 'Striking and movement',
+            text: 'Slow motion slows the pieces without changing where they end up.',
+            preset: { shot: BREAK, slow: true },
+            do: 'Slow motion is on. Press Strike and let it finish. Compare with the previous case.',
+            expect:
+              'The pieces move at a quarter of the speed, and they end in exactly the same places as in the previous case.',
+          },
+          {
+            id: 'pause',
+            group: 'Striking and movement',
+            text: 'Pause freezes everything mid-stroke and Resume carries on.',
+            preset: { shot: BREAK },
+            do: 'Press Strike, then Pause while the coins are still moving. Press Step one frame a few times, then Resume.',
+            expect:
+              'Pause freezes every piece and the frame counter. Each Step moves them on by one frame. Resume carries on, and the pieces end in the same places as in the previous two cases.',
+          },
+          // Pocketing and turns
+          {
+            id: 'own-continues',
+            group: 'Pocketing and turns',
+            text: 'Pocketing your own coin earns another stroke.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(7, 9), Q0],
+              shot: STRAIGHT,
+            },
+            do: 'Press Strike.',
+            expect:
+              'The white coin runs into the top-left pocket and the striker stops short of it. The status says Player 1 pocketed 1 white and it is still Player 1’s turn. The score panel shows White 7 on the board.',
+          },
+          {
+            id: 'nothing-passes',
+            group: 'Pocketing and turns',
+            text: 'A stroke that pockets nothing passes the turn.',
+            preset: {
+              pieces: [['W', 200, 420], ...parked(7, 9), Q0],
+              shot: { x: 200, angle: 0, power: 20 },
+            },
+            do: 'Press Strike.',
+            expect:
+              'The white coin bounces off the top cushion and stops on the board. The status says Player 1 pocketed nothing, and it is Player 2’s turn.',
+          },
+          {
+            id: 'opp-only',
+            group: 'Pocketing and turns',
+            text: 'Pocketing only your opponent’s coin leaves it down for them and passes the turn.',
+            preset: {
+              pieces: [['B', ...onLine(0, 200, TL, 300)], ...parked(8, 8), Q0],
+              shot: STRAIGHT,
+            },
+            do: 'Press Strike. Player 1 is White.',
+            expect:
+              'The black coin goes into the top-left pocket and stays there: the score panel shows Black 8 on the board. It is Player 2’s turn.',
+          },
+          {
+            id: 'own-and-opp',
+            group: 'Pocketing and turns',
+            text: 'Pocketing your own and your opponent’s coin in one stroke leaves both down, and you strike again.',
+            preset: {
+              pieces: [
+                ['W', 45, 45, -900, -900],
+                ['B', 695, 45, 900, -900],
+                ['S', 600, 400],
+                ...parked(7, 8),
+                Q0,
+              ],
+              moving: true,
+              paused: true,
+            },
+            do: 'The stroke is frozen with a white coin heading into the top-left pocket and a black one into the top-right. Press Pause (now reading Resume) to carry on.',
+            expect:
+              'Both drop. The score panel shows White 7 and Black 8 on the board, and Player 1 strikes again.',
+          },
+          // The queen
+          {
+            id: 'queen-too-early',
+            group: 'The queen',
+            text: 'The queen pocketed before any of your own coins comes back to the centre spot.',
+            preset: {
+              pieces: [['Q', ...onLine(0, 200, TL, 300)], ...parked(9, 9)],
+              shot: STRAIGHT,
+            },
+            do: 'Player 1 has not pocketed any white coin yet. Press Strike.',
+            expect:
+              'The queen goes into the top-left pocket and reappears on the centre spot. The status says it was too early for the queen, and it is Player 2’s turn.',
+          },
+          {
+            id: 'queen-cover-next',
+            group: 'The queen',
+            text: 'The queen pocketed and then covered with the next stroke stays down.',
+            preset: {
+              pieces: [
+                ['Q', ...onLine(0, 200, TL, 300)],
+                ['W', ...onLine(0, 540, TR, 300)],
+                ...parked(5, 9),
+              ],
+              shot: STRAIGHT,
+              next: { x: 540, at: onLine(0, 540, TR, 300), power: 30 },
+            },
+            do: 'Player 1 has pocketed three whites. Press Strike; when the pieces stop the next shot is set up for you. Press Strike again.',
+            expect:
+              'First stroke: the queen drops and the status says Player 1 must cover it. Second stroke: a white drops into the top-right pocket, the status says Player 1 covers the queen, the score panel shows the queen covered by Player 1, and Player 1 strikes again.',
+          },
+          {
+            id: 'queen-cover-fail',
+            group: 'The queen',
+            text: 'The queen not covered with the next stroke comes back and the turn passes.',
+            preset: {
+              pieces: parked(6, 9),
+              queen: { state: 'pending', by: 0 },
+              shot: MISS,
+            },
+            do: 'Player 1 has just pocketed the queen and must cover it. The shot is set to miss everything. Press Strike.',
+            expect:
+              'Nothing is pocketed, the queen reappears on the centre spot, and it is Player 2’s turn.',
+          },
+          {
+            id: 'queen-and-own',
+            group: 'The queen',
+            text: 'The queen and your own coin in the same stroke covers it at once.',
+            preset: {
+              pieces: [
+                ['Q', 45, 45, -900, -900],
+                ['W', 695, 45, 900, -900],
+                ['S', 600, 400],
+                ...parked(4, 9),
+              ],
+              moving: true,
+              paused: true,
+            },
+            do: 'The stroke is frozen with the queen heading into the top-left pocket and a white into the top-right. Press Resume.',
+            expect:
+              'Both drop. The status says the queen is covered at once, the score panel shows it covered by Player 1, and Player 1 strikes again.',
+          },
+          {
+            id: 'queen-spot-taken',
+            group: 'The queen',
+            text: 'A returning queen with a coin on the centre spot is placed touching it, as close to the spot as it fits.',
+            preset: {
+              pieces: [['B', CENTRE, CENTRE], ...parked(6, 8)],
+              queen: { state: 'pending', by: 0 },
+              shot: MISS,
+            },
+            do: 'A black coin sits on the centre spot and the queen is waiting to be covered. Press Strike (it misses).',
+            expect:
+              'The queen comes back touching the black coin, directly above it, as close to the centre spot as it fits. It is Player 2’s turn.',
+          },
+          // Fouls and penalties
+          {
+            id: 'striker-pocketed',
+            group: 'Fouls and penalties',
+            text: 'Pocketing the striker returns one of your pocketed coins and passes the turn.',
+            preset: { pieces: [...parked(6, 9), Q0], shot: INTO_TL },
+            do: 'Player 1 has pocketed three whites. The shot is aimed straight into the top-left pocket. Press Strike.',
+            expect:
+              'The striker goes in. A white coin appears next to the queen (the centre spot is taken), the score panel shows White 7 on the board, and it is Player 2’s turn.',
+          },
+          {
+            id: 'striker-with-own',
+            group: 'Fouls and penalties',
+            text: 'Pocketing the striker with your own coin returns that coin and a penalty coin.',
+            preset: {
+              pieces: [
+                ['S', 45, 45, -900, -900],
+                ['W', 695, 45, 900, -900],
+                ...parked(5, 9),
+                Q0,
+              ],
+              moving: true,
+              paused: true,
+            },
+            do: 'The stroke is frozen with the striker heading into the top-left pocket and a white into the top-right. White has 6 on the board. Press Resume.',
+            expect:
+              'Both drop. Two whites come back round the queen: the one just pocketed and a penalty coin. The score panel shows White 7 on the board, and it is Player 2’s turn.',
+          },
+          {
+            id: 'due-owed',
+            group: 'Fouls and penalties',
+            text: 'Pocketing the striker with nothing to pay leaves a penalty owed.',
+            preset: { pieces: [...parked(9, 9), Q0], shot: INTO_TL },
+            do: 'Player 1 has not pocketed any coin. Press Strike.',
+            expect:
+              'The striker goes in. No coin comes back; the status and the score panel say Player 1 owes one penalty coin. It is Player 2’s turn.',
+          },
+          {
+            id: 'due-paid',
+            group: 'Fouls and penalties',
+            text: 'An owed penalty takes your next pocketed coin, and you still strike again.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(8, 9), Q0],
+              due: [1, 0],
+              shot: STRAIGHT,
+            },
+            do: 'Player 1 owes one penalty coin. Press Strike.',
+            expect:
+              'The white drops, then comes straight back next to the queen. The score panel no longer shows anything owed and still shows White 9 on the board, and Player 1 strikes again.',
+          },
+          {
+            id: 'last-coin-early',
+            group: 'Fouls and penalties',
+            text: 'Pocketing your last coin before the queen is covered returns it and a penalty coin.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(0, 9), Q0],
+              shot: STRAIGHT,
+            },
+            do: 'Player 1 has one white left and the queen is still on the board. Press Strike.',
+            expect:
+              'The white drops. Two whites come back round the queen, the status calls it a foul, and it is Player 2’s turn.',
+          },
+          {
+            id: 'opp-last-coin',
+            group: 'Fouls and penalties',
+            text: 'Pocketing your opponent’s last coin loses you the board.',
+            preset: {
+              pieces: [['B', ...onLine(0, 200, TL, 300)], ...parked(5, 0), Q0],
+              shot: STRAIGHT,
+            },
+            do: 'Black has one coin left; Player 1 is White with five on the board. Press Strike.',
+            expect:
+              'The black coin drops and Player 1 loses the board: Player 2 scores 8 (five whites left plus three for the uncovered queen). The match score reads 0 to 8 and Next board appears.',
+          },
+          // Winning a board and the match
+          {
+            id: 'win-board',
+            group: 'Winning a board and the match',
+            text: 'Pocketing your last coin with the queen covered by you scores the coins left plus three.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(0, 4)],
+              queen: { state: 'covered', by: 0 },
+              shot: STRAIGHT,
+            },
+            do: 'Player 1 covered the queen earlier and has one white left. Press Strike.',
+            expect:
+              'Player 1 wins board 1 and scores 7 (four blacks left plus three). The match score reads 7 to 0, and the row below shows Next board and Back to Menu.',
+          },
+          {
+            id: 'win-queen-other',
+            group: 'Winning a board and the match',
+            text: 'Winning a board when your opponent covered the queen scores only the coins left.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(0, 4)],
+              queen: { state: 'covered', by: 1 },
+              shot: STRAIGHT,
+            },
+            do: 'Player 2 covered the queen. Player 1 has one white left. Press Strike.',
+            expect:
+              'Player 1 wins board 1 and scores 4. The match score reads 4 to 0.',
+          },
+          {
+            id: 'queen-cap',
+            group: 'Winning a board and the match',
+            text: 'The queen’s three points stop counting once your score is 22.',
+            preset: {
+              boardNo: 5,
+              scores: [22, 10],
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(0, 2)],
+              queen: { state: 'covered', by: 0 },
+              shot: STRAIGHT,
+            },
+            do: 'Board 5, Player 1 leads 22 to 10 and covered the queen. Press Strike.',
+            expect:
+              'Player 1 wins the board but scores only 2 (the two blacks left, no queen points). The match score reads 24 to 10.',
+          },
+          {
+            id: 'match-25',
+            group: 'Winning a board and the match',
+            text: 'Reaching 25 points wins the match.',
+            preset: {
+              boardNo: 5,
+              scores: [20, 12],
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(0, 5)],
+              queen: { state: 'covered', by: 1 },
+              shot: STRAIGHT,
+            },
+            do: 'Board 5, Player 1 leads 20 to 12. Press Strike.',
+            expect:
+              'Player 1 scores 5 and wins the match 25 to 12. The row below shows Play Again and Back to Menu (no Next board).',
+          },
+          {
+            id: 'eight-boards',
+            group: 'Winning a board and the match',
+            text: 'After eight boards the higher score wins the match.',
+            preset: {
+              boardNo: 8,
+              scores: [10, 12],
+              colours: ['B', 'W'],
+              pieces: [['B', ...onLine(0, 200, TL, 300)], ...parked(1, 0)],
+              queen: { state: 'covered', by: 1 },
+              turn: 0,
+              shot: STRAIGHT,
+            },
+            do: 'Board 8, Player 1 (Black this board) trails 10 to 12 and has one coin left. Press Strike.',
+            expect:
+              'Player 1 wins the board for 1 point, but Player 2 wins the match 12 to 11 after eight boards. Play Again and Back to Menu appear.',
+          },
+          {
+            id: 'tie-decider',
+            group: 'Winning a board and the match',
+            text: 'Level after eight boards means one deciding board.',
+            preset: {
+              boardNo: 8,
+              scores: [10, 12],
+              colours: ['B', 'W'],
+              pieces: [['B', ...onLine(0, 200, TL, 300)], ...parked(2, 0)],
+              queen: { state: 'covered', by: 1 },
+              turn: 0,
+              shot: STRAIGHT,
+            },
+            do: 'Board 8, Player 1 (Black) trails 10 to 12. Press Strike, then Next board.',
+            expect:
+              'Player 1 scores 2 and the status says the match is level after eight boards, with one deciding board. Next board sets out board 9 with Player 1 as White to break.',
+          },
+          {
+            id: 'next-board',
+            group: 'Winning a board and the match',
+            text: '“Next board” sets out a new pack, gives the break to the other player as White, and keeps the scores.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(0, 4)],
+              queen: { state: 'covered', by: 0 },
+              shot: STRAIGHT,
+            },
+            do: 'Press Strike to win board 1, then press Next board.',
+            expect:
+              'A full pack is set out for board 2. The status says Player 2 (White) to break, the striker is on the top baseline, Player 1 is now Black, and the match score still reads 7 to 0.',
+          },
+          // Computer opponent
+          {
+            id: 'cpu-very-easy',
+            group: 'Computer opponent',
+            text: 'Very Easy strikes in a random forward direction.',
+            preset: {
+              mode: 'pvc',
+              level: 'very-easy',
+              seed: 3,
+              pieces: [['B', ...onLine(1, 540, BR, 300)], ...parked(9, 8), Q0],
+              turn: 1,
+            },
+            do: 'It is the computer’s turn. Watch.',
+            expect:
+              'After a short pause the computer’s aim line appears from somewhere on the top baseline in an arbitrary forward direction, and it strikes. It ignores the black coin lined up with the bottom-right pocket.',
+          },
+          {
+            id: 'cpu-easy',
+            group: 'Computer opponent',
+            text: 'Easy aims at one of its own coins lined up with a pocket.',
+            preset: {
+              mode: 'pvc',
+              level: 'easy',
+              seed: 2,
+              pieces: [['B', ...onLine(1, 540, BR, 300)], ...parked(9, 8), Q0],
+              turn: 1,
+            },
+            do: 'It is the computer’s turn. Watch the aim line before it strikes.',
+            expect:
+              'The aim line points at a black coin, roughly towards a pocket beyond it. It may miss; its aim wanders by a few degrees.',
+          },
+          {
+            id: 'cpu-medium',
+            group: 'Computer opponent',
+            text: 'Medium pockets a simple lined-up coin.',
+            preset: {
+              mode: 'pvc',
+              level: 'medium',
+              seed: 1,
+              pieces: [['B', ...onLine(1, 540, BR, 300)], ...parked(9, 8), Q0],
+              turn: 1,
+            },
+            do: 'A black coin is lined up with the bottom-right pocket. Watch.',
+            expect: 'The computer pockets a black coin and strikes again.',
+          },
+          {
+            id: 'cpu-hard-cover',
+            group: 'Computer opponent',
+            text: 'Hard covers the queen when it has the chance.',
+            preset: {
+              mode: 'pvc',
+              level: 'hard',
+              seed: 1,
+              pieces: [['B', ...onLine(1, 540, BR, 300)], ...parked(9, 5)],
+              queen: { state: 'pending', by: 1 },
+              turn: 1,
+            },
+            do: 'The computer has just pocketed the queen and must cover it. Watch.',
+            expect:
+              'It pockets a black coin, the status says the computer covers the queen, and the score panel shows the queen covered by the computer.',
+          },
+          {
+            id: 'cpu-hard-time',
+            group: 'Computer opponent',
+            text: 'Hard chooses its shot within about a second and the page stays responsive.',
+            preset: {
+              mode: 'pvc',
+              level: 'hard',
+              seed: 5,
+              pieces: [
+                ...parked(7, 7),
+                ['B', 120, 300],
+                ['B', 620, 330],
+                ['W', 600, 260],
+                Q0,
+              ],
+              turn: 1,
+            },
+            do: 'It is the computer’s turn on a busy board. While it thinks, scroll the page and move the Power slider’s focus with Tab.',
+            expect:
+              'The page keeps scrolling and responding while the status says the computer is lining up a shot, and the aim line appears within about a second.',
+          },
+          {
+            id: 'cpu-legal',
+            group: 'Computer opponent',
+            text: 'The computer never places the striker off its baseline or on a coin, and never aims backwards, over many complete games',
+            manual: true,
+          },
+          // Controls and accessibility
+          {
+            id: 'keyboard',
+            group: 'Controls and accessibility',
+            text: 'The whole game can be played from the keyboard.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(7, 9), Q0],
+              shot: { x: 370, angle: 0, power: 30 },
+            },
+            do: 'Using only Tab, the arrow keys and Enter: set Position to 200, Aim to 16.5 left (−16.5) and Power to 30, then press Enter on Strike.',
+            expect:
+              'Every control is reachable with Tab and shows a focus ring. The white coin drops into the top-left pocket.',
+          },
+          {
+            id: 'touch',
+            group: 'Controls and accessibility',
+            text: 'Dragging on the board with a finger aims the striker',
+            manual: true,
+          },
+          {
+            id: 'status-announce',
+            group: 'Controls and accessibility',
+            text: 'The status line announces what each stroke pocketed and whose turn it is.',
+            preset: {
+              pieces: [['B', ...onLine(0, 200, TL, 300)], ...parked(8, 8), Q0],
+              shot: STRAIGHT,
+            },
+            do: 'Press Strike and read the status line when the pieces stop.',
+            expect:
+              'It reads "Player 1 pocketed 1 black." followed by Player 2’s turn, in one announcement once the pieces have stopped, not during the movement.',
+          },
+          {
+            id: 'shapes',
+            group: 'Controls and accessibility',
+            text: 'Every kind of piece can be told apart without colour.',
+            preset: {},
+            do: 'Look at the pieces, then switch the device to its other light or dark setting and look again.',
+            expect:
+              'White coins are open rings with a centre dot, black coins solid discs, the queen has a Q and the striker a hole. That holds in both palettes, even though the shades swap.',
+          },
+          {
+            id: 'instant',
+            group: 'Controls and accessibility',
+            text: '“Instant result” shows the end of a stroke straight away.',
+            preset: {
+              pieces: [['W', ...onLine(0, 200, TL, 300)], ...parked(7, 9), Q0],
+              shot: STRAIGHT,
+              instant: true,
+            },
+            do: 'Instant result is ticked. Press Strike.',
+            expect:
+              'No movement is shown: the white coin is gone at once, the striker is back on the baseline, and the status says Player 1 pocketed 1 white and strikes again. The result is the same as in "Pocketing your own coin earns another stroke".',
+          },
+          {
+            id: 'reduced-motion',
+            group: 'Controls and accessibility',
+            text: '“Instant result” starts switched on when the device asks for reduced motion',
+            manual: true,
+          },
+          {
+            id: 'end-row',
+            group: 'Controls and accessibility',
+            text: 'The end-of-board row is invisible and out of the focus order until a board ends, and still takes up its space.',
+            preset: {},
+            do: 'Press Tab repeatedly from the Strike button.',
+            expect:
+              'Focus skips the empty space under the controls and moves on to the test cases. The space is still reserved, so when a board ends (try "Pocketing your last coin with the queen covered by you…") the board does not move.',
+          },
+          // Layout/resizing
+          {
+            id: 'layout-min',
+            group: 'Layout/resizing',
+            text: 'At 400 by 600 the board is 330 pixels and square, and the board, status, score and controls all fit without scrolling',
+            manual: true,
+          },
+          {
+            id: 'layout-dpi',
+            group: 'Layout/resizing',
+            text: 'The board is crisp on a high-resolution screen and redraws cleanly when the window is resized mid-stroke',
+            manual: true,
+          },
+          {
+            id: 'layout-palettes',
+            group: 'Layout/resizing',
+            text: 'Both palettes keep every piece and line legible',
+            manual: true,
+          },
+        ]
+        // ENGINE END
+
+        // --- Page ---
+        const $ = (id) => document.getElementById(id)
+        const canvas = $('board')
+        const ctx = canvas.getContext('2d')
+        const statusEl = $('status')
+        const scoreEl = $('score')
+        const posEl = $('pos')
+        const aimEl = $('aim')
+        const powerEl = $('power')
+        const strikeEl = $('strike')
+        const pauseEl = $('pause')
+        const slowEl = $('slow')
+        const instantEl = $('instant')
+        const frameEl = $('frame')
+        const endgameEl = $('endgame')
+        const probe = $('probe')
+        const reduce =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+        let G = null
+        let paused = false
+        let slow = false
+        let frameCount = 0
+        let acc = 0
+        let lastT = null
+        let pendingNext = null
+        let aiToken = 0
+        let aiTimer = null
+        let thinking = false
+
+        const humanTurn = () => G.mode === 'pvp' || G.turn === 0
+        const idle = () => !G.stroke && !G.boardOver && !thinking && humanTurn()
+
+        function readSetup() {
+          return {
+            mode: $('mode').value,
+            level: $('level').value,
+            p1: $('p1').value,
+            seed: Math.max(1, Math.round(+$('seed').value) || 1),
+          }
+        }
+
+        function setShot(s) {
+          if (!s) return
+          posEl.value = String(s.x)
+          aimEl.value = String(s.angle)
+          powerEl.value = String(s.power)
+        }
+
+        function cancelAI() {
+          aiToken++
+          thinking = false
+          clearTimeout(aiTimer)
+        }
+
+        function newMatch() {
+          cancelAI()
+          G = newGame(readSetup())
+          frameCount = 0
+          pendingNext = null
+          posEl.value = String(CENTRE)
+          aimEl.value = '0'
+          render()
+          maybeComputer()
+        }
+
+        function doStrike(x, angle, power) {
+          strike(G, x, angle, power)
+          frameCount = 0
+          acc = 0
+          if (instantEl.checked) {
+            runToRest(G)
+            finishStroke()
+          }
+          render()
+        }
+
+        function finishStroke() {
+          const seat = G.stroke.seat
+          resolveStroke(G)
+          if (pendingNext && G.turn === seat && !G.boardOver) {
+            setShot(shotFor(G, pendingNext, seat))
+            pendingNext = null
+          }
+          render()
+          maybeComputer()
+        }
+
+        function advance() {
+          frameCount++
+          if (!stepWorld(G)) finishStroke()
+        }
+
+        function maybeComputer() {
+          cancelAI()
+          if (G.mode !== 'pvc' || G.turn !== 1 || G.stroke || G.boardOver)
+            return
+          const token = aiToken
+          const planner = makePlanner(G, rngFor(G))
+          thinking = true
+          render()
+          const wait = (fn, ms) => {
+            aiTimer = setTimeout(() => {
+              if (token !== aiToken) return
+              if (paused) return wait(fn, 100)
+              fn()
+            }, ms)
+          }
+          const work = () => {
+            if (!planner.next(6)) return wait(work, 0)
+            setShot(planner.shot)
+            render()
+            wait(() => {
+              thinking = false
+              doStrike(planner.shot.x, planner.shot.angle, planner.shot.power)
+            }, 700)
+          }
+          wait(work, 250)
+        }
+
+        // --- Drawing ---
+        const ROLES = [
+          'felt',
+          'coin-white',
+          'coin-black',
+          'queen',
+          'striker',
+          'aim',
+          'pocket',
+          'board-line',
+          'board-bg',
+          'game-ink',
+        ]
+        function colours() {
+          const out = {}
+          for (const r of ROLES) {
+            probe.style.color = `var(--${r})`
+            out[r] = getComputedStyle(probe).color
+          }
+          return out
+        }
+
+        function fitCanvas() {
+          const dpr = window.devicePixelRatio || 1
+          const w = Math.max(1, Math.round((canvas.clientWidth || 330) * dpr))
+          if (canvas.width !== w) {
+            canvas.width = w
+            canvas.height = w
+          }
+        }
+
+        function draw() {
+          fitCanvas()
+          const c = colours()
+          const k = canvas.width / SIZE
+          const X = (v) => v * k
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+          ctx.fillStyle = c.felt
+          ctx.fillRect(0, 0, canvas.width, canvas.height)
+          ctx.strokeStyle = c['board-line']
+          ctx.lineWidth = Math.max(1, X(2))
+          ctx.strokeRect(X(2), X(2), X(SIZE - 4), X(SIZE - 4))
+          // Baselines with end circles.
+          for (let s = 0; s < 2; s++) {
+            const y = BASE_Y[s]
+            ctx.lineWidth = Math.max(
+              1,
+              X(G && G.turn === s && !G.boardOver ? 3 : 1.5),
+            )
+            for (const dy of [-BASE_HALF, BASE_HALF]) {
+              ctx.beginPath()
+              ctx.moveTo(X(X_MIN), X(y + dy))
+              ctx.lineTo(X(X_MAX), X(y + dy))
+              ctx.stroke()
+            }
+            for (const x of [X_MIN, X_MAX]) {
+              ctx.beginPath()
+              ctx.arc(X(x), X(y), X(BASE_HALF), 0, Math.PI * 2)
+              ctx.stroke()
+            }
+          }
+          ctx.lineWidth = Math.max(1, X(1.5))
+          ctx.beginPath()
+          ctx.arc(X(CENTRE), X(CENTRE), X(85), 0, Math.PI * 2)
+          ctx.stroke()
+          for (const [px, py] of POCKETS) {
+            const ex = px < CENTRE ? 1 : -1
+            const ey = py < CENTRE ? 1 : -1
+            ctx.beginPath()
+            ctx.moveTo(X(px + ex * 60), X(py + ey * 60))
+            ctx.lineTo(X(px + ex * 230), X(py + ey * 230))
+            ctx.stroke()
+            ctx.fillStyle = c.pocket
+            ctx.beginPath()
+            ctx.arc(X(px), X(py), X(POCKET_R), 0, Math.PI * 2)
+            ctx.fill()
+          }
+          if (!G) return
+          for (const p of G.pieces) drawPiece(p, c, X)
+          if (!G.stroke && !G.boardOver) {
+            const x = +posEl.value
+            const y = BASE_Y[G.turn]
+            const ghost = { kind: 'S', x, y, r: RADIUS.S }
+            drawPiece(ghost, c, X)
+            const [dx, dy] = aimDir(G.turn, +aimEl.value)
+            const len = 40 + +powerEl.value * 2.5
+            ctx.strokeStyle = c.aim
+            ctx.lineWidth = Math.max(1.5, X(3))
+            ctx.setLineDash([X(10), X(7)])
+            ctx.beginPath()
+            ctx.moveTo(X(x + dx * RADIUS.S), X(y + dy * RADIUS.S))
+            ctx.lineTo(X(x + dx * len), X(y + dy * len))
+            ctx.stroke()
+            ctx.setLineDash([])
+          }
+        }
+
+        function drawPiece(p, c, X) {
+          const r = X(p.r)
+          ctx.beginPath()
+          ctx.arc(X(p.x), X(p.y), r, 0, Math.PI * 2)
+          if (p.kind === 'W') {
+            ctx.fillStyle = c['coin-white']
+            ctx.fill()
+            ctx.strokeStyle = c['coin-black']
+            ctx.lineWidth = Math.max(1.5, r * 0.28)
+            ctx.stroke()
+            ctx.fillStyle = c['coin-black']
+            ctx.beginPath()
+            ctx.arc(X(p.x), X(p.y), r * 0.22, 0, Math.PI * 2)
+            ctx.fill()
+          } else if (p.kind === 'B') {
+            ctx.fillStyle = c['coin-black']
+            ctx.fill()
+          } else if (p.kind === 'Q') {
+            ctx.fillStyle = c.queen
+            ctx.fill()
+            ctx.fillStyle = c['board-bg']
+            ctx.font = `bold ${Math.round(r * 1.2)}px system-ui, sans-serif`
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.fillText('Q', X(p.x), X(p.y) + r * 0.05)
+          } else {
+            ctx.fillStyle = c.striker
+            ctx.fill()
+            ctx.fillStyle = c.felt
+            ctx.beginPath()
+            ctx.arc(X(p.x), X(p.y), r * 0.35, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
+
+        // --- Text and controls ---
+        function aimWords(a) {
+          if (Math.abs(a) < 0.05) return 'straight ahead'
+          return `${Math.abs(a).toFixed(1)}° ${a < 0 ? 'left' : 'right'} (as seen on screen)`
+        }
+
+        function render() {
+          if (!G) return
+          const can = idle()
+          posEl.disabled = !can
+          aimEl.disabled = !can
+          powerEl.disabled = !can
+          const placeOk = canPlace(G, G.turn, +posEl.value)
+          strikeEl.disabled = !can || !placeOk
+
+          const name = (s) => `${seatName(G, s)} (${COLOUR_NAME[G.colour[s]]})`
+          let text
+          if (G.matchOver) {
+            const w = G.matchOver.winner
+            const [a, b] = G.scores
+            const hi = Math.max(a, b)
+            const lo = Math.min(a, b)
+            text = `${G.last} ${seatName(G, w)} ${verb(G, w, 'wins', 'win')} the match ${hi} to ${lo}${G.matchOver.afterEight ? ' after eight boards' : ''}.`
+          } else if (G.boardOver) {
+            text = G.last
+          } else if (G.stroke) {
+            text = 'Pieces moving…'
+          } else {
+            const turn =
+              G.mode === 'pvc' && G.turn === 0
+                ? `Your turn (${COLOUR_NAME[G.colour[0]]}).`
+                : `${name(G.turn)} to strike.`
+            const parts = [G.last, turn]
+            if (!G.breakDone)
+              parts.push(`Break attempt ${G.breakAttempts + 1} of 3.`)
+            if (G.queen.state === 'pending' && G.queen.by === G.turn)
+              parts.push('Cover the queen with this stroke.')
+            if (thinking) parts.push('The computer is lining up a shot…')
+            else if (can && !placeOk)
+              parts.push(
+                'The striker would sit on a coin: move it along the baseline.',
+              )
+            text = parts.filter(Boolean).join(' ')
+          }
+          if (statusEl.textContent !== text) statusEl.textContent = text
+
+          const q =
+            G.queen.state === 'board'
+              ? 'on the board'
+              : G.queen.state === 'pending'
+                ? `pocketed by ${seatName(G, G.queen.by)}, not yet covered`
+                : `covered by ${seatName(G, G.queen.by)}`
+          const owed = [0, 1]
+            .filter((s) => G.due[s] > 0)
+            .map(
+              (s) =>
+                `${seatName(G, s)} owes ${G.due[s]} penalty coin${G.due[s] > 1 ? 's' : ''}`,
+            )
+          scoreEl.textContent =
+            `Board ${G.boardNo}${G.boardNo > MATCH_BOARDS ? ' (deciding)' : ` of ${MATCH_BOARDS}`} · Match ${seatName(G, 0)} ${G.scores[0]}, ${seatName(G, 1)} ${G.scores[1]} · ` +
+            `On the board: White ${onBoard(G, 'W')} (${seatName(G, G.colour.indexOf('W'))}), Black ${onBoard(G, 'B')} (${seatName(G, G.colour.indexOf('B'))}) · Queen ${q}` +
+            (owed.length ? ` · ${owed.join(', ')}` : '')
+
+          $('readout').textContent =
+            `Position ${posEl.value} · Aim ${aimWords(+aimEl.value)} · Power ${powerEl.value}`
+          frameEl.textContent = `Frame ${frameCount}`
+          canvas.setAttribute(
+            'aria-label',
+            `Carrom board. ${scoreEl.textContent}. Striker on the ${G.turn === 0 ? 'bottom' : 'top'} baseline, aim ${aimWords(+aimEl.value)}.`,
+          )
+
+          const ended = !!G.boardOver
+          endgameEl.classList.toggle('hidden', !ended)
+          endgameEl.inert = !ended
+          if (ended) endgameEl.removeAttribute('aria-hidden')
+          else endgameEl.setAttribute('aria-hidden', 'true')
+          $('next').classList.toggle('slot-hidden', !!G.matchOver)
+          $('again').classList.toggle('slot-hidden', !G.matchOver)
+          pauseEl.textContent = paused ? 'Resume' : 'Pause'
+          pauseEl.setAttribute('aria-label', paused ? 'Resume' : 'Pause')
+          pauseEl.setAttribute('aria-pressed', String(paused))
+          slowEl.setAttribute('aria-pressed', String(slow))
+          draw()
+        }
+
+        // --- Loop ---
+        function tick(t) {
+          if (lastT === null) lastT = t
+          const dt = Math.min(0.1, Math.max(0, (t - lastT) / 1000))
+          lastT = t
+          if (G && G.stroke && !paused) {
+            acc += dt * (slow ? 0.25 : 1)
+            while (acc >= DT && G.stroke) {
+              acc -= DT
+              advance()
+            }
+            if (G.stroke) render()
+          } else acc = 0
+          requestAnimationFrame(tick)
+        }
+
+        // --- Events ---
+        for (const id of ['mode', 'level', 'p1', 'seed'])
+          $(id).addEventListener('change', () => {
+            showCase(null)
+            newMatch()
+          })
+        for (const el of [posEl, aimEl, powerEl])
+          el.addEventListener('input', render)
+        strikeEl.addEventListener('click', () => {
+          if (!idle() || !canPlace(G, G.turn, +posEl.value)) return
+          doStrike(+posEl.value, +aimEl.value, +powerEl.value)
+        })
+        pauseEl.addEventListener('click', () => {
+          paused = !paused
+          render()
+        })
+        slowEl.addEventListener('click', () => {
+          slow = !slow
+          render()
+        })
+        $('step').addEventListener('click', () => {
+          paused = true
+          if (G.stroke) advance()
+          render()
+        })
+        instantEl.addEventListener('change', render)
+        $('next').addEventListener('click', () => {
+          if (!G.boardOver || G.matchOver) return
+          nextBoard(G)
+          posEl.value = String(CENTRE)
+          aimEl.value = '0'
+          render()
+          maybeComputer()
+          strikeEl.focus()
+        })
+        $('again').addEventListener('click', () => {
+          newMatch()
+          strikeEl.focus()
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvp'
+          $('level').value = 'medium'
+          $('p1').value = 'W'
+          $('seed').value = '1'
+          paused = false
+          slow = false
+          instantEl.checked = reduce
+          showCase(null)
+          newMatch()
+          $('mode').focus()
+        })
+
+        let dragging = false
+        function aimAtPointer(e) {
+          if (!idle()) return
+          const rect = canvas.getBoundingClientRect()
+          if (!rect.width) return
+          const bx = ((e.clientX - rect.left) / rect.width) * SIZE
+          const by = ((e.clientY - rect.top) / rect.height) * SIZE
+          let a = angleTo(G.turn, +posEl.value, bx, by)
+          a = Math.max(-MAX_AIM, Math.min(MAX_AIM, a))
+          aimEl.value = String(Math.round(a * 10) / 10)
+          render()
+        }
+        canvas.addEventListener('pointerdown', (e) => {
+          dragging = true
+          canvas.setPointerCapture?.(e.pointerId)
+          aimAtPointer(e)
+        })
+        canvas.addEventListener('pointermove', (e) => {
+          if (dragging) aimAtPointer(e)
+        })
+        canvas.addEventListener('pointerup', () => (dragging = false))
+        canvas.addEventListener('pointercancel', () => (dragging = false))
+        canvas.addEventListener('keydown', (e) => {
+          if (!idle()) return
+          const step = e.shiftKey ? 5 : 0.5
+          if (e.key === 'ArrowLeft')
+            aimEl.value = String(Math.max(-MAX_AIM, +aimEl.value - step))
+          else if (e.key === 'ArrowRight')
+            aimEl.value = String(Math.min(MAX_AIM, +aimEl.value + step))
+          else if (e.key === 'Enter' || e.key === ' ') strikeEl.click()
+          else return
+          e.preventDefault()
+          render()
+        })
+        window.addEventListener('resize', render)
+
+        // --- Test cases ---
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function showCase(item, button) {
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button || null
+          if (!item) {
+            brief.hidden = true
+            return
+          }
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        function loadCase(item, button) {
+          cancelAI()
+          const p = item.preset
+          $('mode').value = p.mode || 'pvp'
+          $('level').value = p.level || 'medium'
+          $('p1').value = p.p1 || 'W'
+          $('seed').value = String(p.seed || 1)
+          instantEl.checked = !!p.instant
+          slow = !!p.slow
+          paused = !!p.paused
+          G = buildPreset(p)
+          frameCount = 0
+          acc = 0
+          pendingNext = p.next || null
+          posEl.value = String(CENTRE)
+          aimEl.value = '0'
+          setShot(shotFor(G, p.shot, G.turn))
+          showCase(item, button)
+          render()
+          maybeComputer()
+        }
+
+        const list = $('case-list')
+        const groups = []
+        for (const c of CASES) {
+          let g = groups.find((x) => x.name === c.group)
+          if (!g) groups.push((g = { name: c.group, items: [] }))
+          g.items.push(c)
+        }
+        for (const { name, items } of groups) {
+          const heading = document.createElement('h4')
+          heading.textContent = name
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app.`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-label', item.text)
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        instantEl.checked = reduce
+        newMatch()
+        requestAnimationFrame(tick)
+      })()
+    </script>
+  </body>
+</html>

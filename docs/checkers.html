@@ -1,0 +1,2919 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Checkers — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Eight-by-eight board: roles for this page only --- */
+      /* Pieces keep their own lightness in both palettes, so "Light" and
+         "Dark" mean the same thing whichever theme is live. */
+      :root {
+        --piece-light: var(--tavern-bg);
+        --piece-dark: var(--tavern-text-primary);
+        --sq-light: color-mix(
+          in srgb,
+          var(--piece-light) 62%,
+          var(--tavern-primary)
+        );
+        --sq-dark: color-mix(
+          in srgb,
+          var(--piece-dark) 45%,
+          var(--tavern-primary)
+        );
+        --sq-last-dark: color-mix(in srgb, var(--win) 55%, var(--sq-dark));
+        --target: var(--mark-o);
+        --select: var(--mark-o);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --piece-light: var(--tavern-text-primary);
+          --piece-dark: var(--tavern-bg);
+        }
+      }
+
+      .board-wrap {
+        width: min(100%, max(280px, 55vh), 420px);
+      }
+
+      .board8 {
+        width: 100%;
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        border: 4px solid var(--grid);
+        border-radius: 6px;
+        overflow: hidden;
+        container-type: inline-size;
+      }
+
+      .sq {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        display: grid;
+        place-items: center;
+        background: var(--sq-light);
+        line-height: 1;
+        cursor: default;
+        transition: background-color 120ms;
+      }
+
+      .sq.dark {
+        background: var(--sq-dark);
+        cursor: pointer;
+      }
+
+      .sq.dark.last {
+        background: var(--sq-last-dark);
+      }
+
+      .sq.sel {
+        box-shadow: inset 0 0 0 0.9cqi var(--select);
+      }
+
+      .board8 .sq:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -3px;
+        z-index: 1;
+      }
+
+      /* Pieces are drawn discs, with a crown for a king. */
+      .disc {
+        width: 76%;
+        height: 76%;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-family:
+          'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', serif;
+        font-size: 6.5cqi;
+        pointer-events: none;
+      }
+
+      .disc.light {
+        background: var(--piece-light);
+        border: 0.7cqi solid var(--piece-dark);
+        box-shadow: inset 0 0 0 1.2cqi var(--sq-light);
+        color: var(--piece-dark);
+      }
+
+      .disc.dark {
+        background: var(--piece-dark);
+        border: 0.7cqi solid var(--piece-light);
+        box-shadow: inset 0 0 0 1.2cqi var(--sq-dark);
+        color: var(--piece-light);
+      }
+
+      /* A piece jumped during a capture still in progress. */
+      .disc.taken {
+        background: none;
+        box-shadow: none;
+        border-style: dashed;
+      }
+
+      /* Legal destinations: always drawn, never hover-only. */
+      .dot {
+        position: absolute;
+        width: 30%;
+        height: 30%;
+        border-radius: 50%;
+        background: var(--target);
+        box-shadow: 0 0 0 0.4cqi var(--piece-light);
+        pointer-events: none;
+      }
+
+      .coord {
+        position: absolute;
+        font-size: 2.3cqi;
+        font-weight: 700;
+        pointer-events: none;
+      }
+
+      .coord.rank {
+        top: 0.5cqi;
+        left: 0.6cqi;
+      }
+
+      .coord.file {
+        bottom: 0.4cqi;
+        right: 0.7cqi;
+      }
+
+      .sq.light .coord {
+        color: var(--sq-dark);
+      }
+
+      .sq.dark .coord {
+        color: var(--sq-light);
+      }
+
+      /* --- Test cases panel --- */
+      .case-box {
+        min-height: 5.5em;
+        margin: 0 0 12px;
+        padding: 8px 12px;
+        background: var(--board-bg);
+        border: 2px solid var(--win);
+        border-radius: 8px;
+        color: var(--game-ink);
+        font-size: 15px;
+        scroll-margin-top: 12px;
+      }
+
+      .case-box p {
+        margin: 0;
+      }
+
+      .case-box p + p {
+        margin-top: 4px;
+      }
+
+      .cases {
+        margin-top: 20px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases-title {
+        margin: 12px 0 0;
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .cases h3 {
+        font-size: 16px;
+        margin: 16px 0 6px;
+      }
+
+      .cases ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .cases li + li {
+        margin-top: 6px;
+      }
+
+      .case-btn {
+        width: 100%;
+        padding: 6px 10px;
+        text-align: left;
+        font-size: 15px;
+        line-height: 1.4;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        border-color: var(--win);
+        box-shadow: inset 4px 0 0 var(--win);
+      }
+
+      .app-only {
+        padding: 6px 10px;
+        font-size: 15px;
+        color: var(--text-muted);
+        border: 1px dashed var(--border);
+        border-radius: 6px;
+      }
+
+      .app-only strong {
+        color: var(--text);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Checkers — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A game of checkers behind the "Checkers" menu button, played to the
+          English rules (also called English draughts, or American checkers): an
+          eight-by-eight board, twelve pieces a side, compulsory captures, and
+          kings that move one square at a time. Like the Tic Tac Toe games, it
+          is played either hot-seat against another local player or against a
+          computer opponent of a chosen difficulty, with a mouse, a finger, or
+          the keyboard. No networking, no clocks, no score that survives leaving
+          the game — each game starts from a fresh setup.
+        </p>
+        <p>
+          Checkers is the plain-rules cousin of Chess in this collection: it
+          shares the board, the setup flow and the way moves are selected, so
+          the two should feel like siblings.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, identical to the Tic Tac Toe games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss, after which the winner chooses a side: Dark or Light.
+          </li>
+          <li>
+            Moving and capturing as in English draughts, including compulsory
+            capture, multi-jump captures that must be completed, and crowning.
+          </li>
+          <li>
+            A win by capturing every enemy piece or leaving the opponent with no
+            legal move, and a draw when the game stops making progress.
+          </li>
+          <li>
+            Selecting a piece shows every square it may legally move to, marked
+            on the board itself rather than on hover.
+          </li>
+          <li>Highlighting of the last move played.</li>
+          <li>
+            A status line showing whose move it is, whether a capture is
+            compulsory, or the result.
+          </li>
+          <li>
+            "Play Again" (a fresh game, keeping the same setup) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for the rules and for the computer's move selection
+            at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            Other rule sets: International draughts on a ten-by-ten board,
+            flying kings, backwards captures by men, or a rule forcing the
+            longest capture.
+          </li>
+          <li>Clocks, resigning and draw offers — see "Open questions".</li>
+          <li>
+            A written move list, numbered-square notation, undo, or replaying a
+            finished game.
+          </li>
+          <li>Tournament-style random opening restrictions.</li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as both Tic Tac Toe games and Chess.
+          Clicking the "Checkers" button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — whoever won the toss picks Dark or
+            Light, in place of X or O. If the computer wins the toss, it picks
+            automatically and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          In English draughts <strong>Dark always moves first</strong> — the
+          reverse of chess, where Light does. So, as in Chess, the toss winner
+          choosing a side is in effect choosing whether to move first: pick Dark
+          to open, or Light to answer. The side screen says so plainly, and
+          lists Dark first so the opening side reads first in both games.
+        </p>
+        <p>
+          The board is drawn from Player 1's side, so their pieces start at the
+          bottom and move up the screen. It does not turn round between moves in
+          hot-seat play.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button exactly as in Tic Tac Toe
+          (stepping back from the toss or the side choice un-does the toss).
+          "Back to Menu" appears once the game has ended; starting Checkers
+          again from the menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>Four levels with the same names as the other games:</p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks a legal move completely at
+            random. Because captures are compulsory it still captures when it
+            must, but chooses between captures blindly.
+          </li>
+          <li>
+            <strong>Easy</strong> — greedy: when it has a choice of captures it
+            takes the one that removes the most (a king counting for more than a
+            man); otherwise it crowns a man if it can, and failing that moves at
+            random. It does not see a piece walking into a capture.
+          </li>
+          <li>
+            <strong>Medium</strong> — looks at each of its moves and every
+            reply, judging the result by material, how far its men have
+            advanced, and whether its back row is still guarding against enemy
+            crowning. A touch of randomness keeps games varied. It will not hand
+            over a piece for nothing, but it misses two-move tricks.
+          </li>
+          <li>
+            <strong>Hard</strong> — looks five moves deep, and keeps following
+            any captures still pending at that point so it never stops counting
+            halfway through an exchange. It sets and avoids short traps and
+            plays a solid game. Its thinking is capped, so it always answers
+            promptly.
+          </li>
+        </ul>
+        <p>
+          An honest note, as in Advanced Tic Tac Toe and Chess: Tic Tac Toe's
+          Hard plays <em>perfectly</em> and cannot be beaten, because that game
+          can be examined to the end. Checkers has been solved by researchers
+          too — perfect play from both sides is a draw — but only with years of
+          computing and an enormous database that has no place in this app. Hard
+          looks only a few moves ahead, so it is
+          <strong>strong but beatable</strong>, and the difficulty screen must
+          not suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The board and the start:</p>
+        <ul>
+          <li>
+            An eight-by-eight board of alternating light and dark squares, with
+            a dark square in each player's left-hand corner. Only the 32 dark
+            squares are used; no piece ever stands on a light square.
+          </li>
+          <li>
+            Each side has twelve pieces, called men, on the dark squares of the
+            three rows nearest it. The two middle rows start empty.
+          </li>
+          <li>Dark moves first, then the sides alternate.</li>
+        </ul>
+        <p>Moving:</p>
+        <ul>
+          <li>
+            A man moves one square diagonally forward, onto an empty dark
+            square. Men never move backwards.
+          </li>
+          <li>
+            A king moves one square diagonally in any of the four directions.
+            Kings do not fly across the board as in some other rule sets.
+          </li>
+        </ul>
+        <p>Capturing:</p>
+        <ul>
+          <li>
+            A piece captures by jumping diagonally over an enemy piece directly
+            next to it, onto the empty square just beyond. The jumped piece is
+            removed. Men capture forward only; kings capture in all four
+            directions.
+          </li>
+          <li>
+            <strong>Capturing is compulsory.</strong> If any capture is
+            available, the player must make a capture, even if they would rather
+            make an ordinary move. If several captures are available, the player
+            may choose any one of them — it does not have to be the one that
+            takes the most pieces.
+          </li>
+          <li>
+            <strong>A capture must be completed.</strong> If, after a jump, the
+            same piece can jump again, it must keep going, possibly changing
+            direction, until no further jump is possible. The whole chain is one
+            move. A piece cannot be jumped twice in the same move, and the
+            jumped pieces are removed once the chain is complete.
+          </li>
+        </ul>
+        <p>Crowning:</p>
+        <ul>
+          <li>
+            A man that reaches the far row is crowned and becomes a king. It is
+            marked with a crown.
+          </li>
+          <li>
+            <strong>Crowning ends the move.</strong> A man that reaches the far
+            row partway through a chain of captures stops there and is crowned,
+            even if, as a king, it could have jumped again. It may use its new
+            powers from its next turn.
+          </li>
+        </ul>
+        <p>The end of the game:</p>
+        <ul>
+          <li>
+            A player wins when the opponent has no pieces left, or when the
+            opponent, on their turn, has no legal move — every piece is blocked.
+          </li>
+          <li>
+            <strong>Draw</strong> — the game is drawn when forty moves by each
+            player (eighty in all) have been played without any capture or any
+            crowning. This is the rule used in organised English draughts to
+            stop games that can no longer be won, such as a few kings chasing
+            each other, from going on forever. It applies automatically.
+          </li>
+        </ul>
+        <p>What the screen always shows:</p>
+        <ul>
+          <li>
+            A status line: whose move it is and which side they play, a reminder
+            when a capture is compulsory, a reminder to keep going partway
+            through a multi-jump, or the result and its reason once the game
+            ends.
+          </li>
+          <li>
+            The selected piece and every square it may legally move or jump to.
+            When a capture is compulsory, only pieces that can capture can be
+            selected, and the status line says why the others can't.
+          </li>
+          <li>The squares the last move started and ended on.</li>
+          <li>Row numbers and column letters along two edges of the board.</li>
+          <li>
+            Once the game ends, two options: a fresh game (same mode, difficulty
+            and sides) or return to the menu.
+          </li>
+        </ul>
+        <p>Playing a move:</p>
+        <ul>
+          <li>
+            Click (or tap) one of your pieces to select it, then click one of
+            its marked squares. Clicking the selected piece again cancels the
+            selection; clicking another of your pieces selects that one.
+          </li>
+          <li>
+            A multi-jump is played one landing square at a time: after each jump
+            the piece is shown on its new square, the pieces it has jumped are
+            shown hollow, and the next possible landing squares are marked.
+            Until the last jump is played the move can still be cancelled by
+            clicking the piece's starting square, or pressing Escape.
+          </li>
+          <li>
+            From the keyboard: the board is a single stop in the tab order;
+            arrow keys move between squares, Enter or Space acts as a click, and
+            Escape cancels. Every square announces its coordinate and what
+            stands on it ("c3, light man"), and a legal destination says so.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row: there is no
+            coin toss, you simply pick the side you play (Player 1's side in
+            hot-seat). Changing a control starts a fresh game, standing in for
+            "Back to Menu". All the rules above are in force, including the
+            forty-move draw, but the computer is a rough sketch of the four
+            levels, not their final strength. The test cases below the board
+            load ready-made positions.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >You play
+              <select id="side">
+                <option value="d">Dark (moves first)</option>
+                <option value="l">Light</option>
+              </select>
+            </label>
+          </div>
+          <div class="case-box" id="case-box" aria-live="polite" tabindex="-1">
+            <p>
+              No test case loaded — this is an ordinary game from the start.
+              Pick a case below the board to load its position here.
+            </p>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="board-wrap">
+              <div
+                class="board8"
+                id="board"
+                role="group"
+                aria-label="Checkers board. Arrow keys move between squares."
+              ></div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <div class="cases" id="cases" aria-label="Test cases"></div>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Checkers" is currently a placeholder with a grayed-out "Coming soon"
+          label. It becomes a playable entry like the Tic Tac Toe games, leading
+          into the setup sequence above, and keeps its title. Because the menu
+          lists playable games first, it moves up to join them; the remaining
+          placeholders keep their relative order and behave exactly as before.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other board in the app
+          — square, centred, shrinking with the window and capped at the same
+          maximum. Eight squares across that maximum is about 52 pixels a
+          square, comfortably clickable even at the smallest window the app
+          supports, and the portrait window suits it as well as it suits the
+          others.
+        </p>
+        <p>
+          All 64 squares stay equally sized whatever stands on them. The discs,
+          crowns, legal-move dots and coordinates are laid over the squares
+          rather than sized into them, so a piece arriving, a crown appearing or
+          a jump in progress never nudges a row or column. The end-of-game
+          buttons keep their space reserved throughout.
+        </p>
+        <p>
+          The board, pieces and highlights are blends of the existing palette —
+          no new colours — and match Chess's board exactly, so the two games
+          look related. The pieces keep the same lightness in both themes, so
+          "Light" and "Dark" never swap meaning, and each disc has a rim in the
+          opposite colour so it stands out on the dark squares. A king is told
+          apart from a man by its crown, not by colour, and a piece jumped
+          during a multi-jump is shown hollow rather than faded.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules are the main piece of real logic, especially compulsory and
+          multi-jump captures, and get thorough automated coverage; so does the
+          computer's move choice. The cases below should all be verified, by an
+          automated test or by hand; the mockup's test cases load a position for
+          each one that can be shown there.
+        </p>
+
+        <h3>Moving</h3>
+        <ul>
+          <li>
+            A man moves one square diagonally forward only — never backwards,
+            never onto a light square or an occupied one.
+          </li>
+          <li>A king moves one square diagonally in all four directions.</li>
+        </ul>
+
+        <h3>Capturing</h3>
+        <ul>
+          <li>
+            When a capture is available, it must be taken: pieces that can only
+            make an ordinary move cannot be selected.
+          </li>
+          <li>
+            With several captures available, the player may choose any of them,
+            including a shorter one.
+          </li>
+          <li>
+            A multi-jump must be completed: the piece cannot stop while another
+            jump is possible, and every jumped piece is removed.
+          </li>
+          <li>A king captures backwards as well as forwards.</li>
+          <li>
+            No piece is jumped twice in one move, even by a king whose chain of
+            jumps loops back on itself.
+          </li>
+        </ul>
+
+        <h3>Crowning</h3>
+        <ul>
+          <li>
+            A man reaching the far row is crowned, and the move ends there even
+            if a king could have jumped again.
+          </li>
+          <li>The new king may move backwards from its next turn.</li>
+        </ul>
+
+        <h3>Winning and drawing</h3>
+        <ul>
+          <li>Capturing the opponent's last piece wins.</li>
+          <li>Leaving the opponent with pieces but no legal move wins.</li>
+          <li>
+            Forty moves each without a capture or a crowning is a draw; a
+            capture or a crowning starts the count again.
+          </li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>
+            Dark always moves first: a player who chooses Light against the
+            computer waits for the computer's opening move.
+          </li>
+          <li>
+            Only the side to move can select a piece; clicking an opponent's
+            piece, an empty square or a light square does nothing.
+          </li>
+          <li>Once the game has ended, clicking the board does nothing.</li>
+          <li>
+            In Player vs Computer, clicks are only accepted on the human's turn.
+          </li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Easy chooses the capture that takes the most.</li>
+          <li>
+            Every difficulty only ever plays legal moves, always captures when
+            it must, and always completes its jumps.
+          </li>
+          <li>
+            Hard is deterministic: the same position always produces the same
+            move.
+          </li>
+          <li>
+            Hard's thinking is capped by a fixed amount of work, not by time, so
+            it answers promptly and the same on every machine.
+          </li>
+          <li>
+            A game between any two difficulties always reaches a legal finish —
+            the draw rule guarantees it ends.
+          </li>
+          <li>
+            Hard beats Very Easy in the overwhelming majority of games. Not
+            "Hard never loses".
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            When a capture is compulsory, the status line says so, and says why
+            a piece that cannot capture won't select.
+          </li>
+          <li>
+            Partway through a multi-jump, the status line says the capture must
+            be completed.
+          </li>
+          <li>
+            Each ending — all pieces captured, no legal move, the draw — is
+            announced distinctly, naming the winner where there is one.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each square announces its coordinate and its piece (man or king, and
+            whose), or that it is empty or an unused light square, and whether
+            it is a legal destination right now.
+          </li>
+          <li>
+            The board is one stop in the tab order; arrow keys move between
+            squares, Enter selects and moves, Escape cancels.
+          </li>
+          <li>
+            The end-of-game buttons are out of the keyboard order entirely while
+            the game is in progress.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 64 squares remain visible, equally sized and non-overlapping
+            across the range of window sizes the app supports.
+          </li>
+          <li>
+            No square changes size when a piece, crown, dot or highlight
+            appears, and the board does not move when the end-of-game buttons
+            appear.
+          </li>
+          <li>
+            At the smallest supported window the board stays square and the
+            screen does not scroll sideways.
+          </li>
+          <li>
+            Discs, crowns and highlights are legible in both the light and dark
+            palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan, and each says plainly where it would change one of them.
+        </p>
+
+        <h3>
+          Other rule sets: International draughts on a ten-by-ten board, flying
+          kings, backwards captures by men, or a rule forcing the longest
+          capture.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A choice of rule set before each game, adding International draughts
+          beside the English rules. It was left out because English draughts is
+          a complete game on its own, matches the eight-by-eight board Chess
+          already uses, and keeps the computer's job small. International
+          draughts changes almost every rule at once and needs a bigger board, a
+          new draw rule and a retuned computer. The longest-capture rule was
+          also rejected on its merits for English play (see "Open questions":
+          the free choice of capture is part of English tactics), so it returns
+          here only as part of International rules, never as a switch on the
+          English game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Rule sets are offered whole — <strong>English</strong> (the first
+            version, unchanged and the default) and
+            <strong>International</strong> — not as separate switches for flying
+            kings, backwards captures and so on. Mixing individual rules makes
+            games nobody actually plays and multiplies what has to be tested.
+          </li>
+          <li>
+            International draughts: a ten-by-ten board, twenty men a side on the
+            four rows nearest each player, and the two middle rows empty. The
+            lighter side moves first in International rules, so the side
+            screen's note about who opens follows the chosen rule set rather
+            than always naming Dark.
+          </li>
+          <li>
+            Men still move one square diagonally forward, but
+            <strong>capture backwards as well as forwards</strong>.
+          </li>
+          <li>
+            <strong>Flying kings</strong>: a king moves any distance along an
+            empty diagonal, and captures by jumping a single enemy piece at any
+            distance along a diagonal, landing on any empty square beyond it.
+          </li>
+          <li>
+            <strong>Majority capture</strong>: when captures are available, the
+            player must take the sequence that removes the most pieces. A king
+            and a man count the same. If several sequences tie, any of them may
+            be chosen. Only pieces that start a longest sequence can be
+            selected, and the status line says why the others can't.
+          </li>
+          <li>
+            Jumped pieces stay on the board until the whole chain is finished
+            and cannot be jumped twice — the same as the English rule — so a
+            jumped piece can still block the chain's path.
+          </li>
+          <li>
+            Crowning: a man is crowned only if it <em>ends</em> its move on the
+            far row. A man that passes through the far row mid-chain and jumps
+            out again stays a man. This replaces the English "crowning ends the
+            move".
+          </li>
+          <li>
+            Winning is unchanged: take every enemy piece, or leave the opponent
+            with no legal move.
+          </li>
+          <li>
+            Draws use International rules: twenty-five moves each with only
+            kings moved and nothing captured; the third repetition of the same
+            position with the same side to move; and the short counts for
+            near-hopeless endings (for example three kings against one, or a
+            king and two pieces against one king, are drawn after sixteen moves
+            each, and two pieces against one after five). The English forty-move
+            rule stays exactly as it is for English games.
+          </li>
+          <li>
+            The setup flow gains one step: after choosing a mode, the player
+            picks a rule set. Difficulty, coin toss and side choice follow as
+            today. "Play Again" keeps the rule set; "Back to Menu" forgets it.
+          </li>
+          <li>
+            The four difficulties keep their names and their character, but are
+            retuned for the bigger board. Flying kings and majority capture make
+            far more moves possible, so with the same fixed cap on thinking,
+            International Hard looks less far ahead than English Hard and is
+            weaker. The difficulty screen must still call it strong but
+            beatable, and must not promise more.
+          </li>
+          <li>
+            Easy's "take the capture that removes the most" becomes meaningless
+            under majority capture; in International games Easy instead prefers
+            the longest capture that ends safest, then crowning, then random.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new "Rules" screen with two large choices, each with a one-line
+            description ("Eight by eight, kings move one square" / "Ten by ten,
+            flying kings, take the most"), and the usual "Back" button.
+          </li>
+          <li>
+            The board keeps the shared sizing rule. Ten squares across the
+            maximum is about 42 pixels a square; at the 400×600 minimum it is
+            about 33 pixels — smaller than English checkers but still larger
+            than Advanced Tic Tac Toe's cells at that size, so the minimum
+            window does not change.
+          </li>
+          <li>
+            Columns are lettered a to j and rows numbered 1 to 10, matching the
+            English board's scheme, so screen readers describe both the same
+            way.
+          </li>
+          <li>
+            A flying king's legal squares can be a long way off; every one is
+            marked, and the status line names how many pieces the compulsory
+            capture must take ("You must capture three pieces").
+          </li>
+          <li>
+            Keyboard and touch play are unchanged: select, then pick a marked
+            square, one landing at a time for a chain; Escape or the starting
+            square cancels.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version's rules must be complete and well tested, so the
+            International rules can be added beside them without changing a
+            single English result.
+          </li>
+          <li>
+            It changes the setup flow (a new step), the status messages, the
+            board size, and the computer. Chess shares the setup flow and board
+            look, so the extra step must not leak into Chess.
+          </li>
+          <li>
+            Risk: majority capture with flying kings is the hardest rule in
+            draughts to get exactly right — long chains, ties and pieces that
+            block their own capture. It needs its own large set of hand-checked
+            positions.
+          </li>
+          <li>
+            Risk: the computer's promptness. The work cap keeps it prompt, but
+            its strength on the bigger board needs measuring before release.
+          </li>
+          <li>No networking, saved data or licensing concerns.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Every English test from the main Testing section still passes, with
+            English selected and with the rule-set step added.
+          </li>
+          <li>
+            International starts with twenty men a side on a ten-by-ten board,
+            and the lighter side moves first.
+          </li>
+          <li>A man captures backwards; it still only moves forwards.</li>
+          <li>
+            A king moves any distance along an empty diagonal, and cannot pass
+            over its own pieces or over two pieces in a row.
+          </li>
+          <li>
+            A king captures a piece several squares away and may land on any
+            empty square beyond it.
+          </li>
+          <li>
+            When one capture takes three pieces and another takes one, only the
+            three-piece capture can be played; with a tie, either can.
+          </li>
+          <li>
+            A jumped piece left on the board blocks a later jump in the same
+            chain, and is never jumped twice.
+          </li>
+          <li>
+            A man passing through the far row mid-chain is not crowned; a man
+            ending on it is.
+          </li>
+          <li>
+            Each International draw is announced distinctly: the twenty-five
+            king-move count, threefold repetition, and each short endgame count.
+          </li>
+          <li>
+            Every difficulty plays only legal International moves, always takes
+            a longest capture, and answers promptly.
+          </li>
+          <li>
+            At the 400×600 minimum the ten-by-ten board stays square, every
+            square remains clickable, and nothing scrolls sideways.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Offer other national rule sets (Russian, Brazilian, Italian) as
+            well? Assumed <strong>no</strong> — International is the most widely
+            played alternative, and each more set is another full rule book to
+            test.
+          </li>
+          <li>
+            Should International use Dark and Light names with Light moving
+            first, or White and Black? Assumed <strong>Dark and Light</strong>,
+            so the pieces look and are named the same in both rule sets.
+          </li>
+          <li>
+            Should the rule set be remembered between visits? Assumed
+            <strong>no</strong> — English is the default each time, matching the
+            first version's fresh setup.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Large</strong> — a second rule book, a second board size, a
+          new setup step and a retuned computer, each needing its own tests.
+        </p>
+
+        <h3>Clocks, resigning and draw offers — see "Open questions".</h3>
+        <h4>Summary</h4>
+        <p>
+          Three ways to end or pace a game other than playing it out: an
+          optional chess-style clock, a Resign button, and offering a draw. They
+          were left out because none of the other games has them, the automatic
+          forty-move draw already guarantees every game ends, and resigning is
+          an open question to be decided together with Chess (see "Open
+          questions"). A draw offer was also rejected as a replacement for the
+          automatic draw because it does nothing against a computer that never
+          offers or accepts; here it is planned as an addition, with the
+          forty-move rule left exactly as it is.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Clocks</strong> are optional, chosen on a new "Time" step
+            after the side choice: No clock (the default), or a few fixed
+            allowances (for example 5, 10 or 20 minutes each). Each side's clock
+            runs only on its own turn, including the whole of a multi-jump
+            played one landing at a time.
+          </li>
+          <li>
+            A player whose clock reaches zero loses, whatever the position.
+            Unlike Chess there is no "insufficient material" exception: any
+            remaining piece can in principle still win in draughts.
+          </li>
+          <li>
+            Against the computer, only the human's clock runs; the computer's
+            thinking is capped by work, not time, and is not charged. Clocks are
+            mainly meant for Player vs Player.
+          </li>
+          <li>
+            Clocks pause when the app is hidden or minimised, and the status
+            line says "Paused" on return until the next click, so a hot-seat
+            game is not lost by switching windows.
+          </li>
+          <li>
+            <strong>Resign</strong> is available to the side to move while the
+            game is in progress, after a confirmation ("Resign this game? Yes /
+            No"). In Player vs Computer only the human can resign, and only on
+            their turn. The result reads "Dark resigns — Light wins".
+          </li>
+          <li>
+            <strong>Offer a draw</strong> is available to the side to move,
+            before they move. In Player vs Player the opponent is asked straight
+            away ("Light offers a draw. Accept / Decline"); a declined offer
+            lets the offering side carry on with their move. A side may offer
+            once per turn.
+          </li>
+          <li>
+            Against the computer, Very Easy and Easy always decline; Medium and
+            Hard accept when they judge they are not ahead, and decline
+            otherwise. The computer never offers a draw itself.
+          </li>
+          <li>
+            None of these can be used mid-chain: a multi-jump must be completed
+            or cancelled first, as the capture rules already require.
+          </li>
+          <li>
+            The automatic forty-move draw, and every other rule, is unchanged.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            During play, "Resign" and "Offer draw" sit in the row the
+            end-of-game buttons already reserve below the board, and are
+            replaced by "Play Again" and "Back to Menu" when the game ends. The
+            row's space is reserved throughout, so nothing moves.
+          </li>
+          <li>
+            The confirmation and the draw reply appear in the status line with
+            two small buttons beside it, never as a separate pop-up, so the
+            board stays visible and the layout does not shift.
+          </li>
+          <li>
+            The two clock readings sit at either end of the status line row
+            rather than on a row of their own, so the board keeps its height in
+            the 400×600 window. The side to move's clock is highlighted, and the
+            last ten seconds are signalled by a change of colour and weight, not
+            by colour alone.
+          </li>
+          <li>
+            Screen readers hear the remaining time only on request (focusing the
+            clock) and at one minute and ten seconds left, not every second.
+          </li>
+          <li>
+            The buttons follow the board in the tab order while the game is in
+            progress, and are reached normally by touch.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A decision on resigning taken together for Checkers and Chess, as
+            the open question already asks; the same buttons should appear in
+            both games.
+          </li>
+          <li>
+            It changes the end-of-game row (now always visible, with different
+            buttons during play), the status line and the setup flow (a Time
+            step).
+          </li>
+          <li>
+            The computer's "am I ahead?" judgement must be exposed for draw
+            offers; it already exists inside Medium and Hard.
+          </li>
+          <li>
+            Risk: a clock must keep accurate time when the app is throttled in
+            the background; pausing while hidden avoids most of it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With No clock selected, the game is exactly as in the first version.
+          </li>
+          <li>
+            Only the side to move's clock runs, including throughout a
+            multi-jump.
+          </li>
+          <li>A clock reaching zero ends the game as a loss for that side.</li>
+          <li>
+            Against the computer, its thinking time does not reduce any clock.
+          </li>
+          <li>
+            Hiding the app pauses the clocks; returning resumes them on click.
+          </li>
+          <li>
+            Resign asks for confirmation; "No" returns to the game untouched,
+            "Yes" ends it naming the winner.
+          </li>
+          <li>
+            Resign and Offer draw are unavailable mid-chain, on the computer's
+            turn, and once the game has ended.
+          </li>
+          <li>
+            A Player vs Player draw offer can be accepted (the game is drawn) or
+            declined (the offering side moves next as normal).
+          </li>
+          <li>
+            Very Easy and Easy decline every offer; Hard accepts in a clearly
+            lost position for it and declines in a clearly won one.
+          </li>
+          <li>The forty-move draw still applies with clocks running.</li>
+          <li>
+            Nothing on the screen moves when the in-play buttons change to the
+            end-of-game buttons, at the default size and at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Add time per move (an increment)? Assumed <strong>no</strong> —
+            plain allowances are easier to explain.
+          </li>
+          <li>
+            Should the computer ever offer a draw? Assumed <strong>no</strong>;
+            an unprompted offer interrupts play, and the forty-move rule ends
+            dead positions anyway.
+          </li>
+          <li>
+            In hot-seat play, can the side <em>not</em> to move resign? Assumed
+            <strong>no</strong> — whoever holds the device acts for the side to
+            move, which keeps one set of buttons.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — three small features, but they share the
+          button row and status line and must be designed together with Chess.
+        </p>
+
+        <h3>
+          A written move list, numbered-square notation, undo, or replaying a
+          finished game.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A record of the game: a list of the moves played, an optional display
+          of the traditional 1-to-32 square numbers, taking moves back, and
+          stepping through a finished game. They were left out because the first
+          version only needs to show the last move, the portrait window has no
+          spare room for a list beside the board, and the open questions settle
+          on letters and numbers for naming squares, matching Chess.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Move list</strong>: each move is written with the letter and
+            number coordinates already used on the board and read out to screen
+            readers — "c3-d4" for a move, "c3xe5xg3" for a chain of captures,
+            listing every landing square. A crowning adds "(K)". Moves are
+            numbered in pairs, Dark then Light, as in a printed game.
+          </li>
+          <li>
+            <strong>Numbered squares</strong>: an option in the move list to
+            show the same moves in traditional draughts numbering (1 to 32,
+            "11-15", "22x15"), for players who know it. The board, its edge
+            labels and what screen readers announce stay in letters and numbers,
+            as decided in the open questions.
+          </li>
+          <li>
+            <strong>Undo</strong> takes back the last complete move. In Player
+            vs Player it takes back one move; in Player vs Computer it takes
+            back the computer's reply and the human's move together, returning
+            to the human's turn. It is unavailable while the computer is
+            thinking and once the game has ended.
+          </li>
+          <li>
+            Undo restores everything a move changed: captured pieces come back,
+            a man that was crowned by that move becomes a man again, and the
+            forty-move draw count returns to what it was. Cancelling a
+            multi-jump halfway is still done with Escape or the starting square,
+            not with Undo.
+          </li>
+          <li>
+            Undo is unlimited back to the start of the game. In Player vs
+            Computer the computer's answer to a position does not change after
+            an undo at Hard (it is deterministic); the lower levels may answer
+            differently because of their randomness.
+          </li>
+          <li>
+            <strong>Replay</strong>: once a game has ended, a "Review" option
+            steps through it from the start, one move at a time, forwards and
+            backwards, with the last-move highlight following along. Reviewing
+            never changes the result, and leaving the review returns to the
+            end-of-game screen.
+          </li>
+          <li>
+            Nothing is saved: the list and the review disappear on "Play Again"
+            or "Back to Menu", keeping the Goal's promise that nothing survives
+            leaving the game.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The move list does not sit beside the board — there is no room in
+            the portrait window. A "Moves" button in the game header opens it as
+            a panel over the lower part of the screen, closed by the same button
+            or Escape, and it scrolls within itself.
+          </li>
+          <li>
+            "Undo" sits in the reserved button row below the board during play.
+            If clocks and resigning (above) also land, the row holds Undo,
+            Resign and Offer draw, which must fit side by side at 400 pixels
+            wide; if they cannot, Resign and Offer draw move into a small "More"
+            menu.
+          </li>
+          <li>
+            In review, the same row holds "Previous", "Next" and "Done", and the
+            left and right arrow keys step through the game while the board has
+            focus.
+          </li>
+          <li>
+            Screen readers hear the move in words on each step ("Move 12, Light,
+            e5 captures to c3"), not the notation.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The game must keep a history of complete moves, including every
+            landing square of a chain and whether it crowned, rather than only
+            the current position.
+          </li>
+          <li>
+            It changes the game header (a Moves button), the reserved button
+            row, and the end-of-game screen (a Review option).
+          </li>
+          <li>
+            Risk: undo against the computer can be used to search for a win at
+            Hard; that is acceptable for a casual game and needs no rule.
+          </li>
+          <li>No networking, saved data or licensing concerns.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A simple move, a single capture, a multi-jump and a crowning are
+            each written correctly in letters and numbers and in square numbers.
+          </li>
+          <li>
+            Dark's moves and Light's are paired and numbered correctly, whoever
+            the human plays.
+          </li>
+          <li>
+            Undo after a capture restores the captured pieces; undo after a
+            crowning turns the king back into a man.
+          </li>
+          <li>
+            Undo after the forty-move count has grown restores the earlier
+            count, so the draw comes at the right time.
+          </li>
+          <li>
+            In Player vs Computer, undo returns to the human's turn; it is
+            unavailable during the computer's turn and after the game ends.
+          </li>
+          <li>
+            Review steps forwards and backwards through every move, reaches the
+            final position, and does not change the result.
+          </li>
+          <li>
+            The move list panel opens and closes by keyboard and touch, and
+            never resizes the board.
+          </li>
+          <li>
+            At 400×600 the button row fits on one line in play and in review.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Allow undo after the game has ended? Assumed <strong>no</strong> —
+            Review covers looking back, and undoing a result invites abuse of
+            "Play Again".
+          </li>
+          <li>
+            Allow copying the move list as text to share? Assumed
+            <strong>yes</strong>, in the letters-and-numbers form, from a button
+            in the panel.
+          </li>
+          <li>Limit undos at Hard? Assumed <strong>no</strong>.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the history is straightforward, but undo,
+          review and the panel each touch the screen layout and need their own
+          tests.
+        </p>
+
+        <h3>Tournament-style random opening restrictions.</h3>
+        <h4>Summary</h4>
+        <p>
+          The "three-move ballot" used in tournament English draughts: the first
+          three moves of the game (Dark, Light, Dark) are drawn at random from
+          an approved list, then play continues from there. It stops strong
+          players from steering into the same well-known drawn openings. It was
+          left out because it serves expert play rather than a casual
+          collection, it is only fair when a pair of games is played with sides
+          swapped, and it needs a list of openings to be added as content.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            An optional "Opening" choice: Free (the first version, the default)
+            or Ballot.
+          </li>
+          <li>
+            With Ballot, one opening is drawn at random from the approved list
+            of about 150 three-move openings. Its three moves are played on the
+            board automatically and shown in the last-move highlight; Light then
+            makes the first real move.
+          </li>
+          <li>
+            The coin toss and side choice still decide who plays which side.
+            Because the ballot can leave one side worse off, "Play Again" after
+            a ballot game replays the <em>same</em> opening with the sides
+            swapped. The game after that draws a fresh opening.
+          </li>
+          <li>
+            The drawn opening is named in the status line before the first real
+            move (for example "Opening: Old Fourteenth"), then the status line
+            returns to normal.
+          </li>
+          <li>
+            Every rule applies from the position the ballot leaves, including
+            compulsory capture: some openings leave a capture pending, and the
+            player must take it. The forty-move draw count starts at zero after
+            the ballot.
+          </li>
+          <li>
+            The computer plays from the balloted position at every difficulty
+            without change; none of them uses an opening book, so nothing needs
+            retuning.
+          </li>
+          <li>
+            Ballot is offered for English rules only. If International rules
+            (above) land, they have their own, different restrictions and are
+            not covered here.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Opening" step after the side choice, with two large choices and
+            a one-line explanation of Ballot, and the usual "Back" button. It
+            could share a screen with the Time step if clocks also land, to keep
+            the setup short.
+          </li>
+          <li>
+            The three ballot moves are shown one after another at a steady pace,
+            so the player can see what was drawn; a click skips straight to the
+            position. Board input is ignored until they have been played.
+          </li>
+          <li>
+            Nothing else on screen changes; the board, status line and button
+            row are as in the first version, and fit the 400×600 minimum the
+            same way.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The approved list of openings, as published by the governing bodies
+            of English draughts. The moves themselves are facts and free to use,
+            but the list must be checked carefully: a wrong entry produces an
+            illegal or badly lost opening.
+          </li>
+          <li>
+            Showing moves before the player acts benefits from the move list
+            (above), which would show the drawn opening, but does not require
+            it.
+          </li>
+          <li>
+            It changes the setup flow (one more step) and "Play Again", which
+            for ballot games swaps the sides instead of keeping them.
+          </li>
+          <li>No networking or saved data concerns.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With Free selected, the game is exactly as in the first version.
+          </li>
+          <li>
+            Every opening in the list is three legal moves from the starting
+            position and leaves Light to move.
+          </li>
+          <li>
+            A balloted opening that leaves a capture pending forces that
+            capture.
+          </li>
+          <li>
+            "Play Again" after a ballot game replays the same opening with the
+            sides swapped; the next "Play Again" draws a new one.
+          </li>
+          <li>
+            Clicking during the ballot moves skips to the position and does not
+            play a move for the player.
+          </li>
+          <li>The forty-move draw count is zero after the ballot.</li>
+          <li>
+            Every difficulty plays legally from every opening in the list.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Offer the easier two-move ballot as well? Assumed
+            <strong>no</strong> — one option keeps the setup simple.
+          </li>
+          <li>
+            Allow Ballot against the computer? Assumed <strong>yes</strong>; it
+            gives variety at every difficulty.
+          </li>
+          <li>
+            Show the opening's traditional name? Assumed <strong>yes</strong>,
+            in the status line, since the names are part of the game's lore.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — the rules are untouched; it is one setup
+          step, a list of openings and a change to "Play Again".
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A record of results kept on the device between visits: how many games
+          the player has won, lost and drawn against each computer difficulty.
+          It was left out because the Goal promises that each game starts from a
+          fresh setup with no score surviving it, matching the other games, and
+          because saving data means deciding what to keep, where, and how to let
+          the player clear it. Adding it changes that promise, so it should be
+          decided for the whole collection rather than for Checkers alone.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Only Player vs Computer games are recorded, one record per
+            difficulty: wins, losses and draws, and the longest run of wins.
+            Hot-seat games are not recorded, because the app cannot tell who the
+            two players are.
+          </li>
+          <li>
+            A game counts when it ends by any of the rules — all pieces
+            captured, no legal move, or the forty-move draw. A game abandoned by
+            leaving mid-play is not counted. If resigning (above) lands, a
+            resignation counts as a loss.
+          </li>
+          <li>
+            If undo (above) lands, a game is still recorded once, by its final
+            result.
+          </li>
+          <li>
+            The record is kept on this device only. The web and desktop versions
+            keep separate records, and nothing is sent anywhere.
+          </li>
+          <li>
+            The player can reset the record, after a confirmation. Nothing else
+            clears it except the browser or device clearing its stored data.
+          </li>
+          <li>
+            Results under other rule sets or ballot openings (above), if those
+            land, are recorded separately so the numbers stay comparable.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen shows each level's record under its name ("Won
+            3, lost 7, drawn 1"), so the player sees it at the moment they
+            choose. It adds one short line per choice and must still fit the
+            400×600 minimum without scrolling.
+          </li>
+          <li>
+            The end-of-game screen adds one line to the result in the status
+            line ("That's 4 wins against Hard"), keeping the button row and
+            board in place.
+          </li>
+          <li>
+            "Reset record" sits at the foot of the difficulty screen, a plain
+            button reachable by keyboard and touch, followed by a confirmation.
+          </li>
+          <li>Screen readers read each record with its difficulty's name.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A collection-wide decision to break the "nothing survives leaving
+            the game" promise, ideally made once for every game with a computer
+            opponent, so the records look and behave alike.
+          </li>
+          <li>
+            A small store of saved data on the device; the theme choice already
+            sets the precedent of remembering a player's setting.
+          </li>
+          <li>
+            Risk: saved data outlives app updates. If a later version changes
+            what is recorded, older records must be read sensibly or reset
+            cleanly, never crash the game.
+          </li>
+          <li>
+            Risk: storage can be unavailable or refused (private browsing); the
+            game must play normally and simply show no record.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A win, a loss and a draw at one difficulty each add one to the right
+            count, and to no other difficulty.
+          </li>
+          <li>Hot-seat games change no record.</li>
+          <li>Leaving mid-game records nothing.</li>
+          <li>
+            The record is still there after reloading the page or restarting the
+            app.
+          </li>
+          <li>
+            Resetting asks for confirmation, and clears every count when
+            confirmed.
+          </li>
+          <li>
+            With storage unavailable, the game plays normally and shows no
+            record or error.
+          </li>
+          <li>
+            The difficulty screen with records shown fits the 400×600 window
+            without scrolling, in both palettes.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Record hot-seat games as a simple Dark/Light tally? Assumed
+            <strong>no</strong> — a tally by colour says little about who won.
+          </li>
+          <li>
+            Show a combined record across all games in the menu? Assumed
+            <strong>no</strong>; each game shows its own.
+          </li>
+          <li>
+            Keep a separate tally for the current sitting of "Play Again" rounds
+            as well? Assumed <strong>no</strong> — the saved record already
+            shows progress.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> for Checkers itself — a few counts and one
+          screen change — though the collection-wide decision around it is the
+          larger part.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Pieces that slide and hop instead of jumping instantly to their new
+          square, a crown that appears with a flourish, and short sounds for
+          moving, capturing, crowning and the end of the game. They were left
+          out because none of the other games has them, they add nothing to the
+          rules, and sound needs original or freely licensed recordings.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A move slides the piece from its starting square to its landing
+            square. A multi-jump hops one landing at a time. Jumped pieces are
+            shown hollow during the chain, exactly as in the first version, and
+            fade out together once the chain is complete — matching the rule
+            that jumped pieces are removed only then.
+          </li>
+          <li>
+            A crowning shows the crown settling on the piece after it arrives.
+          </li>
+          <li>
+            Every animation is short (well under half a second per step). The
+            rules decide the result instantly; the animation only shows it, so
+            nothing about winning, drawing or whose turn it is waits on it.
+          </li>
+          <li>
+            A click or key press during an animation finishes it at once and
+            then acts normally, so a fast player is never slowed down.
+          </li>
+          <li>
+            The computer's moves animate the same way, so the human can follow
+            what it did, especially a long chain.
+          </li>
+          <li>
+            With the system's reduced-motion setting on, pieces appear on their
+            new square without sliding, as in the first version.
+          </li>
+          <li>
+            Sounds: a soft click for a move, a sharper one for each capture, a
+            chime for a crowning, and a short phrase for the end of the game.
+            They are off by default and switched on by a sound toggle; the
+            choice is remembered like the theme choice.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound toggle beside the theme toggle in the game header, reachable
+            by keyboard and touch, with a name that says its state ("Sound on").
+          </li>
+          <li>
+            Moving pieces are drawn over the board and never take part in sizing
+            the squares, so all 64 squares stay equal and still during any
+            animation, at every window size including 400×600.
+          </li>
+          <li>
+            Screen readers are told about a move once, when it completes, not
+            during the animation.
+          </li>
+          <li>No change to the setup screens.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Ideally a decision for the whole collection, so every game moves and
+            sounds alike and shares one sound toggle.
+          </li>
+          <li>
+            Sounds must be made for the app or carry a licence that allows free
+            redistribution in the web and desktop builds; record where each came
+            from.
+          </li>
+          <li>
+            It changes how the board shows a move but not the rules, the setup
+            flow or the computer.
+          </li>
+          <li>
+            Risk: browsers block sound until the player has interacted with the
+            page; the first sound may need to wait for the first click, which is
+            always the case by the time a move is played.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A move, a capture, a multi-jump and a crowning each animate, and end
+            in exactly the position the rules produce.
+          </li>
+          <li>
+            Jumped pieces stay hollow until the chain completes, then disappear
+            together.
+          </li>
+          <li>
+            Clicking during an animation finishes it and the click still selects
+            or moves as normal.
+          </li>
+          <li>With reduced motion on, nothing slides or fades.</li>
+          <li>
+            Sound is off by default; turning it on plays the right sound for a
+            move, a capture, a crowning and the end of a game, and the choice
+            survives a reload.
+          </li>
+          <li>
+            No square changes size and the board does not move during any
+            animation, in both palettes and at 400×600.
+          </li>
+          <li>Screen readers announce each move once, after it completes.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Sound on by default? Assumed <strong>off</strong> — a game that
+            suddenly makes noise is unwelcome in a shared room.
+          </li>
+          <li>
+            Animate the board after "Play Again" (pieces sliding back to the
+            start)? Assumed <strong>no</strong>; the new game appears at once.
+          </li>
+          <li>
+            A separate volume setting? Assumed <strong>no</strong>, just on and
+            off; the device controls volume.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the animations are simple, but finishing
+          them on input, reduced motion, sourcing sounds and sharing the toggle
+          across games add up.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Is forty moves each without a capture or crowning the right draw
+            rule? Assumed <strong>yes</strong>, as decided above. The
+            alternatives were: drawing on the third repetition of a position (as
+            in Chess — it ends king-shuffling sooner, but kings can wander
+            through many positions without ever repeating one exactly, so it
+            cannot be the only rule); a shorter count once only kings remain; or
+            no automatic draw at all with a draw offer instead, which does
+            nothing against the computer. Adding threefold repetition on top of
+            the forty-move rule is the most likely change.
+          </li>
+          <li>
+            Should a player be able to resign? Assumed <strong>no</strong>,
+            matching the other games — but as with Chess, a hopeless position
+            can take a while to play out, so this should be decided together for
+            both games.
+          </li>
+          <li>
+            Should a player have to take the capture that removes the most
+            pieces? Assumed <strong>no</strong> — English rules leave the choice
+            free, and the free choice is part of the game's tactics.
+          </li>
+          <li>
+            Should squares be named by the traditional draughts numbering (1 to
+            32) rather than letters and numbers? Assumed
+            <strong>letters and numbers</strong>, matching Chess, since they are
+            read out to screen-reader users and the two boards should be
+            described the same way.
+          </li>
+          <li>
+            Should the board turn round each move in hot-seat play? Assumed
+            <strong>no</strong>, matching Chess.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ---- Rules ----
+        // Squares run 0..63 from a8 across to h1. Dark starts on the top three
+        // rows and moves down the array; Light starts at the bottom and moves
+        // up. Men are d / l, kings D / L.
+        const FILES = 'abcdefgh'
+        const START = [
+          '.d.d.d.d',
+          'd.d.d.d.',
+          '.d.d.d.d',
+          '........',
+          '........',
+          'l.l.l.l.',
+          '.l.l.l.l',
+          'l.l.l.l.',
+        ]
+        const DIRS = {
+          d: [
+            [1, -1],
+            [1, 1],
+          ],
+          l: [
+            [-1, -1],
+            [-1, 1],
+          ],
+          king: [
+            [1, -1],
+            [1, 1],
+            [-1, -1],
+            [-1, 1],
+          ],
+        }
+        const DRAW_PLIES = 80
+
+        const sideOf = (p) => p.toLowerCase()
+        const isKing = (p) => p !== sideOf(p)
+        const other = (c) => (c === 'd' ? 'l' : 'd')
+        const dirsOf = (p) => (isKing(p) ? DIRS.king : DIRS[p])
+        const crownRow = (side) => (side === 'd' ? 7 : 0)
+        const sqName = (s) => FILES[s & 7] + (8 - (s >> 3))
+        const onBoard = (r, f) => r >= 0 && r < 8 && f >= 0 && f < 8
+        const pick = (xs) => xs[Math.floor(Math.random() * xs.length)]
+
+        function fromRows(rows, turn, half) {
+          const b = []
+          rows.forEach((row, r) => {
+            if (row.length !== 8) throw new Error('bad row ' + row)
+            for (let f = 0; f < 8; f++) {
+              const ch = row[f]
+              if (ch !== '.' && (r + f) % 2 === 0)
+                throw new Error('piece on a light square')
+              b.push(ch === '.' ? null : ch)
+            }
+          })
+          if (rows.length !== 8) throw new Error('need 8 rows')
+          return { b, turn, half: half || 0 }
+        }
+
+        // Jumped pieces stay on the board until the chain ends, so they still
+        // block landing squares but cannot be jumped a second time.
+        function collectJumps(b, s, p, path, caps, out) {
+          const r = s >> 3
+          const f = s & 7
+          let found = false
+          for (const [dr, df] of dirsOf(p)) {
+            if (!onBoard(r + 2 * dr, f + 2 * df)) continue
+            const mid = (r + dr) * 8 + f + df
+            const land = (r + 2 * dr) * 8 + f + 2 * df
+            const q = b[mid]
+            if (q === null || sideOf(q) === sideOf(p) || caps.includes(mid))
+              continue
+            if (b[land] !== null) continue
+            found = true
+            const np = path.concat(land)
+            const nc = caps.concat(mid)
+            const crowns = !isKing(p) && land >> 3 === crownRow(p)
+            if (crowns || !collectJumps(b, land, p, np, nc, out))
+              out.push({ path: np, caps: nc })
+          }
+          return found
+        }
+
+        function legalMoves(st) {
+          const jumps = []
+          const steps = []
+          for (let s = 0; s < 64; s++) {
+            const p = st.b[s]
+            if (p === null || sideOf(p) !== st.turn) continue
+            const b = st.b.slice()
+            b[s] = null
+            collectJumps(b, s, p, [s], [], jumps)
+            const r = s >> 3
+            const f = s & 7
+            for (const [dr, df] of dirsOf(p)) {
+              if (!onBoard(r + dr, f + df)) continue
+              const to = (r + dr) * 8 + f + df
+              if (st.b[to] === null) steps.push({ path: [s, to], caps: [] })
+            }
+          }
+          return jumps.length ? jumps : steps
+        }
+
+        const target = (m) => m.path[m.path.length - 1]
+        const crowns = (st, m) =>
+          !isKing(st.b[m.path[0]]) && target(m) >> 3 === crownRow(st.turn)
+
+        function makeMove(st, m) {
+          const b = st.b.slice()
+          let p = b[m.path[0]]
+          const crowned = crowns(st, m)
+          b[m.path[0]] = null
+          for (const c of m.caps) b[c] = null
+          if (crowned) p = p.toUpperCase()
+          b[target(m)] = p
+          return {
+            b,
+            turn: other(st.turn),
+            half: m.caps.length || crowned ? 0 : st.half + 1,
+          }
+        }
+
+        function outcome(st, moves) {
+          if (moves.length === 0) {
+            const any = st.b.some((p) => p !== null && sideOf(p) === st.turn)
+            return {
+              winner: other(st.turn),
+              reason: any ? 'blocked' : 'captured',
+            }
+          }
+          if (st.half >= DRAW_PLIES) return { reason: 'draw' }
+          return null
+        }
+
+        const moveName = (m) => m.path.map(sqName).join('-')
+
+        // ---- Computer ----
+        const WIN = 100000
+        const ABORT = { abort: true }
+        const HARD_CAP = 60000
+
+        function evaluate(st) {
+          let score = 0
+          st.b.forEach((p, s) => {
+            if (p === null) return
+            const side = sideOf(p)
+            const r = s >> 3
+            const f = s & 7
+            const advance = side === 'd' ? r : 7 - r
+            let v
+            if (isKing(p)) {
+              const centre =
+                3.5 - Math.max(Math.abs(r - 3.5), Math.abs(f - 3.5))
+              v = 160 + centre * 4
+            } else {
+              v = 100 + advance * 5 + (advance === 0 ? 10 : 0)
+              if (f === 0 || f === 7) v -= 3
+            }
+            score += side === 'd' ? v : -v
+          })
+          return st.turn === 'd' ? score : -score
+        }
+
+        // Past the nominal depth it keeps searching while a capture is
+        // pending, so an exchange is never cut off halfway.
+        function negamax(st, depth, alpha, beta, ctx, ply) {
+          if (++ctx.nodes > ctx.cap) throw ABORT
+          const moves = legalMoves(st)
+          if (moves.length === 0) return -WIN + ply
+          if (st.half >= DRAW_PLIES) return 0
+          if (depth <= 0 && (moves[0].caps.length === 0 || depth < -6))
+            return evaluate(st)
+          moves.sort((a, b) => b.caps.length - a.caps.length)
+          for (const m of moves) {
+            const s = -negamax(
+              makeMove(st, m),
+              depth - 1,
+              -beta,
+              -alpha,
+              ctx,
+              ply + 1,
+            )
+            if (s >= beta) return beta
+            if (s > alpha) alpha = s
+          }
+          return alpha
+        }
+
+        function searchRoot(st, moves, maxDepth, opts) {
+          const ctx = { nodes: 0, cap: opts.cap }
+          let best = moves[0]
+          for (let d = 1; d <= maxDepth; d++) {
+            let alpha = -Infinity
+            let choice = best
+            const ordered = [best].concat(moves.filter((m) => m !== best))
+            try {
+              for (const m of ordered) {
+                let s = -negamax(
+                  makeMove(st, m),
+                  d - 1,
+                  -Infinity,
+                  opts.noise ? Infinity : -alpha,
+                  ctx,
+                  1,
+                )
+                if (opts.noise) s += Math.random() * opts.noise
+                if (s > alpha) {
+                  alpha = s
+                  choice = m
+                }
+              }
+            } catch (e) {
+              if (e !== ABORT) throw e
+              break
+            }
+            best = choice
+          }
+          return best
+        }
+
+        function chooseMove(st, level) {
+          const moves = legalMoves(st)
+          if (moves.length === 1 || level === 'very-easy') return pick(moves)
+          if (level === 'easy') {
+            const gain = (m) =>
+              m.caps.reduce((t, c) => t + (isKing(st.b[c]) ? 160 : 100), 0) +
+              (crowns(st, m) ? 50 : 0)
+            const best = Math.max(...moves.map(gain))
+            return pick(moves.filter((m) => gain(m) === best))
+          }
+          if (level === 'medium')
+            return searchRoot(st, moves, 2, { cap: 30000, noise: 12 })
+          return searchRoot(st, moves, 5, { cap: HARD_CAP })
+        }
+
+        // ---- Test cases ----
+        // rows: the board from Dark's back row (row 8) down to row 1.
+        const FORCED = [
+          '.......d',
+          '........',
+          '........',
+          '........',
+          '...d....',
+          '..l...l.',
+          '........',
+          '........',
+        ]
+        const MULTI = [
+          '.......d',
+          '........',
+          '........',
+          '....d...',
+          '........',
+          '..d.....',
+          '.l.....l',
+          '........',
+        ]
+        const CHOICE = [
+          '.......d',
+          '........',
+          '........',
+          '..d.....',
+          '.....d..',
+          '..d...l.',
+          '.l......',
+          '........',
+        ]
+        const OPENED = [
+          '.d.d.d.d',
+          'd.d.d.d.',
+          '...d.d.d',
+          'd.......',
+          '........',
+          'l.l.l.l.',
+          '.l.l.l.l',
+          'l.l.l.l.',
+        ]
+        const CASES = [
+          {
+            group: 'Moving',
+            text: 'A man moves one square diagonally forward only.',
+            expected:
+              'Click the Light man on e3: dots appear on d4 and f4 only — not on d2 or f2 behind it, and not on any light square.',
+            rows: [
+              '........',
+              'd.......',
+              '........',
+              '........',
+              '........',
+              '....l...',
+              '........',
+              '........',
+            ],
+            turn: 'l',
+          },
+          {
+            group: 'Moving',
+            text: 'A king moves one square diagonally in all four directions.',
+            expected:
+              'Click the Light king on d4: dots appear on c5 and e5 ahead of it, and on c3 and e3 behind it.',
+            rows: [
+              '.......d',
+              '........',
+              '........',
+              '........',
+              '...L....',
+              '........',
+              '........',
+              '........',
+            ],
+            turn: 'l',
+          },
+          {
+            group: 'Capturing',
+            text: 'When a capture is available it must be taken; other pieces cannot be selected.',
+            expected:
+              'The status line says a capture is compulsory. Click the man on g3: it is not selected, and the status line says why. Click the man on c3: e5 is marked. Click e5: the Dark man on d4 is removed.',
+            rows: FORCED,
+            turn: 'l',
+          },
+          {
+            group: 'Capturing',
+            text: 'With several captures available, the player may choose any of them, including a shorter one.',
+            expected:
+              'Two captures are on offer: g3 can jump one piece (to e5), b2 can jump two (via d4 to b6). Click g3, then e5: the single capture is accepted and the move ends.',
+            rows: CHOICE,
+            turn: 'l',
+          },
+          {
+            group: 'Capturing',
+            text: 'A multi-jump must be completed, and every jumped piece is removed.',
+            expected:
+              'Click the man on b2, then d4: the man now stands on d4, the jumped piece on c3 is hollow, the status line says to keep jumping, and only f6 is marked — clicking anything else does nothing. Click f6: both Dark men disappear and it is Dark’s move.',
+            rows: MULTI,
+            turn: 'l',
+          },
+          {
+            group: 'Capturing',
+            text: 'A king captures backwards as well as forwards.',
+            expected:
+              'The Light king on d4 has a Dark man diagonally behind it on c3. Capturing is compulsory, so b2 is the only mark. Click d4, then b2: the man on c3 is removed.',
+            rows: [
+              '.......d',
+              '........',
+              '........',
+              '........',
+              '...L....',
+              '..d.....',
+              '........',
+              '........',
+            ],
+            turn: 'l',
+          },
+          {
+            group: 'Capturing',
+            app: 'No piece is jumped twice in one move, even by a king whose chain of jumps loops back on itself.',
+          },
+          {
+            group: 'Crowning',
+            text: 'A man reaching the far row is crowned, and the move ends there.',
+            expected:
+              'Click the man on b6, then d8: it jumps c7, lands on the far row and gains a crown. Although a king on d8 could now jump e7, the move is over and it is Dark’s turn.',
+            rows: [
+              '........',
+              '..d.d...',
+              '.l......',
+              '........',
+              '........',
+              '........',
+              '........',
+              '........',
+            ],
+            turn: 'l',
+          },
+          {
+            group: 'Crowning',
+            text: 'The new king may move backwards from its next turn.',
+            expected:
+              'Play the man from b6 over c7 to d8, where it is crowned. Then, as Player 2, move the Dark man from e7 to d6 or f6. Now click the new king on d8: c7 and e7 are marked — backward steps no man could make.',
+            rows: [
+              '........',
+              '..d.d...',
+              '.l......',
+              '........',
+              '........',
+              '........',
+              '........',
+              '........',
+            ],
+            turn: 'l',
+          },
+          {
+            group: 'Winning and drawing',
+            text: 'Capturing the opponent’s last piece wins.',
+            expected:
+              'Jump the Dark man on d4 with the man on c3. Dark has no pieces left: the status line names Player 1 (Light) the winner and the end-of-game buttons appear.',
+            rows: [
+              '........',
+              '........',
+              '........',
+              '........',
+              '...d....',
+              '..l.....',
+              '........',
+              '........',
+            ],
+            turn: 'l',
+          },
+          {
+            group: 'Winning and drawing',
+            text: 'Leaving the opponent with pieces but no legal move wins.',
+            expected:
+              'Move the man from h4 to g5. The Dark man on h6 can neither step to g5 nor jump it, because f4 is occupied: Dark has no legal move, and Light wins.',
+            rows: [
+              '........',
+              '........',
+              '.......d',
+              '........',
+              '.....l.l',
+              '........',
+              '........',
+              '........',
+            ],
+            turn: 'l',
+          },
+          {
+            group: 'Winning and drawing',
+            text: 'Forty moves each without a capture or crowning is a draw.',
+            expected:
+              'Seventy-nine moves have passed with no capture or crowning. Move the Light king from b2 to c3: that is the eightieth, and the status line announces a draw.',
+            rows: [
+              '........',
+              '......D.',
+              '........',
+              '........',
+              '........',
+              '........',
+              '.L......',
+              '........',
+            ],
+            turn: 'l',
+            half: 79,
+          },
+          {
+            group: 'Turn order and input handling',
+            text: 'Dark always moves first: choosing Light against the computer means waiting for its opening move.',
+            expected:
+              'You play Light against Easy. Without any click from you, the computer (Dark) makes the first move, and the status line then says it is your move.',
+            rows: START,
+            turn: 'd',
+            mode: 'pvc',
+            side: 'l',
+            difficulty: 'easy',
+          },
+          {
+            group: 'Turn order and input handling',
+            text: 'Only the side to move can select a piece.',
+            expected:
+              'Dark is to move. Click a Light man, an empty square or a light square: nothing happens. Click the Dark man on b6: it is selected, with dots on a5 and c5.',
+            rows: START,
+            turn: 'd',
+            side: 'd',
+          },
+          {
+            group: 'Turn order and input handling',
+            text: 'Once the game has ended, clicking the board does nothing.',
+            expected:
+              'Dark has no pieces left, so the game is already over: the status line names Light the winner. Click any piece: nothing is selected. The end-of-game buttons are available.',
+            rows: [
+              '........',
+              '........',
+              '........',
+              '....l...',
+              '........',
+              '..l.....',
+              '........',
+              '........',
+            ],
+            turn: 'd',
+          },
+          {
+            group: 'Turn order and input handling',
+            app: 'In Player vs Computer, clicks are only accepted on the human’s turn — clicking during the computer’s short thinking pause does nothing.',
+          },
+          {
+            group: 'The computer opponent',
+            text: 'Easy chooses the capture that takes the most.',
+            expected:
+              'You play Dark against Easy, and the computer (Light) is to move with a single capture (g3 over f4) and a double one (b2 over c3 and c5). It plays the double: b2 to d4 to b6.',
+            rows: CHOICE,
+            turn: 'l',
+            mode: 'pvc',
+            side: 'd',
+            difficulty: 'easy',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Every difficulty only ever plays legal moves, always captures when it must, and always completes its jumps.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Hard is deterministic: the same position always produces the same move.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Hard’s thinking is capped by a fixed amount of work, not time, so it answers promptly and identically on every machine.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'A game between any two difficulties always reaches a legal finish.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Hard beats Very Easy in the overwhelming majority of games.',
+          },
+          {
+            group: 'Status line',
+            text: 'When a capture is compulsory, the status line says so and explains a refused selection.',
+            expected:
+              'The status line ends "a capture is compulsory". Click the man on g3: it adds that this piece cannot capture, so it cannot be chosen.',
+            rows: FORCED,
+            turn: 'l',
+          },
+          {
+            group: 'Status line',
+            text: 'Partway through a multi-jump, the status line says the capture must be completed.',
+            expected:
+              'Click the man on b2, then d4: the status line says to keep jumping. Press Escape (or click b2): the move is undone and the status line returns to normal.',
+            rows: MULTI,
+            turn: 'l',
+          },
+          {
+            group: 'Status line',
+            app: 'Each ending — all pieces captured, no legal move, the draw — is announced distinctly (try the three Winning and drawing cases above).',
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'Each square announces its coordinate and piece, or that it is empty or unused, and whether it is a legal destination.',
+            expected:
+              'Dark has opened with b6–a5. With a screen reader on, tab onto the board: it reads "a1, light man". Arrow right: "b1, light square, not used". Arrow left, then up twice to a3, and press Enter to select that man. Arrow up, then right: "b4, empty, legal move".',
+            rows: OPENED,
+            turn: 'l',
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'The board is one tab stop; arrows move, Enter selects and moves, Escape cancels.',
+            expected:
+              'Dark has opened with b6–a5. Tab onto the board, then Tab again: focus leaves the board. Shift+Tab back, arrow to c3, press Enter, arrow to d4 and press Enter: the man moves. As Player 2, select a Dark man and press Escape: the selection is cleared.',
+            rows: OPENED,
+            turn: 'l',
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'The end-of-game buttons are out of the keyboard order while the game is in progress.',
+            expected:
+              'Tab from the board: focus skips the hidden Play Again and Back to Menu buttons and goes on to the test cases.',
+            rows: OPENED,
+            turn: 'l',
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'All 64 squares stay visible, equal and non-overlapping across every supported window size.',
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'No square changes size when a piece, crown, dot or highlight appears, and the board does not move when the end-of-game buttons appear.',
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'At the smallest supported window the board stays square and the screen does not scroll sideways.',
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'Discs, crowns and highlights are legible in both the light and dark palettes.',
+          },
+        ]
+
+        // ---- Screen ----
+        const SIDE = { d: 'Dark', l: 'Light' }
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const caseBox = $('case-box')
+        const squares = []
+
+        let setup, game, sel, hint, activeCase
+        let focusV = 56
+        let roundId = 0
+
+        const toSq = (v) => (setup.p1 === 'd' ? 63 - v : v)
+        const samePrefix = (m, path) => path.every((s, i) => m.path[i] === s)
+
+        function el(tag, cls, text) {
+          const e = document.createElement(tag)
+          if (cls) e.className = cls
+          if (text !== undefined) e.textContent = text
+          return e
+        }
+
+        function who(c) {
+          if (setup.mode === 'pvp')
+            return c === setup.p1 ? 'Player 1' : 'Player 2'
+          return c === setup.p1 ? 'You' : 'the computer'
+        }
+
+        function statusText() {
+          const o = game.over
+          if (o && o.reason === 'draw')
+            return 'Draw — forty moves each without a capture or a crowning.'
+          if (o) {
+            const w = who(o.winner)
+            const loser = SIDE[other(o.winner)]
+            const why =
+              o.reason === 'captured'
+                ? `every ${loser} piece has been captured.`
+                : `${loser} has no legal move.`
+            return w === 'You'
+              ? `You win — ${why}`
+              : `${w} wins (${SIDE[o.winner]}) — ${why}`
+          }
+          const turn = game.st.turn
+          const w = who(turn)
+          let text =
+            w === 'You'
+              ? `Your move (${SIDE[turn]}).`
+              : w === 'the computer'
+                ? `The computer is thinking (${SIDE[turn]})…`
+                : `${w} to move (${SIDE[turn]}).`
+          if (sel && sel.length > 1)
+            text += ' Keep jumping — the capture must be completed.'
+          else if (game.moves[0].caps.length)
+            text += ' A capture is compulsory.'
+          return text
+        }
+
+        function render() {
+          const st = game.st
+          const b = st.b.slice()
+          const taken = new Set()
+          if (sel && sel.length > 1) {
+            b[sel[sel.length - 1]] = b[sel[0]]
+            b[sel[0]] = null
+            for (let i = 1; i < sel.length; i++)
+              taken.add((sel[i - 1] + sel[i]) / 2)
+          }
+          const targets = new Set()
+          if (sel)
+            for (const m of game.moves)
+              if (m.path.length > sel.length && samePrefix(m, sel))
+                targets.add(m.path[sel.length])
+          const here = sel ? sel[sel.length - 1] : -1
+          const lastSqs = game.last
+            ? [game.last.path[0], target(game.last)]
+            : []
+          squares.forEach((btn, v) => {
+            const s = toSq(v)
+            const darkSq = ((s >> 3) + (s & 7)) % 2 === 1
+            const p = b[s]
+            const cls = ['sq', darkSq ? 'dark' : 'light']
+            if (lastSqs.includes(s)) cls.push('last')
+            if (s === here) cls.push('sel')
+            btn.className = cls.join(' ')
+            btn.replaceChildren()
+            if (p !== null) {
+              const disc = el(
+                'span',
+                'disc ' + (sideOf(p) === 'd' ? 'dark' : 'light'),
+                isKing(p) ? '♛\uFE0E' : '',
+              )
+              if (taken.has(s)) disc.classList.add('taken')
+              btn.append(disc)
+            }
+            if (targets.has(s)) btn.append(el('span', 'dot'))
+            if (v % 8 === 0)
+              btn.append(el('span', 'coord rank', String(8 - (s >> 3))))
+            if (v >= 56) btn.append(el('span', 'coord file', FILES[s & 7]))
+            let label = sqName(s) + ', '
+            if (!darkSq) label += 'light square, not used'
+            else if (p === null) label += 'empty'
+            else
+              label += `${SIDE[sideOf(p)].toLowerCase()} ${isKing(p) ? 'king' : 'man'}`
+            if (taken.has(s)) label += ', being captured'
+            if (s === here) label += ', selected'
+            if (targets.has(s)) label += ', legal move'
+            btn.setAttribute('aria-label', label)
+            btn.tabIndex = v === focusV ? 0 : -1
+          })
+          statusEl.textContent = statusText() + (hint ? ' ' + hint : '')
+          const over = Boolean(game.over)
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function computersTurn() {
+          return setup.mode === 'pvc' && game.st.turn !== setup.p1 && !game.over
+        }
+
+        function apply(m) {
+          game.st = makeMove(game.st, m)
+          game.last = m
+          game.moves = legalMoves(game.st)
+          game.over = outcome(game.st, game.moves)
+        }
+
+        function play(m) {
+          apply(m)
+          sel = null
+          hint = ''
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const round = roundId
+          // The status line has already said "thinking"; the timeout lets the
+          // browser paint it before the search starts.
+          setTimeout(() => {
+            if (round !== roundId || !computersTurn()) return
+            play(chooseMove(game.st, setup.difficulty))
+          }, 350)
+        }
+
+        function onSquare(s) {
+          if (game.over || computersTurn()) return
+          hint = ''
+          if (sel) {
+            const next = sel.concat(s)
+            const matches = game.moves.filter(
+              (m) => m.path.length >= next.length && samePrefix(m, next),
+            )
+            if (matches.length) {
+              const done = matches.find((m) => m.path.length === next.length)
+              if (done) return play(done)
+              sel = next
+              return render()
+            }
+            if (sel.length > 1) {
+              // Mid-jump: only the starting square (to cancel) does anything.
+              if (s === sel[0]) sel = null
+              return render()
+            }
+          }
+          const p = game.st.b[s]
+          const own = p !== null && sideOf(p) === game.st.turn
+          if (
+            own &&
+            !(sel && sel[0] === s) &&
+            game.moves.some((m) => m.path[0] === s)
+          )
+            sel = [s]
+          else {
+            if (own && !(sel && sel[0] === s))
+              hint = game.moves[0].caps.length
+                ? 'That piece cannot capture, so it cannot be chosen.'
+                : 'That piece has no legal move.'
+            sel = null
+          }
+          render()
+        }
+
+        function load(c) {
+          roundId++
+          game = { st: fromRows(c.rows, c.turn, c.half), last: null }
+          game.moves = legalMoves(game.st)
+          game.over = outcome(game.st, game.moves)
+          sel = null
+          hint = ''
+          render()
+          maybeComputer()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('side').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function showCase(c) {
+          caseBox.replaceChildren()
+          if (!c) {
+            caseBox.append(
+              el(
+                'p',
+                '',
+                'No test case loaded — this is an ordinary game from the start. Pick a case below the board to load its position here.',
+              ),
+            )
+          } else {
+            const a = el('p')
+            a.append(el('strong', '', 'Case: '), c.text)
+            const b = el('p')
+            b.append(el('strong', '', 'Expected: '), c.expected)
+            caseBox.append(a, b)
+          }
+          document
+            .querySelectorAll('.case-btn')
+            .forEach((b) =>
+              b.setAttribute('aria-pressed', String(b.caseRef === c)),
+            )
+        }
+
+        function freshGame() {
+          activeCase = null
+          showCase(null)
+          readSetup()
+          load({ rows: START, turn: 'd' })
+        }
+
+        function loadCase(c) {
+          activeCase = c
+          focusV = 56
+          $('mode').value = c.mode || 'pvp'
+          $('side').value = c.side || 'l'
+          if (c.difficulty) $('difficulty').value = c.difficulty
+          readSetup()
+          showCase(c)
+          load(c)
+          caseBox.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        }
+
+        for (let v = 0; v < 64; v++) {
+          const btn = el('button', 'sq')
+          btn.type = 'button'
+          btn.addEventListener('click', () => onSquare(toSq(v)))
+          btn.addEventListener('focus', () => {
+            focusV = v
+            squares.forEach((b, i) => (b.tabIndex = i === v ? 0 : -1))
+          })
+          boardEl.append(btn)
+          squares.push(btn)
+        }
+
+        boardEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            sel = null
+            hint = ''
+            render()
+            return
+          }
+          const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 }[
+            e.key
+          ]
+          if (d === undefined) return
+          e.preventDefault()
+          const n = focusV + d
+          if (n < 0 || n > 63 || (Math.abs(d) === 1 && n >> 3 !== focusV >> 3))
+            return
+          squares[n].focus()
+        })
+
+        // The test cases panel, one heading per Testing subsection.
+        const panel = $('cases')
+        panel.append(el('p', 'cases-title', 'Test cases'))
+        let list = null
+        let group = null
+        for (const c of CASES) {
+          if (c.group !== group) {
+            group = c.group
+            panel.append(el('h3', '', group))
+            list = el('ul')
+            panel.append(list)
+          }
+          const li = el('li')
+          if (c.app) {
+            const p = el('div', 'app-only')
+            p.append(el('strong', '', 'Check in the app: '), c.app)
+            li.append(p)
+          } else {
+            const b = el('button', 'case-btn', c.text)
+            b.type = 'button'
+            b.caseRef = c
+            b.setAttribute('aria-label', c.text)
+            b.setAttribute('aria-pressed', 'false')
+            b.addEventListener('click', () => loadCase(c))
+            li.append(b)
+          }
+          list.append(li)
+        }
+
+        ;['mode', 'difficulty', 'side'].forEach((id) =>
+          $(id).addEventListener('change', freshGame),
+        )
+        $('again').addEventListener('click', () => {
+          if (activeCase) loadCase(activeCase)
+          else freshGame()
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('side').value = 'd'
+          freshGame()
+          $('mode').focus()
+        })
+        freshGame()
+      })()
+    </script>
+  </body>
+</html>

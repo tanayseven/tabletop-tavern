@@ -1,0 +1,3468 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mini Golf — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --turf: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --rail: var(--game-grid);
+        --sand-trap: color-mix(
+          in srgb,
+          var(--game-win-highlight) 45%,
+          var(--game-bg)
+        );
+        --water: color-mix(in srgb, var(--game-o) 70%, var(--game-grid));
+        --ramp: color-mix(in srgb, var(--game-grid) 20%, var(--game-bg));
+        --ball: var(--game-text);
+        --ball-edge: var(--game-bg);
+        --cup: color-mix(in srgb, var(--game-grid) 85%, var(--game-bg));
+        --flag: var(--game-x);
+        --aim-line: var(--game-x);
+        --gate: var(--game-x);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Mini Golf --- */
+      .controls input[type='number'] {
+        width: 6em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn.small {
+        min-width: 0;
+        padding: 6px 12px;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .course {
+        display: block;
+        width: min(90vw, 55vh, 420px);
+        aspect-ratio: 1;
+        margin-inline: auto;
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+        touch-action: none;
+      }
+
+      .course:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .readout {
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      .putt-pad {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, auto));
+        grid-template-rows: auto;
+        gap: 6px;
+      }
+
+      .putt-pad > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .scorecard {
+        border-collapse: collapse;
+        font-size: 14px;
+        color: var(--game-ink);
+        background: var(--board-bg);
+      }
+
+      .scorecard th,
+      .scorecard td {
+        border: 1px solid var(--grid);
+        padding: 2px 8px;
+        text-align: center;
+      }
+
+      .scorecard tr.now th {
+        background: color-mix(in srgb, var(--win) 40%, var(--board-bg));
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Mini Golf — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Mini Golf" menu button, in the Tabletop &amp;
+          sports group: one to four players take turns putting a ball round a
+          short, walled course of nine holes, seen from above, and the lowest
+          total number of strokes wins. Any seat can be a person or the
+          computer, and a single player can play the course alone against par.
+          No networking, no saved scores — each round starts from a fresh setup.
+        </p>
+        <p>
+          It is the first game in the collection that runs in real time. Every
+          other game waits for a click and then changes instantly; here the ball
+          rolls, slows, bounces off walls and drops into the cup over a second
+          or two, and one obstacle moves on its own whether anyone is putting or
+          not. That breaks assumptions the turn-based games could rely on, and
+          this document says so wherever it happens.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            One built-in course of nine original holes, with walls, sand, water,
+            a ramp and sliding gates — see "Game rules".
+          </li>
+          <li>
+            A choice of the full nine holes or a quick round of the first three.
+          </li>
+          <li>
+            One to four players sharing one screen, each seat a person or the
+            computer, with one computer difficulty for every computer seat.
+          </li>
+          <li>
+            Aiming and striking by dragging back from the ball (mouse or
+            finger), by keyboard, and by on-screen buttons.
+          </li>
+          <li>
+            Real-time rolling with friction, rebounds off walls, sand, a ramp,
+            water penalties, a six-stroke limit and a cup that only catches a
+            ball moving slowly enough.
+          </li>
+          <li>
+            A scorecard with every player's strokes per hole, the running totals
+            and par, and a status line for every event.
+          </li>
+          <li>
+            "Play Again" and "Back to Menu" once the last hole is finished, and
+            a Pause button available throughout.
+          </li>
+          <li>
+            Honouring the system's reduced-motion setting — see "Layout notes".
+          </li>
+          <li>
+            Automated tests for the rolling, rebound, cup, hazard, stroke-limit,
+            order-of-play and scoring rules, and for the computer at every
+            difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>More courses beyond the single nine-hole course.</li>
+          <li>A course editor for building and sharing new holes.</li>
+          <li>Best scores kept between sessions.</li>
+          <li>Sound effects.</li>
+          <li>Raised greens, jumps and spin on the ball.</li>
+          <li>Playing against other people online.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          This game does <strong>not</strong> use the pre-game flow the two Tic
+          Tac Toe games share. Mini Golf seats one to four players, so a choice
+          between Player vs Player and Player vs Computer, a coin toss and a
+          choice of mark do not fit it. Like Ludo, it has its own short setup. A
+          single player is simply a one-seat game and goes through the same
+          screens, skipping the ones that ask about other seats. Clicking the
+          "Mini Golf" button starts this sequence:
+        </p>
+        <ol>
+          <li><strong>How many players</strong> — one, two, three or four.</li>
+          <li>
+            <strong>Who plays each seat</strong> — for each seat, a person or
+            the computer. Seats are named Player 1 to Player 4. Skipped for a
+            one-player game, which is always a person.
+          </li>
+          <li>
+            <strong>Difficulty</strong> — only if at least one seat is the
+            computer. One level applies to every computer seat, as in Ludo.
+          </li>
+          <li>
+            <strong>Course</strong> — the full nine holes, or a quick round of
+            holes 1 to 3.
+          </li>
+          <li>
+            <strong>Order of play</strong> — the order for the first hole is
+            drawn at random and shown as a list, with a "Tee off" button. This
+            stands in for the coin toss; from the second hole on, the order
+            follows the scores (see "Game rules").
+          </li>
+          <li><strong>Play</strong> — the round itself.</li>
+        </ol>
+        <p>
+          Each setup screen has a "Back" button to the one before it; stepping
+          back from "Order of play" discards the draw, so it is drawn again
+          rather than replayed. "Play Again" keeps the same players, seats,
+          difficulty and course, and draws a fresh order for the first hole.
+          "Back to Menu" returns to the menu, and starting Mini Golf again
+          always begins from "How many players".
+        </p>
+        <p>
+          Unlike every earlier game, the Play screen has a Pause button. A real
+          game in motion needs one: a ball half-way down a lane cannot just be
+          left there while someone answers the door. Pausing stops the ball, the
+          gates and the computer's thinking together, and covers nothing, so the
+          course stays visible.
+        </p>
+
+        <h2>Computer players</h2>
+        <p>
+          A computer seat aims and strikes exactly as a person would — the same
+          ball, the same power range, the same rules — after a short pause of
+          about three-quarters of a second in which its aim line is shown, so
+          the other players can see what it is about to try. It never sees
+          anything a person could not. Four levels, from least to most
+          challenging:
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — aims straight at the cup every time,
+            through walls, water and sand alike, with large errors in both
+            direction and strength. On any hole that bends or crosses water it
+            spends most of its strokes on rebounds and penalties.
+          </li>
+          <li>
+            <strong>Easy</strong> — knows the shape of each hole: it aims at the
+            furthest point along the sensible route that it can see clearly
+            (round the bend, past the water), with fair-sized errors. It judges
+            strength as if the course were flat, so it under-hits ramps, comes
+            up short in sand, and ignores the gates' timing.
+          </li>
+          <li>
+            <strong>Medium</strong> — picks its line the same way as Easy, then
+            tries ten strengths along that line, playing each one forward
+            through the real rules, and chooses the best. That allows for sand,
+            ramps and, by luck of strength, the gates — but it never changes its
+            line to time a gate or to bank off a wall. Small errors.
+          </li>
+          <li>
+            <strong>Hard</strong> — tries a fan of about three hundred lines and
+            strengths around the route, each played forward through the real
+            rules from the exact moment it will strike (so it does time the
+            gates), and picks the shot that holes out or leaves the easiest next
+            putt. It then strikes with a very small error, the way a steady hand
+            still wobbles. It is <strong>strong but beatable</strong>: the error
+            sometimes catches a gate edge or the lip of the cup, and its search
+            only looks one stroke ahead. Unlike Tic Tac Toe's Hard, which never
+            loses, a good player will sometimes tie or beat it.
+          </li>
+        </ul>
+        <p>
+          Every level's errors come from the round's random seed, so a given
+          setup always produces the same computer shots — which is what lets the
+          test cases below replay exactly. The search is bounded (about three
+          hundred tries, each cut off after twenty seconds of game time) and is
+          spread across small slices of work, so the screen never freezes while
+          the computer thinks.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These follow the common rules of competition mini golf: each player
+          plays the hole to the end before the next player starts, there is a
+          limit of six strokes, and a ball not holed by then scores seven. Where
+          the app has to make a ruling a club would leave to a referee, it is
+          stated here.
+        </p>
+        <p>The course:</p>
+        <ul>
+          <li>
+            Nine holes, each a walled lane seen from above, with a marked
+            starting spot (the tee) and a cup with a flag. Every hole fits in a
+            square. Par — the expected number of strokes for a good player — is
+            shown for each hole.
+          </li>
+          <li>
+            <strong>1. Straight Lane</strong> (par 2) — a plain lane, tee at the
+            bottom, cup near the top.
+          </li>
+          <li>
+            <strong>2. Dog-leg</strong> (par 3) — the lane runs up, then turns
+            right; a patch of sand sits on the inside of the corridor to the
+            cup.
+          </li>
+          <li>
+            <strong>3. Water Crossing</strong> (par 3) — a wide pond lies
+            straight between tee and cup; the dry way round is a gap along the
+            right-hand side.
+          </li>
+          <li>
+            <strong>4. Sliding Gate</strong> (par 2) — a wall across the lane
+            with a gap in the middle, and a gate that slides steadily back and
+            forth across it, taking four seconds for a full cycle.
+          </li>
+          <li>
+            <strong>5. The Ramp</strong> (par 3) — an uphill strip across the
+            lane between tee and cup. A ball on it is pushed back downhill.
+          </li>
+          <li>
+            <strong>6. Bank Shot</strong> (par 3) — the cup sits behind a short
+            block that hides it from the tee; the way in is off the side wall.
+          </li>
+          <li>
+            <strong>7. Sand Island</strong> (par 3) — the cup is on a small
+            green ringed by sand, with two narrow grass paths through it.
+          </li>
+          <li>
+            <strong>8. Twin Gates</strong> (par 3) — two walls with gaps, one
+            behind the other, each with its own gate moving at a different
+            speed.
+          </li>
+          <li>
+            <strong>9. Last Orders</strong> (par 4) — a ramp leads up towards
+            the cup, with water on both sides of the approach. Course par is 26;
+            the quick round (holes 1 to 3) is par 8.
+          </li>
+        </ul>
+        <p>Striking the ball:</p>
+        <ul>
+          <li>
+            On their turn a player sets a direction and a strength (from very
+            soft to full), then strikes. One strike is one stroke.
+          </li>
+          <li>
+            The ball can only be struck when it is completely at rest. Input
+            while it rolls is ignored, and so is any input on a computer seat's
+            turn.
+          </li>
+          <li>
+            The aim line shows the direction and the strength only — it does not
+            draw the path, the rebounds or where the ball will stop.
+          </li>
+          <li>
+            There is no time limit for aiming. The gates keep moving while a
+            player aims, so choosing the moment to strike is part of the skill.
+          </li>
+        </ul>
+        <p>How the ball moves:</p>
+        <ul>
+          <li>
+            The ball rolls in a straight line, slowing steadily on grass until
+            it stops.
+          </li>
+          <li>
+            In sand it slows about four to five times as fast, so a ball that
+            enters sand usually stops in it. It is played from where it stops,
+            with no penalty.
+          </li>
+          <li>
+            On a ramp the ball is pushed downhill, harder than friction can hold
+            it, so a ball never comes to rest on a ramp: a weak stroke climbs,
+            stops for an instant and rolls back down.
+          </li>
+          <li>
+            Walls are solid. The ball rebounds off a wall at the mirrored angle,
+            losing some speed each time. A ball can rebound any number of times
+            in one stroke.
+          </li>
+          <li>
+            Gates are solid moving walls. A gate that hits the ball pushes it
+            along; a ball that hits a gate rebounds off it like a wall.
+          </li>
+          <li>
+            Only one ball is ever on the course, because each player finishes
+            the hole before the next tees off. Balls therefore never hit each
+            other.
+          </li>
+          <li>
+            Every hole is fully walled, so the ball can never leave the course
+            except into water.
+          </li>
+        </ul>
+        <p>The cup:</p>
+        <ul>
+          <li>
+            A ball is holed when its centre passes over the cup while it is
+            moving slowly enough. A ball moving faster than that rolls straight
+            over the cup and carries on, possibly coming back to it off a wall.
+          </li>
+          <li>
+            A ball holed with the player's first stroke on a hole is a hole in
+            one, and the status line says so.
+          </li>
+        </ul>
+        <p>Penalties and rulings:</p>
+        <ul>
+          <li>
+            <strong>Water</strong> — a ball whose centre enters water is lost.
+            The player adds one penalty stroke, and the ball is put back where
+            it was last struck.
+          </li>
+          <li>
+            <strong>Against a wall</strong> — a ball that comes to rest touching
+            a wall (or almost touching it) is moved straight out from the wall
+            by about a ball's width, without penalty, so the next stroke can be
+            played. The status line says so.
+          </li>
+          <li>
+            <strong>In a gate's path</strong> — a ball that stops in the strip a
+            gate slides along is moved straight out of the strip, to the side
+            its centre was on, without penalty.
+          </li>
+          <li>
+            <strong>Six-stroke limit</strong> — strokes and penalty strokes both
+            count. When a player's count reaches six and the ball is not in the
+            cup once it stops (or once a penalty is added), the player picks up
+            and scores 7 for the hole. A ball holed with the sixth stroke scores
+            6. A sixth stroke that goes into water still scores 7, not 8.
+          </li>
+        </ul>
+        <p>Order of play:</p>
+        <ul>
+          <li>
+            On the first hole, players go in the order drawn during setup.
+          </li>
+          <li>
+            Each player plays the hole to the end — holed or picked up — before
+            the next player's ball is placed on the tee.
+          </li>
+          <li>
+            On every later hole, the player with the lowest score on the hole
+            just finished goes first, then the next lowest, and so on. Players
+            with equal scores keep their order from the previous hole.
+          </li>
+        </ul>
+        <p>Scoring and the end of the round:</p>
+        <ul>
+          <li>
+            A player's total is the sum of their scores for every hole. The
+            scorecard also shows each score against par in words ("par", "1
+            under par", "2 over par") when a player holes out.
+          </li>
+          <li>
+            The round ends when the last player finishes the last hole. The
+            lowest total wins. Players tied on the lowest total share the win;
+            there is no play-off.
+          </li>
+          <li>
+            A one-player round has no winner; it ends with the total and how it
+            compares with par.
+          </li>
+          <li>
+            A status line always says what is happening: whose turn it is, on
+            which hole and stroke, and each event (holed, water, picked up,
+            moved off a wall) as it happens, then the result.
+          </li>
+          <li>
+            Once the round ends, two options appear: "Play Again" with the same
+            players and course, or "Back to Menu".
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen for trying the rules. It has the first
+            five holes, not all nine. The setup screens are shortened to the
+            first row of controls (one person or computer choice for Player 1
+            and one for every other seat), and the order for the first hole is
+            simply seat order instead of a draw. "Hole" lets you play one hole
+            on its own. The seed fixes every computer error. The second row
+            holds the clock controls used by the test cases; the app itself has
+            only Pause. Changing a control starts a fresh round.
+          </p>
+          <div class="controls">
+            <label
+              >Players
+              <select id="players">
+                <option value="1">1</option>
+                <option value="2" selected>2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label
+              >Player 1
+              <select id="seat-first">
+                <option value="human">Person</option>
+                <option value="cpu">Computer</option>
+              </select>
+            </label>
+            <label
+              >Other seats
+              <select id="seat-rest">
+                <option value="cpu">Computer</option>
+                <option value="human">Person</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Holes
+              <select id="holes">
+                <option value="all">All five</option>
+                <option value="0">Hole 1 only</option>
+                <option value="1">Hole 2 only</option>
+                <option value="2">Hole 3 only</option>
+                <option value="3">Hole 4 only</option>
+                <option value="4">Hole 5 only</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input id="seed" type="number" value="7" min="0" step="1" />
+            </label>
+            <label>
+              <input id="reduce" type="checkbox" />
+              Reduced motion
+            </label>
+          </div>
+          <div class="controls">
+            <button
+              class="btn small"
+              id="pause"
+              type="button"
+              aria-pressed="false"
+            >
+              Pause
+            </button>
+            <button
+              class="btn small"
+              id="slow"
+              type="button"
+              aria-pressed="false"
+            >
+              Slow motion
+            </button>
+            <button class="btn small" id="step" type="button">
+              Step one frame
+            </button>
+            <button class="btn small" id="restart" type="button">
+              Restart
+            </button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <canvas
+              class="course"
+              id="course"
+              tabindex="0"
+              aria-label="Course. Left and Right arrows aim, Up and Down change power, Space or Enter putts. Hold Shift for fine steps."
+            ></canvas>
+            <p class="readout" id="readout"></p>
+            <div class="putt-pad" role="group" aria-label="Aim and putt">
+              <button
+                class="btn small"
+                id="aim-left"
+                type="button"
+                aria-label="Aim left 5 degrees"
+              >
+                ◀ Aim
+              </button>
+              <button
+                class="btn small"
+                id="aim-right"
+                type="button"
+                aria-label="Aim right 5 degrees"
+              >
+                Aim ▶
+              </button>
+              <button
+                class="btn small"
+                id="power-down"
+                type="button"
+                aria-label="Less power"
+              >
+                Power −
+              </button>
+              <button
+                class="btn small"
+                id="power-up"
+                type="button"
+                aria-label="More power"
+              >
+                Power +
+              </button>
+              <button
+                class="btn small"
+                id="putt"
+                type="button"
+                aria-label="Putt"
+              >
+                Putt
+              </button>
+            </div>
+            <table
+              class="scorecard"
+              id="scorecard"
+              aria-label="Scorecard"
+            ></table>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to freeze a known
+              position on a fixed seed, then follow its instructions. Each
+              starts paused only where it says so. Cases marked "check in the
+              app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Mini Golf's menu button, in the Tabletop &amp; sports group, stops
+          showing "Coming soon" and opens the setup sequence above. Nothing else
+          in the menu changes, and the game's course, rules and computer player
+          load only when the game is opened, so the menu does not get slower.
+        </p>
+
+        <h2>Layout notes</h2>
+        <ul>
+          <li>
+            Every hole fits a square, so the course uses the same sizing rule as
+            every board game in the app — the smallest of 90% of the window
+            width, 55% of its height and 420 pixels — and never needs to scroll
+            or pan. At the default 600×900 window the course is 420 pixels
+            square; at the 400×600 minimum it is 330 pixels.
+          </li>
+          <li>
+            The course is a hundred units across. The ball is about 2.4 units
+            wide and the cup about 4, so at the minimum the ball is roughly 8
+            pixels and the cup 13 — small, but a player never has to tap the
+            ball itself: a drag can start anywhere on the course, and only its
+            direction and length matter. The narrowest gap a ball must pass
+            through (the sliding gate's) is 16 units, about 53 pixels at the
+            minimum.
+          </li>
+          <li>
+            Under the course sit one line of readout (hole, par, stroke, aim and
+            power), the row of five aim-and-putt buttons, the scorecard and the
+            end-of-round buttons. The scorecard for nine holes and four players
+            is about 380 pixels wide at the 14-pixel text size, so at 400 wide
+            it switches to short labels ("H1", "P1") rather than scrolling
+            sideways. The end-of-round row is always present and hidden until
+            the round ends, so the column never jumps.
+          </li>
+          <li>
+            <strong>This game strains the 400×600 minimum, by height.</strong>
+            Course, status, readout, buttons and scorecard add up to about 600
+            pixels with four players. At the minimum, the scorecard is folded
+            into a "Scorecard" button that shows it over the course while held
+            open, and the aim buttons shrink to icons with labels kept for
+            screen readers. The default 600×900 window fits everything at once.
+          </li>
+          <li>
+            Real time and the window: the game runs its rules in fixed steps of
+            one 120th of a second, separate from how often the screen redraws,
+            so a slow or fast display plays the same shot identically. When the
+            app loses focus or is hidden, it pauses itself, so a ball is never
+            seen jumping after a background tab catches up.
+          </li>
+          <li>
+            Touch and keyboard: aiming is a drag back from the ball, like
+            pulling a catapult, with the aim line pointing the way the ball will
+            go. A drag shorter than about a ball's width cancels instead of
+            striking, so an accidental tap never wastes a stroke. The same aim
+            and strike are available from the keyboard (arrows and Space or
+            Enter) and from on-screen buttons. Nothing relies on hover.
+          </li>
+          <li>
+            Nothing is shown by colour alone: sand is dotted, water has wave
+            lines, the ramp has arrows pointing downhill, gates are hatched, and
+            the cup has a flag. Every score is a number on the scorecard.
+            Colours come from the game palette, so both light and dark work.
+          </li>
+          <li>
+            Reduced motion: the ball must still roll — that is the game — and
+            the gates must still move, since their timing is a rule. What goes
+            is decoration: the fading trail behind the ball, the ripple when it
+            drops into water, and the short slide between holes, which becomes
+            an instant change.
+          </li>
+          <li>
+            The status line is announced only on events (a stroke, a ruling, a
+            hole finished), never continuously while the ball rolls.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          The rolling, rebound, cup, hazard, stroke-limit, order-of-play and
+          scoring rules should be covered by automated tests that run without
+          the screen, by playing fixed shots on fixed seeds through the same
+          fixed-step rules the game uses. The cases below should all be
+          verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Aiming and putting</h3>
+        <ul>
+          <li>
+            Arrow keys and the aim buttons turn the aim and change the power,
+            without striking.
+          </li>
+          <li>
+            Dragging back from the ball aims the opposite way, and releasing
+            strikes.
+          </li>
+          <li>
+            A drag shorter than a ball’s width cancels instead of striking.
+          </li>
+          <li>The ball cannot be struck again while it is rolling.</li>
+        </ul>
+
+        <h3>Rolling, walls and surfaces</h3>
+        <ul>
+          <li>The ball slows steadily and stops on its own.</li>
+          <li>
+            A wall bounces the ball off at the mirrored angle, a little slower.
+          </li>
+          <li>Sand slows the ball far faster than grass.</li>
+          <li>A weak putt up the ramp rolls back down.</li>
+          <li>A firm putt climbs the ramp and stays above it.</li>
+          <li>A ball at rest against a wall is moved out from it.</li>
+        </ul>
+
+        <h3>The cup</h3>
+        <ul>
+          <li>A slow ball over the cup drops in.</li>
+          <li>A fast ball rolls over the cup without dropping.</li>
+          <li>A hole in one is announced.</li>
+        </ul>
+
+        <h3>Hazards and the moving gate</h3>
+        <ul>
+          <li>
+            Water costs one penalty stroke and returns the ball to where it was
+            struck.
+          </li>
+          <li>
+            The gate blocks a ball that arrives while it is across the gap.
+          </li>
+          <li>The ball passes through when the gap is open.</li>
+          <li>
+            The gate keeps moving while the ball is at rest and the player aims.
+          </li>
+          <li>A ball that stops in the gate’s path is moved out of it.</li>
+        </ul>
+
+        <h3>Stroke limit and scoring</h3>
+        <ul>
+          <li>
+            After six strokes without holing, the player picks up and scores 7.
+          </li>
+          <li>
+            A water penalty that takes the count to six ends the hole at 7.
+          </li>
+          <li>Holing out with the sixth stroke scores 6.</li>
+          <li>
+            The scorecard shows every hole’s strokes, par and running totals.
+          </li>
+        </ul>
+
+        <h3>Order of play and turns</h3>
+        <ul>
+          <li>Each player finishes the hole before the next one tees off.</li>
+          <li>The lowest score on a hole tees off first on the next.</li>
+          <li>Equal scores keep the previous order.</li>
+          <li>People’s controls are ignored on a computer seat’s turn.</li>
+        </ul>
+
+        <h3>End of the round</h3>
+        <ul>
+          <li>The lowest total wins.</li>
+          <li>A tie for the lowest total is shared.</li>
+          <li>A one-player round ends with the total against par.</li>
+          <li>
+            The end-of-round buttons stay hidden and out of reach until the
+            round ends.
+          </li>
+          <li>Play Again starts the same players and course from hole 1.</li>
+        </ul>
+
+        <h3>Computer players</h3>
+        <ul>
+          <li>Very Easy putts straight at the cup, even across water.</li>
+          <li>Easy plays round the water.</li>
+          <li>Easy under-hits the ramp.</li>
+          <li>Medium allows for the ramp.</li>
+          <li>Medium is caught by the gate.</li>
+          <li>Hard times the gate.</li>
+          <li>Hard is strong but beatable: it sometimes drops a stroke.</li>
+        </ul>
+
+        <h3>Clock controls and motion</h3>
+        <ul>
+          <li>Pause freezes the ball, the gate and the computer together.</li>
+          <li>Step one frame advances exactly one frame while paused.</li>
+          <li>
+            Slow motion plays the same shot at quarter speed with the same
+            result.
+          </li>
+          <li>
+            Reduced motion removes the trail and ripple, not the rolling or the
+            gate.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            The course stays square and fully visible from the default 600×900
+            window down to 400×600, with no sideways scrolling — check in the
+            app
+          </li>
+          <li>
+            At 400×600 the scorecard folds behind its button and the aim buttons
+            shrink to icons, and nothing overflows — check in the app
+          </li>
+          <li>
+            A shot plays out identically on two screens with different refresh
+            rates — check in the app
+          </li>
+          <li>
+            Hiding the app or switching away pauses the game — check in the app
+          </li>
+        </ul>
+
+        <h3>Accessibility</h3>
+        <ul>
+          <li>A whole hole can be played from the keyboard alone.</li>
+          <li>
+            A screen reader hears each event once, not a running commentary
+            while the ball rolls — check in the app
+          </li>
+          <li>
+            Sand, water, ramp, gate and cup are told apart by pattern as well as
+            colour, in both the light and dark palettes — check in the app
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>More courses beyond the single nine-hole course.</h3>
+        <h4>Summary</h4>
+        <p>
+          Further nine-hole courses, each with its own look and a new obstacle
+          or two, chosen on the Course screen. Left out because one course is
+          enough to prove the rules, the controls and the computer, and every
+          new hole needs designing, play-testing and par-setting by hand.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every course uses exactly the rules above; a new course may only add
+            obstacles built from the existing parts (walls, sand, water, ramps,
+            gates) unless its own plan adds a new part with its own rules.
+          </li>
+          <li>
+            Candidate second course: "Harbour", with two-way ramps (a hump the
+            ball must cross and can roll back from either side) and a gate that
+            moves up and down the lane rather than across it.
+          </li>
+          <li>
+            Each course keeps its own par per hole and offers the same "all
+            nine" and "first three" choices.
+          </li>
+          <li>
+            The computer plays new courses with no special knowledge: each hole
+            only needs its route points marked, as the first course's do.
+          </li>
+          <li>A round is always on one course; courses are never mixed.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The Course screen gains a list of courses, each with its name, par
+            and a small drawing of its first hole; the length choice stays below
+            it.
+          </li>
+          <li>
+            Every hole must still fit a square, so nothing changes for the
+            portrait window or the 400×600 minimum.
+          </li>
+          <li>
+            The list is a set of plain buttons, usable by touch and keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first course and its rules being finished and stable.</li>
+          <li>
+            Holes being described as data the game reads, rather than built into
+            the rules, so a new course is new content and not new code.
+          </li>
+          <li>
+            Risks: content effort and balance. Every hole must be original, and
+            no layout may be copied from any commercial game or real course.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each new hole can be holed from its tee by some stroke, and its par
+            is reachable.
+          </li>
+          <li>
+            No hole has a spot where a ball can stop and never be played out
+            (for example a pocket narrower than the ball).
+          </li>
+          <li>
+            The computer finishes every hole of every course at every difficulty
+            without timing out.
+          </li>
+          <li>
+            Choosing a course and then "Play Again" keeps the same course.
+          </li>
+          <li>
+            Every hole fits the square and is readable at 400×600 in both
+            palettes.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should courses unlock one after another? Assumed: no, every course
+            is available from the start.
+          </li>
+          <li>
+            Should a round be able to span two courses (eighteen holes)?
+            Assumed: no, one course per round.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium per course — little new behaviour, but nine holes of design and
+          play-testing each.
+        </p>
+
+        <h3>A course editor for building and sharing new holes.</h3>
+        <h4>Summary</h4>
+        <p>
+          A screen where a player draws their own hole — walls, tee, cup and
+          hazards — plays it, and shares it as a short code. Left out because it
+          is a separate product inside the game, with its own screens, checks
+          and storage.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Pieces snap to a coarse grid inside the square: wall segments, sand
+            and water rectangles, ramps with a direction, gates with a range and
+            speed, one tee and one cup.
+          </li>
+          <li>
+            A hole can only be saved once its maker has holed it within six
+            strokes, which proves it is playable.
+          </li>
+          <li>
+            Par is set by the maker, between 2 and 5. Rules are unchanged; the
+            computer can play a custom hole by searching without route points,
+            so it will be weaker there, and the editor says so.
+          </li>
+          <li>
+            Sharing produces a text code containing the layout only. Loading a
+            code checks it and refuses anything malformed or outside the limits.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new "Build a hole" entry on the Course screen opens the editor:
+            the square on top, a palette of pieces below, and Test, Save and
+            Share buttons.
+          </li>
+          <li>
+            At 400×600 the piece palette becomes a single scrolling row; every
+            piece can also be placed and moved with the keyboard.
+          </li>
+          <li>Placing is tap-to-select then tap-to-place, never drag-only.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Holes as data (see the previous plan).</li>
+          <li>Saved data on the device for a player's own holes.</li>
+          <li>
+            Risks: shared codes are untrusted input and must be checked fully
+            before use; a code-sharing feed would need moderation, so none is
+            planned.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A hole that has not been holed by its maker cannot be saved.</li>
+          <li>A saved hole plays exactly as it did in the editor.</li>
+          <li>A shared code loads the identical hole on another device.</li>
+          <li>
+            Malformed, oversized or out-of-range codes are refused with a clear
+            message.
+          </li>
+          <li>
+            The editor is fully usable by touch and by keyboard at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Can a custom hole be part of a full round? Assumed: no, custom holes
+            are played one at a time.
+          </li>
+          <li>
+            Free placement or a grid? Assumed: a grid, to keep holes fair and
+            codes short.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — a new editing screen, validation, storage and sharing on top
+          of the game.
+        </p>
+
+        <h3>Best scores kept between sessions.</h3>
+        <h4>Summary</h4>
+        <p>
+          The lowest score each person has achieved on each course and length,
+          kept on the device. Left out because the first version keeps nothing
+          between rounds, matching the rest of the app.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Only one-player rounds by a person count, since a shared screen
+            cannot know who is holding it.
+          </li>
+          <li>
+            One best total per course and length, plus the best score on each
+            hole within it. A round abandoned before the last hole does not
+            count.
+          </li>
+          <li>
+            A new best is announced in the result line ("New best: 24, 2 under
+            par").
+          </li>
+          <li>
+            A "Clear best scores" button removes them after a confirmation.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The Course screen shows the best total under each choice; the
+            scorecard gains a "Best" row in one-player rounds.
+          </li>
+          <li>
+            At 400×600 the extra row folds into the scorecard button with the
+            rest of the card.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The "Clear best scores" button sits on the Course screen, asks for
+            confirmation in a dialog that can be answered by keyboard or touch,
+            and moves focus back to the button afterwards.
+          </li>
+          <li>
+            In the default 600 by 900 window the "Best" row fits under the
+            scorecard without moving the course; at 400 by 600 it folds away
+            with the card, so the course keeps its 330 pixels.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Saved data on the device, as the theme setting already uses.</li>
+          <li>
+            Risk: stored data may be cleared by the browser; that is accepted.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Finishing a one-player round with a lower total than the stored best
+            replaces it and announces it.
+          </li>
+          <li>A higher or equal total leaves the best unchanged.</li>
+          <li>
+            Multi-player rounds and rounds with a computer seat never change the
+            best.
+          </li>
+          <li>Best scores survive a reload and an app restart.</li>
+          <li>Clearing best scores asks first and then removes them all.</li>
+          <li>
+            A best score is shown on the Course screen under the matching choice
+            only.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should multi-player rounds record each seat's best? Assumed: no,
+            seats are not people.
+          </li>
+          <li>
+            Should a quick three-hole round keep its own best? Assumed: yes, one
+            best per course and length, as described.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one stored record per course and length, and two extra lines
+          of display.
+        </p>
+
+        <h3>Sound effects.</h3>
+        <h4>Summary</h4>
+        <p>
+          Short sounds for a putt, a rebound, a splash and the ball dropping
+          into the cup. Left out because sound needs licensed assets and a
+          shared on/off setting across the app, as the Tic Tac Toe plan
+          describes.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Sounds never change the rules or timing; they follow the same fixed
+            steps as the ball, so a paused game is silent and slow motion plays
+            them at the moments they happen.
+          </li>
+          <li>
+            The putt sound's loudness follows the stroke's strength; rebounds
+            play only for hits above a small speed, so a ball resting against a
+            wall is silent.
+          </li>
+          <li>
+            Sound is off until turned on, and never plays before the player has
+            interacted.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Uses the app-wide sound button planned for Tic Tac Toe; no new
+            controls.
+          </li>
+          <li>No change to layout at any window size.</li>
+        </ul>
+        <ul>
+          <li>
+            The sound button sits in the game header beside the theme toggle,
+            labelled by state, at least 44 pixels square for touch and reachable
+            by keyboard.
+          </li>
+          <li>
+            Nothing is added to the play column, so the portrait window and the
+            400 by 600 minimum are unaffected. Everything a sound signals is
+            already in the status line.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The app-wide sound setting and button.</li>
+          <li>
+            Original or freely licensed sounds; none copied from any commercial
+            game.
+          </li>
+          <li>
+            Risk: many rebounds in quick succession must not pile up into noise.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Each event plays its sound once, at the moment it happens.</li>
+          <li>
+            Pausing silences everything immediately; resuming does not replay
+            missed sounds.
+          </li>
+          <li>
+            A rapid series of rebounds plays no more than a few sounds per
+            second.
+          </li>
+          <li>With sound off, nothing plays.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should computer strokes make sounds? Assumed: yes, the same as a
+            person's.
+          </li>
+          <li>
+            Should water have a sound even with sound off? Assumed: no; off
+            means off.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small, once the app-wide sound setting exists — four sounds tied to
+          existing events.
+        </p>
+
+        <h3>Raised greens, jumps and spin on the ball.</h3>
+        <h4>Summary</h4>
+        <p>
+          Holes on two levels, where the ball can roll up onto a raised green or
+          drop off its edge; small jumps the ball leaves the ground from; and
+          side spin that curves a stroke. Left out because the first version
+          treats the course as flat apart from ramps, which keeps the rules
+          simple to state and to test.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A raised green has edges without walls. A ball crossing an edge
+            falls to the lower level and keeps rolling, with no penalty; it can
+            only climb back by a ramp.
+          </li>
+          <li>
+            A jump launches a ball above a set speed over a gap; a slower ball
+            stops short and rolls back. In the air the ball ignores sand and
+            water and lands where it lands.
+          </li>
+          <li>
+            Spin: an optional third setting, left or right, that curves the
+            ball's path while it is fast and fades as it slows.
+          </li>
+          <li>
+            The computer's search covers the new settings, so Hard tries spin;
+            Very Easy and Easy never use it.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Levels are shown by shading and a drawn edge line, never by colour
+            alone; jumps carry arrows.
+          </li>
+          <li>
+            Spin adds a three-way choice (left, none, right) to the aim buttons
+            and two keys; the row must still fit at 400×600, so its labels
+            become icons there.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            Touch: the spin choice is three buttons at least 44 pixels tall; the
+            aim-by-dragging gesture is unchanged.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>A course designed around these features (see "More courses").</li>
+          <li>
+            Risk: the computer's search grows with every new setting and must
+            stay bounded so the page never stalls.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A ball crossing a raised edge drops to the lower level without
+            penalty.
+          </li>
+          <li>
+            A slow ball fails a jump and rolls back; a fast one clears it.
+          </li>
+          <li>A ball in the air passes over water without a penalty.</li>
+          <li>
+            Spin curves the path in the chosen direction and none goes straight.
+          </li>
+          <li>The computer at Hard still decides within a second.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should spin be on by default? Assumed: no, it is an advanced option.
+          </li>
+          <li>
+            Should a ball that leaves a raised green count as out of bounds?
+            Assumed: no, it rolls down to the lower level and play continues;
+            only water costs a stroke.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — new movement rules, new drawing, and a bigger computer search.
+        </p>
+
+        <h3>Playing against other people online.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two to four people on different devices playing the same round. Left
+          out because the app has no networking anywhere, and every other game
+          is local only.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are unchanged; only one ball is ever moving, so each
+            stroke can be sent as just its direction, strength and moment, and
+            every device replays it through the same fixed steps.
+          </li>
+          <li>
+            A player who drops out has their remaining holes played by the
+            computer at Medium, or scored 7, as the host chooses.
+          </li>
+          <li>
+            A time limit for aiming (for example 60 seconds) applies online
+            only.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Play online" choice on "How many players", then a room code to
+            share.
+          </li>
+          <li>
+            The Play screen shows which player is connected; nothing else
+            changes.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The room code is typed with the on-screen or a real keyboard; the
+            join screen is an ordinary setup screen with a Back button.
+          </li>
+          <li>
+            During other players' strokes the aim and putt controls are
+            disabled, as for computer seats now, and the status line names whose
+            stroke it is.
+          </li>
+          <li>
+            The connection indicator is one word in the header ("Online",
+            "Reconnecting"), never colour alone, so no row is added at 400 by
+            600.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A server, accounts or room codes, and privacy decisions the app has
+            never needed.
+          </li>
+          <li>
+            Risk: devices must agree exactly on every shot; the fixed-step rules
+            make that possible but it must be proven.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The same stroke produces the same result on every device.</li>
+          <li>A dropped player is handled as the host chose.</li>
+          <li>The aiming time limit applies online and never locally.</li>
+          <li>A wrong room code is refused with a clear message.</li>
+          <li>
+            A player who reconnects mid-hole resumes with the correct stroke
+            count.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should it be built for this game alone? Assumed: no, only as part of
+            an app-wide online plan.
+          </li>
+          <li>
+            Should spectators be allowed? Assumed: no; up to four players only.
+          </li>
+          <li>
+            Local network only, or over the internet? Assumed: local network
+            first.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Large — networking, a server and new failure cases, for one game.</p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should players see a predicted path before striking? Assumed: no,
+            the aim line shows direction and strength only; judging the roll is
+            the game.
+          </li>
+          <li>
+            Should the first hole's order be drawn at random or follow seat
+            order? Assumed: drawn at random and shown, standing in for the coin
+            toss the other games use.
+          </li>
+          <li>
+            Should a ball resting against a wall be moved automatically or only
+            when the player asks? Assumed: automatically, with the status line
+            saying so, since there is no reason to refuse it.
+          </li>
+          <li>
+            Should the six-stroke limit be optional for a relaxed game? Assumed:
+            no, it keeps rounds short and is the common rule.
+          </li>
+          <li>
+            Should leaving mid-round be possible? Assumed: as for the other
+            games, decided once for the whole app; until then, Back to Menu only
+            appears when the round ends.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ===== CORE START (rules, physics and computer players; no page access) =====
+        const DT = 1 / 120
+        const SUB = 4
+        const R = 1.2
+        const CUP_R = 2
+        const CAPTURE = 42
+        const BOUNCE = 0.7
+        const MU = 30
+        const MU_SAND = 140
+        const STOP = 1.5
+        const MINV = 10
+        const MAXV = 150
+        const MAX_STROKES = 6
+        const PICKUP = 7
+        const SIM_LIMIT = 2400
+        const DEG = Math.PI / 180
+
+        function mulberry32(a) {
+          return () => {
+            a |= 0
+            a = (a + 0x6d2b79f5) | 0
+            let t = Math.imul(a ^ (a >>> 15), 1 | a)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        const box = (x1, y1, x2, y2) => [
+          [x1, y1],
+          [x2, y1],
+          [x2, y2],
+          [x1, y2],
+        ]
+        const rectSegs = (x1, y1, x2, y2) => [
+          [x1, y1, x2, y1],
+          [x2, y1, x2, y2],
+          [x2, y2, x1, y2],
+          [x1, y2, x1, y1],
+        ]
+        const inRect = (x, y, r) =>
+          x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]
+
+        const HOLES = [
+          {
+            name: 'Straight Lane',
+            par: 2,
+            floor: [box(35, 10, 65, 90)],
+            tee: [50, 82],
+            cup: [50, 20],
+          },
+          {
+            name: 'Dog-leg',
+            par: 3,
+            floor: [
+              [
+                [10, 10],
+                [90, 10],
+                [90, 35],
+                [35, 35],
+                [35, 90],
+                [10, 90],
+              ],
+            ],
+            sand: [[50, 22, 60, 35]],
+            tee: [22, 80],
+            cup: [78, 22],
+            route: [[22, 22]],
+          },
+          {
+            name: 'Water Crossing',
+            par: 3,
+            floor: [box(10, 10, 90, 90)],
+            water: [[10, 42, 68, 58]],
+            tee: [25, 80],
+            cup: [25, 22],
+            route: [
+              [78, 68],
+              [78, 34],
+            ],
+          },
+          {
+            name: 'Sliding Gate',
+            par: 2,
+            floor: [box(30, 10, 70, 90)],
+            dividers: [
+              [30, 50, 42, 50],
+              [58, 50, 70, 50],
+            ],
+            gates: [{ y: 50, h: 3, w: 12, from: 30, to: 58, period: 4 }],
+            tee: [50, 82],
+            cup: [50, 20],
+          },
+          {
+            name: 'The Ramp',
+            par: 3,
+            floor: [box(25, 10, 75, 90)],
+            slopes: [{ r: [25, 45, 75, 60], ax: 0, ay: 50 }],
+            tee: [50, 80],
+            cup: [50, 25],
+          },
+        ]
+        for (const h of HOLES) {
+          h.sand ??= []
+          h.water ??= []
+          h.slopes ??= []
+          h.gates ??= []
+          h.route ??= []
+          h.dividers ??= []
+          h.walls = [...h.dividers]
+          for (const poly of h.floor)
+            poly.forEach((p, i) => {
+              const q = poly[(i + 1) % poly.length]
+              h.walls.push([p[0], p[1], q[0], q[1]])
+            })
+        }
+
+        function gateAt(g, frame) {
+          const w = (2 * Math.PI) / g.period
+          const t = frame * DT
+          const span = g.to - g.from
+          const left = g.from + span * (0.5 - 0.5 * Math.cos(w * t))
+          return {
+            x1: left,
+            x2: left + g.w,
+            y1: g.y - g.h / 2,
+            y2: g.y + g.h / 2,
+            vx: span * 0.5 * Math.sin(w * t) * w,
+          }
+        }
+
+        function closest(x, y, s) {
+          const dx = s[2] - s[0]
+          const dy = s[3] - s[1]
+          const len2 = dx * dx + dy * dy
+          let k = len2 ? ((x - s[0]) * dx + (y - s[1]) * dy) / len2 : 0
+          k = Math.max(0, Math.min(1, k))
+          return [s[0] + k * dx, s[1] + k * dy]
+        }
+
+        function collide(b, s, gvx) {
+          const [px, py] = closest(b.x, b.y, s)
+          let nx = b.x - px
+          let ny = b.y - py
+          const d = Math.hypot(nx, ny)
+          if (d >= R) return
+          if (d < 1e-9) {
+            nx = -(s[3] - s[1])
+            ny = s[2] - s[0]
+          }
+          const n = Math.hypot(nx, ny)
+          nx /= n
+          ny /= n
+          b.x = px + nx * R
+          b.y = py + ny * R
+          const rx = b.vx - gvx
+          const ry = b.vy
+          const dot = rx * nx + ry * ny
+          if (dot < 0) {
+            b.vx = rx - (1 + BOUNCE) * dot * nx + gvx
+            b.vy = ry - (1 + BOUNCE) * dot * ny
+          }
+        }
+
+        const slopeAt = (hole, x, y) =>
+          hole.slopes.find((s) => inRect(x, y, s.r))
+        const speed = (b) => Math.hypot(b.vx, b.vy)
+
+        // One fixed-length frame of rolling. Returns 'holed', 'water',
+        // 'stopped' or null (still rolling).
+        function physicsFrame(hole, b, frame) {
+          const h = DT / SUB
+          const gates = hole.gates.map((g) => gateAt(g, frame))
+          for (let i = 0; i < SUB; i++) {
+            const slope = slopeAt(hole, b.x, b.y)
+            if (slope) {
+              b.vx += slope.ax * h
+              b.vy += slope.ay * h
+            }
+            const mu = hole.sand.some((r) => inRect(b.x, b.y, r)) ? MU_SAND : MU
+            const sp = speed(b)
+            const dec = mu * h
+            if (sp <= dec) {
+              b.vx = 0
+              b.vy = 0
+            } else {
+              b.vx *= (sp - dec) / sp
+              b.vy *= (sp - dec) / sp
+            }
+            b.x += b.vx * h
+            b.y += b.vy * h
+            // Gates first, fixed walls last, so a gate can never push the
+            // ball through a wall.
+            for (const g of gates)
+              for (const s of rectSegs(g.x1, g.y1, g.x2, g.y2))
+                collide(b, s, g.vx)
+            for (const s of hole.walls) collide(b, s, 0)
+            if (hole.water.some((r) => inRect(b.x, b.y, r))) return 'water'
+            if (
+              Math.hypot(b.x - hole.cup[0], b.y - hole.cup[1]) < CUP_R &&
+              speed(b) < CAPTURE
+            )
+              return 'holed'
+          }
+          if (!slopeAt(hole, b.x, b.y) && speed(b) < STOP) {
+            b.vx = 0
+            b.vy = 0
+            return 'stopped'
+          }
+          return null
+        }
+
+        // A ball at rest against a wall, or in the gate's path, is moved
+        // straight out so the next stroke has room. Returns true if it moved.
+        function settle(hole, b) {
+          let moved = false
+          for (const g of hole.gates) {
+            const off = b.y - g.y
+            if (
+              b.x > g.from - R &&
+              b.x < g.to + g.w + R &&
+              Math.abs(off) < g.h / 2 + R + 0.6
+            ) {
+              b.y = g.y + (off < 0 ? -1 : 1) * (g.h / 2 + 2.5 * R)
+              moved = true
+            }
+          }
+          for (const s of hole.walls) {
+            const [px, py] = closest(b.x, b.y, s)
+            const d = Math.hypot(b.x - px, b.y - py)
+            if (d < R + 0.6 && d > 1e-9) {
+              const nx = (b.x - px) / d
+              const ny = (b.y - py) / d
+              b.x = px + nx * 2.5 * R
+              b.y = py + ny * 2.5 * R
+              moved = true
+            }
+          }
+          return moved
+        }
+
+        // --- Game state ---------------------------------------------------
+        const holeOf = (s) => HOLES[s.holes[s.hi]]
+        const current = (s) => s.order[s.turn]
+
+        function defaultAim(s) {
+          const h = holeOf(s)
+          s.aim = {
+            a: Math.atan2(h.cup[1] - s.ball.y, h.cup[0] - s.ball.x),
+            p: 0.4,
+          }
+        }
+
+        function startTurn(s) {
+          const h = holeOf(s)
+          s.ball = { x: h.tee[0], y: h.tee[1], vx: 0, vy: 0 }
+          s.last = { x: h.tee[0], y: h.tee[1] }
+          s.strokes = 0
+          s.phase = 'aim'
+          s.plan = null
+          defaultAim(s)
+        }
+
+        function newGame(o) {
+          const s = {
+            players: o.players,
+            holes: o.holes,
+            hi: 0,
+            scores: o.players.map(() => []),
+            order: o.players.map((_, i) => i),
+            turn: 0,
+            frame: 0,
+            rng: mulberry32(o.seed >>> 0),
+            over: false,
+          }
+          startTurn(s)
+          return s
+        }
+
+        function strike(s, a, p) {
+          if (s.over || s.phase !== 'aim') return false
+          p = Math.max(0, Math.min(1, p))
+          s.strokes++
+          s.last = { x: s.ball.x, y: s.ball.y }
+          const v = MINV + p * (MAXV - MINV)
+          s.ball.vx = Math.cos(a) * v
+          s.ball.vy = Math.sin(a) * v
+          s.aim = { a, p }
+          s.phase = 'rolling'
+          s.plan = null
+          return true
+        }
+
+        function honour(s) {
+          return s.order
+            .map((p, i) => [p, i])
+            .sort(
+              (x, y) =>
+                s.scores[x[0]][s.hi] - s.scores[y[0]][s.hi] || x[1] - y[1],
+            )
+            .map((x) => x[0])
+        }
+
+        function finishTurn(s, score, how, ev) {
+          const p = current(s)
+          s.scores[p][s.hi] = score
+          ev.push({ type: how, player: p, score, hole: s.hi })
+          s.turn++
+          if (s.turn < s.order.length) return startTurn(s)
+          ev.push({ type: 'holeEnd', hole: s.hi })
+          if (s.hi + 1 >= s.holes.length) {
+            s.over = true
+            s.phase = 'over'
+            ev.push({ type: 'gameOver' })
+            return
+          }
+          s.order = honour(s)
+          s.hi++
+          s.turn = 0
+          startTurn(s)
+        }
+
+        // Advance the game by one fixed frame. Returns what happened.
+        function tick(s) {
+          const ev = []
+          if (!s.over && s.phase === 'rolling') {
+            const r = physicsFrame(holeOf(s), s.ball, s.frame)
+            if (r === 'holed') {
+              finishTurn(s, s.strokes, 'holed', ev)
+            } else if (r === 'water') {
+              s.strokes++
+              ev.push({ type: 'water', player: current(s) })
+              s.ball = { x: s.last.x, y: s.last.y, vx: 0, vy: 0 }
+              if (s.strokes >= MAX_STROKES) finishTurn(s, PICKUP, 'pickup', ev)
+              else s.phase = 'aim'
+            } else if (r === 'stopped') {
+              if (settle(holeOf(s), s.ball)) ev.push({ type: 'nudged' })
+              if (s.strokes >= MAX_STROKES) finishTurn(s, PICKUP, 'pickup', ev)
+              else {
+                s.phase = 'aim'
+                ev.push({ type: 'stopped' })
+              }
+            }
+          }
+          s.frame++
+          return ev
+        }
+
+        const total = (s, p) => s.scores[p].reduce((a, b) => a + (b || 0), 0)
+        const parSoFar = (s, p) =>
+          s.scores[p].reduce(
+            (a, b, i) => a + (b ? HOLES[s.holes[i]].par : 0),
+            0,
+          )
+
+        function results(s) {
+          const t = s.players.map((_, p) => total(s, p))
+          const best = Math.min(...t)
+          return {
+            totals: t,
+            winners: t
+              .map((v, p) => (v === best ? p : -1))
+              .filter((p) => p >= 0),
+          }
+        }
+
+        // --- Computer players ---------------------------------------------
+        function segHit(a, b, s) {
+          const d1x = b[0] - a[0]
+          const d1y = b[1] - a[1]
+          const d2x = s[2] - s[0]
+          const d2y = s[3] - s[1]
+          const den = d1x * d2y - d1y * d2x
+          if (Math.abs(den) < 1e-12) return false
+          const t = ((s[0] - a[0]) * d2y - (s[1] - a[1]) * d2x) / den
+          const u = ((s[0] - a[0]) * d1y - (s[1] - a[1]) * d1x) / den
+          return t > 0 && t < 1 && u >= 0 && u <= 1
+        }
+
+        function clearLine(hole, a, b) {
+          if (hole.walls.some((s) => segHit(a, b, s))) return false
+          const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]))
+          for (let i = 1; i < n; i++) {
+            const x = a[0] + ((b[0] - a[0]) * i) / n
+            const y = a[1] + ((b[1] - a[1]) * i) / n
+            if (hole.water.some((r) => inRect(x, y, r))) return false
+          }
+          return true
+        }
+
+        const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+
+        // The furthest point along the hole's route the ball can see.
+        function routeTarget(hole, p) {
+          const pts = [...hole.route, hole.cup]
+          for (let i = pts.length - 1; i >= 0; i--)
+            if (dist(p, pts[i]) > 6 && clearLine(hole, p, pts[i]))
+              return { pt: pts[i], cup: i === pts.length - 1 }
+          return { pt: pts[0], cup: pts.length === 1 }
+        }
+
+        function routeDist(hole, p) {
+          const pts = [...hole.route, hole.cup]
+          let best = Infinity
+          for (let i = 0; i < pts.length; i++) {
+            if (!clearLine(hole, p, pts[i])) continue
+            let d = dist(p, pts[i])
+            for (let j = i; j < pts.length - 1; j++)
+              d += dist(pts[j], pts[j + 1])
+            best = Math.min(best, d)
+          }
+          return best === Infinity ? 1000 : best
+        }
+
+        function powerFor(d, arrive) {
+          const v = Math.sqrt(arrive * arrive + 2 * MU * d)
+          return Math.max(0, Math.min(1, (v - MINV) / (MAXV - MINV)))
+        }
+
+        const noise = (rng, spread) => (rng() + rng() - 1) * spread
+
+        function simulate(hole, ball, a, p, frame) {
+          const v = MINV + p * (MAXV - MINV)
+          const b = {
+            x: ball.x,
+            y: ball.y,
+            vx: Math.cos(a) * v,
+            vy: Math.sin(a) * v,
+          }
+          for (let f = 0; f < SIM_LIMIT; f++) {
+            const r = physicsFrame(hole, b, frame + f)
+            if (r) return { r, x: b.x, y: b.y, frames: f }
+          }
+          return { r: 'timeout', x: b.x, y: b.y, frames: SIM_LIMIT }
+        }
+
+        const LEVELS = {
+          'very-easy': { aim: 25, power: 0.4 },
+          easy: { aim: 8, power: 0.2 },
+          medium: { aim: 5, power: 0.1 },
+          hard: { aim: 2, power: 0.04 },
+        }
+
+        // Plans one computer stroke, to be struck on frame atFrame. A
+        // generator so the page can spread Hard's search over several
+        // timeouts; it yields between batches and returns { a, p }.
+        function* cpuPlan(s, level, atFrame) {
+          const hole = holeOf(s)
+          const b = [s.ball.x, s.ball.y]
+          let a
+          let p
+          if (level === 'very-easy') {
+            a = Math.atan2(hole.cup[1] - b[1], hole.cup[0] - b[0])
+            p = powerFor(dist(b, hole.cup), 20)
+          } else {
+            const t = routeTarget(hole, b)
+            a = Math.atan2(t.pt[1] - b[1], t.pt[0] - b[0])
+            p = powerFor(dist(b, t.pt), t.cup ? 20 : 0)
+          }
+          if (level === 'medium') {
+            // Tries ten strengths along its chosen line, so sand and
+            // slopes are allowed for; the line itself is not searched.
+            const target = routeTarget(hole, b)
+            let best = Infinity
+            for (let q = 0; q < 10; q++) {
+              const cp = 0.08 + q * 0.08
+              const r = simulate(hole, s.ball, a, cp, atFrame)
+              const score =
+                r.r === 'holed'
+                  ? -1
+                  : r.r === 'water' || r.r === 'timeout'
+                    ? 1e6
+                    : target.cup
+                      ? routeDist(hole, [r.x, r.y])
+                      : dist([r.x, r.y], target.pt)
+              if (score < best) {
+                best = score
+                p = cp
+              }
+            }
+          }
+          if (level === 'hard') {
+            const base = a
+            let best = Infinity
+            let n = 0
+            for (let k = -18; k <= 18; k++)
+              for (let q = 0; q < 8; q++) {
+                const ca = base + k * 2 * DEG
+                const cp = 0.15 + q * 0.1
+                const r = simulate(hole, s.ball, ca, cp, atFrame)
+                const score =
+                  r.r === 'holed'
+                    ? -1000 + Math.abs(k) + q
+                    : r.r === 'water' || r.r === 'timeout'
+                      ? 1e6
+                      : routeDist(hole, [r.x, r.y])
+                if (score < best) {
+                  best = score
+                  a = ca
+                  p = cp
+                }
+                if (++n % 24 === 0) yield
+              }
+          }
+          const lv = LEVELS[level]
+          return {
+            a: a + noise(s.rng, lv.aim) * DEG,
+            p: Math.max(0, Math.min(1, p * (1 + noise(s.rng, lv.power)))),
+          }
+        }
+
+        const toCompass = (a) =>
+          Math.round((((a / DEG + 90) % 360) + 360) % 360)
+        const fromCompass = (d) => (d - 90) * DEG
+
+        // A frozen test position: a fixed layout on a fixed seed.
+        function fromPreset(c) {
+          const s = newGame({
+            players: c.players,
+            holes: c.holes ?? [0, 1, 2, 3, 4],
+            seed: c.seed ?? 7,
+          })
+          if (c.scores) s.scores = c.scores.map((r) => r.slice())
+          s.hi = c.hi ?? 0
+          if (c.order) s.order = c.order.slice()
+          s.turn = c.turn ?? 0
+          s.frame = c.frame ?? 0
+          startTurn(s)
+          if (c.ball) {
+            s.ball.x = c.ball[0]
+            s.ball.y = c.ball[1]
+            s.last = { x: c.ball[0], y: c.ball[1] }
+          }
+          s.strokes = c.strokes ?? 0
+          if (c.aim) s.aim = { a: fromCompass(c.aim[0]), p: c.aim[1] / 100 }
+          else defaultAim(s)
+          return s
+        }
+
+        function planNow(s, level, atFrame) {
+          const it = cpuPlan(s, level, atFrame)
+          let r = it.next()
+          while (!r.done) r = it.next()
+          return r.value
+        }
+        // ===== CORE END =====
+        const H1 = { kind: 'human' }
+        const CPU = (level) => ({ kind: 'cpu', level })
+        const solo = { players: [H1] }
+        const duo = { players: [H1, { kind: 'human' }] }
+
+        const CASES = [
+          {
+            group: 'Aiming and putting',
+            items: [
+              {
+                id: 'keys',
+                text: 'Arrow keys and the aim buttons turn the aim and change the power, without striking',
+                preset: { ...solo, aim: [0, 40] },
+                do: 'Click the course to focus it, then press Left arrow three times and Up arrow twice (or click "◀ Aim" three times and "Power +" twice).',
+                expect:
+                  'The aim line swings left and grows longer. The readout goes from aim 0° to aim 345° and from power 40% to power 50%. No stroke is taken: the readout still says stroke 1.',
+              },
+              {
+                id: 'drag',
+                text: 'Dragging back from the ball aims the opposite way, and releasing strikes',
+                preset: { ...solo, aim: [0, 40] },
+                do: 'Press on the course just below the ball, drag straight down a short way, and let go.',
+                expect:
+                  'While you drag, the aim line points straight up the lane and lengthens the further you drag. On release the ball rolls up the lane and the status says Player 1 putts (stroke 1).',
+              },
+              {
+                id: 'tap',
+                text: 'A drag shorter than a ball’s width cancels instead of striking',
+                preset: { ...solo, aim: [0, 40] },
+                do: 'Press on the ball and let go without moving.',
+                expect:
+                  'No stroke is taken. The status says the putt was cancelled, and the aim and power go back to aim 0°, power 40%.',
+              },
+              {
+                id: 'rolling',
+                text: 'The ball cannot be struck again while it is rolling',
+                preset: { ...solo, aim: [0, 15] },
+                do: 'Click Putt, then click Putt again and press Space on the course while the ball is still moving.',
+                expect:
+                  'Only one stroke counts. The ball stops part-way up the lane and the status says Player 1 to play, stroke 2.',
+              },
+            ],
+          },
+          {
+            group: 'Rolling, walls and surfaces',
+            items: [
+              {
+                id: 'stop',
+                text: 'The ball slows steadily and stops on its own',
+                preset: { ...solo, aim: [0, 15] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball rolls straight up, slowing all the way, and stops a little under half-way up the lane. Stroke 2 to play.',
+              },
+              {
+                id: 'bounce',
+                text: 'A wall bounces the ball off at the mirrored angle, a little slower',
+                preset: { ...solo, ball: [42, 70], aim: [45, 35] },
+                do: 'Click Putt (Slow motion helps).',
+                expect:
+                  'The ball runs up and to the right, hits the right-hand wall, and leaves it up and to the left at the same angle, more slowly. It stops near the top of the lane, right of the cup.',
+              },
+              {
+                id: 'sand',
+                text: 'Sand slows the ball far faster than grass',
+                preset: { ...solo, hi: 1, ball: [40, 28], aim: [90, 30] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball rolls right along the top corridor at a steady pace, enters the dotted sand patch and stops inside it within a few ball-widths.',
+              },
+              {
+                id: 'ramp-weak',
+                text: 'A weak putt up the ramp rolls back down',
+                preset: { ...solo, hi: 4, aim: [0, 30] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball climbs onto the arrowed ramp, stops for an instant, rolls back down and comes to rest below the ramp, a little above the tee. It counts as one stroke.',
+              },
+              {
+                id: 'ramp-firm',
+                text: 'A firm putt climbs the ramp and stays above it',
+                preset: { ...solo, hi: 4, aim: [0, 40] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball crosses the ramp, slows sharply on it, and stops on the flat beyond, a little short of the cup.',
+              },
+              {
+                id: 'wall',
+                text: 'A ball at rest against a wall is moved out from it',
+                preset: { ...solo, ball: [58, 60], aim: [90, 6] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball creeps right and stops against the right-hand wall, then is moved a little way back out from it. The status says the ball was moved off the wall, with no penalty: stroke 2 to play.',
+              },
+            ],
+          },
+          {
+            group: 'The cup',
+            items: [
+              {
+                id: 'cup-slow',
+                text: 'A slow ball over the cup drops in',
+                preset: { ...solo, ball: [50, 32], strokes: 1, aim: [0, 14] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball drops in. The status says Player 1 holes out in 2, par, and play moves to hole 2 with the ball on its tee. The scorecard shows 2 under hole 1.',
+              },
+              {
+                id: 'cup-fast',
+                text: 'A fast ball rolls over the cup without dropping',
+                preset: { ...solo, ball: [50, 32], strokes: 1, aim: [0, 60] },
+                do: 'Click Putt (Slow motion helps).',
+                expect:
+                  'The ball runs straight over the cup, rebounds off the end wall, crosses the cup again still too fast, and stops well below it. Stroke 3 to play.',
+              },
+              {
+                id: 'ace',
+                text: 'A hole in one is announced',
+                preset: { ...solo, aim: [0, 40] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball rolls up the lane and drops in. The status says Hole in one! Player 1 holes out in 1, 1 under par.',
+              },
+            ],
+          },
+          {
+            group: 'Hazards and the moving gate',
+            items: [
+              {
+                id: 'water',
+                text: 'Water costs one penalty stroke and returns the ball to where it was struck',
+                preset: { ...solo, hi: 2, aim: [0, 30] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball rolls into the pond. The status says it is in the water, one penalty stroke, and the ball is back on the tee. Stroke 3 to play (one stroke plus one penalty).',
+              },
+              {
+                id: 'gate-shut',
+                text: 'The gate blocks a ball that arrives while it is across the gap',
+                preset: {
+                  ...solo,
+                  hi: 3,
+                  ball: [50, 62],
+                  strokes: 1,
+                  aim: [0, 30],
+                  frame: 90,
+                  paused: true,
+                },
+                do: 'This starts paused, with the gate about to close. Click Putt, then Resume (turn on Slow motion first if you like; it gives the same result).',
+                expect:
+                  'The gate slides across the gap just as the ball arrives. The ball bounces back off it and stops below the wall, about three-quarters of the way down. Stroke 3 to play.',
+              },
+              {
+                id: 'gate-open',
+                text: 'The ball passes through when the gap is open',
+                preset: {
+                  ...solo,
+                  hi: 3,
+                  ball: [50, 62],
+                  strokes: 1,
+                  aim: [0, 30],
+                  frame: 0,
+                  paused: true,
+                },
+                do: 'This starts paused with the gate at the left end. Click Putt, then Pause to resume.',
+                expect:
+                  'The ball goes through the gap before the gate reaches it and drops in. The status says Player 1 holes out in 2, par.',
+              },
+              {
+                id: 'gate-moves',
+                text: 'The gate keeps moving while the ball is at rest and the player aims',
+                preset: { ...solo, hi: 3 },
+                do: 'Do not putt. Watch the gate for a few seconds, then click Pause.',
+                expect:
+                  'The gate slides steadily left and right across the gap the whole time, taking four seconds a cycle. Pause freezes it in place.',
+              },
+              {
+                id: 'gate-path',
+                text: 'A ball that stops in the gate’s path is moved out of it',
+                preset: {
+                  ...solo,
+                  hi: 3,
+                  ball: [50, 58],
+                  strokes: 1,
+                  aim: [0, 8],
+                  paused: true,
+                },
+                do: 'This starts paused with the gate clear of the gap. Click Putt, then Resume.',
+                expect:
+                  'The ball creeps up into the gap and stops there, then is moved straight back down, out of the gate’s path. The status says the ball was moved off the wall, with no penalty.',
+              },
+            ],
+          },
+          {
+            group: 'Stroke limit and scoring',
+            items: [
+              {
+                id: 'pickup',
+                text: 'After six strokes without holing, the player picks up and scores 7',
+                preset: { ...solo, strokes: 5, aim: [0, 15] },
+                do: 'This is the sixth stroke. Click Putt.',
+                expect:
+                  'The ball stops short. The status says Player 1 picks up after six strokes and scores 7, and play moves to hole 2. The scorecard shows 7 for hole 1.',
+              },
+              {
+                id: 'water-six',
+                text: 'A water penalty that takes the count to six ends the hole at 7',
+                preset: { ...solo, hi: 2, strokes: 4, aim: [0, 30] },
+                do: 'This is the fifth stroke. Click Putt.',
+                expect:
+                  'The ball goes into the water; the penalty makes six, so Player 1 picks up and scores 7. Play moves to hole 4.',
+              },
+              {
+                id: 'sixth-in',
+                text: 'Holing out with the sixth stroke scores 6',
+                preset: { ...solo, ball: [50, 32], strokes: 5, aim: [0, 14] },
+                do: 'Click Putt.',
+                expect:
+                  'The ball drops in. The status says Player 1 holes out in 6, 4 over par, and the scorecard shows 6.',
+              },
+              {
+                id: 'card',
+                text: 'The scorecard shows every hole’s strokes, par and running totals',
+                preset: {
+                  ...duo,
+                  hi: 2,
+                  scores: [
+                    [2, 4],
+                    [3, 3],
+                  ],
+                  order: [1, 0],
+                },
+                do: 'Look at the scorecard.',
+                expect:
+                  'A par row (2, 3, 3, 2, 3, total 13) and a row per player: Player 1 has 2 and 4, total 6; Player 2 has 3 and 3, total 6. The row of the player to play is marked with an arrow.',
+              },
+            ],
+          },
+          {
+            group: 'Order of play and turns',
+            items: [
+              {
+                id: 'next-player',
+                text: 'Each player finishes the hole before the next one tees off',
+                preset: { ...duo, ball: [50, 32], strokes: 1, aim: [0, 14] },
+                do: 'Click Putt.',
+                expect:
+                  'Player 1 holes out in 2. A fresh ball appears on the same hole’s tee and the status says Player 2 to play, hole 1, stroke 1.',
+              },
+              {
+                id: 'honour',
+                text: 'The lowest score on a hole tees off first on the next',
+                preset: {
+                  ...duo,
+                  scores: [[4], []],
+                  turn: 1,
+                  ball: [50, 32],
+                  strokes: 1,
+                  aim: [0, 14],
+                },
+                do: 'Player 1 took 4 here. Click Putt for Player 2.',
+                expect:
+                  'Player 2 holes out in 2. Hole 2 starts with Player 2 to play first.',
+              },
+              {
+                id: 'tie-order',
+                text: 'Equal scores keep the previous order',
+                preset: {
+                  ...duo,
+                  scores: [[2], []],
+                  turn: 1,
+                  ball: [50, 32],
+                  strokes: 1,
+                  aim: [0, 14],
+                },
+                do: 'Player 1 took 2 here. Click Putt for Player 2.',
+                expect:
+                  'Player 2 also holes out in 2. Hole 2 starts with Player 1 to play first.',
+              },
+              {
+                id: 'cpu-turn',
+                text: 'People’s controls are ignored on a computer seat’s turn',
+                preset: {
+                  players: [H1, CPU('medium')],
+                  scores: [[2], []],
+                  turn: 1,
+                  delay: 360,
+                },
+                do: 'The computer is to play and waits three seconds here. Press arrow keys, drag on the course and click Putt meanwhile.',
+                expect:
+                  'Nothing you do moves the aim or strikes. The computer’s own aim line appears, and it putts when its pause is over.',
+              },
+            ],
+          },
+          {
+            group: 'End of the round',
+            items: [
+              {
+                id: 'win',
+                text: 'The lowest total wins',
+                preset: {
+                  ...duo,
+                  hi: 4,
+                  scores: [
+                    [2, 3, 3, 2, 3],
+                    [2, 3, 3, 2],
+                  ],
+                  turn: 1,
+                  ball: [50, 32],
+                  strokes: 1,
+                  aim: [0, 14],
+                },
+                do: 'Last hole, Player 2’s second stroke. Click Putt.',
+                expect:
+                  'Player 2 holes out in 2. The status says Player 2 wins with 12 strokes, 1 under par, against Player 1’s 13. Play Again and Back to Menu appear.',
+              },
+              {
+                id: 'tie',
+                text: 'A tie for the lowest total is shared',
+                preset: {
+                  ...duo,
+                  hi: 4,
+                  scores: [
+                    [2, 3, 3, 2, 2],
+                    [2, 3, 3, 2],
+                  ],
+                  turn: 1,
+                  ball: [50, 32],
+                  strokes: 1,
+                  aim: [0, 14],
+                },
+                do: 'Click Putt.',
+                expect:
+                  'The status says Player 1 and Player 2 share the win on 12 strokes. There is no play-off.',
+              },
+              {
+                id: 'solo-end',
+                text: 'A one-player round ends with the total against par',
+                preset: {
+                  ...solo,
+                  hi: 4,
+                  scores: [[2, 3, 3, 2]],
+                  ball: [50, 32],
+                  strokes: 1,
+                  aim: [0, 14],
+                },
+                do: 'Click Putt.',
+                expect:
+                  'The status says Round complete: 12 strokes, 1 under par. No winner is named.',
+              },
+              {
+                id: 'endgame-hidden',
+                text: 'The end-of-round buttons stay hidden and out of reach until the round ends',
+                preset: {
+                  ...duo,
+                  hi: 2,
+                  scores: [
+                    [2, 3],
+                    [3, 3],
+                  ],
+                },
+                do: 'Look below the scorecard, then press Tab through the page.',
+                expect:
+                  'Play Again and Back to Menu are not visible, their space is already reserved, and Tab skips past them.',
+              },
+              {
+                id: 'again',
+                text: 'Play Again starts the same players and course from hole 1',
+                preset: {
+                  ...duo,
+                  hi: 4,
+                  scores: [
+                    [2, 3, 3, 2, 3],
+                    [2, 3, 3, 2],
+                  ],
+                  turn: 1,
+                  ball: [50, 32],
+                  strokes: 1,
+                  aim: [0, 14],
+                },
+                do: 'Click Putt to finish the round, then click Play Again.',
+                expect:
+                  'The scorecard empties, the course shows hole 1, and the status says Player 1 to play, stroke 1. The buttons hide again.',
+              },
+            ],
+          },
+          {
+            group: 'Computer players',
+            items: [
+              {
+                id: 'cpu-ve',
+                text: 'Very Easy putts straight at the cup, even across water',
+                preset: { players: [CPU('very-easy')], hi: 2, seed: 1 },
+                do: 'Watch the computer’s first stroke.',
+                expect:
+                  'Its aim line points almost straight up at the cup, and the ball rolls into the pond: one penalty stroke, back to the tee.',
+              },
+              {
+                id: 'cpu-easy-water',
+                text: 'Easy plays round the water',
+                preset: { players: [CPU('easy')], hi: 2, seed: 1 },
+                do: 'Watch the computer’s first stroke.',
+                expect:
+                  'It aims up and to the right, at the dry gap beside the pond, and stops to the right of the water without a penalty.',
+              },
+              {
+                id: 'cpu-easy-ramp',
+                text: 'Easy under-hits the ramp',
+                preset: { players: [CPU('easy')], hi: 4, seed: 2 },
+                do: 'Watch the computer’s first stroke.',
+                expect:
+                  'It putts straight up as if the lane were flat; the ball climbs onto the ramp, rolls back and stops below it.',
+              },
+              {
+                id: 'cpu-medium-ramp',
+                text: 'Medium allows for the ramp',
+                preset: { players: [CPU('medium')], hi: 4, seed: 2 },
+                do: 'Watch the computer’s first stroke.',
+                expect:
+                  'It putts harder, the ball climbs the ramp and reaches the cup: with this seed it is a hole in one.',
+              },
+              {
+                id: 'cpu-medium-gate',
+                text: 'Medium is caught by the gate',
+                preset: {
+                  players: [CPU('medium')],
+                  hi: 3,
+                  seed: 7,
+                  frame: 240,
+                },
+                do: 'Watch the computer’s first stroke.',
+                expect:
+                  'It putts straight at the gap without waiting; the gate closes over the gap, the ball bounces back and stops below the wall.',
+              },
+              {
+                id: 'cpu-hard-gate',
+                text: 'Hard times the gate',
+                preset: { players: [CPU('hard')], hi: 3, seed: 7, frame: 240 },
+                do: 'Watch the computer’s first stroke. This is the same moment and seed as the Medium case.',
+                expect:
+                  'Its line and strength are chosen for the gate’s position when it strikes: the ball gets through the gap and stops beyond the wall, to the right of the cup.',
+              },
+              {
+                id: 'cpu-hard-beatable',
+                text: 'Hard is strong but beatable: it sometimes drops a stroke',
+                preset: { players: [CPU('hard')], hi: 2, seed: 5 },
+                do: 'Watch it play Water Crossing to the end.',
+                expect:
+                  'It plays round the water but its small aiming error costs it: it needs more than par (3) here, as the status and scorecard show.',
+              },
+            ],
+          },
+          {
+            group: 'Clock controls and motion',
+            items: [
+              {
+                id: 'pause',
+                text: 'Pause freezes the ball, the gate and the computer together',
+                preset: { players: [H1, CPU('medium')], hi: 3, aim: [0, 40] },
+                do: 'Click Putt, then Pause while the ball rolls. Wait a few seconds, then click Resume.',
+                expect:
+                  'While paused, the ball, the gate and the frame count in the readout all stand still. After Resume the shot carries on exactly from where it stopped.',
+              },
+              {
+                id: 'step',
+                text: 'Step one frame advances exactly one frame while paused',
+                preset: { ...solo, hi: 3, aim: [0, 40], paused: true },
+                do: 'This starts paused. Click Putt, then click Step one frame a few times.',
+                expect:
+                  'Each click moves the ball a short, even distance, nudges the gate, and adds exactly one to the frame count in the readout.',
+              },
+              {
+                id: 'slow',
+                text: 'Slow motion plays the same shot at quarter speed with the same result',
+                preset: {
+                  ...solo,
+                  hi: 3,
+                  ball: [50, 62],
+                  strokes: 1,
+                  aim: [0, 30],
+                  frame: 90,
+                  slow: true,
+                  paused: true,
+                },
+                do: 'This starts paused with Slow motion on, at the same moment as the gate-closed case. Click Putt, then Resume.',
+                expect:
+                  'Everything moves at a quarter of normal speed, and the result matches the gate-closed case: the ball bounces back off the gate and stops about three-quarters of the way down.',
+              },
+              {
+                id: 'reduced',
+                text: 'Reduced motion removes the trail and ripple, not the rolling or the gate',
+                preset: { ...solo, hi: 2, aim: [0, 30], reduce: true },
+                do: 'Reduced motion is ticked. Click Putt, then untick it and load the water case to compare.',
+                expect:
+                  'The ball still rolls and the result is the same, but there is no fading trail behind it and no ripple where it enters the water.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'The course stays square and fully visible from the default 600×900 window down to 400×600, with no sideways scrolling',
+                manual: 'check in the app',
+              },
+              {
+                text: 'At 400×600 the scorecard folds behind its button and the aim buttons shrink to icons, and nothing overflows',
+                manual: 'check in the app',
+              },
+              {
+                text: 'A shot plays out identically on two screens with different refresh rates',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Hiding the app or switching away pauses the game',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Accessibility',
+            items: [
+              {
+                id: 'keyboard',
+                text: 'A whole hole can be played from the keyboard alone',
+                preset: { ...solo, aim: [0, 30] },
+                do: 'Press Tab until the course is focused, set power with Up arrow to 40%, then press Space; repeat until holed.',
+                expect:
+                  'Every stroke can be aimed and struck without a mouse, and focus stays on the course between strokes.',
+              },
+              {
+                text: 'A screen reader hears each event once, not a running commentary while the ball rolls',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Sand, water, ramp, gate and cup are told apart by pattern as well as colour, in both the light and dark palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        // ===== PAGE (drawing, input, clock and test cases) =====
+        const $ = (id) => document.getElementById(id)
+        const canvas = $('course')
+        const ctx = canvas.getContext('2d')
+        const statusEl = $('status')
+        const readoutEl = $('readout')
+        const endgameEl = $('endgame')
+        const cardEl = $('scorecard')
+        const reduceQuery = window.matchMedia
+          ? window.matchMedia('(prefers-reduced-motion: reduce)')
+          : null
+        $('reduce').checked = Boolean(reduceQuery && reduceQuery.matches)
+
+        let s = null
+        let paused = false
+        let slow = false
+        let acc = 0
+        let lastTs = null
+        let planToken = 0
+        let cpuDelay = 90
+        let trail = []
+        let ripples = []
+        let message = ''
+        let drag = null
+
+        const nameOf = (p) =>
+          s.players[p].kind === 'cpu'
+            ? `Player ${p + 1} (computer)`
+            : `Player ${p + 1}`
+
+        const strokesWord = (n) => `${n} stroke${n === 1 ? '' : 's'}`
+
+        function vsPar(diff) {
+          if (diff === 0) return 'par'
+          return `${Math.abs(diff)} ${diff < 0 ? 'under' : 'over'} par`
+        }
+
+        function turnText() {
+          if (s.over) return ''
+          const h = holeOf(s)
+          return `Hole ${s.hi + 1} of ${s.holes.length}, ${h.name} (par ${h.par}). ${nameOf(current(s))} to play, stroke ${s.strokes + 1}.`
+        }
+
+        function resultText() {
+          const { totals, winners } = results(s)
+          if (s.players.length === 1)
+            return `Round complete: ${strokesWord(totals[0])}, ${vsPar(totals[0] - parSoFar(s, 0))}.`
+          if (winners.length > 1)
+            return `${winners.map(nameOf).join(' and ')} share the win on ${strokesWord(totals[winners[0]])}.`
+          const w = winners[0]
+          const others = totals
+            .map((t, p) => (p === w ? '' : `${nameOf(p)}’s ${t}`))
+            .filter(Boolean)
+            .join(', ')
+          return `${nameOf(w)} wins with ${strokesWord(totals[w])}, ${vsPar(totals[w] - parSoFar(s, w))}, against ${others}.`
+        }
+
+        function say(text) {
+          message = text
+          statusEl.textContent = s.over
+            ? `${text} ${resultText()}`.trim()
+            : `${text} ${turnText()}`.trim()
+        }
+
+        function handle(events) {
+          const parts = []
+          for (const e of events) {
+            const who = e.player === undefined ? '' : nameOf(e.player)
+            if (e.type === 'holed') {
+              const par = HOLES[s.holes[e.hole]].par
+              parts.push(
+                `${e.score === 1 ? 'Hole in one! ' : ''}${who} holes out in ${e.score}, ${vsPar(e.score - par)}.`,
+              )
+            } else if (e.type === 'pickup')
+              parts.push(`${who} picks up after six strokes and scores 7.`)
+            else if (e.type === 'water') {
+              parts.push(
+                `${who}’s ball is in the water: one penalty stroke, ball back where it was struck.`,
+              )
+              const at = trail[trail.length - 1]
+              if (!$('reduce').checked && at)
+                ripples.push({ x: at[0], y: at[1], age: 0 })
+            } else if (e.type === 'nudged')
+              parts.push('Ball moved off the wall, no penalty.')
+          }
+          if (events.length) {
+            trail = []
+            say(parts.join(' '))
+            renderCard()
+          }
+        }
+
+        // --- Clock -----------------------------------------------------------
+        function cpuCheck() {
+          if (!s || s.over || s.phase !== 'aim') return
+          const pl = s.players[current(s)]
+          if (pl.kind !== 'cpu') return
+          if (!s.plan) {
+            const plan = { at: s.frame + cpuDelay, value: null }
+            s.plan = plan
+            const token = ++planToken
+            const it = cpuPlan(s, pl.level, plan.at)
+            const done = (v) => {
+              plan.value = v
+              s.aim = { a: v.a, p: v.p }
+            }
+            if (pl.level !== 'hard') {
+              let r = it.next()
+              while (!r.done) r = it.next()
+              done(r.value)
+            } else {
+              const chunk = () => {
+                if (token !== planToken || s.plan !== plan) return
+                const r = it.next()
+                if (r.done) done(r.value)
+                else setTimeout(chunk, 0)
+              }
+              setTimeout(chunk, 0)
+            }
+          } else if (s.frame >= s.plan.at) {
+            if (s.plan.value) {
+              strike(s, s.plan.value.a, s.plan.value.p)
+              say(`${nameOf(current(s))} putts (stroke ${s.strokes}).`)
+            } else {
+              // Thinking overran the planned moment: plan again from now, so
+              // the search always matches the gate's real position.
+              s.plan = null
+            }
+          }
+        }
+
+        function frameStep() {
+          cpuCheck()
+          const wasRolling = s.phase === 'rolling'
+          const events = tick(s)
+          if (wasRolling && s.phase === 'rolling' && !$('reduce').checked) {
+            trail.push([s.ball.x, s.ball.y])
+            if (trail.length > 24) trail.shift()
+          }
+          ripples = ripples.filter((r) => ++r.age < 60)
+          if (events.length) handle(events)
+          if (s.over) showEnd()
+        }
+
+        function loop(ts) {
+          if (lastTs === null) lastTs = ts
+          const dt = Math.min(0.25, (ts - lastTs) / 1000)
+          lastTs = ts
+          if (!paused && s) {
+            acc += dt * (slow ? 0.25 : 1)
+            while (acc >= DT) {
+              acc -= DT
+              frameStep()
+            }
+          }
+          draw()
+          requestAnimationFrame(loop)
+        }
+
+        // --- Drawing -----------------------------------------------------------
+        function hexRGB(h) {
+          h = h.trim().replace('#', '')
+          if (h.length === 3)
+            h = h
+              .split('')
+              .map((c) => c + c)
+              .join('')
+          return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))
+        }
+
+        // Canvas can't always take color-mix(), so mixes are worked out here
+        // from the computed role value, which names the palette entries.
+        function colour(name) {
+          const v = getComputedStyle(document.documentElement)
+            .getPropertyValue(name)
+            .trim()
+          const m = v.match(
+            /^color-mix\(\s*in srgb\s*,\s*(#\w+)\s+([\d.]+)%\s*,\s*(#\w+)\s*\)$/,
+          )
+          if (!m) return v
+          const a = hexRGB(m[1])
+          const b = hexRGB(m[3])
+          const k = Number(m[2]) / 100
+          return (
+            '#' +
+            a
+              .map((x, i) =>
+                Math.round(x * k + b[i] * (1 - k))
+                  .toString(16)
+                  .padStart(2, '0'),
+              )
+              .join('')
+          )
+        }
+
+        function fitCanvas() {
+          const w = canvas.clientWidth || 320
+          const dpr = window.devicePixelRatio || 1
+          const px = Math.round(w * dpr)
+          if (canvas.width !== px) {
+            canvas.width = px
+            canvas.height = px
+          }
+          ctx.setTransform(px / 100, 0, 0, px / 100, 0, 0)
+        }
+
+        function rectPath(r) {
+          ctx.beginPath()
+          ctx.rect(r[0], r[1], r[2] - r[0], r[3] - r[1])
+        }
+
+        function draw() {
+          if (!s) return
+          fitCanvas()
+          const C = {}
+          for (const n of [
+            '--board-bg',
+            '--turf',
+            '--rail',
+            '--sand-trap',
+            '--water',
+            '--ramp',
+            '--ball',
+            '--ball-edge',
+            '--cup',
+            '--flag',
+            '--aim-line',
+            '--gate',
+            '--game-ink',
+          ])
+            C[n] = colour(n)
+          const h = holeOf(s)
+          ctx.fillStyle = C['--board-bg']
+          ctx.fillRect(0, 0, 100, 100)
+          ctx.fillStyle = C['--turf']
+          for (const poly of h.floor) {
+            ctx.beginPath()
+            poly.forEach((p, i) =>
+              i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]),
+            )
+            ctx.closePath()
+            ctx.fill()
+          }
+          for (const sl of h.slopes) {
+            ctx.fillStyle = C['--ramp']
+            rectPath(sl.r)
+            ctx.fill()
+            ctx.strokeStyle = C['--rail']
+            ctx.lineWidth = 0.6
+            for (let x = sl.r[0] + 6; x < sl.r[2]; x += 10) {
+              const y = (sl.r[1] + sl.r[3]) / 2
+              ctx.beginPath()
+              ctx.moveTo(x - 2.5, y - 2)
+              ctx.lineTo(x, y + 2)
+              ctx.lineTo(x + 2.5, y - 2)
+              ctx.stroke()
+            }
+          }
+          for (const r of h.sand) {
+            ctx.fillStyle = C['--sand-trap']
+            rectPath(r)
+            ctx.fill()
+            ctx.fillStyle = C['--game-ink']
+            for (let x = r[0] + 1.5; x < r[2]; x += 3)
+              for (let y = r[1] + 1.5; y < r[3]; y += 3)
+                ctx.fillRect(x, y, 0.5, 0.5)
+          }
+          for (const r of h.water) {
+            ctx.fillStyle = C['--water']
+            rectPath(r)
+            ctx.fill()
+            ctx.strokeStyle = C['--board-bg']
+            ctx.lineWidth = 0.5
+            for (let y = r[1] + 3; y < r[3]; y += 4) {
+              ctx.beginPath()
+              for (let x = r[0]; x <= r[2]; x += 2)
+                ctx[x === r[0] ? 'moveTo' : 'lineTo'](x, y + Math.sin(x) * 0.6)
+              ctx.stroke()
+            }
+          }
+          ctx.strokeStyle = C['--rail']
+          ctx.lineWidth = 1.2
+          ctx.lineCap = 'round'
+          for (const w of h.walls) {
+            ctx.beginPath()
+            ctx.moveTo(w[0], w[1])
+            ctx.lineTo(w[2], w[3])
+            ctx.stroke()
+          }
+          for (const g of h.gates) {
+            const r = gateAt(g, s.frame)
+            ctx.fillStyle = C['--gate']
+            ctx.fillRect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1)
+            ctx.strokeStyle = C['--board-bg']
+            ctx.lineWidth = 0.4
+            for (let x = r.x1; x < r.x2; x += 2) {
+              ctx.beginPath()
+              ctx.moveTo(x, r.y2)
+              ctx.lineTo(Math.min(x + 2, r.x2), r.y1)
+              ctx.stroke()
+            }
+          }
+          // Tee mark, cup and flag.
+          ctx.strokeStyle = C['--rail']
+          ctx.lineWidth = 0.4
+          ctx.strokeRect(h.tee[0] - 2, h.tee[1] - 2, 4, 4)
+          ctx.fillStyle = C['--cup']
+          ctx.beginPath()
+          ctx.arc(h.cup[0], h.cup[1], CUP_R, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.strokeStyle = C['--game-ink']
+          ctx.lineWidth = 0.4
+          ctx.beginPath()
+          ctx.moveTo(h.cup[0], h.cup[1])
+          ctx.lineTo(h.cup[0], h.cup[1] - 7)
+          ctx.stroke()
+          ctx.fillStyle = C['--flag']
+          ctx.beginPath()
+          ctx.moveTo(h.cup[0], h.cup[1] - 7)
+          ctx.lineTo(h.cup[0] + 4, h.cup[1] - 5.8)
+          ctx.lineTo(h.cup[0], h.cup[1] - 4.6)
+          ctx.fill()
+          // Decoration only: trail and ripples (absent with reduced motion).
+          if (trail.length > 1) {
+            ctx.strokeStyle = C['--ball']
+            ctx.lineWidth = 0.8
+            ctx.globalAlpha = 0.3
+            ctx.beginPath()
+            trail.forEach((p, i) =>
+              i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]),
+            )
+            ctx.stroke()
+            ctx.globalAlpha = 1
+          }
+          for (const r of ripples) {
+            ctx.strokeStyle = C['--board-bg']
+            ctx.lineWidth = 0.5
+            ctx.beginPath()
+            ctx.arc(r.x, r.y, 1 + r.age / 8, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          renderReadout()
+          if (s.over) return
+          // Aim line: direction and strength only, never the path.
+          if (s.phase === 'aim') {
+            const len = 4 + s.aim.p * 22
+            ctx.strokeStyle = C['--aim-line']
+            ctx.lineWidth = 0.7
+            ctx.setLineDash([1.5, 1])
+            ctx.beginPath()
+            ctx.moveTo(s.ball.x, s.ball.y)
+            ctx.lineTo(
+              s.ball.x + Math.cos(s.aim.a) * len,
+              s.ball.y + Math.sin(s.aim.a) * len,
+            )
+            ctx.stroke()
+            ctx.setLineDash([])
+          }
+          ctx.fillStyle = C['--ball']
+          ctx.strokeStyle = C['--ball-edge']
+          ctx.lineWidth = 0.4
+          ctx.beginPath()
+          ctx.arc(s.ball.x, s.ball.y, R, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+        }
+
+        function renderReadout() {
+          if (s.over) {
+            readoutEl.textContent = `Round over · frame ${s.frame}`
+            return
+          }
+          const h = holeOf(s)
+          readoutEl.textContent = `Hole ${s.hi + 1} · ${h.name} · par ${h.par} · stroke ${s.strokes + 1} · aim ${toCompass(s.aim.a)}° · power ${Math.round(s.aim.p * 100)}% · frame ${s.frame}`
+        }
+
+        function renderCard() {
+          const n = s.holes.length
+          let html = '<tr><th scope="col">Hole</th>'
+          for (let i = 0; i < n; i++) html += `<th scope="col">${i + 1}</th>`
+          html += '<th scope="col">Total</th></tr><tr><th scope="row">Par</th>'
+          let par = 0
+          for (let i = 0; i < n; i++) {
+            par += HOLES[s.holes[i]].par
+            html += `<td>${HOLES[s.holes[i]].par}</td>`
+          }
+          html += `<td>${par}</td></tr>`
+          s.players.forEach((_, p) => {
+            const now = !s.over && current(s) === p
+            html += `<tr${now ? ' class="now" aria-current="true"' : ''}><th scope="row">${now ? '▶ ' : ''}${nameOf(p)}</th>`
+            for (let i = 0; i < n; i++)
+              html += `<td>${s.scores[p][i] ?? ''}</td>`
+            html += `<td>${total(s, p)}</td></tr>`
+          })
+          cardEl.innerHTML = html
+        }
+
+        function showEnd() {
+          endgameEl.classList.remove('hidden')
+          endgameEl.inert = false
+        }
+
+        // --- Input -----------------------------------------------------------
+        const humanTurn = () =>
+          s &&
+          !s.over &&
+          s.phase === 'aim' &&
+          s.players[current(s)].kind === 'human'
+
+        function turnAim(deg) {
+          if (!humanTurn()) return
+          s.aim.a += deg * DEG
+          renderReadout()
+        }
+
+        function changePower(d) {
+          if (!humanTurn()) return
+          s.aim.p = Math.max(
+            0,
+            Math.min(1, Math.round((s.aim.p + d) * 100) / 100),
+          )
+          renderReadout()
+        }
+
+        function putt() {
+          if (!humanTurn()) return
+          strike(s, s.aim.a, s.aim.p)
+          trail = []
+          say(`${nameOf(current(s))} putts (stroke ${s.strokes}).`)
+        }
+
+        function coursePoint(e) {
+          const r = canvas.getBoundingClientRect()
+          const w = r.width || 1
+          return [
+            ((e.clientX - r.left) / w) * 100,
+            ((e.clientY - r.top) / (r.height || 1)) * 100,
+          ]
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+          if (!humanTurn()) return
+          canvas.focus()
+          drag = { before: { ...s.aim }, len: 0 }
+          canvas.setPointerCapture?.(e.pointerId)
+          e.preventDefault()
+        })
+        canvas.addEventListener('pointermove', (e) => {
+          if (!drag || !humanTurn()) return
+          const [x, y] = coursePoint(e)
+          const dx = s.ball.x - x
+          const dy = s.ball.y - y
+          drag.len = Math.hypot(dx, dy)
+          if (drag.len > 0.5)
+            s.aim = { a: Math.atan2(dy, dx), p: Math.min(1, drag.len / 35) }
+          renderReadout()
+        })
+        const endDrag = (cancel) => {
+          if (!drag) return
+          const d = drag
+          drag = null
+          if (!humanTurn()) return
+          if (cancel || d.len < 2.4) {
+            s.aim = d.before
+            say('Putt cancelled.')
+          } else putt()
+        }
+        canvas.addEventListener('pointerup', () => endDrag(false))
+        canvas.addEventListener('pointercancel', () => endDrag(true))
+        canvas.addEventListener('keydown', (e) => {
+          const fine = e.shiftKey
+          const keys = {
+            ArrowLeft: () => turnAim(fine ? -1 : -5),
+            ArrowRight: () => turnAim(fine ? 1 : 5),
+            ArrowUp: () => changePower(fine ? 0.01 : 0.05),
+            ArrowDown: () => changePower(fine ? -0.01 : -0.05),
+            ' ': putt,
+            Enter: putt,
+          }
+          if (keys[e.key]) {
+            e.preventDefault()
+            keys[e.key]()
+          }
+        })
+        $('aim-left').addEventListener('click', () => turnAim(-5))
+        $('aim-right').addEventListener('click', () => turnAim(5))
+        $('power-down').addEventListener('click', () => changePower(-0.05))
+        $('power-up').addEventListener('click', () => changePower(0.05))
+        $('putt').addEventListener('click', putt)
+
+        function setPaused(v) {
+          paused = v
+          $('pause').textContent = v ? 'Resume' : 'Pause'
+          $('pause').setAttribute('aria-pressed', String(v))
+          acc = 0
+        }
+        function setSlow(v) {
+          slow = v
+          $('slow').setAttribute('aria-pressed', String(v))
+        }
+        $('pause').addEventListener('click', () => setPaused(!paused))
+        $('slow').addEventListener('click', () => setSlow(!slow))
+        $('step').addEventListener('click', () => {
+          setPaused(true)
+          frameStep()
+          draw()
+        })
+
+        // --- Setup -------------------------------------------------------------
+        function begin(game, delay) {
+          planToken++
+          s = game
+          cpuDelay = delay ?? 90
+          trail = []
+          ripples = []
+          drag = null
+          acc = 0
+          endgameEl.classList.add('hidden')
+          endgameEl.inert = true
+          say('')
+          renderCard()
+          draw()
+        }
+
+        function fromControls() {
+          const n = Number($('players').value)
+          const players = Array.from({ length: n }, (_, i) => ({
+            kind: $(i === 0 ? 'seat-first' : 'seat-rest').value,
+            level: $('difficulty').value,
+          }))
+          const hv = $('holes').value
+          return newGame({
+            players,
+            holes: hv === 'all' ? [0, 1, 2, 3, 4] : [Number(hv)],
+            seed: Number($('seed').value) || 0,
+          })
+        }
+
+        function restart() {
+          clearCase()
+          setPaused(false)
+          begin(fromControls())
+        }
+
+        ;[
+          'players',
+          'seat-first',
+          'seat-rest',
+          'difficulty',
+          'holes',
+          'seed',
+        ].forEach((id) => $(id).addEventListener('change', restart))
+        $('restart').addEventListener('click', restart)
+        $('again').addEventListener('click', () => {
+          const old = s
+          begin(
+            newGame({
+              players: old.players,
+              holes: old.holes,
+              seed: Number($('seed').value) || 0,
+            }),
+          )
+        })
+        $('menu').addEventListener('click', () => {
+          $('players').value = '2'
+          $('seat-first').value = 'human'
+          $('seat-rest').value = 'cpu'
+          $('difficulty').value = 'medium'
+          $('holes').value = 'all'
+          restart()
+          $('players').focus()
+        })
+
+        // --- Test cases --------------------------------------------------------
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const p = item.preset
+          for (const pl of p.players) pl.level ??= 'medium'
+          $('seed').value = String(p.seed ?? 7)
+          $('players').value = String(p.players.length)
+          $('reduce').checked = Boolean(p.reduce)
+          setSlow(Boolean(p.slow))
+          setPaused(Boolean(p.paused))
+          begin(fromPreset(p), p.delay)
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+        requestAnimationFrame(loop)
+      })()
+    </script>
+  </body>
+</html>

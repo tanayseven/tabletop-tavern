@@ -1,0 +1,2763 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ludo — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --brief-bg: color-mix(
+          in srgb,
+          var(--game-win-highlight) 18%,
+          var(--tavern-bg)
+        );
+        --seat-0: var(--game-x);
+        --seat-1: var(--game-o);
+        --seat-2: var(--game-win-highlight);
+        --seat-3: color-mix(in srgb, var(--game-grid) 75%, var(--game-bg));
+        --track-line: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+        --ludo-mark: color-mix(in srgb, var(--game-text) 45%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Ludo --- */
+      .controls .btn {
+        min-width: 0;
+      }
+
+      .turn-bar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .die {
+        display: inline-grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: 22px;
+        font-weight: 700;
+      }
+
+      .ludo {
+        width: min(86vw, 420px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(15, 1fr);
+        grid-template-rows: repeat(15, 1fr);
+        gap: 1px;
+        padding: 2px;
+        background: var(--track-line);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+      }
+
+      .ludo > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .s0 {
+        --seat: var(--seat-0);
+      }
+      .s1 {
+        --seat: var(--seat-1);
+      }
+      .s2 {
+        --seat: var(--seat-2);
+      }
+      .s3 {
+        --seat: var(--seat-3);
+      }
+
+      .sq {
+        position: relative;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        align-content: center;
+        background: var(--board-bg);
+      }
+
+      .sq[data-mark]::before {
+        content: attr(data-mark);
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: var(--ludo-mark);
+        font-size: clamp(8px, 2.4vw, 14px);
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .sq.start {
+        background: color-mix(in srgb, var(--seat) 55%, var(--board-bg));
+      }
+
+      .sq.home-col {
+        background: color-mix(in srgb, var(--seat) 35%, var(--board-bg));
+      }
+
+      .yard {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        grid-template-rows: repeat(2, 1fr);
+        gap: 10%;
+        padding: 16%;
+        background: color-mix(in srgb, var(--seat) 40%, var(--board-bg));
+      }
+
+      .yard.idle {
+        background: var(--muted-cell);
+      }
+
+      .yard.turn {
+        outline: 4px double var(--grid);
+        outline-offset: -6px;
+      }
+
+      .yard-name {
+        position: absolute;
+        top: 3%;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: clamp(9px, 2.4vw, 13px);
+        font-weight: 700;
+        color: var(--game-ink);
+      }
+
+      .slot {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--board-bg);
+        border: 1px solid var(--track-line);
+      }
+
+      .centre {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        grid-template-rows: repeat(2, 1fr);
+        background: var(--grid);
+        gap: 1px;
+      }
+
+      .quad {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        place-items: center;
+        font-size: clamp(8px, 2.2vw, 12px);
+        font-weight: 700;
+        color: var(--game-ink);
+        background: var(--board-bg);
+      }
+
+      .quad.live {
+        background: color-mix(in srgb, var(--seat) 45%, var(--board-bg));
+      }
+
+      .token {
+        width: 84%;
+        aspect-ratio: 1;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        position: relative;
+        border: 2px solid var(--seat);
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--seat) 30%, var(--board-bg));
+        color: var(--game-ink);
+        font-size: clamp(6px, 2vw, 10px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: default;
+      }
+
+      .slot .token {
+        width: 70%;
+        font-size: clamp(7px, 2.2vw, 12px);
+      }
+
+      .sq.crowd .token {
+        width: 48%;
+        border-width: 1px;
+        font-size: clamp(4px, 1.2vw, 7px);
+      }
+
+      .token.movable {
+        z-index: 1;
+        cursor: pointer;
+        outline: 3px solid var(--win);
+        outline-offset: 1px;
+        transform: scale(1.1);
+      }
+
+      .tests {
+        margin-top: 20px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+
+      .tests h3 {
+        font-size: 16px;
+        margin: 16px 0 6px;
+      }
+
+      .tests ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+
+      .tests .case {
+        width: 100%;
+        min-width: 0;
+        padding: 6px 10px;
+        text-align: left;
+        font-size: 15px;
+      }
+
+      .app-only {
+        font-size: 15px;
+        color: var(--text-muted);
+        padding: 2px 10px;
+      }
+
+      .brief {
+        width: 100%;
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        min-height: 3.4em;
+        border: 2px solid var(--win);
+        border-radius: 8px;
+        background: var(--brief-bg);
+        font-size: 15px;
+      }
+
+      .brief p {
+        margin: 0;
+      }
+
+      .brief p + p {
+        margin-top: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Ludo — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The "Ludo" button in the menu leads to a game of traditional Ludo: the
+          cross-shaped race board where each player tries to bring four tokens
+          from their yard, once round the board, and into the centre. Two to
+          four players share one screen, and any seat can be taken by a computer
+          player instead of a person. No networking, no score kept between games
+          — each game starts from a fresh setup.
+        </p>
+        <p>
+          This is the first game in the collection that is not a two-player game
+          and not decided by skill alone. Both change the pre-game screens and
+          what "difficulty" can honestly mean, and this document says plainly
+          where it departs from the two Tic Tac Toe games.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>Two, three or four players on the traditional 15-by-15 board.</li>
+          <li>
+            Each seat played by a person (passing the screen around) or by the
+            computer, in any mix — including a game with no people at all, which
+            simply plays itself to the end.
+          </li>
+          <li>
+            Three computer difficulty levels, one setting shared by every
+            computer seat — see "Computer players" below.
+          </li>
+          <li>An opening roll to decide who goes first.</li>
+          <li>
+            The full traditional rules described under "Game rules": leaving the
+            yard on a 6, another roll after a 6, losing the turn on a third 6,
+            captures, safe squares, the home column and the exact roll home.
+          </li>
+          <li>
+            A die and a Roll button, and tokens that light up when they are
+            allowed to move, so the player only ever has to choose between legal
+            moves.
+          </li>
+          <li>
+            A status line saying whose turn it is, what was just rolled and what
+            happened, and the result.
+          </li>
+          <li>
+            "Play Again" (same setup, fresh board) and "Back to Menu" once the
+            game ends.
+          </li>
+          <li>Automated tests for the rules and for every computer level.</li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Play over a network, or players on separate devices.</li>
+          <li>
+            House-rule options (blocks, bonus rolls for a capture, playing on
+            for second and third place) — each is an open question below, with
+            the plain rules assumed until then.
+          </li>
+          <li>Saving a game part-way through and resuming it later.</li>
+          <li>Animations of tokens sliding along the track, and sound.</li>
+          <li>Undo — dice games are not undone.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Ludo does not use the setup flow the two Tic Tac Toe games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark). That
+          flow assumes exactly two sides and a mark to pick; Ludo has up to four
+          sides and each one's colour comes with its seat. The setup is instead:
+        </p>
+        <ol>
+          <li>
+            <strong>Number of players</strong> — two, three or four. With two,
+            they sit in opposite corners, so neither starts right behind the
+            other. With three, one corner is left empty.
+          </li>
+          <li>
+            <strong>Who sits where</strong> — for each seat in play, a person or
+            the computer. Seats are named by colour (Ruby, Jade, Amber, Umber)
+            and always go round the board in the same order.
+          </li>
+          <li>
+            <strong>Difficulty</strong> — only if at least one seat is the
+            computer. One level applies to every computer seat.
+          </li>
+          <li>
+            <strong>Opening roll</strong> — replaces the coin toss. Every player
+            rolls the die once; the highest roll goes first. If two or more
+            players tie for highest, only they roll again, until one is ahead.
+            Play then continues clockwise from that player. The opening roll is
+            shown on screen, so it is clear why that player starts.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          Each setup screen has a "Back" button to the one before it. "Back to
+          Menu" appears once the game ends; starting Ludo again from the menu
+          always begins this sequence from the top.
+        </p>
+
+        <h2>Computer players</h2>
+        <p>
+          Three levels rather than the four the Tic Tac Toe games offer. Dice
+          luck decides a large part of every game of Ludo, so there is less room
+          between a careless opponent and a careful one, and four levels would
+          promise differences a player could not actually feel. The names are
+          shared with the other games so the words mean roughly the same thing
+          everywhere.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — picks any token that is allowed to move, at
+            random.
+          </li>
+          <li>
+            <strong>Medium</strong> — takes a capture whenever one is offered;
+            failing that, prefers a move that ends on a safe square, in its home
+            column or home; failing that, moves the token that is furthest
+            along.
+          </li>
+          <li>
+            <strong>Hard</strong> — weighs every legal move and picks the best.
+            It values captures (more so when the captured token had travelled
+            far), getting a token home or into its home column, bringing a new
+            token out, and landing on a safe square. It also counts
+            <em>danger</em>: how many opposing tokens sit from one to six
+            squares behind a square, and so could land on it with a single roll.
+            It moves threatened tokens out of reach, and avoids parking a
+            well-travelled token where it can be hit. It is the same every time
+            for the same position and roll.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as the Advanced Tic Tac Toe
+          document: no level here can promise to win, because nobody can choose
+          their dice. Hard should beat Easy far more often than not, but it will
+          still lose some games to bad luck, and the difficulty screen should
+          not claim otherwise.
+        </p>
+        <p>
+          The computer rolls and moves on its own, after a short pause each time
+          so a person watching can follow what happened.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The board:</p>
+        <ul>
+          <li>
+            A 15-by-15 board shaped like a plus sign. Each corner is one
+            player's <strong>yard</strong>, where their four tokens wait at the
+            start. The centre is <strong>home</strong>.
+          </li>
+          <li>
+            The arms of the plus carry the <strong>track</strong>: a loop of 52
+            squares running clockwise round the board, shared by everyone.
+          </li>
+          <li>
+            Each player has a <strong>start square</strong> on the track just
+            outside their yard, and a <strong>home column</strong> of five
+            squares running up the middle of the arm next to their yard and into
+            the centre. Only that player may enter their home column.
+          </li>
+          <li>
+            Each player's tokens carry the player's initial and a number (R1, R2
+            … for Ruby), so a token can be told apart without relying on its
+            colour.
+          </li>
+        </ul>
+        <p>A turn:</p>
+        <ul>
+          <li>The player rolls one six-sided die.</li>
+          <li>
+            Every token that is allowed to move by that roll is highlighted, and
+            the player chooses one of them. Exactly one token moves per roll — a
+            roll cannot be split between two tokens. A player must move if they
+            can, even if every option is bad. The game always waits for the
+            player's choice, even when only one token can move, so a token never
+            moves without being asked to.
+          </li>
+          <li>
+            A token in the yard can only leave on a <strong>6</strong>, which
+            places it on its start square. That uses the whole roll.
+          </li>
+          <li>
+            A token on the track moves forward, clockwise, exactly as many
+            squares as the die shows.
+          </li>
+          <li>
+            If no token can move, the turn simply passes — the status line says
+            so, and nothing else happens.
+          </li>
+        </ul>
+        <p>Sixes:</p>
+        <ul>
+          <li>
+            Rolling a 6 earns another roll once the move is made — including
+            when the 6 could not be used at all.
+          </li>
+          <li>
+            A third 6 in a row is not played: the turn ends at once, and passes
+            to the next player. The moves made with the first two 6s stand.
+          </li>
+          <li>
+            Only a 6 earns another roll. Capturing a token or getting one home
+            does not (see open questions).
+          </li>
+        </ul>
+        <p>Captures and safe squares:</p>
+        <ul>
+          <li>
+            A token that ends its move on a square holding an opponent's token
+            <strong>captures</strong> it: the opponent's token goes back to its
+            own yard and must start again with a 6. If several opposing tokens
+            share the square, all of them go back.
+          </li>
+          <li>
+            Passing over a token does nothing; only the square a move ends on
+            counts.
+          </li>
+          <li>
+            Eight squares are <strong>safe</strong>: the four start squares and
+            four <strong>star squares</strong>, each eight squares after a start
+            square. Tokens of different players can share a safe square and
+            nobody is captured there. Safe squares are marked with a star, or
+            with the owner's initial on a start square, not by colour alone.
+          </li>
+          <li>
+            A player's own tokens can share any square. They do not form a block
+            — opponents can pass and land as usual (see open questions).
+          </li>
+          <li>Nothing can be captured in a home column or at home.</li>
+        </ul>
+        <p>Finishing:</p>
+        <ul>
+          <li>
+            A token goes once round the track, 51 squares from its start square
+            to the square before its home column, then turns into its own home
+            column instead of going round again.
+          </li>
+          <li>
+            Reaching home takes an <strong>exact</strong> roll. A token three
+            squares from home needs a 3; a 4, 5 or 6 cannot move it. Smaller
+            rolls move it nearer.
+          </li>
+          <li>
+            The first player to bring all four tokens home wins, and the game
+            ends there. The other players are not ranked (see open questions).
+          </li>
+        </ul>
+        <p>What the screen always shows:</p>
+        <ul>
+          <li>
+            Whose turn it is, and which yard is theirs, marked by more than its
+            colour.
+          </li>
+          <li>The last roll, and what it did — moved, captured, or nothing.</li>
+          <li>Which tokens may move, while a person is choosing.</li>
+          <li>How many tokens each player has brought home.</li>
+          <li>
+            The winner, once there is one, and the two end-of-game buttons.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The setup screens are shortened to the
+            first row of controls, and changing any of them starts a new game.
+            "Rigged dice" is for testing only and is not part of the planned
+            game: set it to a number and every roll, including the computer's,
+            comes up that number. The test cases below the board load a prepared
+            position and say what to click.
+          </p>
+          <div class="controls">
+            <label
+              >Players
+              <select id="players">
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4</option>
+              </select>
+            </label>
+            <label
+              >Ruby
+              <select id="seat0">
+                <option value="human">Person</option>
+                <option value="computer">Computer</option>
+              </select>
+            </label>
+            <label
+              >Jade
+              <select id="seat1">
+                <option value="human">Person</option>
+                <option value="computer" selected>Computer</option>
+              </select>
+            </label>
+            <label
+              >Amber
+              <select id="seat2">
+                <option value="human">Person</option>
+                <option value="computer" selected>Computer</option>
+              </select>
+            </label>
+            <label
+              >Umber
+              <select id="seat3">
+                <option value="human">Person</option>
+                <option value="computer" selected>Computer</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Rigged dice
+              <select id="rig">
+                <option value="random">random</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <div class="brief" id="brief" aria-live="polite">
+              <p>Choose a test case below to load a prepared position.</p>
+            </div>
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="turn-bar">
+              <span class="die" id="die" aria-label="Die, not rolled yet"
+                >–</span
+              >
+              <button class="btn" id="roll" type="button">Roll</button>
+            </div>
+            <div
+              class="ludo"
+              id="board"
+              role="group"
+              aria-label="Ludo board"
+            ></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <div class="tests" id="tests"></div>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Ludo" is a placeholder today, showing the grayed-out "Coming soon"
+          label like the other unbuilt games. It becomes a real entry leading
+          into the setup screens above. The menu keeps its ten entries in the
+          same order, and nothing about the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board is square, so it follows the same sizing rule as both Tic
+          Tac Toe boards — centred, shrinking with the window, and capped at the
+          same maximum. At that maximum each of the 15 squares across is about
+          28 pixels; at the smallest window the app allows (400 by 600) the
+          board is limited by height to roughly 330 pixels, and a square is
+          about 22 pixels. That is small but workable for a single token.
+          Squares holding two or more tokens show them smaller, side by side,
+          and every token there must still be possible to tap; this is the
+          tightest spot in the layout and worth checking on a real phone.
+        </p>
+        <p>
+          The board is one grid of 15 by 15 equal squares, with both the rows
+          and the columns fixed, so that no square grows when a token lands on
+          it — the same lesson both Tic Tac Toe boards already learned. No
+          square may be pushed larger by what it contains. The die and Roll
+          button sit above the board, and the end-of-game buttons sit below it
+          and keep their space reserved throughout, so the board never moves.
+        </p>
+        <p>
+          Four players need four distinguishable colours, and the app's palette
+          has fewer than that. The colours are made from the existing palette
+          rather than adding new ones, and they are never the only signal: every
+          token carries its owner's initial, every yard its owner's name, and
+          safe squares carry a mark. Check both the light and dark palettes —
+          the fourth colour is the one most at risk of sitting too close to the
+          board.
+        </p>
+        <p>
+          Highlighting which tokens can move must not depend on hovering, since
+          it has to work on a touch screen.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules and the computer players are the real logic here, and both
+          should be covered by automated tests that do not need the screen. The
+          dice make some of this awkward to test by hand, so the tests need a
+          way to fix the die to a chosen value; the mockup's "Rigged dice"
+          control stands in for that. The cases below should all be verified,
+          whether by an automated test or by hand.
+        </p>
+
+        <h3>Leaving the yard</h3>
+        <ul>
+          <li>A token in the yard cannot move on any roll but a 6.</li>
+          <li>On a 6, a token leaves the yard onto its own start square.</li>
+        </ul>
+
+        <h3>Sixes and extra rolls</h3>
+        <ul>
+          <li>After moving on a 6, the same player rolls again.</li>
+          <li>
+            A third 6 in a row is not played; the turn passes and the moves made
+            with the first two 6s stand.
+          </li>
+          <li>
+            A 6 that no token can use still earns another roll, up to the third
+            6.
+          </li>
+          <li>The count of sixes starts again for every new turn.</li>
+        </ul>
+
+        <h3>Captures and safe squares</h3>
+        <ul>
+          <li>
+            Ending a move on an opponent's token on an ordinary square sends
+            that token back to its yard.
+          </li>
+          <li>
+            Ending a move on an opponent's token on a star square captures
+            nothing; both stay.
+          </li>
+          <li>The same is true on a start square.</li>
+          <li>
+            A player's own tokens can share a square, and do not block anyone.
+          </li>
+          <li>Passing over a token without stopping on it captures nothing.</li>
+        </ul>
+
+        <h3>Home column and finishing</h3>
+        <ul>
+          <li>An exact roll takes a token home, and the home count goes up.</li>
+          <li>A roll that would overshoot home cannot move that token.</li>
+          <li>
+            A token turns into its own home column after one lap, and never into
+            anyone else's.
+          </li>
+        </ul>
+
+        <h3>Passing the turn</h3>
+        <ul>
+          <li>When no token can move, the turn passes with a message.</li>
+          <li>
+            Turns go clockwise among the seats in play, skipping empty corners.
+          </li>
+        </ul>
+
+        <h3>Winning</h3>
+        <ul>
+          <li>
+            Bringing the fourth token home wins at once; the winner is named,
+            the Roll button stops working, and the end-of-game buttons appear.
+          </li>
+          <li>"Play Again" keeps the same seats and difficulty.</li>
+        </ul>
+
+        <h3>The computer players</h3>
+        <ul>
+          <li>
+            Every level only ever makes a legal move, and computer seats play on
+            their own.
+          </li>
+          <li>Medium and Hard take a capture when one is offered.</li>
+          <li>Hard moves a threatened token out of reach.</li>
+          <li>Hard gives the same move for the same position and roll.</li>
+          <li>
+            A game of computer players only, at any mix of levels, always
+            finishes with a winner. Run it many times: this is what catches a
+            rule that could leave the game stuck.
+          </li>
+          <li>Hard beats Easy in a clear majority of two-player games.</li>
+        </ul>
+
+        <h3>Opening roll and turn order</h3>
+        <ul>
+          <li>The highest opening roll goes first, and the rolls are shown.</li>
+          <li>Players tied for highest roll again, and only they do.</li>
+        </ul>
+
+        <h3>Status line and screen reader</h3>
+        <ul>
+          <li>
+            The status line always names whose turn it is, the last roll, and
+            what it did; a capture names the token sent back.
+          </li>
+          <li>
+            Each token announces its owner, its number, where it is, and whether
+            it can move now.
+          </li>
+          <li>
+            Tokens that cannot move are not in the way of keyboard players
+            choosing one that can.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 225 squares stay square, equal and non-overlapping across the
+            supported window sizes, and none grows when tokens land on it.
+          </li>
+          <li>At 400 by 600 the board fits with no sideways scroll.</li>
+          <li>Four tokens on one square can each still be tapped.</li>
+          <li>All four colours are distinguishable in both palettes.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          below is one item from the "Out of scope" list, worked out far enough
+          that it could be picked up later without reopening the decisions this
+          document has already made. Nothing here changes the first version.
+        </p>
+
+        <h3>Play over a network, or players on separate devices.</h3>
+        <h4>Summary</h4>
+        <p>
+          People in different places, each on their own phone, computer or
+          browser, playing one game of Ludo together. It was left out because
+          the whole collection is offline today: there is no server, no accounts
+          and no way for two copies of the app to find each other, and building
+          all of that for one game would dwarf the game itself. Ludo is the most
+          natural first candidate when that day comes, since it is the first
+          game built for more than two people.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules do not change at all. Every rule under "Game rules" holds
+            exactly as written; only who presses Roll and where they are sitting
+            changes.
+          </li>
+          <li>
+            One player <strong>hosts</strong> a game and gets a short join code
+            (six letters, no easily confused characters). Others enter the code
+            to join. The host's copy of the game is the single source of truth:
+            it rolls every die, checks every move and tells everyone else what
+            happened. A guest's device only ever asks to roll or to move a
+            token; it never decides an outcome. This keeps the dice honest and
+            means two devices can never disagree about the board.
+          </li>
+          <li>
+            Each seat is a person on this device, a remote person, or the
+            computer. A game can mix all three — for example two people sharing
+            the host's screen, one remote friend, and one computer seat.
+          </li>
+          <li>
+            The difficulty setting still applies to every computer seat, as in
+            the first version, and computer seats run on the host's device.
+          </li>
+          <li>
+            The opening roll is made by the host for everyone, shown on every
+            device, with ties re-rolled exactly as in the first version.
+          </li>
+          <li>
+            A remote player who stays silent too long on their turn is given a
+            visible countdown (assumed: 60 seconds). When it runs out, the
+            computer makes the move for them at Easy, so the game cannot stall.
+            The status line says so, naming the player.
+          </li>
+          <li>
+            If a remote player disconnects, their seat is taken over by the
+            computer at the game's difficulty until they come back with the same
+            code; they then resume control from their next turn. If nobody is
+            left but computer seats, the game ends without a winner rather than
+            playing itself to an audience of none.
+          </li>
+          <li>
+            If the host leaves, the game ends for everyone, with a clear
+            message. Handing the game over to another device is not planned.
+          </li>
+          <li>
+            "Play Again" is offered only to the host; guests see "Waiting for
+            the host" and "Back to Menu". A guest who leaves after the game ends
+            simply frees their seat for the next game.
+          </li>
+          <li>
+            The first version's promise that a token never moves without being
+            asked holds for everyone who is present; the time-out above is the
+            one deliberate exception, and only for an absent player.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new first setup screen: "Play on this device" (the first version,
+            unchanged) or "Play online". Online leads to "Host a game" or "Join
+            a game".
+          </li>
+          <li>
+            The host goes through the usual setup, with "Remote player" as a
+            third choice for each seat, then waits on a lobby screen showing the
+            join code and which seats are filled. Start is enabled once every
+            remote seat has someone in it.
+          </li>
+          <li>
+            Joining is one screen: a code field and a Join button, then a lobby
+            showing the seat you have been given.
+          </li>
+          <li>
+            On the play screen each device shows the board the same way round,
+            with the local player's own yard named in the status line ("You are
+            Jade"). Rotating the board so your yard is always at the bottom was
+            considered and is left as an open question below.
+          </li>
+          <li>
+            A small connection indicator sits in the status line area, in text
+            ("Connected", "Reconnecting…"), not colour alone.
+          </li>
+          <li>
+            The Roll button is only enabled on the device whose turn it is.
+            Everyone else sees whose turn it is and a "Waiting for Amber" line.
+          </li>
+          <li>
+            Nothing new goes above or below the board on the play screen, so the
+            400 by 600 minimum is unaffected. The lobby is a short list and fits
+            at that size. The code field accepts typing, pasting and an
+            on-screen keyboard, and every new button is reachable with the
+            keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A way for devices to reach each other: either a small relay service
+            run for the collection, or direct device-to-device connections with
+            a service only to introduce them. Either way it is the first thing
+            in the collection that needs something running beyond the app, and
+            someone has to pay for it, keep it up and keep it secure.
+          </li>
+          <li>
+            The rules must already be written so that a whole game can be
+            replayed from a list of rolls and choices; the first version's
+            tests, with the die fixed to chosen values, are most of the way
+            there.
+          </li>
+          <li>
+            The desktop app's security settings currently forbid connecting to
+            outside services; they would need a narrow exception for the relay
+            and nothing more.
+          </li>
+          <li>
+            Risks: abuse of public join codes (codes expire when the game ends
+            and are not listed anywhere); players behind strict networks who
+            cannot connect; privacy (no names or accounts are collected — seats
+            stay named by colour); and the web build being hosted on a site that
+            may restrict outside connections.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Two devices joined to one game always show the same board.</li>
+          <li>Only the device whose turn it is can roll or move.</li>
+          <li>
+            A guest cannot make an illegal move, roll out of turn, or choose
+            their own die value, even by sending a crafted request.
+          </li>
+          <li>
+            A remote player who times out has an Easy move made for them, and
+            the status line says so.
+          </li>
+          <li>
+            A disconnected player's seat is played by the computer and handed
+            back on reconnection at their next turn.
+          </li>
+          <li>
+            When the host leaves, every guest is told and returned to the menu.
+          </li>
+          <li>A wrong or expired join code gives a clear message.</li>
+          <li>
+            A mixed game of local, remote and computer seats finishes with a
+            winner, run many times over a deliberately flaky connection.
+          </li>
+          <li>The lobby and the join screen fit at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should each player see the board rotated so their own yard is at the
+            bottom? Assumed <strong>no</strong> at first: one fixed orientation
+            makes "the token on the left" mean the same thing to everyone
+            talking over a call.
+          </li>
+          <li>
+            Should a timed-out player be removed rather than stood in for?
+            Assumed <strong>no</strong>: standing in keeps the game going and
+            lets them return.
+          </li>
+          <li>
+            Should there be public matchmaking with strangers? Assumed
+            <strong>no</strong>: join codes only, shared between people who know
+            each other.
+          </li>
+          <li>
+            Should online games keep any record between games? Assumed
+            <strong>no</strong>, in keeping with the first version.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Large</strong> — the game rules are untouched, but it brings
+          the collection's first service, a new setup branch, reconnection and
+          cheating to think about, all of which outweigh Ludo itself.
+        </p>
+
+        <h3>
+          House-rule options (blocks, bonus rolls for a capture, playing on for
+          second and third place) — each is an open question below, with the
+          plain rules assumed until then.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Three optional rules, each switched on or off before a game: blocks, a
+          bonus roll for a capture (and for bringing a token home, which the
+          open question groups with it), and playing on for second and third
+          place. The first version leaves all three off and plays the plain
+          rules, for the reasons given in the open questions below: blocks are
+          hard to show on a small screen and make games grind; bonus rolls are
+          easy to add later; and playing on usually means watching the computer
+          play itself. Offering them as options lets players who grew up with
+          them have them, without changing the default game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <p><strong>Blocks</strong> (off unless chosen):</p>
+        <ul>
+          <li>
+            Two or more of one player's tokens on the same ordinary track square
+            form a block. No opposing token may pass over or land on a block.
+          </li>
+          <li>
+            A token that would have to pass a block cannot use that roll; if no
+            token can move, the turn passes, as in the first version.
+          </li>
+          <li>
+            Blocks cannot be captured. Tokens on a safe square, in a home column
+            or at home do not form blocks, so start squares can never be closed
+            to their owner.
+          </li>
+          <li>
+            A block breaks as soon as either token moves away. A player is never
+            forced to break a block unless it is their only legal move, in which
+            case the "must move if you can" rule applies as usual.
+          </li>
+          <li>
+            To stop the grinding the open question warns about, a block may stay
+            in place for at most three of its owner's turns; after that, its
+            tokens no longer count as a block until they separate and meet
+            again. The status line says when a block expires.
+          </li>
+        </ul>
+        <p><strong>Bonus rolls</strong> (off unless chosen):</p>
+        <ul>
+          <li>
+            A capture earns one extra roll. Bringing a token home earns one
+            extra roll. Both can be chosen separately.
+          </li>
+          <li>
+            A bonus roll is not a 6 and does not count towards the three-sixes
+            limit. If the bonus roll is itself a 6, that 6 does count as the
+            first (or next) 6 in the run, exactly as any other 6 would.
+          </li>
+          <li>
+            A capture made with a 6 earns both: the 6's extra roll and the
+            capture's. They are taken one after the other, so one move can be
+            followed by two further rolls.
+          </li>
+          <li>
+            Bringing the fourth token home ends the game at once; any bonus roll
+            it would have earned is simply not taken.
+          </li>
+        </ul>
+        <p><strong>Play on for places</strong> (off unless chosen):</p>
+        <ul>
+          <li>
+            When a player brings their fourth token home they take first place
+            and leave the turn order; play continues among the rest until only
+            one player still has tokens out, who takes last place.
+          </li>
+          <li>
+            If every remaining player is the computer, the game offers "Finish
+            quickly", which plays the rest out at once and shows the final
+            places, instead of making people watch.
+          </li>
+          <li>
+            The status line and the end screen list the places in order. With
+            two players the option does nothing, and is hidden.
+          </li>
+        </ul>
+        <p><strong>Effect on the computer players:</strong></p>
+        <ul>
+          <li>Easy is unchanged: it still picks any legal move at random.</li>
+          <li>
+            Medium forms a block when it can do so with no capture on offer, and
+            prefers captures more strongly when they earn a bonus roll.
+          </li>
+          <li>
+            Hard counts a block as protection for both tokens, values capturing
+            more when it earns a bonus roll, and in play-on games keeps playing
+            properly for second place rather than giving up.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One new setup screen, "House rules", after "Who sits where" and
+            before "Difficulty". It holds four switches: Blocks, Extra roll for
+            a capture, Extra roll for reaching home, and Play on for places
+            (hidden with two players). All start off, and a "Plain rules" button
+            turns them all off again.
+          </li>
+          <li>
+            The chosen house rules are listed in one short line above the board
+            during play, so nobody has to remember what was picked.
+          </li>
+          <li>
+            A block is shown by drawing its tokens together with a solid outline
+            around the square and a word for screen readers ("Ruby block"), not
+            by colour alone.
+          </li>
+          <li>
+            "Play Again" keeps the chosen house rules along with seats and
+            difficulty.
+          </li>
+          <li>
+            The switches are a short list that fits at 400 by 600, are big
+            enough to tap, and are reachable and toggled with the keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version, with its plain rules, built and tested first.
+          </li>
+          <li>
+            The open questions on blocks, bonus rolls and playing on would be
+            answered "optional, off by default" rather than "no".
+          </li>
+          <li>
+            It adds a step to setup, which the first version kept short on
+            purpose; the screen must be skippable in one tap.
+          </li>
+          <li>
+            Risk: Hard was tuned for the plain rules and must be re-checked with
+            each option on; blocks in particular can produce stuck games if the
+            expiry rule is wrong.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With every option off, every case in the main Testing section still
+            passes unchanged.
+          </li>
+          <li>
+            With blocks on, an opposing token can neither pass nor land on a
+            block.
+          </li>
+          <li>A block on a safe square or start square does not form.</li>
+          <li>
+            A block expires after three of its owner's turns, and the status
+            line says so.
+          </li>
+          <li>
+            With capture bonus on, a capture earns exactly one extra roll.
+          </li>
+          <li>A capture made with a 6 earns two further rolls.</li>
+          <li>A bonus roll does not count towards the three-sixes limit.</li>
+          <li>
+            Reaching home with the fourth token ends the game with no bonus
+            roll.
+          </li>
+          <li>
+            With play on, places are listed in finishing order and the last
+            player is placed last.
+          </li>
+          <li>
+            "Finish quickly" appears only when every remaining seat is the
+            computer.
+          </li>
+          <li>
+            Computer-only games, run many times with every combination of
+            options, always finish.
+          </li>
+          <li>
+            Hard still beats Easy in a clear majority of games with each option
+            on.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should blocks expire? Assumed <strong>yes</strong>, after three
+            turns, because the plain-rule decision rejected blocks largely for
+            grinding games to a halt.
+          </li>
+          <li>
+            Should capture and home bonus rolls be separate switches? Assumed
+            <strong>yes</strong>; tables disagree on them independently.
+          </li>
+          <li>
+            Should the chosen house rules be remembered for the next visit?
+            Assumed <strong>no</strong>, in keeping with "no score kept between
+            games"; each game starts from plain rules.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — each rule is small on its own, but together
+          they touch moving, turn order, the end of the game and all three
+          computer levels, and every combination needs testing.
+        </p>
+
+        <h3>Saving a game part-way through and resuming it later.</h3>
+        <h4>Summary</h4>
+        <p>
+          A game of Ludo can easily run past twenty minutes, far longer than
+          either Tic Tac Toe game, so closing the window by mistake loses more.
+          This would keep the game in progress so it can be picked up again. It
+          was left out because the collection keeps nothing between games today,
+          and the first version should prove the rules before deciding what is
+          worth storing.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            There is exactly one saved Ludo game at a time. It is saved
+            automatically after every move and every roll that changes something
+            — there is no Save button to forget.
+          </li>
+          <li>
+            The save holds everything needed to carry on exactly: who sits
+            where, the difficulty, any house rules, every token's place, whose
+            turn it is, how many 6s have been rolled this turn, and whether a
+            roll is waiting to be used.
+          </li>
+          <li>
+            A roll already made is saved with its value. Reopening the game
+            cannot re-roll it — closing the window must never be a way to throw
+            away a bad roll.
+          </li>
+          <li>
+            When the game ends, or the player chooses "Back to Menu" and
+            confirms abandoning it, the save is removed.
+          </li>
+          <li>
+            Starting a new game while one is saved asks first: "Resume the game
+            in progress, or start a new one? Starting a new one discards it."
+          </li>
+          <li>
+            If the saved game cannot be read (for example after an update
+            changed the rules), it is discarded with a short message, and setup
+            begins as normal. A half-understood save is never loaded.
+          </li>
+          <li>
+            Computer seats carry on exactly as before; Hard gives the same move
+            for the same position and roll, so a resumed game plays as if it had
+            never stopped.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Opening Ludo from the menu with a game saved shows one screen with
+            two buttons, "Resume" and "New game", and a line saying who was
+            playing and how many tokens each had home. "Resume" goes straight to
+            the play screen.
+          </li>
+          <li>
+            "Back to Menu" during a game (which the first version only shows at
+            the end) would now be available at any time, and asks whether to
+            keep the game for later or abandon it.
+          </li>
+          <li>
+            The Ludo button in the menu could carry a small "In progress" label
+            in text, which must fit inside the card at every card size.
+          </li>
+          <li>
+            Both new screens are a few buttons and fit at 400 by 600; every
+            choice is reachable with the keyboard and the first button has
+            focus.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Somewhere to keep the game on the device: browser storage on the web
+            and the app's own storage on desktop. This is the collection's first
+            saved data apart from the theme choice.
+          </li>
+          <li>
+            A described format for the game in progress, with a version number,
+            so that a later release can tell whether a save is one it
+            understands.
+          </li>
+          <li>
+            It changes the first version's "Back to Menu only at the end" by
+            adding a mid-game way out, which is why it needs a confirmation.
+          </li>
+          <li>
+            Risks: a browser may clear its storage, and private windows may not
+            keep it at all, so the feature must fail quietly; and an update that
+            changes the rules invalidates saves.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Closing and reopening mid-game restores every token, the turn and
+            the six count.
+          </li>
+          <li>A roll made but not yet used is restored with the same value.</li>
+          <li>Reloading cannot change a roll already made.</li>
+          <li>Finishing a game removes the save.</li>
+          <li>
+            "New game" with a save present asks first, and discards it only when
+            confirmed.
+          </li>
+          <li>
+            An unreadable or out-of-date save is discarded with a message, and
+            setup begins.
+          </li>
+          <li>
+            With storage unavailable, the game plays normally and simply does
+            not offer Resume.
+          </li>
+          <li>
+            A resumed computer-only game finishes with the same winner as one
+            never interrupted, given the same rolls.
+          </li>
+          <li>
+            The resume screen fits at 400 by 600 and works by keyboard alone.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should more than one game be kept? Assumed <strong>no</strong>: one
+            is enough, and choosing between saves is a screen nobody wants.
+          </li>
+          <li>
+            Should an abandoned game be kept for a while in case of a mis-tap?
+            Assumed <strong>no</strong>: the confirmation is the safeguard.
+          </li>
+          <li>
+            Should saved games move between devices? Assumed
+            <strong>no</strong>; that needs accounts and a service, like network
+            play.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the game itself is easy to write down, but
+          versioning, a mid-game exit and the cases where storage fails make it
+          more than a weekend's work.
+        </p>
+
+        <h3>Animations of tokens sliding along the track, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Tokens stepping square by square along the track instead of jumping, a
+          captured token flying back to its yard, a rolling die, and quiet
+          sounds for rolling, moving, capturing and winning. It was left out
+          because it adds nothing to the rules, takes real time to get right,
+          and the collection has no sound at all yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animation never changes the outcome. The move is decided and the
+            board's true state updated first; the animation only shows it.
+          </li>
+          <li>
+            A moving token steps through each square it passes, quickly enough
+            that a 6 takes under half a second. A captured token then returns to
+            its yard. A token reaching home settles into the centre.
+          </li>
+          <li>
+            The die tumbles briefly before showing its value; the value is
+            already fixed before the tumble begins.
+          </li>
+          <li>
+            During an animation the Roll button and tokens do not respond, so a
+            fast double tap cannot start a second move. The computer's pause
+            between moves starts after the animation ends.
+          </li>
+          <li>
+            Sounds: a die rattle, a soft step per move, a distinct knock for a
+            capture, a chime for a token home, and a short flourish for the win.
+            Nothing loops or plays in the background.
+          </li>
+          <li>
+            If the player has asked their device to reduce motion, tokens jump
+            as in the first version and the die does not tumble.
+          </li>
+          <li>
+            Sound is off until switched on, and the setting is shared by every
+            game in the collection.
+          </li>
+          <li>
+            In a game of computer players only, a "Faster" control skips the
+            animations so the game can be watched to the end quickly.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off button beside the theme switch in the game header,
+            labelled in words for screen readers.
+          </li>
+          <li>
+            Animations happen inside the board's squares and never move the
+            board itself; no square grows during a slide, and the layout notes
+            about fixed rows and columns still hold.
+          </li>
+          <li>
+            Nothing new is added above or below the board, so the 400 by 600
+            minimum is unaffected.
+          </li>
+          <li>
+            The status line still announces the result of each move straight
+            away for screen readers; it does not wait for the animation.
+          </li>
+          <li>
+            Keyboard focus stays on the chosen token through its animation.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Sound effects that the collection is allowed to ship — made for it,
+            or under a licence that allows redistribution in a paid or free
+            game.
+          </li>
+          <li>
+            A collection-wide sound setting, which would also be the first
+            setting other than the theme to be remembered.
+          </li>
+          <li>
+            Risks: the extra wait after every move slows a four-player game;
+            browsers refuse to play sound until the page has been tapped; and
+            the desktop app's security settings must allow the sound files.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A token animates through every square it passes and ends on the
+            right one.
+          </li>
+          <li>A captured token visibly returns to its own yard.</li>
+          <li>Tapping during an animation does nothing.</li>
+          <li>With reduced motion requested, tokens jump with no animation.</li>
+          <li>
+            Sound is off by default; switching it on plays each sound at the
+            right moment.
+          </li>
+          <li>The sound setting is remembered and applies in every game.</li>
+          <li>
+            The status line announces a move before its animation finishes.
+          </li>
+          <li>
+            "Faster" in a computer-only game skips animations and the game still
+            finishes.
+          </li>
+          <li>
+            No square changes size during any animation, in either palette.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sound be on by default? Assumed <strong>no</strong>: a game
+            that makes noise unasked is worse than one that is quiet.
+          </li>
+          <li>
+            Should people be able to skip animations in games with people in
+            them? Assumed <strong>no</strong>: they are kept short instead.
+          </li>
+          <li>
+            Should the Tic Tac Toe games get sound at the same time? Assumed
+            <strong>yes</strong> for sound, since the setting is shared, but
+            animation stays a Ludo matter.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the animation itself is straightforward, but
+          reduced motion, blocking input, the sound setting and sourcing the
+          sounds each need care.
+        </p>
+
+        <h3>Undo — dice games are not undone.</h3>
+        <h4>Summary</h4>
+        <p>
+          Taking back the last move. This was deliberately rejected, not just
+          postponed: in a dice game the roll is the luck, and undoing a move
+          invites undoing the roll, which turns the game into choosing the dice.
+          It would also undo a capture the other player has already seen, which
+          is unfair at a shared screen. It is planned here only so that, if it
+          ever comes back, it comes back in a form that does not break the game.
+          What would have to change is that players ask for it, for a reason the
+          dice do not spoil: a mis-tap on a crowded square at small window sizes
+          is the realistic one.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Undo takes back the <strong>choice of token</strong>, never the
+            roll. After undoing, the same roll is still showing and the player
+            must choose again with it. The die cannot be rolled again.
+          </li>
+          <li>
+            Only the most recent move can be undone, and only by the person who
+            made it, before the next roll by anyone. Once anyone rolls, the move
+            is fixed.
+          </li>
+          <li>
+            A capture is undone along with the move that made it: the captured
+            token goes back where it was.
+          </li>
+          <li>
+            Moves made by the computer cannot be undone, and in a game where the
+            next seat is the computer the window closes once its pause ends.
+          </li>
+          <li>
+            The three-sixes count and any extra roll go back to what they were
+            before the move.
+          </li>
+          <li>
+            The winning move cannot be undone; the game ends at once, as in the
+            first version.
+          </li>
+          <li>
+            Undo is a setup option and off unless chosen, so the default game
+            keeps the first version's promise that dice games are not undone.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            When on, an "Undo move" button sits beside Roll in the bar above the
+            board, enabled only while an undo is allowed. Adding it there keeps
+            the board in place.
+          </li>
+          <li>
+            At 400 by 600 the bar must still fit the die, Roll and Undo on one
+            line; Undo can shrink to an icon with a text label for screen
+            readers if needed.
+          </li>
+          <li>
+            The status line says "Ruby took back R2's move" so everyone at the
+            table sees it.
+          </li>
+          <li>
+            Undo is reachable with the keyboard and announced when it becomes
+            available.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The decision in the Scope list being reversed for this one narrow
+            form: undo the choice, keep the roll.
+          </li>
+          <li>
+            The house-rules setup screen, if it exists, as the place to switch
+            it on.
+          </li>
+          <li>
+            Risk: even narrow undo lets a player try a move, see the result and
+            take it back, which is a mild advantage. Keeping the roll fixed
+            limits the harm to choosing between options they could already see.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With undo off, no undo button appears and nothing can be taken back.
+          </li>
+          <li>
+            Undoing restores the token and leaves the same roll to be used
+            again.
+          </li>
+          <li>Undoing a capture returns the captured token to its square.</li>
+          <li>Undo is unavailable once anyone has rolled again.</li>
+          <li>Computer moves and the winning move cannot be undone.</li>
+          <li>
+            The six count and extra roll are restored correctly after undoing a
+            move made with a 6.
+          </li>
+          <li>The die, Roll and Undo fit on one line at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should undo exist at all? Assumed <strong>no</strong>, as the Scope
+            list says; this plan applies only if players ask for it.
+          </li>
+          <li>
+            Would a confirmation step before moving on crowded squares solve the
+            mis-tap problem better than undo? Assumed <strong>yes</strong>, and
+            it should be tried first.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — taking back one move while keeping the roll
+          is a single step backwards, and the option and button are little more.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should a third 6 in a row forfeit the turn? Traditional rules
+            disagree, and some also send the token moved by the first 6 back.
+            Assumed: the third 6 is simply not played and the turn passes; the
+            first two moves stand. It stops a lucky streak running away without
+            undoing moves the player has already watched happen.
+          </li>
+          <li>
+            Should two of a player's own tokens on one square form a block that
+            opponents cannot pass? Assumed <strong>no</strong>. Blocks are a
+            common house rule but they add a rule that is hard to show on a
+            small screen, and they are the usual cause of games grinding to a
+            halt.
+          </li>
+          <li>
+            Should a capture, or getting a token home, earn an extra roll?
+            Assumed <strong>no</strong> — only a 6 does. Easy to add later as a
+            setup option.
+          </li>
+          <li>
+            Should the game continue after the first winner to settle second and
+            third place? Assumed <strong>no</strong>: the game ends with the
+            first winner. Playing on is traditional at a table, but with
+            computer seats it often means watching the computer play itself for
+            several minutes.
+          </li>
+          <li>
+            Should each computer seat have its own difficulty? Assumed
+            <strong>no</strong> — one setting for all of them keeps setup short.
+          </li>
+          <li>
+            Should a token move by itself when it is the only one that can?
+            Assumed <strong>no</strong>: the player always clicks. A token that
+            moves unasked is more confusing than the click is tedious.
+          </li>
+          <li>
+            Should a player be able to leave a game before it ends? A game of
+            Ludo is far longer than a game of Tic Tac Toe, so being kept in one
+            is a real complaint. Assumed <strong>yes</strong>, with a
+            confirmation — a deliberate difference from the Tic Tac Toe games,
+            which assume no.
+          </li>
+          <li>
+            Should the computer's pause be adjustable, or skippable in a game
+            with no people? Assumed a fixed short pause for now.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- rules: start (no page access in this part) ---
+        const SEATS = [
+          { name: 'Ruby', letter: 'R' },
+          { name: 'Jade', letter: 'J' },
+          { name: 'Amber', letter: 'A' },
+          { name: 'Umber', letter: 'U' },
+        ]
+        const YARD = -1
+        const LAST_TRACK = 50
+        const HOME = 56
+        const START = [0, 13, 26, 39]
+        const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47])
+        const SEATS_FOR = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] }
+
+        // The 52 track squares as [row, column], clockwise from Ruby's start.
+        const TRACK = []
+        const run = (r, c, dr, dc, n) => {
+          for (let i = 0; i < n; i++) TRACK.push([r + dr * i, c + dc * i])
+        }
+        run(6, 1, 0, 1, 5)
+        run(5, 6, -1, 0, 6)
+        run(0, 7, 0, 0, 1)
+        run(0, 8, 1, 0, 6)
+        run(6, 9, 0, 1, 6)
+        run(7, 14, 0, 0, 1)
+        run(8, 14, 0, -1, 6)
+        run(9, 8, 1, 0, 6)
+        run(14, 7, 0, 0, 1)
+        run(14, 6, -1, 0, 6)
+        run(8, 5, 0, -1, 6)
+        run(7, 0, 0, 0, 1)
+        run(6, 0, 0, 0, 1)
+
+        const HOME_COLUMN = [
+          [1, 2, 3, 4, 5].map((c) => [7, c]),
+          [1, 2, 3, 4, 5].map((r) => [r, 7]),
+          [13, 12, 11, 10, 9].map((c) => [7, c]),
+          [13, 12, 11, 10, 9].map((r) => [r, 7]),
+        ]
+
+        const square = (seat, p) => (START[seat] + p) % 52
+
+        function newGame(active) {
+          return {
+            active,
+            tokens: [0, 1, 2, 3].map(() => [YARD, YARD, YARD, YARD]),
+            turn: active[0],
+            sixes: 0,
+            winner: null,
+          }
+        }
+
+        function canMove(p, roll) {
+          if (p === HOME) return false
+          if (p === YARD) return roll === 6
+          return p + roll <= HOME
+        }
+
+        const target = (p, roll) => (p === YARD ? 0 : p + roll)
+
+        function legalMoves(s, roll) {
+          return [0, 1, 2, 3].filter((t) => canMove(s.tokens[s.turn][t], roll))
+        }
+
+        // Opposing tokens that a token of `seat` ending at `np` would capture.
+        function victims(s, seat, np) {
+          if (np > LAST_TRACK) return []
+          const sq = square(seat, np)
+          if (SAFE.has(sq)) return []
+          const out = []
+          for (const o of s.active) {
+            if (o === seat) continue
+            s.tokens[o].forEach((q, t) => {
+              if (q >= 0 && q <= LAST_TRACK && square(o, q) === sq)
+                out.push([o, t])
+            })
+          }
+          return out
+        }
+
+        // How many opposing tokens could land on track square `sq` next roll.
+        function threats(s, seat, sq) {
+          if (SAFE.has(sq)) return 0
+          let n = 0
+          for (const o of s.active) {
+            if (o === seat) continue
+            for (const q of s.tokens[o]) {
+              if (q < 0 || q > LAST_TRACK) continue
+              const d = (sq - square(o, q) + 52) % 52
+              if (d >= 1 && d <= 6 && q + d <= LAST_TRACK) n++
+            }
+          }
+          return n
+        }
+
+        // Records the roll; says whether the turn is forfeit, stuck, or a choice.
+        function rollOutcome(s, roll) {
+          if (roll === 6) s.sixes += 1
+          if (s.sixes >= 3) return 'forfeit'
+          return legalMoves(s, roll).length ? 'choose' : 'stuck'
+        }
+
+        function move(s, t, roll) {
+          const seat = s.turn
+          const np = target(s.tokens[seat][t], roll)
+          s.tokens[seat][t] = np
+          const hit = victims(s, seat, np)
+          for (const [o, k] of hit) s.tokens[o][k] = YARD
+          if (s.tokens[seat].every((p) => p === HOME)) s.winner = seat
+          return hit
+        }
+
+        function nextSeat(s) {
+          const i = s.active.indexOf(s.turn)
+          return s.active[(i + 1) % s.active.length]
+        }
+
+        // After a move (or a roll with no move): roll again on a 6, else pass.
+        function endTurn(s, roll) {
+          if (s.winner !== null) return
+          if (roll === 6 && s.sixes < 3) return
+          s.sixes = 0
+          s.turn = nextSeat(s)
+        }
+
+        function openingRoll(active, rand) {
+          let contenders = active.slice()
+          const rounds = []
+          for (;;) {
+            const rolls = contenders.map((seat) => [
+              seat,
+              1 + Math.floor(rand() * 6),
+            ])
+            rounds.push(rolls)
+            const best = Math.max(...rolls.map((r) => r[1]))
+            contenders = rolls.filter((r) => r[1] === best).map((r) => r[0])
+            if (contenders.length === 1) return { first: contenders[0], rounds }
+          }
+        }
+
+        function describeMoves(s, roll) {
+          const seat = s.turn
+          return legalMoves(s, roll).map((t) => {
+            const p = s.tokens[seat][t]
+            const np = target(p, roll)
+            const onTrack = np <= LAST_TRACK
+            const sq = onTrack ? square(seat, np) : -1
+            return {
+              t,
+              p,
+              np,
+              victims: victims(s, seat, np).map(([o, k]) => s.tokens[o][k]),
+              safeAfter: !onTrack || SAFE.has(sq),
+              landsSafe: onTrack && SAFE.has(sq),
+              dangerBefore:
+                p >= 0 && p <= LAST_TRACK
+                  ? threats(s, seat, square(seat, p))
+                  : 0,
+              dangerAfter: onTrack ? threats(s, seat, sq) : 0,
+            }
+          })
+        }
+
+        function hardScore(m) {
+          let v = m.np * 0.2
+          for (const q of m.victims) v += 30 + q * 0.5
+          if (m.np === HOME) v += 30
+          else if (m.p <= LAST_TRACK && m.np > LAST_TRACK) v += 25
+          if (m.p === YARD) v += 12
+          if (m.dangerBefore) v += m.dangerBefore * (10 + m.p * 0.4)
+          v -= m.dangerAfter * (10 + m.np * 0.4)
+          if (m.landsSafe) v += 6
+          return v
+        }
+
+        function chooseMove(s, roll, level, rand) {
+          const moves = describeMoves(s, roll)
+          if (level === 'easy')
+            return moves[Math.floor(rand() * moves.length)].t
+          const key =
+            level === 'medium'
+              ? (m) => [m.victims.length ? 1 : 0, m.safeAfter ? 1 : 0, m.p]
+              : (m) => [hardScore(m)]
+          let best = moves[0]
+          for (const m of moves.slice(1)) {
+            const a = key(m)
+            const b = key(best)
+            const i = a.findIndex((x, j) => x !== b[j])
+            if (i >= 0 && a[i] > b[i]) best = m
+          }
+          return best.t
+        }
+
+        // Prepared positions for the test-case panel. Tokens are progress from
+        // the seat's own start square: -1 yard, 0-50 track, 51-55 home column,
+        // 56 home. Unlisted seats keep everything in the yard.
+        const Y = YARD
+        const PRESETS = {
+          'yard-locked': { rig: 3, tokens: { 0: [Y, Y, Y, Y] } },
+          'yard-out': { rig: 6, tokens: { 0: [Y, Y, Y, Y] } },
+          'six-again': { rig: 6, tokens: { 0: [5, Y, Y, Y] } },
+          'three-sixes': { rig: 6, tokens: { 0: [2, Y, Y, Y] } },
+          'stuck-six': { rig: 6, tokens: { 0: [53, HOME, HOME, HOME] } },
+          capture: { rig: 3, tokens: { 0: [11, Y, Y, Y], 2: [40, Y, Y, Y] } },
+          'star-safe': {
+            rig: 3,
+            tokens: { 0: [18, Y, Y, Y], 2: [47, Y, Y, Y] },
+          },
+          'start-safe': {
+            rig: 3,
+            tokens: { 0: [23, Y, Y, Y], 2: [0, Y, Y, Y] },
+          },
+          stack: { rig: 4, tokens: { 0: [10, 14, Y, Y] } },
+          'pass-over': {
+            rig: 5,
+            tokens: { 0: [11, Y, Y, Y], 2: [40, Y, Y, Y] },
+          },
+          'exact-home': { rig: 3, tokens: { 0: [53, Y, Y, Y] } },
+          overshoot: { rig: 5, tokens: { 0: [53, Y, Y, Y] } },
+          'turn-home-column': { rig: 4, tokens: { 0: [49, Y, Y, Y] } },
+          'no-move': { rig: 4, tokens: { 0: [Y, Y, 54, HOME] } },
+          'three-seats': {
+            players: 3,
+            rig: 3,
+            tokens: { 0: [Y, Y, Y, Y] },
+          },
+          'one-from-win': { rig: 2, tokens: { 0: [54, HOME, HOME, HOME] } },
+          'computer-capture': {
+            rig: 2,
+            turn: 2,
+            computers: [2],
+            level: 'medium',
+            tokens: { 0: [38, Y, Y, Y], 2: [10, 2, Y, Y] },
+          },
+          'hard-escape': {
+            rig: 4,
+            turn: 2,
+            computers: [2],
+            level: 'hard',
+            tokens: { 0: [33, Y, Y, Y], 2: [10, 2, Y, Y] },
+          },
+        }
+
+        function presetGame(p) {
+          const s = newGame(SEATS_FOR[p.players || 2])
+          for (const seat in p.tokens) s.tokens[seat] = p.tokens[seat].slice()
+          s.turn = p.turn ?? 0
+          return s
+        }
+        // --- rules: end ---
+
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const rollBtn = $('roll')
+        const dieEl = $('die')
+        const briefEl = $('brief')
+        const SETUP_IDS = [
+          'players',
+          'seat0',
+          'seat1',
+          'seat2',
+          'seat3',
+          'difficulty',
+        ]
+        const DEFAULTS = {
+          players: '4',
+          seat0: 'human',
+          seat1: 'computer',
+          seat2: 'computer',
+          seat3: 'computer',
+          difficulty: 'medium',
+        }
+
+        let game, cfg, phase, roll, movable, event
+        let gen = 0
+
+        const label = (seat, t) => SEATS[seat].letter + (t + 1)
+        const isComputer = (seat) => cfg.kinds[seat] === 'computer'
+        const who = (seat) =>
+          SEATS[seat].name + (isComputer(seat) ? ' (computer)' : '')
+
+        function later(fn, ms) {
+          const g = gen
+          setTimeout(() => {
+            if (g === gen) fn()
+          }, ms)
+        }
+
+        function rollDie() {
+          const rig = $('rig').value
+          return rig === 'random' ? 1 + Math.floor(Math.random() * 6) : +rig
+        }
+
+        // --- board ---
+        const cellAt = {}
+        const yardSlots = []
+        const yards = []
+        const quads = []
+
+        function put(el, r, c, h, w) {
+          el.style.gridRow = `${r + 1} / span ${h}`
+          el.style.gridColumn = `${c + 1} / span ${w}`
+          boardEl.append(el)
+        }
+
+        TRACK.forEach(([r, c], i) => {
+          const el = document.createElement('div')
+          el.className = 'sq'
+          const owner = START.indexOf(i)
+          if (owner >= 0) {
+            el.classList.add('start', 's' + owner)
+            el.dataset.mark = SEATS[owner].letter
+          } else if (SAFE.has(i)) {
+            el.dataset.mark = '★'
+          }
+          cellAt[r + ',' + c] = el
+          put(el, r, c, 1, 1)
+        })
+        HOME_COLUMN.forEach((list, seat) =>
+          list.forEach(([r, c]) => {
+            const el = document.createElement('div')
+            el.className = 'sq home-col s' + seat
+            cellAt[r + ',' + c] = el
+            put(el, r, c, 1, 1)
+          }),
+        )
+        ;[
+          [0, 0],
+          [0, 9],
+          [9, 9],
+          [9, 0],
+        ].forEach(([r, c], seat) => {
+          const el = document.createElement('div')
+          el.className = 'yard s' + seat
+          const nameEl = document.createElement('span')
+          nameEl.className = 'yard-name'
+          el.append(nameEl)
+          yardSlots[seat] = [0, 1, 2, 3].map(() => {
+            const slot = document.createElement('div')
+            slot.className = 'slot'
+            el.append(slot)
+            return slot
+          })
+          yards[seat] = { el, nameEl }
+          put(el, r, c, 6, 6)
+        })
+        const centre = document.createElement('div')
+        centre.className = 'centre'
+        ;[
+          [1, 1],
+          [1, 2],
+          [2, 2],
+          [2, 1],
+        ].forEach(([r, c], seat) => {
+          const q = document.createElement('div')
+          q.className = 'quad s' + seat
+          q.style.gridRow = String(r)
+          q.style.gridColumn = String(c)
+          centre.append(q)
+          quads[seat] = q
+        })
+        put(centre, 6, 6, 3, 3)
+
+        function where(p) {
+          if (p === YARD) return 'in the yard'
+          if (p === HOME) return 'home'
+          if (p > LAST_TRACK) return `in the home column, ${HOME - p} from home`
+          return `on the track, ${p} squares past its start`
+        }
+
+        function render() {
+          boardEl.querySelectorAll('.token').forEach((el) => el.remove())
+          boardEl
+            .querySelectorAll('.crowd')
+            .forEach((el) => el.classList.remove('crowd'))
+
+          for (let seat = 0; seat < 4; seat++) {
+            const live = game.active.includes(seat)
+            const home = live
+              ? game.tokens[seat].filter((p) => p === HOME).length
+              : 0
+            yards[seat].el.classList.toggle('idle', !live)
+            yards[seat].el.classList.toggle(
+              'turn',
+              live && seat === game.turn && phase !== 'over',
+            )
+            yards[seat].nameEl.textContent = live
+              ? SEATS[seat].name
+              : 'not playing'
+            quads[seat].classList.toggle('live', live)
+            quads[seat].textContent = live
+              ? `${SEATS[seat].letter} ${home}`
+              : ''
+            quads[seat].setAttribute(
+              'aria-label',
+              live ? `${SEATS[seat].name}: ${home} of 4 home` : 'empty',
+            )
+            if (!live) continue
+
+            game.tokens[seat].forEach((p, t) => {
+              if (p === HOME) return
+              let host
+              if (p === YARD) host = yardSlots[seat][t]
+              else if (p <= LAST_TRACK)
+                host = cellAt[TRACK[square(seat, p)].join(',')]
+              else host = cellAt[HOME_COLUMN[seat][p - 51].join(',')]
+              const can =
+                phase === 'move' &&
+                seat === game.turn &&
+                !isComputer(seat) &&
+                movable.includes(t)
+              const btn = document.createElement('button')
+              btn.type = 'button'
+              btn.className = 'token s' + seat + (can ? ' movable' : '')
+              btn.textContent = label(seat, t)
+              btn.setAttribute(
+                'aria-label',
+                `${SEATS[seat].name} token ${t + 1}, ${where(p)}${can ? ', can move' : ''}`,
+              )
+              if (!can) btn.tabIndex = -1
+              btn.addEventListener('click', () => {
+                if (
+                  phase === 'move' &&
+                  seat === game.turn &&
+                  !isComputer(seat) &&
+                  movable.includes(t)
+                )
+                  doMove(t)
+              })
+              host.append(btn)
+              if (host.classList.contains('sq') && host.children.length > 1)
+                host.classList.add('crowd')
+            })
+          }
+
+          dieEl.textContent = roll ? String(roll) : '–'
+          dieEl.setAttribute(
+            'aria-label',
+            roll ? `Die shows ${roll}` : 'Die, not rolled yet',
+          )
+          rollBtn.disabled = !(phase === 'roll' && !isComputer(game.turn))
+
+          const name = who(game.turn)
+          let prompt = ''
+          if (phase === 'over') prompt = `${SEATS[game.winner].name} wins!`
+          else if (phase === 'roll')
+            prompt = isComputer(game.turn)
+              ? `${name} is rolling…`
+              : `${name}'s turn — roll the die.`
+          else if (phase === 'move')
+            prompt = isComputer(game.turn)
+              ? `${name} is choosing…`
+              : `${name}: choose a highlighted token to move ${roll}.`
+          statusEl.textContent = [event, prompt].filter(Boolean).join(' ')
+
+          const over = phase === 'over'
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function schedule() {
+          if (phase === 'roll' && isComputer(game.turn)) later(doRoll, 650)
+        }
+
+        function proceed() {
+          phase = 'roll'
+          movable = []
+          render()
+          schedule()
+          if (
+            !rollBtn.disabled &&
+            document.activeElement?.classList.contains('token')
+          )
+            rollBtn.focus()
+        }
+
+        function doRoll() {
+          if (phase !== 'roll') return
+          roll = rollDie()
+          const name = SEATS[game.turn].name
+          const outcome = rollOutcome(game, roll)
+          movable = []
+          if (outcome === 'choose') {
+            phase = 'move'
+            movable = legalMoves(game, roll)
+            event = `${name} rolled ${roll}.`
+            render()
+            if (isComputer(game.turn))
+              later(
+                () => doMove(chooseMove(game, roll, cfg.level, Math.random)),
+                550,
+              )
+            return
+          }
+          phase = 'wait'
+          event =
+            outcome === 'forfeit'
+              ? `${name} rolled a third 6 in a row and loses the rest of the turn.`
+              : `${name} rolled ${roll}: no token can move.` +
+                (roll === 6 ? ` A 6 still earns another roll.` : '')
+          render()
+          later(() => {
+            endTurn(game, roll)
+            proceed()
+          }, 1200)
+        }
+
+        function doMove(t) {
+          if (phase !== 'move') return
+          const seat = game.turn
+          const name = SEATS[seat].name
+          const from = game.tokens[seat][t]
+          const hit = move(game, t, roll)
+          const to = game.tokens[seat][t]
+          let text = `${name} rolled ${roll} and moved ${label(seat, t)}`
+          if (from === YARD) text += ' out of the yard'
+          else if (to === HOME) text += ' home'
+          else if (from <= LAST_TRACK && to > LAST_TRACK)
+            text += ' into the home column'
+          if (hit.length)
+            text += `, sending ${hit.map(([o, k]) => label(o, k)).join(' and ')} back to the yard`
+          text += '.'
+          if (game.winner !== null) {
+            event = text
+            phase = 'over'
+            movable = []
+            render()
+            return
+          }
+          if (roll === 6) text += ` ${name} rolls again.`
+          event = text
+          endTurn(game, roll)
+          proceed()
+        }
+
+        function readSetup() {
+          const count = +$('players').value
+          const active = SEATS_FOR[count]
+          cfg = {
+            active,
+            kinds: [0, 1, 2, 3].map((i) => $('seat' + i).value),
+            level: $('difficulty').value,
+          }
+          ;[0, 1, 2, 3].forEach(
+            (i) => ($('seat' + i).disabled = !active.includes(i)),
+          )
+          $('difficulty').disabled = !active.some(
+            (i) => cfg.kinds[i] === 'computer',
+          )
+        }
+
+        function startGame() {
+          gen++
+          readSetup()
+          game = newGame(cfg.active)
+          const opening = openingRoll(cfg.active, Math.random)
+          game.turn = opening.first
+          event =
+            'Opening roll: ' +
+            opening.rounds
+              .map((rolls) =>
+                rolls.map(([s, r]) => `${SEATS[s].name} ${r}`).join(', '),
+              )
+              .join('; tie, so again: ') +
+            `. ${SEATS[opening.first].name} goes first.`
+          roll = null
+          proceed()
+        }
+
+        function setControls(values) {
+          for (const id of SETUP_IDS) $(id).value = values[id]
+        }
+
+        function loadPreset(id) {
+          const p = PRESETS[id]
+          const computers = p.computers || []
+          setControls({
+            players: String(p.players || 2),
+            seat0: computers.includes(0) ? 'computer' : 'human',
+            seat1: computers.includes(1) ? 'computer' : 'human',
+            seat2: computers.includes(2) ? 'computer' : 'human',
+            seat3: computers.includes(3) ? 'computer' : 'human',
+            difficulty: p.level || 'medium',
+          })
+          $('rig').value = String(p.rig)
+          gen++
+          readSetup()
+          game = presetGame(p)
+          roll = null
+          event = 'Prepared position loaded.'
+          proceed()
+        }
+
+        // --- test-case panel ---
+        const CASES = [
+          [
+            'Leaving the yard',
+            [
+              [
+                'A token in the yard cannot move without a 6.',
+                'yard-locked',
+                'Click Roll (the die is rigged to 3). No token lights up, the status line says no token can move, and the turn passes to Amber.',
+              ],
+              [
+                'On a 6, a token leaves the yard onto its start square.',
+                'yard-out',
+                "Click Roll (rigged to 6). All four of Ruby's tokens light up. Click R1: it moves to the square marked R just outside Ruby's yard, and the status line says Ruby rolls again.",
+              ],
+            ],
+          ],
+          [
+            'Sixes and extra rolls',
+            [
+              [
+                'After moving on a 6, the same player rolls again.',
+                'six-again',
+                "Click Roll (rigged to 6), then click R1. It moves six squares and it is still Ruby's turn to roll.",
+              ],
+              [
+                'A third 6 in a row is not played; the first two moves stand.',
+                'three-sixes',
+                "Click Roll and then R1, twice (each roll is a 6). Click Roll a third time: no token lights up, the status line says Ruby loses the rest of the turn, and it becomes Amber's turn. R1 stays 14 squares past its start.",
+              ],
+              [
+                'A 6 that no token can use still earns another roll.',
+                'stuck-six',
+                'R1 is three from home and the others are home. Click Roll (6): nothing can move, but Ruby rolls again. Roll again: same. The third roll is a third 6, so the turn passes to Amber.',
+              ],
+            ],
+          ],
+          [
+            'Captures and safe squares',
+            [
+              [
+                'Ending on an opponent on an ordinary square sends it back to its yard.',
+                'capture',
+                "Click Roll (3), then R1. R1 lands on A1's square and A1 goes back to Amber's yard; the status line names A1.",
+              ],
+              [
+                'Nothing is captured on a star square.',
+                'star-safe',
+                'Click Roll (3), then R1. R1 lands on the star square beside A1; both stay, and nothing goes back.',
+              ],
+              [
+                'Nothing is captured on a start square.',
+                'start-safe',
+                "Click Roll (3), then R1. R1 lands on Amber's start square (marked A), where A1 sits; both stay.",
+              ],
+              [
+                "A player's own tokens can share a square.",
+                'stack',
+                'Click Roll (4), then R1. R1 joins R2 on the same square; both are shown smaller, side by side.',
+              ],
+              [
+                'Passing over a token without stopping on it captures nothing.',
+                'pass-over',
+                'Click Roll (5), then R1. R1 jumps past A1 and stops two squares beyond it; A1 stays put.',
+              ],
+            ],
+          ],
+          [
+            'Home column and finishing',
+            [
+              [
+                'An exact roll takes a token home.',
+                'exact-home',
+                'R1 is three squares from home. Click Roll (3), then R1. It leaves the board and the centre shows R 1.',
+              ],
+              [
+                'A roll that would overshoot home cannot move that token.',
+                'overshoot',
+                'R1 is three squares from home. Click Roll (5). No token lights up and the turn passes.',
+              ],
+              [
+                'A token turns into its own home column after one lap.',
+                'turn-home-column',
+                "R1 is one square short of the end of its lap. Click Roll (4), then R1. It turns off the track into Ruby's tinted home column rather than carrying on round the board.",
+              ],
+            ],
+          ],
+          [
+            'Passing the turn',
+            [
+              [
+                'When no token can move, the turn passes with a message.',
+                'no-move',
+                "Two tokens are in the yard, one is two from home, one is home. Click Roll (4): nothing lights up, the status line says no token can move, and it becomes Amber's turn.",
+              ],
+              [
+                'Turns go clockwise among the seats in play.',
+                'three-seats',
+                'Three seats: Ruby, Jade, Amber, all people. Click Roll each time (every roll is 3, so nobody can move). The turn goes Ruby, Jade, Amber, Ruby — skipping the empty corner.',
+              ],
+            ],
+          ],
+          [
+            'Winning',
+            [
+              [
+                'Bringing the fourth token home wins at once.',
+                'one-from-win',
+                'Click Roll (2), then R1. The status line says Ruby wins, the Roll button stops working, and Play Again / Back to Menu appear below the board without moving it.',
+              ],
+            ],
+          ],
+          [
+            'The computer players',
+            [
+              [
+                'Medium takes a capture when one is offered.',
+                'computer-capture',
+                "Nothing to click. Amber (computer, Medium) rolls 2 and moves A1 onto R1, sending R1 back to Ruby's yard, rather than moving A2.",
+              ],
+              [
+                'Hard moves a threatened token out of reach.',
+                'hard-escape',
+                'Nothing to click. R1 sits three squares behind A1. Amber (computer, Hard) rolls 4 and moves A1 to seven squares ahead of R1, out of reach of one roll, rather than moving A2.',
+              ],
+              [
+                'Computer seats play a whole game on their own.',
+                'auto',
+                'Nothing to click. Four computer seats play Easy until one wins; the game always ends with a winner and the end-of-game buttons.',
+              ],
+              [
+                'A computer-only game always finishes, over many games.',
+                null,
+                'Covered by an automated test that plays hundreds of games — check in the app.',
+              ],
+              [
+                'Hard beats Easy in a clear majority of games.',
+                null,
+                'Check in the app (an automated test over many games).',
+              ],
+            ],
+          ],
+          [
+            'Opening roll and turn order',
+            [
+              [
+                'The highest opening roll goes first, and the rolls are shown.',
+                'opening',
+                "Nothing to click. The status line lists each player's opening roll, any tie re-roll among only the tied players, and names the highest as going first.",
+              ],
+            ],
+          ],
+          [
+            'Status line and screen reader',
+            [
+              [
+                'Each token announces its owner, number, position and whether it can move.',
+                null,
+                'Check in the app with a screen reader.',
+              ],
+              [
+                'Tokens that cannot move stay out of the keyboard order.',
+                null,
+                'Check in the app with the keyboard.',
+              ],
+            ],
+          ],
+          [
+            'Layout/resizing',
+            [
+              [
+                'All 225 squares stay square and equal, and none grows when tokens land.',
+                null,
+                'Check in the app across window sizes.',
+              ],
+              [
+                'At 400 by 600 the board fits with no sideways scroll.',
+                null,
+                'Check in the app.',
+              ],
+              [
+                'Four tokens on one square can each still be tapped.',
+                null,
+                'Check in the app on a phone.',
+              ],
+              [
+                'All four colours are distinguishable in both palettes.',
+                null,
+                'Check in the app in light and dark.',
+              ],
+            ],
+          ],
+        ]
+
+        function brief(text, expected) {
+          briefEl.replaceChildren()
+          const a = document.createElement('p')
+          a.innerHTML = '<strong>Case:</strong> '
+          a.append(text)
+          const b = document.createElement('p')
+          b.innerHTML = '<strong>Expected:</strong> '
+          b.append(expected)
+          briefEl.append(a, b)
+          briefEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        }
+
+        function runCase(id) {
+          if (id === 'auto' || id === 'opening') {
+            setControls(
+              id === 'auto'
+                ? {
+                    players: '4',
+                    seat0: 'computer',
+                    seat1: 'computer',
+                    seat2: 'computer',
+                    seat3: 'computer',
+                    difficulty: 'easy',
+                  }
+                : DEFAULTS,
+            )
+            $('rig').value = 'random'
+            startGame()
+          } else {
+            loadPreset(id)
+          }
+        }
+
+        const testsEl = $('tests')
+        for (const [title, cases] of CASES) {
+          const h = document.createElement('h3')
+          h.textContent = title
+          const ul = document.createElement('ul')
+          for (const [text, id, expected] of cases) {
+            const li = document.createElement('li')
+            if (id) {
+              const btn = document.createElement('button')
+              btn.type = 'button'
+              btn.className = 'btn case'
+              btn.textContent = text
+              btn.setAttribute('aria-label', text)
+              btn.addEventListener('click', () => {
+                runCase(id)
+                brief(text, expected)
+              })
+              li.append(btn)
+            } else {
+              li.className = 'app-only'
+              li.textContent = `${text} — ${expected}`
+            }
+            ul.append(li)
+          }
+          testsEl.append(h, ul)
+        }
+
+        rollBtn.addEventListener('click', () => {
+          if (phase === 'roll' && !isComputer(game.turn)) doRoll()
+        })
+        SETUP_IDS.forEach((id) => $(id).addEventListener('change', startGame))
+        $('again').addEventListener('click', startGame)
+        $('menu').addEventListener('click', () => {
+          setControls(DEFAULTS)
+          $('rig').value = 'random'
+          startGame()
+          $('players').focus()
+        })
+        startGame()
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,2564 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mahjong Solitaire — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --tile-face: color-mix(in srgb, var(--tavern-bg) 70%, var(--game-bg));
+        --tile-edge: color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
+        --tile-selected: color-mix(
+          in srgb,
+          var(--game-win-highlight) 45%,
+          var(--tavern-bg)
+        );
+        --suit-dots: var(--game-o);
+        --suit-bamboo: color-mix(in srgb, var(--game-o) 55%, var(--game-text));
+        --suit-chars: var(--game-x);
+        --suit-honour: var(--game-text);
+        --suit-bonus: color-mix(
+          in srgb,
+          var(--game-win-highlight) 70%,
+          var(--game-text)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      input,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select,
+      input {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      input[type='number'] {
+        width: 6em;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn.small {
+        min-width: 0;
+        padding: 4px 12px;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      .btn:disabled {
+        cursor: default;
+        color: var(--text-muted);
+        background: var(--btn);
+      }
+
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .game-status {
+        min-height: 3.2em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      .info {
+        margin: 0;
+        font-size: 15px;
+        color: var(--text-muted);
+      }
+
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: center;
+      }
+
+      .board-frame {
+        margin-inline: auto;
+        padding: 14px 4px 4px 14px;
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+      }
+
+      .board {
+        position: relative;
+        width: 100%;
+      }
+
+      .tile {
+        position: absolute;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        overflow: hidden;
+        background: var(--tile-face);
+        border: 1px solid var(--tile-edge);
+        border-radius: 4px;
+        box-shadow: 2px 2px 0 var(--tile-edge);
+        line-height: 1.05;
+        cursor: pointer;
+      }
+
+      .tile .t-top {
+        font-size: clamp(11px, 2.6vw, 17px);
+        font-weight: 700;
+      }
+
+      .tile .t-sub {
+        font-size: clamp(7px, 1.5vw, 10px);
+        max-width: 100%;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+
+      .tile.dots {
+        color: var(--suit-dots);
+      }
+
+      .tile.bamboo {
+        color: var(--suit-bamboo);
+      }
+
+      .tile.chars {
+        color: var(--suit-chars);
+      }
+
+      .tile.honour {
+        color: var(--suit-honour);
+      }
+
+      .tile.bonus {
+        color: var(--suit-bonus);
+      }
+
+      .tile.selected {
+        background: var(--tile-selected);
+        outline: 3px solid var(--win);
+        outline-offset: -1px;
+      }
+
+      .tile.selected::after,
+      .tile.hint::after {
+        position: absolute;
+        top: 0;
+        right: 2px;
+        font-size: 10px;
+        color: var(--game-ink);
+      }
+
+      .tile.selected::after {
+        content: '✓';
+      }
+
+      .tile.hint {
+        outline: 3px dashed var(--win);
+        outline-offset: -1px;
+      }
+
+      .tile.hint::after {
+        content: '★';
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Mahjong Solitaire — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The "Mahjong Solitaire" button in the menu leads to the one-player
+          tile-matching game played with a set of mahjong tiles: the tiles are
+          stacked face up in a layered shape, and the player clears the table by
+          taking off matching pairs, one pair at a time, using only tiles that
+          are free to slide out. It is a patience game for one person, so there
+          is no opponent and no computer player. The layouts are original to
+          this app and drawn tall and narrow to suit its portrait window. No
+          networking and no score kept between games — each deal starts fresh.
+        </p>
+        <p>
+          It sits with the card games in the menu because it is played like a
+          patience: one person, one deal, a single question of whether the table
+          can be cleared. It shares that shape with the Solitaire doc, and
+          differs from it where noted below.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            The full 144-tile set: three suits numbered 1 to 9 (Circles, Bamboo
+            and Characters), four Winds, three Dragons, four Flowers and four
+            Seasons.
+          </li>
+          <li>
+            Four original layouts: Teacup (36 tiles), Lantern (72), Pagoda (144)
+            and Fortress (144).
+          </li>
+          <li>
+            Two deal types: Winnable (every deal can be cleared) and Random (a
+            plain shuffle, which may not be clearable).
+          </li>
+          <li>
+            Taking off pairs by selecting one free tile and then a matching free
+            tile.
+          </li>
+          <li>A Hint button that shows a free matching pair.</li>
+          <li>Three shuffles of the remaining tiles per deal.</li>
+          <li>Undo, back to the start of the deal.</li>
+          <li>
+            Detecting a cleared table (a win) and a table with no free pairs and
+            no shuffles left (game over).
+          </li>
+          <li>
+            A status line describing the selection, refused moves, hints and the
+            result, and an info line with tiles left, free pairs and shuffles
+            left.
+          </li>
+          <li>"Deal Again" and "Back to Menu" once the game ends.</li>
+          <li>
+            Automated tests for the rules and for every layout and deal type.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Timed play, a points score, and statistics across games.</li>
+          <li>Zooming and panning the large layouts on small screens.</li>
+          <li>More layouts, and a layout editor.</li>
+          <li>Animations of tiles lifting away, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          This is a solo game, so it skips the app's shared two-player setup
+          (mode, difficulty, coin toss, choice of side) entirely. There is no
+          computer player: nothing in the game acts on its own, so there is no
+          opponent to choose and no difficulty level for one. Instead:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a layout</strong> — Teacup, Lantern, Pagoda or
+            Fortress, each shown as a small outline with its tile count.
+          </li>
+          <li>
+            <strong>Choose a deal type</strong> — Winnable (the default) or
+            Random. See "Difficulty" below.
+          </li>
+          <li>
+            <strong>Play</strong> — the tiles are dealt into the layout and the
+            game begins at once. There is no toss and no turn order.
+          </li>
+        </ol>
+        <p>
+          Each setup screen has a "Back" button to the screen before it, and the
+          first one leads back to the menu. Once the game ends, "Deal Again"
+          deals a new game with the same layout and deal type, and "Back to
+          Menu" returns to the menu. Opening the game from the menu always
+          starts at the layout choice. As in the other games, there is no way
+          out to the menu in the middle of a deal; that question is shared with
+          every game and listed below.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There is no computer opponent, so the four computer levels used
+          elsewhere (Very Easy to Hard) do not apply, and the game does not
+          invent four levels to fill the slot. Difficulty comes from two choices
+          the player makes before the deal:
+        </p>
+        <ul>
+          <li>
+            <strong>Layout size.</strong> Teacup (36 tiles, three layers) is a
+            short, gentle game for learning the rules. Lantern (72 tiles) takes
+            a few minutes. Pagoda and Fortress use the whole set of 144 tiles:
+            Pagoda is a four-layer pyramid with long rows, so few tiles are free
+            at a time; Fortress has two tall walls and a central keep, so more
+            tiles are free but the walls bury much of the floor.
+          </li>
+          <li>
+            <strong>Deal type.</strong> A <strong>Winnable</strong> deal is
+            built so that at least one order of moves clears the whole table. It
+            can still be lost: taking the wrong pair can shut the way to the
+            rest, which is the skill of the game. A <strong>Random</strong> deal
+            is a plain shuffle. Some random deals cannot be cleared by any order
+            of moves — for example when the only two tiles of a kind sit one on
+            top of the other — and the game does not warn about this.
+          </li>
+        </ul>
+        <p>
+          Hint, Undo and the three shuffles are available at every size and in
+          both deal types. Using them is not penalised, because there is no
+          score in the first version.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The tiles</h3>
+        <ul>
+          <li>
+            The full set has 144 tiles. Three suits — Circles, Bamboo and
+            Characters — each run from 1 to 9, with four identical copies of
+            every tile (108 tiles). There are four copies each of the four Winds
+            (East, South, West, North) and of the three Dragons (Red, Green,
+            White) — 28 more. Finally there is one each of four Flowers (Plum,
+            Orchid, Lily, Peony) and four Seasons (Spring, Summer, Autumn,
+            Winter) — the last 8.
+          </li>
+          <li>
+            Two tiles <strong>match</strong> when they are identical: same suit
+            and number, the same Wind, or the same Dragon. The bonus tiles are
+            the exception: <strong>any Flower matches any other Flower</strong>,
+            and <strong>any Season matches any other Season</strong>. A Flower
+            never matches a Season.
+          </li>
+          <li>
+            Pagoda and Fortress use all 144 tiles. The smaller layouts use part
+            of the set, always in whole matching pairs drawn at random from the
+            full set's 72 pairs, so a kind may appear twice, four times or not
+            at all in a Teacup or Lantern deal, and there is always an even
+            number of every kind (counting all Flowers as one kind and all
+            Seasons as another).
+          </li>
+        </ul>
+
+        <h3>The layout</h3>
+        <ul>
+          <li>
+            A layout is a fixed set of places arranged in layers. Each layer
+            sits on the one below; a tile on an upper layer may sit squarely on
+            one tile or straddle two or four tiles beneath it by half a tile.
+          </li>
+          <li>
+            Every place in the layout is filled at the start. A tile is never
+            dealt into a place that hangs over nothing.
+          </li>
+        </ul>
+
+        <h3>Free tiles</h3>
+        <ul>
+          <li>
+            A tile is <strong>free</strong> when both of these hold: no tile on
+            the layer above overlaps it at all (even by half a tile), and at
+            least one of its two long sides — left or right — has no tile on its
+            own layer touching it.
+          </li>
+          <li>
+            A tile with nothing on top but tiles touching both its left and
+            right sides is blocked. A tile with an open side but anything
+            overlapping it from above is blocked. Tiles touching its top or
+            bottom edge on the same layer do not matter.
+          </li>
+          <li>
+            Only free tiles can be taken. Whether a tile is free changes as
+            other tiles are taken off.
+          </li>
+        </ul>
+
+        <h3>Taking off pairs</h3>
+        <ul>
+          <li>
+            The player selects a free tile, then a second free tile that matches
+            it. Both are removed together. This counts as one move.
+          </li>
+          <li>
+            Selecting a blocked tile is refused; the status line says why
+            (something on top, or both sides closed). Any existing selection
+            stays.
+          </li>
+          <li>Selecting the selected tile again deselects it.</li>
+          <li>
+            Selecting a free tile that does not match the selected one moves the
+            selection to the new tile; nothing is removed.
+          </li>
+          <li>
+            Two matching tiles can only be removed if both are free at the same
+            time. A matching tile that is blocked cannot be taken, even if its
+            partner is free.
+          </li>
+        </ul>
+
+        <h3>Hint, Shuffle and Undo</h3>
+        <ul>
+          <li>
+            <strong>Hint</strong> highlights one pair of free, matching tiles.
+            Pressing it again moves to the next such pair, wrapping round after
+            the last. If there are none, the status line says so. A hint is
+            cleared by any other action. Hints are unlimited.
+          </li>
+          <li>
+            <strong>Shuffle</strong> rearranges the faces of the tiles still on
+            the table among the same places; the shape does not change. Each
+            deal allows three. In a Winnable deal the new arrangement is again
+            built so that the remaining tiles can all be cleared, if the shape
+            of what is left allows it at all. If it cannot (for example, the
+            only tiles left are two stacked one on top of the other) the tiles
+            are rearranged anyway, the shuffle is spent, and the status line
+            says that what is left cannot all be cleared. In a Random deal a
+            shuffle is a plain reshuffle.
+          </li>
+          <li>
+            <strong>Undo</strong> takes back the last action: a removed pair
+            returns to exactly the places it came from, and a shuffle is
+            reversed to the arrangement before it. Undoing a shuffle does not
+            give the shuffle back. Undo goes back as far as the start of the
+            deal. It is not available once the table has been cleared.
+          </li>
+        </ul>
+
+        <h3>How the game ends</h3>
+        <ul>
+          <li>
+            <strong>Win:</strong> the last pair is removed and the table is
+            empty. The status line says "Cleared!" with the number of tiles.
+          </li>
+          <li>
+            <strong>No free pairs, shuffles left:</strong> the game does not
+            end. The status line says there are no free pairs and suggests
+            Shuffle or Undo.
+          </li>
+          <li>
+            <strong>Game over:</strong> no free matching pair is left and all
+            three shuffles are spent. The status line says so and how many tiles
+            remain; tiles can no longer be selected. Undo is still available,
+            and undoing a move reopens play.
+          </li>
+          <li>
+            There is no points score in the first version. The result is either
+            a cleared table or the number of tiles left.
+          </li>
+          <li>
+            "Deal Again" and "Back to Menu" appear when the game is won or over.
+            "Deal Again" gives a new deal of the same layout and deal type, with
+            three fresh shuffles.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A playable sketch of the Play screen. The two setup screens are
+            shortened to the first row of controls, and changing one deals
+            again. The deal number makes a deal repeatable here; the app picks
+            deals at random. "Play solution" exists only in this sketch: it
+            plays out the winning order a Winnable deal (or Winnable shuffle)
+            was built from, as long as nothing else has been removed since.
+            Tiles are flat rectangles with raised layers drawn slightly up and
+            to the left.
+          </p>
+          <div class="controls">
+            <label
+              >Layout
+              <select id="layout">
+                <option value="teacup">Teacup (36)</option>
+                <option value="lantern">Lantern (72)</option>
+                <option value="pagoda">Pagoda (144)</option>
+                <option value="fortress">Fortress (144)</option>
+              </select>
+            </label>
+            <label
+              >Deal
+              <select id="deal-type">
+                <option value="winnable">Winnable</option>
+                <option value="random">Random</option>
+              </select>
+            </label>
+            <label
+              >Deal number
+              <input id="seed" type="number" min="1" value="1" />
+            </label>
+            <button class="btn small" id="new-deal" type="button">
+              New Deal
+            </button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="info" id="info"></p>
+            <div class="toolbar">
+              <button class="btn small" id="hint" type="button">Hint</button>
+              <button class="btn small" id="undo" type="button">Undo</button>
+              <button class="btn small" id="shuffle" type="button">
+                Shuffle (3)
+              </button>
+              <button class="btn small" id="solve" type="button">
+                Play solution
+              </button>
+            </div>
+            <div class="board-frame" id="board-frame">
+              <div
+                class="board"
+                id="board"
+                role="group"
+                aria-label="Tiles"
+              ></div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Deal Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the table up,
+              then follow its instructions. Most use the small Teacup layout
+              with a fixed arrangement of faces; rows are counted from the top
+              of the bottom layer. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Mahjong Solitaire" sits in the menu's Card games section and shows
+          the grayed-out "Coming soon" label until it is built. It then becomes
+          a real entry leading to the layout choice. Nothing about the other
+          games or the order of the menu changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The other games fit a square of min(90vw, 55vh, 420px). A mahjong
+          layout is not square, so this game uses the same three limits as a box
+          rather than a square: the board is no wider than the smaller of 90% of
+          the window width and 420 pixels, and no taller than 55% of the window
+          height. Tiles keep a 3 by 4 shape (taller than wide) and shrink
+          together to fit. This is a deliberate, stated departure: the 420-pixel
+          cap applies to the width only, because capping the height too would
+          leave the 144-tile layouts with tiles about 31 pixels wide even in the
+          default window.
+        </p>
+        <p>
+          Traditional layouts are wider than they are tall. These original
+          layouts are drawn the other way round — 6 to 8 tiles across and 5 to
+          10 tiles down — so they suit the portrait window instead of fighting
+          it, the opposite of the Solitaire doc's wide table.
+        </p>
+        <ul>
+          <li>
+            <strong>Teacup</strong> (6 across, 5 down): about 70 by 93 pixels
+            per tile in the default 600 by 900 window, and about 50 by 66 at the
+            400 by 600 minimum. Comfortable everywhere.
+          </li>
+          <li>
+            <strong>Lantern</strong> (6 across, 9 down): about 41 by 55 pixels
+            by default and about 27 by 37 at the minimum.
+          </li>
+          <li>
+            <strong>Pagoda and Fortress</strong> (8 across, 10 down): height
+            decides, giving about 37 by 50 pixels by default and about 25 by 33
+            at the minimum.
+          </li>
+        </ul>
+        <p>
+          <strong>This game strains the minimum window.</strong> At 400 by 600 a
+          144-tile layout has tiles about 25 pixels wide — below a comfortable
+          finger target, and small for the two lines of text on each face. The
+          game stays playable: whole tiles are the targets, never a corner, a
+          tile is never hidden behind another by more than the small layer
+          offset, and the face drops its lower word at that size, keeping the
+          number or letter. Zooming is planned below as out of scope. The
+          portrait window itself is still the right shape: every layout here is
+          taller than wide.
+        </p>
+        <p>
+          The rest of the app's lessons still apply. Raised layers are drawn a
+          few pixels up and to the left, inside the board's own box, so they
+          never change the board's size. Tiles are placed by position inside a
+          fixed box rather than as grid tracks, so removing tiles never resizes
+          anything. The end-of-game buttons keep their space reserved. Nothing
+          depends on hover. The suits have colours from the game palette, but
+          every face also carries its number or letter and a word (dots, bamboo,
+          chars, wind, dragon, or the flower or season name), so no tile depends
+          on colour, and selection and hints use a check mark and a star as well
+          as an outline.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — which tiles are free, which match, the deal generator,
+          shuffle and undo, and the end conditions — should be covered by
+          automated tests that do not need the screen. The deal generator in
+          particular needs a test that builds many Winnable deals of every
+          layout and replays each one's own winning order. The cases below
+          should all be verified, by an automated test or by hand.
+        </p>
+
+        <h3>Dealing and layouts</h3>
+        <ul>
+          <li>Teacup deals 36 tiles.</li>
+          <li>Lantern deals 72 tiles.</li>
+          <li>Pagoda deals 144 tiles.</li>
+          <li>Fortress deals 144 tiles.</li>
+          <li>
+            A full-size deal holds four of every ordinary tile and one of each
+            flower and season.
+          </li>
+          <li>A winnable deal can be cleared.</li>
+          <li>A full 144-tile winnable deal can be cleared.</li>
+          <li>
+            A random deal can be impossible — for example, the only two tiles of
+            a kind stacked one on the other.
+          </li>
+        </ul>
+
+        <h3>Free and blocked tiles</h3>
+        <ul>
+          <li>A tile with nothing on top and one open side is free.</li>
+          <li>A tile touched on both left and right is blocked.</li>
+          <li>A tile with a tile on top is blocked even with an open side.</li>
+          <li>Removing the tile on top frees the one beneath.</li>
+          <li>A tile half-covered from above is still blocked.</li>
+        </ul>
+
+        <h3>Matching and removing</h3>
+        <ul>
+          <li>Two free, identical tiles are removed together.</li>
+          <li>
+            Two free tiles that differ are not removed; the selection moves.
+          </li>
+          <li>Any flower matches any other flower.</li>
+          <li>Any season matches any other season.</li>
+          <li>A flower never matches a season.</li>
+          <li>Clicking the selected tile again deselects it.</li>
+          <li>Clicking a blocked tile keeps the current selection.</li>
+          <li>An identical tile that is blocked cannot be matched.</li>
+        </ul>
+
+        <h3>Hint, Shuffle and Undo</h3>
+        <ul>
+          <li>
+            Hint shows a free matching pair, and the next one on each press.
+          </li>
+          <li>Hint with no free pairs says so.</li>
+          <li>Undo puts the last pair back where it was.</li>
+          <li>
+            Shuffle rearranges the faces, keeps the places, and spends one.
+          </li>
+          <li>Shuffle is unavailable once all three are spent.</li>
+          <li>
+            Undo after a shuffle restores the arrangement but not the shuffle.
+          </li>
+          <li>In a winnable deal, a shuffle keeps the board clearable.</li>
+        </ul>
+
+        <h3>Winning and losing</h3>
+        <ul>
+          <li>Removing the last pair wins.</li>
+          <li>No free pairs with shuffles left: the game goes on.</li>
+          <li>No free pairs and no shuffles: game over.</li>
+          <li>Undo after game over reopens play.</li>
+          <li>Tile clicks after the game ends do nothing.</li>
+          <li>Deal Again starts a fresh deal with three shuffles.</li>
+          <li>End-of-game buttons are hidden during play.</li>
+        </ul>
+
+        <h3>Status line and accessibility</h3>
+        <ul>
+          <li>The status names the selected tile.</li>
+          <li>
+            Every tile shows its suit or kind in words, not by colour alone.
+          </li>
+          <li>
+            Each tile is announced with its face, its layer and whether it is
+            free.
+          </li>
+          <li>Every action can be done from the keyboard.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            Every layout fits without sideways scrolling, down to 400 by 600.
+          </li>
+          <li>The board does not move when the end-of-game buttons appear.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made here.
+        </p>
+
+        <h3>Timed play, a points score, and statistics across games.</h3>
+        <h4>Summary</h4>
+        <p>
+          A clock, a points score for each deal, and a record of games played
+          and won on this device. Left out because the first version is about
+          correct rules and a fair deal generator, and because statistics need
+          saved data, which no game in the app keeps yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The clock starts at the first tile selected, not when the deal
+            appears, and pauses while the app is hidden or in the background. It
+            stops when the game is won or over.
+          </li>
+          <li>
+            Points: 10 for each pair removed, 50 extra for a cleared table, and
+            a time bonus on a win of 1 point for every 10 seconds under 10
+            minutes per 72 tiles (so 20 minutes for 144). Each hint costs 5
+            points, each shuffle 20. Undo takes back a pair's 10 points but has
+            no extra cost. The score never drops below zero.
+          </li>
+          <li>
+            Points are only compared within the same layout and deal type;
+            statistics are kept separately for each of the eight combinations.
+          </li>
+          <li>
+            Statistics: games started, games won, win rate, best time and best
+            score, and current and longest winning streak. A game counts as
+            started at its first removal; leaving a deal untouched does not
+            count. A game left unfinished (Back to Menu is not available mid
+            deal, but closing the app is) counts as a loss when the next deal
+            starts.
+          </li>
+          <li>
+            The clock and score are hidden by default; a setup option turns them
+            on. Statistics are always recorded.
+          </li>
+          <li>Nothing here changes which moves are legal.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            When on, the clock and score join the info line, which already holds
+            tiles left and shuffles; at 400 by 600 it may shorten its labels but
+            stays one line so the board does not move.
+          </li>
+          <li>
+            A "Statistics" button on the layout-choice screen opens a simple
+            table, one row per layout and deal type, with a "Reset statistics"
+            button that asks for confirmation.
+          </li>
+          <li>
+            The result message on a win adds the time and score. Everything is
+            plain text, readable by screen readers, and reachable by keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Saved data on the device, which the app does not yet keep for any
+            game. The storage choice should be made once for all games.
+          </li>
+          <li>
+            Risk: clock pausing differs between web, desktop and mobile; it must
+            be tested on each.
+          </li>
+          <li>
+            Changes the result message and info line of the first version.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The clock does not run before the first tile is selected.</li>
+          <li>The clock pauses while the app is hidden and resumes after.</li>
+          <li>Each pair adds 10 points; undo removes them again.</li>
+          <li>
+            A hint costs 5 points and a shuffle 20, never going below zero.
+          </li>
+          <li>A win adds 50 points plus the correct time bonus.</li>
+          <li>Statistics are kept separately per layout and deal type.</li>
+          <li>
+            Win rate and streaks update correctly after a win and after a game
+            over.
+          </li>
+          <li>
+            Statistics survive a reload and an app restart; reset clears them
+            after confirming.
+          </li>
+          <li>The info line stays on one line at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Random deals be scored more generously, since they may be
+            impossible? Assumed: no, they are simply tracked separately.
+          </li>
+          <li>
+            Should the clock be visible by default? Assumed: no, it is opt-in so
+            the game stays relaxed.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are simple, but saved data and a statistics screen
+          are new to the app.
+        </p>
+
+        <h3>Zooming and panning the large layouts on small screens.</h3>
+        <h4>Summary</h4>
+        <p>
+          A way to enlarge the board when tiles are small, mainly for the
+          144-tile layouts at the 400 by 600 minimum and on phones, where tiles
+          are about 25 pixels wide. Left out because every layout already fits
+          and stays playable, and zoom brings gesture handling that the app has
+          never needed.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Zoom has two settings: "Fit" (the whole board, as in the first
+            version) and "Close" (tiles at least 40 pixels wide). A button
+            switches between them; on touch screens a pinch does the same.
+          </li>
+          <li>
+            In Close, the board can be moved by dragging with one finger or the
+            mouse, or with the arrow keys when the board has focus. A drag that
+            moves more than a few pixels never counts as a tile tap.
+          </li>
+          <li>
+            Zoom never changes the rules. A hint that highlights tiles out of
+            view scrolls the board so both are visible, or as close as possible.
+          </li>
+          <li>
+            The zoom setting is remembered per layout for the current session
+            only.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A Zoom button joins the toolbar, labelled by its current state. In
+            Close, the board keeps its usual box and the tiles move inside it,
+            so nothing else on the screen shifts.
+          </li>
+          <li>
+            A small outline of the whole layout in a corner of the board shows
+            which part is in view.
+          </li>
+          <li>
+            The board's scrolling area must not be centred with the trap the
+            app's notes warn about; the content is centred with margins.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Gesture handling that does not fight the page's own scrolling or the
+            webview's own pinch zoom.
+          </li>
+          <li>
+            Risk: a pan that is mistaken for a tap removes the wrong tile; the
+            movement threshold must be tested on real phones.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Fit shows the whole board; Close shows tiles at least 40 pixels
+            wide.
+          </li>
+          <li>Pinching and the Zoom button switch between the two.</li>
+          <li>Dragging moves the board and never selects a tile.</li>
+          <li>Arrow keys move the board when it has focus.</li>
+          <li>A hint scrolls both hinted tiles into view.</li>
+          <li>Nothing outside the board moves when zooming at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should there be more than two zoom steps? Assumed: no, two are
+            enough and easy to understand.
+          </li>
+          <li>
+            Should zoom be on by default on phones? Assumed: no, Fit is always
+            the starting view.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rule side is nothing, but touch gestures, panning and a
+          locator need careful work on several platforms.
+        </p>
+
+        <h3>More layouts, and a layout editor.</h3>
+        <h4>Summary</h4>
+        <p>
+          Further original layouts, and a screen where a player can build and
+          save a layout of their own. Left out because four layouts cover the
+          range of sizes, and an editor needs saved data and its own checks.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            New built-in layouts follow the same rules: places in layers, every
+            upper tile resting on tiles beneath it, an even number of places, at
+            most 144, and taller than wide or square to suit the window.
+          </li>
+          <li>
+            The editor shows an empty grid for each layer. Tapping a place adds
+            or removes a tile; upper layers can be offset by half a tile.
+          </li>
+          <li>
+            A layout can only be saved if it has an even number of places from 8
+            to 144, no tile hangs over nothing, and the Winnable deal builder
+            succeeds on it. The editor says which rule failed.
+          </li>
+          <li>
+            Custom layouts appear after the built-in ones in the layout choice,
+            and can be renamed or deleted. Their tile set follows the same rule
+            as Teacup and Lantern: whole pairs drawn from the full set.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Edit layouts" button on the layout-choice screen opens the
+            editor: a layer picker, the grid for that layer with the layers
+            below shown faintly, a tile counter, and Save and Cancel.
+          </li>
+          <li>
+            The grid is limited to 8 across and 10 down, the size of the largest
+            built-in layout, so it fits the portrait window down to 400 by 600.
+          </li>
+          <li>
+            Every place in the grid is a button, usable by touch and keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Saved data on the device, as for statistics.</li>
+          <li>
+            Risk: a valid-looking layout may make the Winnable builder slow or
+            fail; the save check must run with a time limit.
+          </li>
+          <li>Every layout, built-in or custom, must be original.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A layout with an odd number of places cannot be saved.</li>
+          <li>A tile hanging over an empty place cannot be saved.</li>
+          <li>
+            A saved layout appears in the layout choice and deals correctly.
+          </li>
+          <li>Winnable deals on a custom layout can be cleared.</li>
+          <li>Renaming and deleting work and survive a restart.</li>
+          <li>
+            The editor fits and works at 400 by 600, by touch and keyboard.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should custom layouts be shareable as text? Assumed: not at first.
+          </li>
+          <li>How many layers are allowed? Assumed: up to five.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — new built-in layouts are small, but the editor is a whole new
+          screen with validation and saved data.
+        </p>
+
+        <h3>Animations of tiles lifting away, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Short motion when a pair is removed, a shake on a refused tile, and
+          soft sounds for a match, a refusal, a shuffle and a win. Left out for
+          the same reasons as in the other games: the first version is about
+          rules, and sound brings assets, licensing and a saved setting.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A removed pair fades and lifts over about a fifth of a second. The
+            move counts the instant the second tile is chosen; the next tap can
+            follow at once.
+          </li>
+          <li>A blocked tile gives a short side-to-side shake.</li>
+          <li>
+            A shuffle briefly turns the faces over before showing the new ones.
+          </li>
+          <li>
+            Undo, Deal Again and leaving the game cancel any running animation.
+          </li>
+          <li>
+            Sound is off until turned on, using the app-wide sound setting
+            planned in the other games. Reduced-motion settings replace every
+            animation with an instant change.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            No new controls beyond the shared sound button. Animations stay
+            inside each tile's own box, so the board never changes size.
+          </li>
+          <li>
+            The status line remains the source of truth for screen readers.
+          </li>
+          <li>
+            At the 400 by 600 minimum, where a 144-tile layout has tiles about
+            25 pixels wide, the lift is kept within the tile's own box and the
+            shake moves no more than a couple of pixels, so neighbouring tiles
+            are never covered and a quick second tap still lands on the tile the
+            player meant. In the 600 by 900 window the same motions simply look
+            larger.
+          </li>
+          <li>
+            Keyboard and touch play are unchanged: focus stays on the tile that
+            was chosen, or moves to the next tile in reading order when it is
+            removed, never to a tile that is still animating away.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The shared sound setting, and original or freely licensed sounds.
+          </li>
+          <li>Risk: 144 tiles animating on a slow phone must stay smooth.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A removed pair animates and the next tap is accepted at once.</li>
+          <li>A blocked tile shakes; nothing else changes.</li>
+          <li>With reduced motion, nothing animates.</li>
+          <li>
+            Sounds play only when turned on, and the setting survives a restart.
+          </li>
+          <li>Undo during an animation leaves the board correct.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the flower and season matches have their own sound? Assumed:
+            no, one match sound for all.
+          </li>
+          <li>
+            Should a refused tile play a sound as well as shaking? Assumed: yes,
+            a soft one, so a player who is not looking at the status line still
+            notices the refusal.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the motion is simple once the shared sound setting exists.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should Winnable be the default deal type? Assumed: yes, so a new
+            player is never handed an impossible deal.
+          </li>
+          <li>
+            Are three shuffles the right number? Assumed: yes, a common choice
+            that leaves Random deals a real chance without making the end
+            meaningless.
+          </li>
+          <li>
+            Should blocked tiles look different from free ones? Assumed: no.
+            Seeing which tiles are free is part of the game; screen-reader users
+            hear it in each tile's name, and the info line shows how many free
+            pairs exist.
+          </li>
+          <li>
+            Should Undo be limited? Assumed: no, unlimited back to the start of
+            the deal, as in the Solitaire doc.
+          </li>
+          <li>
+            Should the player be able to leave mid-deal? Assumed: no, as in the
+            other games; this is decided once for all games.
+          </li>
+          <li>
+            Should tiles show traditional pictures rather than numbers and
+            words? Assumed: numbers and words in the first version, which are
+            clearer at small sizes and need no artwork.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // RULES START
+        // Layouts are described layer by layer in whole tiles; a layer may sit
+        // half a tile off the one beneath. Internally every position is kept
+        // in half-tile units so half offsets need no special case.
+        const LAYOUTS = {
+          teacup: {
+            name: 'Teacup',
+            layers: [
+              {
+                dx: 0,
+                dy: 0,
+                rows: ['.####.', '######', '######', '######', '.####.'],
+              },
+              { dx: 1, dy: 1.5, rows: ['####', '####'] },
+              { dx: 2, dy: 2, rows: ['##'] },
+            ],
+          },
+          lantern: {
+            name: 'Lantern',
+            layers: [
+              {
+                dx: 0,
+                dy: 0,
+                rows: [
+                  '.####.',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '.####.',
+                ],
+              },
+              { dx: 1, dy: 2, rows: ['####', '####', '####', '####'] },
+              { dx: 1.5, dy: 3, rows: ['###', '###'] },
+            ],
+          },
+          pagoda: {
+            name: 'Pagoda',
+            layers: [
+              {
+                dx: 0,
+                dy: 0,
+                rows: [
+                  '.######.',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '.######.',
+                ],
+              },
+              {
+                dx: 1,
+                dy: 1,
+                rows: [
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                  '######',
+                ],
+              },
+              { dx: 2, dy: 3, rows: ['####', '####', '####', '####'] },
+              { dx: 3, dy: 4, rows: ['##', '##'] },
+            ],
+          },
+          fortress: {
+            name: 'Fortress',
+            layers: [
+              {
+                dx: 0,
+                dy: 0,
+                rows: [
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                  '########',
+                ],
+              },
+              {
+                dx: 0,
+                dy: 1,
+                rows: [
+                  '##....##',
+                  '##....##',
+                  '##.##.##',
+                  '##.##.##',
+                  '##.##.##',
+                  '##.##.##',
+                  '##....##',
+                  '##....##',
+                ],
+              },
+              {
+                dx: 0,
+                dy: 1,
+                rows: [
+                  '#......#',
+                  '#......#',
+                  '#......#',
+                  '#..##..#',
+                  '#..##..#',
+                  '#......#',
+                  '#......#',
+                  '#......#',
+                ],
+              },
+              { dx: 3, dy: 4, rows: ['##', '##'] },
+            ],
+          },
+        }
+
+        function positionsOf(layout) {
+          const out = []
+          layout.layers.forEach((layer, z) =>
+            layer.rows.forEach((row, r) =>
+              [...row].forEach((ch, c) => {
+                if (ch === '#')
+                  out.push({ x: (layer.dx + c) * 2, y: (layer.dy + r) * 2, z })
+              }),
+            ),
+          )
+          return out
+        }
+
+        // For every position: the tiles that sit on it, the tiles it sits on,
+        // and its neighbours touching its left and right edges.
+        function geometryOf(layoutId) {
+          const pos = positionsOf(LAYOUTS[layoutId])
+          const n = pos.length
+          const above = [],
+            below = [],
+            left = [],
+            right = []
+          for (let i = 0; i < n; i++) {
+            above.push([])
+            below.push([])
+            left.push([])
+            right.push([])
+          }
+          for (let i = 0; i < n; i++)
+            for (let j = 0; j < n; j++) {
+              if (i === j) continue
+              const a = pos[i],
+                b = pos[j]
+              const overlapX = Math.abs(a.x - b.x) < 2
+              const overlapY = Math.abs(a.y - b.y) < 2
+              if (b.z === a.z + 1 && overlapX && overlapY) above[i].push(j)
+              if (b.z === a.z - 1 && overlapX && overlapY) below[i].push(j)
+              if (b.z === a.z && overlapY && b.x === a.x - 2) left[i].push(j)
+              if (b.z === a.z && overlapY && b.x === a.x + 2) right[i].push(j)
+            }
+          // Runs: tiles joined edge to edge along a row of one layer.
+          const runOf = new Array(n).fill(-1)
+          const runs = []
+          for (let i = 0; i < n; i++) {
+            if (runOf[i] >= 0 || left[i].length) continue
+            const run = []
+            for (let k = i; k != null; k = right[k][0]) {
+              runOf[k] = runs.length
+              run.push(k)
+            }
+            runs.push(run)
+          }
+          let w = 0,
+            h = 0
+          for (const p of pos) {
+            w = Math.max(w, p.x + 2)
+            h = Math.max(h, p.y + 2)
+          }
+          return {
+            id: layoutId,
+            pos,
+            n,
+            above,
+            below,
+            left,
+            right,
+            runs,
+            runOf,
+            w,
+            h,
+          }
+        }
+
+        // Why a tile can't be taken: 'top', 'sides', or null when it is free.
+        // A position counts as present when present(j) is true.
+        function blockReason(geo, i, present) {
+          if (geo.above[i].some(present)) return 'top'
+          if (geo.left[i].some(present) && geo.right[i].some(present))
+            return 'sides'
+          return null
+        }
+        const isFree = (geo, faces, i) =>
+          faces[i] != null && !blockReason(geo, i, (j) => faces[j] != null)
+
+        // Tile faces: three suits of 1-9, four winds, three dragons, four
+        // flowers and four seasons. Flowers match any flower, seasons any season.
+        const SUITS = [
+          ['c', 'Circles', 'dots', 'dots'],
+          ['b', 'Bamboo', 'bamboo', 'bamboo'],
+          ['k', 'Characters', 'chars', 'chars'],
+        ]
+        const WINDS = { E: 'East', S: 'South', W: 'West', N: 'North' }
+        const DRAGONS = {
+          R: ['Red', 'Red'],
+          G: ['Green', 'Grn'],
+          W: ['White', 'Wht'],
+        }
+        const FLOWERS = ['Plum', 'Orchid', 'Lily', 'Peony']
+        const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter']
+
+        const ORDINARY = []
+        for (const [s] of SUITS)
+          for (let n = 1; n <= 9; n++) ORDINARY.push(s + n)
+        for (const w of 'ESWN') ORDINARY.push('w' + w)
+        for (const d of 'RGW') ORDINARY.push('d' + d)
+
+        const matchKey = (f) =>
+          f[0] === 'f' ? 'flower' : f[0] === 's' ? 'season' : f
+        const matches = (a, b) => matchKey(a) === matchKey(b)
+
+        function faceInfo(f) {
+          const k = f[0],
+            v = f.slice(1)
+          const suit = SUITS.find((s) => s[0] === k)
+          if (suit)
+            return {
+              name: `${v} of ${suit[1]}`,
+              top: v,
+              sub: suit[2],
+              cls: suit[3],
+            }
+          if (k === 'w')
+            return {
+              name: `${WINDS[v]} Wind`,
+              top: v,
+              sub: 'wind',
+              cls: 'honour',
+            }
+          if (k === 'd')
+            return {
+              name: `${DRAGONS[v][0]} Dragon`,
+              top: DRAGONS[v][1],
+              sub: 'dragon',
+              cls: 'honour',
+            }
+          if (k === 'f')
+            return {
+              name: `${FLOWERS[v - 1]} (flower)`,
+              top: '✿',
+              sub: FLOWERS[v - 1],
+              cls: 'bonus',
+            }
+          return {
+            name: `${SEASONS[v - 1]} (season)`,
+            top: '☼',
+            sub: SEASONS[v - 1],
+            cls: 'bonus',
+          }
+        }
+
+        // Seeded random numbers, so a deal number always gives the same deal.
+        function makeRng(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+        function shuffleInPlace(xs, rng) {
+          for (let i = xs.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1))
+            ;[xs[i], xs[j]] = [xs[j], xs[i]]
+          }
+          return xs
+        }
+
+        // The full set of 144 tiles, as 72 matching pairs.
+        function fullSetPairs() {
+          const pairs = []
+          for (const f of ORDINARY) pairs.push([f, f], [f, f])
+          pairs.push(['f1', 'f2'], ['f3', 'f4'], ['s1', 's2'], ['s3', 's4'])
+          return pairs
+        }
+
+        // Group a set of faces back into matching pairs.
+        function pairUp(faces) {
+          const groups = {}
+          for (const f of faces) (groups[matchKey(f)] ??= []).push(f)
+          const pairs = []
+          for (const g of Object.values(groups))
+            for (let i = 0; i + 1 < g.length; i += 2)
+              pairs.push([g[i], g[i + 1]])
+          return pairs
+        }
+
+        // Winnable arrangement: fill the slots pair by pair, each pair going
+        // onto two positions that would both be free if only the tiles placed
+        // so far (and these two) were on the table. Taking the pairs off in
+        // the reverse order then always works. Bounded retries; null on failure.
+        function buildWinnable(geo, slots, pairs, rng, attempts = 40) {
+          const inSet = new Array(geo.n).fill(false)
+          for (const s of slots) inSet[s] = true
+          for (let t = 0; t < attempts; t++) {
+            const placed = new Array(geo.n).fill(false)
+            const faces = new Array(geo.n).fill(null)
+            const order = []
+            const present = (j) => placed[j]
+            const free = (i) => !blockReason(geo, i, present)
+            // A gap left inside a row could never be filled (its last tile
+            // would be shut in on both sides), so a row is always built as
+            // one unbroken stretch.
+            const unbroken = (i) => {
+              const run = geo.runs[geo.runOf[i]]
+              let first = -1,
+                last = -1,
+                count = 0
+              run.forEach((p, k) => {
+                if (placed[p]) {
+                  if (first < 0) first = k
+                  last = k
+                  count++
+                }
+              })
+              return count === 0 || last - first + 1 === count
+            }
+            let failed = false
+            for (const [fa, fb] of shuffleInPlace(pairs.slice(), rng)) {
+              const ready = slots.filter(
+                (p) =>
+                  !placed[p] &&
+                  geo.below[p].every((q) => !inSet[q] || placed[q]),
+              )
+              const singles = shuffleInPlace(
+                ready.filter((p) => {
+                  placed[p] = true
+                  const ok = free(p) && unbroken(p)
+                  placed[p] = false
+                  return ok
+                }),
+                rng,
+              )
+              let found = null
+              for (const a of singles) {
+                placed[a] = true
+                for (const b of singles) {
+                  if (b === a) continue
+                  placed[b] = true
+                  if (free(a) && free(b) && unbroken(a) && unbroken(b))
+                    found = [a, b]
+                  placed[b] = false
+                  if (found) break
+                }
+                placed[a] = false
+                if (found) break
+              }
+              if (!found) {
+                failed = true
+                break
+              }
+              placed[found[0]] = placed[found[1]] = true
+              faces[found[0]] = fa
+              faces[found[1]] = fb
+              order.unshift(found)
+            }
+            if (!failed) return { faces, solution: order }
+          }
+          return null
+        }
+
+        function randomArrangement(geo, slots, faceList, rng) {
+          const faces = new Array(geo.n).fill(null)
+          const shuffled = shuffleInPlace(faceList.slice(), rng)
+          slots.forEach((s, i) => (faces[s] = shuffled[i]))
+          return faces
+        }
+
+        // A deal: the layout's number of tiles drawn as pairs from the full
+        // set, then arranged either winnably or completely at random.
+        function makeDeal(layoutId, type, seed) {
+          const geo = geometryOf(layoutId)
+          const rng = makeRng(seed)
+          const pairs = shuffleInPlace(fullSetPairs(), rng).slice(0, geo.n / 2)
+          const slots = [...Array(geo.n).keys()]
+          if (type === 'winnable') {
+            const built = buildWinnable(geo, slots, pairs, rng)
+            if (built)
+              return {
+                geo,
+                rng,
+                faces: built.faces,
+                solution: built.solution,
+                fellBack: false,
+              }
+          }
+          const faces = randomArrangement(geo, slots, pairs.flat(), rng)
+          return {
+            geo,
+            rng,
+            faces,
+            solution: null,
+            fellBack: type === 'winnable',
+          }
+        }
+
+        // Rearrange whatever is left on the same positions.
+        function reshuffle(geo, faces, type, rng) {
+          const slots = []
+          for (let i = 0; i < geo.n; i++) if (faces[i] != null) slots.push(i)
+          const list = slots.map((s) => faces[s])
+          if (type === 'winnable') {
+            const built = buildWinnable(geo, slots, pairUp(list), rng)
+            if (built)
+              return {
+                faces: built.faces,
+                solution: built.solution,
+                guaranteed: true,
+              }
+          }
+          return {
+            faces: randomArrangement(geo, slots, list, rng),
+            solution: null,
+            guaranteed: type !== 'winnable',
+          }
+        }
+
+        // Every pair of free, matching tiles, in board order.
+        function freePairs(geo, faces) {
+          const free = []
+          for (let i = 0; i < geo.n; i++)
+            if (isFree(geo, faces, i)) free.push(i)
+          const out = []
+          for (let a = 0; a < free.length; a++)
+            for (let b = a + 1; b < free.length; b++)
+              if (matches(faces[free[a]], faces[free[b]]))
+                out.push([free[a], free[b]])
+          return out
+        }
+        // RULES END
+
+        // --- The playable sketch -------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const frameEl = $('board-frame')
+        const statusEl = $('status')
+        const infoEl = $('info')
+        const endgameEl = $('endgame')
+        const SHUFFLES = 3
+
+        let g // the game in progress
+
+        function tilesLeft() {
+          return g.faces.filter((f) => f != null).length
+        }
+
+        function newGame(layoutId, type, seed, fixedFaces) {
+          const d = makeDeal(layoutId, type, seed)
+          g = {
+            layoutId,
+            type,
+            seed,
+            geo: d.geo,
+            rng: d.rng,
+            faces: fixedFaces ? fixedFaces.slice() : d.faces,
+            solution: fixedFaces ? null : d.solution,
+            solStep: 0,
+            selected: null,
+            hints: null,
+            hintIdx: -1,
+            history: [],
+            shufflesLeft: SHUFFLES,
+            over: null,
+            token: (g?.token ?? 0) + 1,
+            message:
+              d.fellBack && !fixedFaces
+                ? 'This deal could not be made winnable in the time allowed, so it was dealt at random.'
+                : 'Pick a free tile, then its match.',
+          }
+          evaluate()
+        }
+
+        // prefix: the message for the action just taken, kept in front of
+        // any no-free-pairs or game-over message.
+        function evaluate(prefix = '') {
+          const lead = prefix ? prefix + ' ' : ''
+          const left = tilesLeft()
+          if (left === 0) {
+            g.over = 'won'
+            g.message = `Cleared! All ${g.geo.n} tiles removed.`
+            return
+          }
+          g.over = null
+          if (freePairs(g.geo, g.faces).length === 0) {
+            if (g.shufflesLeft === 0) {
+              g.over = 'stuck'
+              g.message = `${lead}No free pairs and no shuffles left. Game over with ${left} tiles left.`
+            } else {
+              g.message = `${lead}No free pairs left. Shuffle (${g.shufflesLeft} left) or Undo.`
+            }
+          }
+        }
+
+        const nameOf = (i) => faceInfo(g.faces[i]).name
+
+        function removePair(a, b) {
+          g.history.push({ type: 'pair', a, b, fa: g.faces[a], fb: g.faces[b] })
+          const msg = matchKey2(a, b)
+          g.faces[a] = g.faces[b] = null
+          g.selected = null
+          g.hints = null
+          const step = g.solution?.[g.solStep]
+          if (
+            step &&
+            ((step[0] === a && step[1] === b) ||
+              (step[0] === b && step[1] === a))
+          )
+            g.solStep++
+          else g.solution = null
+          g.message = msg
+          evaluate(msg)
+        }
+
+        function matchKey2(a, b) {
+          const fa = g.faces[a],
+            fb = g.faces[b]
+          return fa === fb
+            ? `Removed a pair of ${faceInfo(fa).name}.`
+            : `Removed ${faceInfo(fa).name} and ${faceInfo(fb).name}.`
+        }
+
+        function clickTile(i) {
+          if (g.over || g.faces[i] == null || g.autoplay) return
+          g.hints = null
+          const reason = blockReason(g.geo, i, (j) => g.faces[j] != null)
+          if (reason) {
+            g.message =
+              `${nameOf(i)} is blocked: ${
+                reason === 'top'
+                  ? 'a tile is on top of it'
+                  : 'tiles touch both its left and right sides'
+              }.` +
+              (g.selected != null
+                ? ` Still selected: ${nameOf(g.selected)}.`
+                : '')
+          } else if (g.selected === i) {
+            g.selected = null
+            g.message = `Deselected ${nameOf(i)}.`
+          } else if (g.selected == null) {
+            g.selected = i
+            g.message = `Selected ${nameOf(i)}. Pick its match.`
+          } else if (matches(g.faces[g.selected], g.faces[i])) {
+            removePair(g.selected, i)
+          } else {
+            g.message = `${nameOf(g.selected)} and ${nameOf(i)} don't match. Selected ${nameOf(i)}.`
+            g.selected = i
+          }
+          render()
+        }
+
+        function hint() {
+          if (g.over || g.autoplay) return
+          g.selected = null
+          if (!g.hints) {
+            g.hints = freePairs(g.geo, g.faces)
+            g.hintIdx = -1
+          }
+          if (!g.hints.length) {
+            g.hints = null
+            g.message = 'Hint: there are no free pairs. Shuffle or Undo.'
+          } else {
+            g.hintIdx = (g.hintIdx + 1) % g.hints.length
+            const [a, b] = g.hints[g.hintIdx]
+            g.message = `Hint ${g.hintIdx + 1} of ${g.hints.length}: ${nameOf(a)} and ${nameOf(b)}.`
+          }
+          render()
+        }
+
+        function undo() {
+          if (g.over === 'won' || !g.history.length || g.autoplay) return
+          const h = g.history.pop()
+          if (h.type === 'pair') {
+            g.faces[h.a] = h.fa
+            g.faces[h.b] = h.fb
+            g.message = `Undid: ${faceInfo(h.fa).name} and ${faceInfo(h.fb).name} are back.`
+          } else {
+            g.faces = h.before
+            g.message = `Undid the shuffle. Shuffles left: ${g.shufflesLeft}.`
+          }
+          g.selected = null
+          g.hints = null
+          g.solution = null
+          evaluate(g.message)
+          render()
+        }
+
+        function shuffle() {
+          if (g.over || g.shufflesLeft === 0 || g.autoplay) return
+          g.history.push({ type: 'shuffle', before: g.faces.slice() })
+          const r = reshuffle(g.geo, g.faces, g.type, g.rng)
+          g.faces = r.faces
+          g.solution = r.solution
+          g.solStep = 0
+          g.shufflesLeft--
+          g.selected = null
+          g.hints = null
+          g.message = r.guaranteed
+            ? `Shuffled. Shuffles left: ${g.shufflesLeft}.`
+            : `Shuffled, but no arrangement of what is left could be cleared. Shuffles left: ${g.shufflesLeft}.`
+          evaluate(g.message)
+          render()
+        }
+
+        // Sketch only: play the remaining steps of a known winning order.
+        function playSolution() {
+          if (!g.solution || g.over || g.autoplay) return
+          g.autoplay = true
+          const token = g.token
+          const delay = g.geo.n > 40 ? 40 : 150
+          const step = () => {
+            if (token !== g.token) return
+            const s = g.solution?.[g.solStep]
+            if (!s) {
+              g.autoplay = false
+              render()
+              return
+            }
+            removePair(s[0], s[1])
+            g.autoplay = !g.over
+            render()
+            if (!g.over) setTimeout(step, delay)
+            else g.autoplay = false
+          }
+          setTimeout(step, delay)
+          render()
+        }
+
+        function render() {
+          const geo = g.geo
+          const ratio = (geo.w * 3) / (geo.h * 4)
+          frameEl.style.width = `min(100%, ${(55 * ratio).toFixed(1)}vh, 420px)`
+          boardEl.style.aspectRatio = `${geo.w * 3} / ${geo.h * 4}`
+          const hinted = g.hints && g.hintIdx >= 0 ? g.hints[g.hintIdx] : []
+          const order = [...Array(geo.n).keys()].sort(
+            (a, b) =>
+              geo.pos[a].z - geo.pos[b].z ||
+              geo.pos[a].y - geo.pos[b].y ||
+              geo.pos[a].x - geo.pos[b].x,
+          )
+          boardEl.textContent = ''
+          for (const i of order) {
+            const f = g.faces[i]
+            if (f == null) continue
+            const p = geo.pos[i]
+            const info = faceInfo(f)
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = `tile ${info.cls}`
+            if (g.selected === i) btn.classList.add('selected')
+            if (hinted.includes(i)) btn.classList.add('hint')
+            btn.dataset.pos = `${p.x / 2},${p.y / 2},${p.z}`
+            btn.style.left = `${(p.x / geo.w) * 100}%`
+            btn.style.top = `${(p.y / geo.h) * 100}%`
+            btn.style.width = `${(2 / geo.w) * 100}%`
+            btn.style.height = `${(2 / geo.h) * 100}%`
+            btn.style.transform = `translate(${-p.z * 4}px, ${-p.z * 4}px)`
+            btn.style.zIndex = String(p.z + 1)
+            btn.setAttribute('aria-pressed', String(g.selected === i))
+            const free = isFree(geo, g.faces, i)
+            btn.setAttribute(
+              'aria-label',
+              `${info.name}, layer ${p.z + 1}, ${free ? 'free' : 'blocked'}${hinted.includes(i) ? ', hinted' : ''}`,
+            )
+            const top = document.createElement('span')
+            top.className = 't-top'
+            top.textContent = info.top
+            const sub = document.createElement('span')
+            sub.className = 't-sub'
+            sub.textContent = info.sub
+            btn.append(top, sub)
+            btn.addEventListener('click', () => clickTile(i))
+            boardEl.append(btn)
+          }
+          statusEl.textContent = g.message
+          const pairs = g.over === 'won' ? 0 : freePairs(geo, g.faces).length
+          infoEl.textContent = `${LAYOUTS[g.layoutId].name}, ${g.type === 'winnable' ? 'winnable' : 'random'} deal · Tiles left: ${tilesLeft()} · Free pairs: ${pairs} · Shuffles left: ${g.shufflesLeft}`
+          $('shuffle').textContent = `Shuffle (${g.shufflesLeft})`
+          $('shuffle').disabled = Boolean(g.over) || g.shufflesLeft === 0
+          $('undo').disabled = g.over === 'won' || g.history.length === 0
+          $('hint').disabled = Boolean(g.over)
+          $('solve').disabled =
+            !g.solution || Boolean(g.over) || Boolean(g.autoplay)
+          const ended = Boolean(g.over)
+          endgameEl.classList.toggle('hidden', !ended)
+          endgameEl.inert = !ended
+        }
+
+        function readAndDeal() {
+          clearCase()
+          const seed = Math.max(1, Math.floor(Number($('seed').value) || 1))
+          newGame($('layout').value, $('deal-type').value, seed)
+          render()
+        }
+
+        $('layout').addEventListener('change', readAndDeal)
+        $('deal-type').addEventListener('change', readAndDeal)
+        $('new-deal').addEventListener('click', readAndDeal)
+        $('hint').addEventListener('click', hint)
+        $('undo').addEventListener('click', undo)
+        $('shuffle').addEventListener('click', shuffle)
+        $('solve').addEventListener('click', playSolution)
+        $('again').addEventListener('click', () => {
+          $('seed').value = String(g.seed + 1)
+          $('layout').value = g.layoutId
+          $('deal-type').value = g.type
+          readAndDeal()
+        })
+        $('menu').addEventListener('click', () => {
+          $('layout').value = 'teacup'
+          $('deal-type').value = 'winnable'
+          $('seed').value = '1'
+          readAndDeal()
+          $('layout').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Prepared positions on the Teacup layout. "arrange" gives a fixed
+        // arrangement of faces: named pairs at named places, and every other
+        // place filled with pairs of distinct faces. Any arrangement is a
+        // possible random deal, so each of these could come up in play.
+        // "moves" are then replayed through the same rules as a click.
+        // Winnable presets use a deal number and replay steps of that deal's
+        // own winning order.
+
+        const TEACUP = geometryOf('teacup')
+        const at = (x, y, z) =>
+          TEACUP.pos.findIndex(
+            (p) => p.x === x * 2 && p.y === y * 2 && p.z === z,
+          )
+
+        // fill: 'order' pairs the remaining places in board order; 'stuck'
+        // pairs every free place with a blocked one so no pair is free.
+        function arrange(pairs, fill = 'order') {
+          const geo = TEACUP
+          const faces = new Array(geo.n).fill(null)
+          const used = new Set()
+          for (const [a, b, fa, fb] of pairs) {
+            faces[at(...a)] = fa
+            faces[at(...b)] = fb ?? fa
+            used.add(
+              fa.slice(0, 1) === 'f' || fa.slice(0, 1) === 's' ? fa[0] : fa,
+            )
+          }
+          const filler = ORDINARY.filter((f) => !used.has(f))
+          const rest = [...Array(geo.n).keys()].filter((i) => faces[i] == null)
+          let order = rest
+          if (fill === 'stuck') {
+            const all = (j) => true
+            const free = rest.filter((i) => !blockReason(geo, i, all))
+            const blocked = rest.filter((i) => blockReason(geo, i, all))
+            order = []
+            while (free.length) order.push(free.shift(), blocked.shift())
+            order.push(...blocked)
+          }
+          for (let k = 0; k < order.length; k += 2) {
+            const f = filler[k / 2]
+            faces[order[k]] = f
+            faces[order[k + 1]] = f
+          }
+          return faces
+        }
+
+        const A = [[0, 1, 0], [5, 1, 0], 'c5']
+        const B = [[1, 1.5, 1], [4, 1.5, 1], 'b7']
+        const C = [[0, 2, 0], [5, 2, 0], 'k3']
+        const coords = ([a, b]) => [at(...a), at(...b)]
+        const STUCK = { arrange: arrange([], 'stuck') }
+        const WIN_SEED = 1
+
+        const CASES = [
+          {
+            group: 'Dealing and layouts',
+            items: [
+              ...[
+                ['teacup', 36],
+                ['lantern', 72],
+                ['pagoda', 144],
+                ['fortress', 144],
+              ].map(([id, n]) => ({
+                text: `${LAYOUTS[id].name} deals ${n} tiles`,
+                setup: { layout: id, type: 'winnable', seed: 1 },
+                do: 'Look at the board and the line under the status.',
+                expect: `${n} tiles in the ${LAYOUTS[id].name} shape, "Tiles left: ${n}", at least one free pair, and "Shuffles left: 3".`,
+              })),
+              {
+                text: 'A full-size deal holds four of every ordinary tile and one of each flower and season',
+                manual:
+                  'The sketch cannot count faces for you. Cover it with an automated test of every deal, in the app — check in the app',
+              },
+              {
+                text: 'A winnable deal can be cleared',
+                setup: { layout: 'teacup', type: 'winnable', seed: 11 },
+                do: 'Press "Play solution". It takes the pairs off in the order the deal was built from.',
+                expect:
+                  'Every move is accepted, the board empties, the status says "Cleared! All 36 tiles removed." and Deal Again and Back to Menu appear.',
+              },
+              {
+                text: 'A full 144-tile winnable deal can be cleared',
+                setup: { layout: 'pagoda', type: 'winnable', seed: 5 },
+                do: 'Press "Play solution" and wait a few seconds.',
+                expect:
+                  'All 72 pairs come off without a single refusal, ending with "Cleared! All 144 tiles removed."',
+              },
+              {
+                text: 'A random deal can be impossible',
+                setup: { arrange: arrange([[[2, 2, 2], [2, 1.5, 1], 'wN']]) },
+                do: 'Click the North Wind on the top layer, then the only other North Wind, which lies directly beneath it.',
+                expect:
+                  'The lower North Wind is refused: "a tile is on top of it". The tile on top is its only partner, so this pair can never be removed and the deal cannot be cleared.',
+              },
+            ],
+          },
+          {
+            group: 'Free and blocked tiles',
+            items: [
+              {
+                text: 'A tile with nothing on top and one open side is free',
+                setup: { arrange: arrange([]) },
+                do: 'Click the leftmost tile of the second row from the top (bottom layer).',
+                expect:
+                  'It is selected: a check mark, a highlighted face, and the status names it and says "Pick its match."',
+              },
+              {
+                text: 'A tile touched on both left and right is blocked',
+                setup: { arrange: arrange([]) },
+                do: 'Click the second tile of the top row.',
+                expect:
+                  'Nothing is selected; the status says it is blocked because tiles touch both its left and right sides.',
+              },
+              {
+                text: 'A tile with a tile on top is blocked even with an open side',
+                setup: { arrange: arrange([A]), moves: [A] },
+                do: 'The leftmost and rightmost tiles of the second row are gone. Click the tile that is now leftmost in that row.',
+                expect:
+                  'Refused: "a tile is on top of it". The raised tile overlapping it from above blocks it, though its left side is open.',
+              },
+              {
+                text: 'Removing the tile on top frees the one beneath',
+                setup: { arrange: arrange([A, B]), moves: [A, B] },
+                do: 'The ends of the second row and the left and right ends of the upper raised row are gone. Click the leftmost tile left in the second row.',
+                expect:
+                  'It is selected: nothing is on top of it any more and its left side is open.',
+              },
+              {
+                text: 'A tile half-covered from above is still blocked',
+                setup: { arrange: arrange([A, B, C]), moves: [A, B, C] },
+                do: 'Click the leftmost tile left in the third row. Only the lower half of it is still covered by the raised tile overlapping it.',
+                expect:
+                  'Refused: "a tile is on top of it". Any overlap from above counts, even half a tile.',
+              },
+            ],
+          },
+          {
+            group: 'Matching and removing',
+            items: [
+              {
+                text: 'Two free, identical tiles are removed together',
+                setup: { arrange: arrange([]) },
+                do: 'Click the two tiles on the very top layer, one after the other.',
+                expect:
+                  'Both disappear. The status says "Removed a pair of …" and "Tiles left" drops from 36 to 34. No other pair is free here, so the status goes on to suggest Shuffle or Undo.',
+              },
+              {
+                text: 'Two free tiles that differ are not removed',
+                setup: { arrange: arrange([]) },
+                do: 'Click the leftmost tile of the second row, then the rightmost tile of the same row.',
+                expect:
+                  "Nothing is removed. The status says the two don't match, and the second tile is now the selected one.",
+              },
+              {
+                text: 'Any flower matches any other flower',
+                setup: {
+                  arrange: arrange([[[0, 1, 0], [5, 1, 0], 'f1', 'f3']]),
+                },
+                do: 'Click Plum (left end of the second row), then Lily (right end of the same row).',
+                expect:
+                  'Both are removed: "Removed Plum (flower) and Lily (flower)."',
+              },
+              {
+                text: 'Any season matches any other season',
+                setup: {
+                  arrange: arrange([[[0, 2, 0], [5, 2, 0], 's2', 's4']]),
+                },
+                do: 'Click Summer (left end of the third row), then Winter (right end of that row).',
+                expect:
+                  'Both are removed: "Removed Summer (season) and Winter (season)."',
+              },
+              {
+                text: 'A flower never matches a season',
+                setup: {
+                  arrange: arrange([
+                    [[0, 3, 0], [2, 0, 0], 'f2', 'f4'],
+                    [[5, 3, 0], [3, 0, 0], 's1', 's3'],
+                  ]),
+                },
+                do: 'Click Orchid (left end of the fourth row), then Spring (right end of that row).',
+                expect:
+                  "Nothing is removed. The status says they don't match and Spring is now selected.",
+              },
+              {
+                text: 'Clicking the selected tile again deselects it',
+                setup: { arrange: arrange([]) },
+                do: 'Click the leftmost tile of the second row twice.',
+                expect:
+                  'After the second click nothing is selected and the status says "Deselected …".',
+              },
+              {
+                text: 'Clicking a blocked tile keeps the current selection',
+                setup: { arrange: arrange([]) },
+                do: 'Click the leftmost tile of the second row, then the second tile of the top row.',
+                expect:
+                  'The second click is refused as blocked, and the status adds "Still selected: …"; the first tile keeps its check mark.',
+              },
+              {
+                text: 'An identical tile that is blocked cannot be matched',
+                setup: { arrange: arrange([[[0, 1, 0], [2, 1, 0], 'dG']]) },
+                do: 'Click the Green Dragon at the left end of the second row, then the Green Dragon two places to its right.',
+                expect:
+                  'The second is refused as blocked; nothing is removed and the first stays selected.',
+              },
+            ],
+          },
+          {
+            group: 'Hint, Shuffle and Undo',
+            items: [
+              {
+                text: 'Hint shows a free matching pair, and the next one on each press',
+                setup: { arrange: arrange([A]) },
+                do: 'Press Hint three times.',
+                expect:
+                  'First the two 5 of Circles at the ends of the second row are starred, then the two top-layer tiles, then the 5 of Circles again ("Hint 1 of 2", "2 of 2", "1 of 2").',
+              },
+              {
+                text: 'Hint with no free pairs says so',
+                setup: STUCK,
+                do: 'Press Hint.',
+                expect:
+                  'No tile is starred; the status says there are no free pairs and suggests Shuffle or Undo.',
+              },
+              {
+                text: 'Undo puts the last pair back where it was',
+                setup: {
+                  arrange: arrange([]),
+                  moves: [
+                    [
+                      [2, 2, 2],
+                      [3, 2, 2],
+                    ],
+                  ],
+                },
+                do: 'The top layer has just been removed. Press Undo.',
+                expect:
+                  'The two top tiles return to the same places with the same faces; "Tiles left" goes back to 36.',
+              },
+              {
+                text: 'Shuffle rearranges the faces, keeps the places, and spends one',
+                setup: { arrange: arrange([]) },
+                do: 'Note a few faces, then press Shuffle.',
+                expect:
+                  'The same places are filled but the faces have moved; the button and info line say 2 shuffles left.',
+              },
+              {
+                text: 'Shuffle is unavailable once all three are spent',
+                setup: { arrange: arrange([]), shuffles: 0 },
+                do: 'All three shuffles have been used. Try the Shuffle button.',
+                expect:
+                  'It reads "Shuffle (0)" and is disabled; play otherwise continues.',
+              },
+              {
+                text: 'Undo after a shuffle restores the arrangement but not the shuffle',
+                setup: { arrange: arrange([]) },
+                do: 'Press Shuffle, then Undo.',
+                expect:
+                  'Every face returns to where it was before the shuffle, and the count still says 2 shuffles left.',
+              },
+              {
+                text: 'In a winnable deal, a shuffle keeps the board clearable',
+                setup: {
+                  layout: 'teacup',
+                  type: 'winnable',
+                  seed: 3,
+                  steps: 3,
+                },
+                do: 'Three pairs are already off. Press Shuffle, then "Play solution".',
+                expect:
+                  'The shuffle reports success ("Shuffled. Shuffles left: 2."), and the rest of the board then clears to "Cleared! All 36 tiles removed."',
+              },
+            ],
+          },
+          {
+            group: 'Winning and losing',
+            items: [
+              {
+                text: 'Removing the last pair wins',
+                setup: {
+                  layout: 'teacup',
+                  type: 'winnable',
+                  seed: WIN_SEED,
+                  steps: 17,
+                },
+                do: 'Two tiles are left. Click one, then the other.',
+                expect:
+                  'The board is empty, the status says "Cleared! All 36 tiles removed.", Deal Again and Back to Menu appear, and Undo, Hint and Shuffle are disabled.',
+              },
+              {
+                text: 'No free pairs with shuffles left: the game goes on',
+                setup: STUCK,
+                do: 'Read the status, then look below the board.',
+                expect:
+                  'The status says "No free pairs left. Shuffle (3 left) or Undo." The end-of-game buttons stay hidden and Shuffle is enabled.',
+              },
+              {
+                text: 'No free pairs and no shuffles: game over',
+                setup: { ...STUCK, shuffles: 0 },
+                do: 'All three shuffles have already been spent. Read the status.',
+                expect:
+                  '"No free pairs and no shuffles left. Game over with 36 tiles left." Deal Again and Back to Menu appear.',
+              },
+              {
+                text: 'Undo after game over reopens play',
+                setup: {
+                  arrange: arrange([[[0, 1, 0], [5, 1, 0], 'dR']], 'stuck'),
+                  shuffles: 0,
+                  moves: [
+                    [
+                      [0, 1, 0],
+                      [5, 1, 0],
+                    ],
+                  ],
+                },
+                do: 'The last free pair (two Red Dragons) was just taken, leaving the game over. Press Undo.',
+                expect:
+                  'The Red Dragons return, the end-of-game buttons hide again, and the info line shows 1 free pair.',
+              },
+              {
+                text: 'Tile clicks after the game ends do nothing',
+                setup: { ...STUCK, shuffles: 0 },
+                do: 'Click the leftmost tile of the second row.',
+                expect:
+                  'Nothing is selected and the game-over status does not change.',
+              },
+              {
+                text: 'Deal Again starts a fresh deal with three shuffles',
+                setup: { ...STUCK, shuffles: 0 },
+                do: 'Press Deal Again.',
+                expect:
+                  'A new deal appears, the end-of-game buttons hide, and the info line says "Shuffles left: 3" and "Tiles left: 36".',
+              },
+              {
+                text: 'End-of-game buttons are hidden during play',
+                setup: { arrange: arrange([]) },
+                do: 'Look below the board, then press Tab through the page.',
+                expect:
+                  'There is no Deal Again or Back to Menu yet; their space is reserved and Tab skips past it.',
+              },
+            ],
+          },
+          {
+            group: 'Status line and accessibility',
+            items: [
+              {
+                text: 'The status names the selected tile',
+                setup: { arrange: arrange([]) },
+                do: 'Click the leftmost tile of the second row.',
+                expect:
+                  'The status reads "Selected <its name>. Pick its match." with the same name the tile shows.',
+              },
+              {
+                text: 'Every tile shows its suit or kind in words, not by colour alone',
+                setup: { layout: 'pagoda', type: 'winnable', seed: 2 },
+                do: 'Switch the page between light and dark if you can, and read several tiles.',
+                expect:
+                  'Each tile shows a number or letter with a word under it (dots, bamboo, chars, wind, dragon, or a flower or season name); colour only reinforces it.',
+              },
+              {
+                text: 'Each tile is announced with its face, layer and whether it is free',
+                manual:
+                  'Needs a screen reader on the real screen — check in the app',
+              },
+              {
+                text: 'Every action can be done from the keyboard',
+                manual:
+                  'Tab order, Enter and Space on tiles and buttons — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Every layout fits without sideways scrolling, down to 400 by 600',
+                manual: 'This page is not the real screen — check in the app',
+              },
+              {
+                text: 'The board does not move when the end-of-game buttons appear',
+                manual:
+                  'Measure the board before and after the last pair — check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          const layout = s.layout ?? 'teacup'
+          const type = s.type ?? 'random'
+          const seed = s.seed ?? 1
+          $('layout').value = layout
+          $('deal-type').value = type
+          $('seed').value = String(seed)
+          newGame(layout, type, seed, s.arrange)
+          for (const m of s.moves ?? []) {
+            const [a, b] = coords(m)
+            if (
+              !isFree(g.geo, g.faces, a) ||
+              !isFree(g.geo, g.faces, b) ||
+              !matches(g.faces[a], g.faces[b])
+            )
+              throw new Error(`preset move not legal: ${item.text}`)
+            removePair(a, b)
+          }
+          for (let k = 0; k < (s.steps ?? 0); k++) {
+            const [a, b] = g.solution[g.solStep]
+            removePair(a, b)
+          }
+          if (s.shuffles != null) {
+            g.shufflesLeft = s.shuffles
+            evaluate()
+          }
+          if (!g.over && freePairs(g.geo, g.faces).length)
+            g.message = 'Pick a free tile, then its match.'
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        readAndDeal()
+      })()
+    </script>
+  </body>
+</html>

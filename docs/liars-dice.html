@@ -1,0 +1,2823 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Liar's Dice — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --die-bg: color-mix(in srgb, var(--game-bg) 88%, var(--game-text));
+        --die-hidden: color-mix(in srgb, var(--game-grid) 30%, var(--game-bg));
+        --die-match: color-mix(
+          in srgb,
+          var(--game-win-highlight) 45%,
+          var(--game-bg)
+        );
+        --seat-turn: color-mix(
+          in srgb,
+          var(--game-win-highlight) 25%,
+          var(--game-bg)
+        );
+        --slot-empty: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Liar's Dice table --- */
+      .table {
+        width: min(90vw, 420px);
+        margin-inline: auto;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: repeat(var(--seats, 2), auto);
+        gap: 6px;
+      }
+
+      .seat {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        gap: 8px;
+        align-items: center;
+        padding: 6px 8px;
+        background: var(--board-bg);
+        border: 2px solid var(--border);
+        border-radius: 8px;
+        color: var(--game-ink);
+      }
+
+      .seat.turn {
+        border: 3px solid var(--win);
+        background: var(--seat-turn);
+      }
+
+      .seat.out {
+        border-style: dashed;
+      }
+
+      .seat-label {
+        min-width: 0;
+        min-height: 0;
+        font-size: 14px;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+
+      .seat-name {
+        font-weight: 700;
+      }
+
+      .dice {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-rows: minmax(0, 1fr);
+        gap: 4px;
+      }
+
+      .die {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        aspect-ratio: 1;
+        max-height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid var(--grid);
+        border-radius: 6px;
+        background: var(--die-bg);
+        font-weight: 700;
+        font-size: 18px;
+      }
+
+      .die.hidden-die {
+        background: var(--die-hidden);
+      }
+
+      .die.empty {
+        border-style: dashed;
+        border-color: var(--slot-empty);
+        background: transparent;
+      }
+
+      .die.match {
+        background: var(--die-match);
+        border-width: 3px;
+        text-decoration: underline;
+      }
+
+      .die.match::after {
+        content: '✓';
+        position: absolute;
+        top: -2px;
+        right: 2px;
+        font-size: 11px;
+      }
+
+      .bidder {
+        width: min(90vw, 420px);
+        margin-inline: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .qty-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .qty-btn {
+        min-width: 44px;
+        min-height: 44px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font-size: 20px;
+        cursor: pointer;
+      }
+
+      .qty-value {
+        min-width: 3ch;
+        text-align: center;
+        font-size: 22px;
+        font-weight: 700;
+      }
+
+      .faces {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-rows: minmax(44px, auto);
+        gap: 6px;
+      }
+
+      .face-btn {
+        min-width: 0;
+        min-height: 0;
+        background: var(--btn);
+        border: 2px solid var(--border);
+        border-radius: 8px;
+        font-size: 20px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .face-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+        border-width: 4px;
+        text-decoration: underline;
+      }
+
+      .face-btn small {
+        display: block;
+        font-size: 10px;
+        font-weight: 400;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 1;
+        color: var(--text-muted);
+        border-style: dashed;
+      }
+
+      .bid-hint {
+        min-height: 1.6em;
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Liar's Dice — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A bluffing dice game behind a new "Liar's Dice" button in the "Dice
+          &amp; race" section of the menu. Every player hides a handful of dice
+          under a cup. Players take turns making ever-higher claims about how
+          many dice of one face are on the whole table, counting dice nobody but
+          their owner can see, until someone calls the last claim a lie. The
+          dice are shown, somebody loses a die, and the last player with any
+          dice left wins. The first version is one person against one, two or
+          three computer players, at a chosen difficulty. There is no money, no
+          wagering and nothing to buy — dice are the only thing at stake.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Two, three or four players: the person playing plus one, two or
+            three computer players.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer players" below.
+          </li>
+          <li>An opening roll to decide who bids first in the first round.</li>
+          <li>
+            Five dice each, rolled secretly every round. Your own dice are
+            always shown to you; every other player's dice stay hidden until
+            someone calls "Liar!".
+          </li>
+          <li>
+            Bidding with a quantity and a face, with ones wild, and the full
+            rules for raising, for switching to and from ones, and for the
+            largest bid the table allows.
+          </li>
+          <li>
+            Calling "Liar!", revealing every die, counting, and taking a die
+            from whoever was wrong.
+          </li>
+          <li>
+            Players dropping out when they lose their last die; the last player
+            with dice wins.
+          </li>
+          <li>
+            A status line that always says whose turn it is, the bid to beat,
+            and after each challenge what the count was and who lost a die.
+          </li>
+          <li>
+            "Play Again" (same setup, everyone back to five dice) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for bid legality, counting, losing dice, turn order,
+            elimination and the computer's choices at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            Hot-seat play for two or more people on one device, with a
+            pass-the-device screen.
+          </li>
+          <li>Play over a network, or players on separate devices.</li>
+          <li>
+            The exact call, where a player claims the bid is exactly right.
+          </li>
+          <li>
+            The last-die round, where a player down to one die fixes the face
+            for that round.
+          </li>
+          <li>Five or six players.</li>
+          <li>Animations of dice rolling and cups lifting, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Liar's Dice does not use the setup flow the two Tic Tac Toe games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark). That
+          flow assumes exactly two sides and a mark to pick; this game can have
+          up to four seats, and there is no mark. It also has no Player vs
+          Player mode in the first version: every player's dice are secret, and
+          two people sharing one screen would see each other's cups. Rather than
+          half-solve that, the first version is
+          <strong>one person against computer players only</strong>. Hot-seat
+          play with a pass-the-device screen is planned under "Out-of-scope
+          plans" below. This is also where the game differs from Ludo, whose
+          seats can all be people because nothing in Ludo is hidden. The setup
+          is:
+        </p>
+        <ol>
+          <li>
+            <strong>Number of players</strong> — two, three or four. You always
+            sit in the first seat; the others are Computer A, Computer B and
+            Computer C, in that order round the table.
+          </li>
+          <li>
+            <strong>Difficulty</strong> — one level, used by every computer
+            player.
+          </li>
+          <li>
+            <strong>Opening roll</strong> — replaces the coin toss. Every player
+            rolls one die in the open; the highest roll bids first. If two or
+            more tie for highest, only they roll again, until one is ahead. The
+            roll is shown on screen so it is clear why that player starts. These
+            dice are only for choosing who starts; they are not part of anyone's
+            hand.
+          </li>
+          <li><strong>Play</strong> — the game itself, round after round.</li>
+        </ol>
+        <p>
+          Each setup screen has a "Back" button to the one before it (stepping
+          back from the opening roll undoes it, so it is rolled again rather
+          than replayed). Leaving mid-game is not offered in the first version,
+          matching the other games; "Back to Menu" appears once the game ends,
+          and starting Liar's Dice again always begins the setup from the top.
+        </p>
+
+        <h2>Computer players</h2>
+        <p>
+          Four levels, using the same names as the other games. Every level sees
+          only its own dice and the bids made so far — no computer player ever
+          peeks at hidden dice. Each one works out roughly how likely a bid is
+          from its own dice and from how many dice it cannot see (each unseen
+          die has a one-in-three chance of counting toward a bid on twos to
+          sixes, since ones count too, and a one-in-six chance for a bid on
+          ones).
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — makes a random legal bid, always the
+            smallest one allowed for the face it picks. When there is a bid to
+            challenge, it calls "Liar!" about one time in four regardless of how
+            likely the bid is.
+          </li>
+          <li>
+            <strong>Easy</strong> — counts its own dice. It calls "Liar!" only
+            when a bid is well above what it expects (more than one and a half
+            dice over its estimate); otherwise it makes the smallest raise on
+            whichever face it holds the most of, picking at random between
+            equally good faces.
+          </li>
+          <li>
+            <strong>Medium</strong> — works out how likely each bid is, and
+            reads the other players' bids as information: if a player's latest
+            bid this round named a face, it assumes that player holds one die of
+            it. It calls "Liar!" when the current bid is less likely than not by
+            a clear margin (under a 40% chance of being true); otherwise it
+            makes the smallest raise that is most likely to be true. When it
+            opens a round it bids its best face at the highest quantity that
+            still has at least a 60% chance of being true. It behaves the same
+            way every time in the same position.
+          </li>
+          <li>
+            <strong>Hard</strong> — reads bids and opens the same way as Medium,
+            but weighs its two choices against each other instead of using a
+            fixed cut-off: it calls "Liar!" whenever that is more likely to win
+            the challenge than its own best raise is to be true. It behaves the
+            same way every time in the same position. In long runs of
+            computer-only games, Medium should beat Easy clearly and Hard should
+            beat Medium more often than not; the automated tests should check
+            that ordering.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the spirit of the Advanced Tic Tac Toe document:
+          Hard is <strong>strong but beatable</strong>, and the difficulty
+          screen must not claim otherwise. This is a game of hidden dice and
+          bluffing; it cannot be solved within the app, and no level can promise
+          to win. The habit Medium and Hard share of believing bids is exactly
+          how a player can beat them — a confident bluff on a face you do not
+          hold can steer it into a raise it should not make. This differs from
+          Tic Tac Toe, whose Hard level never loses.
+        </p>
+        <p>
+          The computer takes its turn on its own after a short pause, so a
+          person can follow each bid. After every challenge the game waits for
+          the person to press "Next round", even when two computer players were
+          the ones involved, so the revealed dice can be read.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the common South American-style rules for the game, with
+          ones wild. The two optional extras of that tradition — the exact call
+          and the last-die round — are left out of the first version and planned
+          below.
+        </p>
+        <h3>The dice and a round</h3>
+        <ul>
+          <li>
+            Every player starts the game with five ordinary six-sided dice.
+          </li>
+          <li>
+            At the start of every round, every player still in the game rolls
+            all the dice they have left, in secret. Each player sees only their
+            own dice.
+          </li>
+          <li>
+            The round's first player must make a bid. Play then passes clockwise
+            — in seat order: You, Computer A, Computer B, Computer C, then back
+            to You — skipping anyone who is out.
+          </li>
+          <li>
+            On their turn, each later player must either raise the bid or call
+            "Liar!" on it. Passing is not allowed.
+          </li>
+        </ul>
+        <h3>What a bid means</h3>
+        <ul>
+          <li>
+            A bid is a quantity and a face, such as "3 fours". It claims that
+            among <strong>all</strong> the dice on the table — everybody's,
+            including the bidder's own — there are at least that many showing
+            that face.
+          </li>
+          <li>
+            <strong>Ones are wild.</strong> For a bid on twos, threes, fours,
+            fives or sixes, every one showing also counts. "3 fours" is true if
+            the fours and ones together number three or more.
+          </li>
+          <li>
+            A bid on ones counts only ones. Fours, or any other face, never
+            count toward a bid on ones.
+          </li>
+          <li>
+            The quantity must be at least 1 and can never be more than the
+            number of dice still in play across the whole table.
+          </li>
+        </ul>
+        <h3>Raising</h3>
+        <ul>
+          <li>
+            <strong>Opening a round:</strong> any quantity of twos to sixes. The
+            opening bid of a round may not be on ones.
+          </li>
+          <li>
+            <strong
+              >From a bid on twos to sixes, to another bid on twos to
+              sixes:</strong
+            >
+            either a higher quantity of any of those faces, or the same quantity
+            of a higher face. After "3 fours", "3 fives", "3 sixes", "4 twos"
+            and "6 threes" are all raises; "3 threes" and "2 sixes" are not.
+          </li>
+          <li>
+            <strong>Switching to ones:</strong> because ones are rarer, the
+            quantity may drop to half the current quantity, rounded up, or more.
+            After "5 fours" the lowest bid on ones is "3 ones"; after "4 fours"
+            it is "2 ones".
+          </li>
+          <li>
+            <strong>From ones to ones:</strong> a higher quantity of ones.
+          </li>
+          <li>
+            <strong>Switching away from ones:</strong> the quantity must be at
+            least double the ones bid, plus one. After "2 ones" the lowest bid
+            on any other face is "5" of it — "5 twos", for example.
+          </li>
+          <li>
+            If no legal raise exists — every higher bid would need more dice
+            than are in play — the player whose turn it is must call "Liar!".
+          </li>
+        </ul>
+        <h3>Calling "Liar!"</h3>
+        <ul>
+          <li>
+            Any player whose turn it is, other than the round's first bidder
+            before any bid exists, may call "Liar!" on the bid just made. Only
+            the latest bid can be challenged, and only by the next player in
+            turn.
+          </li>
+          <li>
+            Every player's dice are revealed and the dice matching the bid are
+            counted, with ones wild as above.
+          </li>
+          <li>
+            If the count is <strong>at least</strong> the bid's quantity, the
+            bid stands and the player who called "Liar!" loses one die. An
+            exactly-met bid stands.
+          </li>
+          <li>
+            If the count is less than the bid's quantity, the bidder loses one
+            die.
+          </li>
+          <li>
+            The lost die is set aside for the rest of the game. That ends the
+            round.
+          </li>
+        </ul>
+        <h3>The next round, dropping out and winning</h3>
+        <ul>
+          <li>The player who lost a die bids first in the next round.</li>
+          <li>
+            A player who loses their last die is out of the game. The next round
+            is then started by the next player still in, going clockwise from
+            them.
+          </li>
+          <li>
+            The game ends when only one player has dice left; that player wins.
+          </li>
+          <li>
+            If you lose your last die, the game ends for you at once and you are
+            told your placing (2nd in a two-player game, otherwise one more than
+            the number of players still in). The computers' remaining contest is
+            not played out.
+          </li>
+          <li>
+            "Play Again" starts a new game with the same number of players and
+            difficulty: everyone back to five dice, and a fresh opening roll.
+            "Back to Menu" returns to the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and the
+            opening roll is replaced by choosing the first bidder directly.
+            "Dice" chooses truly random rolls or a fixed, repeatable sequence;
+            "Show hidden dice" is a testing aid only and does not exist in the
+            game. Changing a control starts a fresh game, standing in for "Back
+            to Menu". Computer players act after a short pause.
+          </p>
+          <div class="controls">
+            <label
+              >Players
+              <select id="players">
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >First bidder
+              <select id="first">
+                <option value="0">You</option>
+                <option value="1">Computer A</option>
+                <option value="2">Computer B</option>
+                <option value="3">Computer C</option>
+              </select>
+            </label>
+            <label
+              >Dice
+              <select id="dice-mode">
+                <option value="random">Random</option>
+                <option value="fixed">Fixed (repeatable)</option>
+              </select>
+            </label>
+            <label
+              >Show hidden dice
+              <select id="peek">
+                <option value="no">No</option>
+                <option value="yes">Yes (testing aid)</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="table" id="table" role="group" aria-label="Table"></div>
+            <div class="bidder" role="group" aria-label="Your bid">
+              <div class="qty-row">
+                <button
+                  class="qty-btn"
+                  id="qty-down"
+                  type="button"
+                  aria-label="Fewer dice"
+                >
+                  −
+                </button>
+                <span class="qty-value" id="qty" aria-live="off">1</span>
+                <button
+                  class="qty-btn"
+                  id="qty-up"
+                  type="button"
+                  aria-label="More dice"
+                >
+                  +
+                </button>
+              </div>
+              <div
+                class="faces"
+                id="faces"
+                role="group"
+                aria-label="Face"
+              ></div>
+              <div class="actions">
+                <button class="btn" id="bid" type="button">Bid</button>
+                <button
+                  class="btn"
+                  id="liar"
+                  type="button"
+                  aria-label="Call Liar on the current bid"
+                >
+                  Liar!
+                </button>
+                <button class="btn" id="next" type="button">Next round</button>
+              </div>
+              <p class="bid-hint" id="hint" aria-live="polite"></p>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to deal the dice and
+              replay the bids that lead to it, then follow its instructions.
+              Each case uses fixed dice, so it plays out the same way every
+              time. Cases marked "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Liar's Dice is a new entry in the menu's "Dice &amp; race" section,
+          after the games already there. Until it is built it shows the usual
+          "Coming soon" label like any other planned game; once built, its
+          button leads into the setup above. Nothing else about the menu
+          changes, and the game is found by the menu's search like every other
+          entry.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          There is no board here, so the game borrows the app's one board sizing
+          rule — the smallest of 90% of the window's width, 55% of its height,
+          and 420 pixels — as the width of a single centred column: the status
+          line, then one row per seat, then your bid controls, then the
+          end-of-game row. Each seat row is a fixed name column beside a row of
+          five dice slots. A lost die leaves an empty, dashed slot rather than
+          closing the gap, so rows never change size as dice are lost, and the
+          end-of-game row is always present (just invisible and unreachable) so
+          the column never grows when the game ends.
+        </p>
+        <p>
+          At the default 600 by 900 window the column is 420 pixels wide; dice
+          are about 44 pixels square and the six face buttons about 64 pixels
+          wide. At the 400 by 600 minimum the column is 330 pixels (55% of the
+          height is the smallest of the three): the name column takes about 110,
+          leaving dice of about 40 pixels, and the face buttons are about 50 by
+          44 pixels — still above the size of a fingertip. The rule fixes only
+          the column's width; its height is whatever the rows need. The tightest
+          part is height: with four players the status line (up to three lines
+          after a challenge), four seat rows, the quantity row, the face row,
+          the action row, the hint and the end row come to roughly 560 pixels
+          under the header. That fits at 600 tall with little to spare, so seat
+          rows must stay a single line high and the status line must not grow
+          past three lines.
+          <strong>The game does not strain the portrait window</strong> — it is
+          a column, and a portrait window suits it — but four players at exactly
+          400 by 600 is the case to check by eye.
+        </p>
+        <p>
+          Every control is a real button with a spoken name: the face buttons
+          say "Face 4, fours", the quantity buttons "More dice" and "Fewer
+          dice", and the selected face is marked by a heavier outline and an
+          underline as well as colour. The seat whose turn it is carries a "▶"
+          and the word "to bid", and dice that count after a challenge carry a
+          tick and an underline, so nothing relies on colour alone. Nothing
+          depends on hover.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — bid legality, counting with ones wild, who loses a die,
+          who starts next, elimination, and the end of the game — should be
+          covered by automated tests that do not draw anything, along with each
+          difficulty's choices in fixed positions with fixed dice. Long runs of
+          computer-only games with random dice should check that every bid made
+          is legal and that every game ends with one winner. The cases below
+          should all be verified, by an automated test or by hand.
+        </p>
+
+        <h3>Bidding rules</h3>
+        <ul>
+          <li>
+            The round's first bidder cannot call "Liar!", because there is no
+            bid yet.
+          </li>
+          <li>The opening bid of a round cannot be on ones.</li>
+          <li>
+            A raise must be a higher quantity, or the same quantity of a higher
+            face.
+          </li>
+          <li>A lower quantity is refused, even of a higher face.</li>
+          <li>
+            Switching to ones needs at least half the quantity, rounded up.
+          </li>
+          <li>Switching away from ones needs double the quantity plus one.</li>
+          <li>A bid on ones over a bid on ones must raise the quantity.</li>
+          <li>A bid can never exceed the number of dice in play.</li>
+          <li>
+            When no higher bid exists, calling "Liar!" is the only choice.
+          </li>
+        </ul>
+
+        <h3>Ones are wild</h3>
+        <ul>
+          <li>Ones count toward a bid on any other face.</li>
+          <li>A bid on ones counts only ones.</li>
+        </ul>
+
+        <h3>Challenges</h3>
+        <ul>
+          <li>
+            A bid that is exactly met stands, and the challenger loses a die.
+          </li>
+          <li>A bid short by one fails, and the bidder loses a die.</li>
+          <li>Other players' dice stay hidden until someone calls "Liar!".</li>
+          <li>
+            Everyone re-rolls each round, and the loser bids first with one die
+            fewer.
+          </li>
+          <li>A computer player can call "Liar!" on you.</li>
+        </ul>
+
+        <h3>Turn order and dropping out</h3>
+        <ul>
+          <li>Turns go round in seat order.</li>
+          <li>Players who are out are skipped.</li>
+          <li>
+            A player who loses their last die is out, and the next player still
+            in starts.
+          </li>
+          <li>Losing your own last die ends the game, with your placing.</li>
+          <li>Lost dice leave empty slots, so no row changes size.</li>
+        </ul>
+
+        <h3>Winning and game end</h3>
+        <ul>
+          <li>The last player with dice wins.</li>
+          <li>
+            The end-of-game buttons are invisible and unreachable until the game
+            ends.
+          </li>
+          <li>Play Again gives every player five dice again.</li>
+        </ul>
+
+        <h3>The computer players</h3>
+        <ul>
+          <li>
+            Very Easy bids legally but at random, and sometimes calls "Liar!"
+            for no good reason.
+          </li>
+          <li>Easy calls "Liar!" on an obvious overbid.</li>
+          <li>
+            Easy raises on the face it holds most of when a bid is modest.
+          </li>
+          <li>Medium calls "Liar!" on a bid its dice make unlikely.</li>
+          <li>Medium raises when its own dice support the bid.</li>
+          <li>Hard reads your bid as information, so a bluff can steer it.</li>
+          <li>Hard still calls "Liar!" when the numbers are hopeless.</li>
+          <li>
+            Over many computer-only games with random dice, every bid is legal
+            and every game ends with exactly one winner.
+          </li>
+          <li>
+            The computer pauses briefly before each bid, so a person can follow
+            it.
+          </li>
+        </ul>
+
+        <h3>Status line and screen reader</h3>
+        <ul>
+          <li>The status line names whose turn it is and the bid to beat.</li>
+          <li>
+            After a challenge, the status line gives the count and who lost a
+            die.
+          </li>
+          <li>
+            Your dice, and every die after a reveal, are announced as numbers;
+            hidden dice are announced as hidden.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400 by 600 with four players, every seat, die and button is
+            visible without scrolling sideways.
+          </li>
+          <li>
+            Face buttons stay at least 44 pixels tall at every supported window
+            size.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>
+          Hot-seat play for two or more people on one device, with a
+          pass-the-device screen.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Letting several people share one screen, each seeing only their own
+          dice. It was left out because hiding information on a shared screen
+          needs a whole extra screen and some careful rules about when dice may
+          be shown, and the first version set out to prove the game itself
+          against computer players first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The setup gains a choice per seat: person or computer, as in Ludo.
+            At least one seat must be a person. Difficulty is only asked if any
+            seat is a computer.
+          </li>
+          <li>
+            Whenever the turn passes to a person, and more than one person is
+            playing, a "Pass to Player 2" screen covers the table. It shows the
+            bid to beat and whose turn it is, but no dice. The next person
+            presses "Show my dice" to see their own dice and the bid controls.
+          </li>
+          <li>
+            The cover screen also appears at the start of every round before the
+            first person's dice are shown, since everyone has re-rolled.
+          </li>
+          <li>
+            After a challenge every die is revealed to everyone at once, as in
+            the first version; no cover screen is needed for the reveal.
+          </li>
+          <li>
+            If only one person is playing, the cover screen never appears and
+            the game is exactly the first version.
+          </li>
+          <li>
+            Computer turns between two people still happen in the open, with the
+            cover screen shown before the next person's turn.
+          </li>
+          <li>
+            When a person loses their last die, the game carries on for the
+            others; the "ends for you at once" rule applies only when no person
+            is left in the game.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The cover screen fills the same column as the table, so nothing
+            moves when it appears. It carries one large "Show my dice" button
+            that can be reached with Tab and pressed with Enter or Space.
+          </li>
+          <li>
+            Seats are labelled "Player 1", "Player 2" and so on instead of
+            "You"; computer seats keep their letters.
+          </li>
+          <li>
+            At 400 by 600 the cover screen is simpler than the table it hides,
+            so it fits wherever the table does.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version's table, bid controls and reveal, unchanged.
+          </li>
+          <li>
+            The "game ends for you" rule changes as above, and placings must be
+            tracked for every person.
+          </li>
+          <li>
+            Risk: people sitting side by side can still glance at the screen;
+            the cover only helps if players look away, and the screen should say
+            so the first time.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With two people, the cover screen appears before each person's turn.
+          </li>
+          <li>The cover screen never shows any dice.</li>
+          <li>With one person, the cover screen never appears.</li>
+          <li>After "Show my dice", only that person's dice are face-up.</li>
+          <li>
+            The reveal after a challenge shows everyone's dice without a cover.
+          </li>
+          <li>
+            When one person is out, the other people keep playing to the end.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a person be able to hide their dice again during their turn?
+            Assumed yes: a "Hide" button returns to the cover screen without
+            ending the turn.
+          </li>
+          <li>
+            Should the cover screen show the full bid history? Assumed no, only
+            the bid to beat, to keep it simple.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — one new screen and per-seat setup, but the rules themselves
+          do not change.
+        </p>
+
+        <h3>Play over a network, or players on separate devices.</h3>
+        <h4>Summary</h4>
+        <p>
+          Each person playing on their own device, which is the natural home for
+          a game of hidden dice. It was left out because the app has no
+          networking at all, and adding it raises questions of servers, accounts
+          and trust far bigger than one game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One person creates a table and shares a short join code; others join
+            with it. The creator chooses the number of seats and fills empty
+            seats with computer players if wanted.
+          </li>
+          <li>
+            The dice must be rolled where no player can see or change them — on
+            a server, not on a player's device — and each device is only ever
+            sent its own player's dice until a reveal.
+          </li>
+          <li>
+            Rules, raising, challenges and elimination are exactly as in the
+            first version.
+          </li>
+          <li>
+            A player who disconnects has a short time to come back; after that
+            their seat is taken over by a computer player at Medium for the rest
+            of the game.
+          </li>
+          <li>
+            Turns have a time limit, after which the smallest legal raise is
+            made for the player, or "Liar!" if no raise exists.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            New setup screens: "Create table" and "Join table", with the join
+            code shown large enough to read across a room.
+          </li>
+          <li>
+            The play screen gains a small countdown beside the status line and a
+            marker on any seat that is disconnected (a word, not just a colour).
+          </li>
+          <li>The column layout and the 400 by 600 minimum are unchanged.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>A server the app can reach, which does not exist today.</li>
+          <li>
+            Risks: hosting cost, privacy of anything sent, cheating if dice ever
+            touch a player's device, and the desktop app's strict network rules,
+            which would need widening.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A device never receives another player's dice before a reveal.
+          </li>
+          <li>Two devices see the same bids in the same order.</li>
+          <li>
+            A disconnected player's seat passes to a computer after the time
+            limit.
+          </li>
+          <li>
+            A timed-out turn makes the smallest legal raise, or calls "Liar!"
+            when none exists.
+          </li>
+          <li>
+            The game still ends with exactly one winner when players leave.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should networked play need an account? Assumed no; a join code is
+            enough.
+          </li>
+          <li>How long is a turn? Assumed 60 seconds.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — it needs a server and a networking layer the app does not
+          have, shared by any future online game.
+        </p>
+
+        <h3>The exact call, where a player claims the bid is exactly right.</h3>
+        <h4>Summary</h4>
+        <p>
+          A third choice on your turn besides raising and calling "Liar!":
+          claiming the bid is exactly right. It is a well-known part of the
+          rules this game follows, but it was left out to keep the first
+          version's choices simple and its computer players easier to test.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            On their turn, a player may call "Exact" instead of raising or
+            calling "Liar!", but only when there is a bid to call it on.
+          </li>
+          <li>
+            The dice are revealed and counted as for a challenge. If the count
+            equals the bid's quantity exactly, the caller wins back one die
+            (never above five) and every other player keeps their dice; if not,
+            the caller loses one die.
+          </li>
+          <li>The caller starts the next round whichever way it goes.</li>
+          <li>
+            Exact can be called by any player still in, as long as at least
+            three players remain; with only two left it is not offered, because
+            it is too strong a swing between two players.
+          </li>
+          <li>
+            Computer players at Medium and Hard call Exact when the chance of an
+            exact count is higher than the chance of winning a "Liar!" call;
+            Very Easy and Easy never call it.
+          </li>
+          <li>It is a setup option, off unless chosen.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Exact!" button joins "Liar!" in the action row, disabled when
+            not allowed. Three buttons of about 100 pixels fit on one line in
+            the 330-pixel column at 400 by 600, so the column gets no taller.
+            Like every other control it is a real button, reachable with Tab and
+            pressed with Enter or Space, with the spoken name "Call Exact on the
+            current bid".
+          </li>
+          <li>
+            The status line says "You called Exact on Computer A's 3 fours".
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version's reveal and counting.</li>
+          <li>
+            It changes "a round ends with one die lost" to "a die lost or
+            gained", which the status messages and tests must allow for.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Exact on a bid that is exactly met gives the caller back a die.
+          </li>
+          <li>Exact never takes a player above five dice.</li>
+          <li>Exact on a bid that is over or under loses the caller a die.</li>
+          <li>
+            Exact is not offered with only two players left, or before any bid.
+          </li>
+          <li>The caller starts the next round either way.</li>
+          <li>Very Easy and Easy never call Exact.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Does a player with five dice who calls Exact correctly gain
+            anything? Assumed no — they stay at five but still start the next
+            round.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — one more button and one more way to end a round.</p>
+
+        <h3>
+          The last-die round, where a player down to one die fixes the face for
+          that round.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A traditional rule that gives a player down to their last die one
+          special round. It was left out because it changes the meaning of ones
+          and of raising for a single round, which would confuse a first game
+          and complicate every computer level.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The first time a player drops to exactly one die, the next round is
+            a last-die round. They start it, as the loser would anyway.
+          </li>
+          <li>
+            In that round ones are not wild, the opening bid may be on ones, and
+            every later bid must keep the opening face: only the quantity may
+            rise. Players who themselves have only one die may change the face,
+            but must still raise the quantity.
+          </li>
+          <li>
+            A player gets this round only once per game; if they win a die back
+            through some other rule and drop to one again, it does not repeat.
+          </li>
+          <li>
+            Challenges and losing dice work as normal. The round after it is an
+            ordinary round.
+          </li>
+          <li>
+            Computer players at every level follow the same restriction; their
+            estimates drop the wild ones for that round.
+          </li>
+          <li>It is a setup option, off unless chosen.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The status line says "Last-die round: ones are not wild, and the
+            face stays fours" at the start and after each bid.
+          </li>
+          <li>
+            Face buttons other than the fixed one are disabled for players who
+            may not change it, with the hint explaining why.
+          </li>
+          <li>No new rows, so the 400 by 600 layout is unchanged.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version's bid rules, which gain a round-wide mode.</li>
+          <li>
+            Risk: if the exact call is also added, the two rules must agree on
+            what happens when a last-die player wins a die back (see above).
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Dropping to one die for the first time makes the next round a
+            last-die round.
+          </li>
+          <li>In that round, ones do not count toward other faces.</li>
+          <li>The opening bid may be on ones in that round.</li>
+          <li>
+            A later bid on a different face is refused, unless the bidder has
+            one die.
+          </li>
+          <li>A second drop to one die does not trigger it again.</li>
+          <li>The round after it is ordinary.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should it apply when only two players remain? Assumed yes; the
+            traditional rule does not make an exception.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rule is short, but it touches bid legality, counting and
+          every computer level.
+        </p>
+
+        <h3>Five or six players.</h3>
+        <h4>Summary</h4>
+        <p>
+          Larger tables, which the game supports well in real life. Left out
+          because six seat rows do not fit the portrait window at the 400 by 600
+          minimum, and long games against five computers would be slow.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Up to six seats: You and Computers A to E. Rules are unchanged.
+          </li>
+          <li>
+            With up to 30 dice in play, quantities go higher; the quantity
+            control must count up to the dice in play as before.
+          </li>
+          <li>
+            The computer's pause is shortened when more than three computers
+            play, so a round does not drag.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            With five or six players, seat rows shrink: dice drop to about 30
+            pixels and the name column to about 90 pixels. At 400 by 600 the
+            column would then scroll vertically by a small amount, which must be
+            checked; if it does, the minimum window height for these tables is
+            raised, or the setup only offers five or six players when the window
+            is tall enough.
+          </li>
+          <li>
+            The setup's "Number of players" step gains 5 and 6 as ordinary
+            buttons, reachable by Tab and pressed by tap, click, Enter or Space.
+            Nothing else on the play screen changes, and every row stays a
+            single line high so the column never needs a sideways scroll.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version's table, which must allow more rows.</li>
+          <li>Risk: the portrait minimum may not hold; see above.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Six players each start with five dice, 30 in all.</li>
+          <li>Bids up to 30 are allowed and 31 is refused.</li>
+          <li>At 400 by 600 with six players, nothing overflows sideways.</li>
+          <li>Turn order runs through all six seats.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should six players be offered at all on small windows? Assumed only
+            if it fits without scrolling.
+          </li>
+          <li>
+            Should the computer players' estimates change at a bigger table?
+            Assumed no: they already count every unseen die, so more players
+            simply means more unseen dice.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the rules already handle any number of seats; the work is
+          layout.
+        </p>
+
+        <h3>Animations of dice rolling and cups lifting, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A brief shake and roll at the start of each round, cups lifting for
+          the reveal, and sounds for rolling and for "Liar!". Left out because
+          the first version is about the rules, and the app has no animation or
+          sound conventions for games yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the outcome; the dice are decided before any
+            animation plays.
+          </li>
+          <li>
+            Input is held during the roll and the reveal (under a second each),
+            so nobody bids on dice still moving.
+          </li>
+          <li>
+            The reveal lifts cups one at a time in seat order, then marks the
+            counting dice.
+          </li>
+          <li>
+            Both follow the system's "reduce motion" setting: when set, dice
+            simply appear. Sound has its own on/off setting, off by default.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Animations stay inside each seat's dice slots, so nothing else moves
+            and the 400 by 600 layout is unchanged.
+          </li>
+          <li>
+            A sound toggle sits beside the theme toggle in the game header: a
+            real button with a word label ("Sound: off"), reachable by Tab and
+            usable by touch.
+          </li>
+          <li>
+            The status line still announces the roll and the count once, after
+            the animation ends.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Original sound effects (none copied from any product).</li>
+          <li>
+            Risk: animations make automated tests wait; they must be skippable
+            in tests.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>With reduce motion on, no animation plays.</li>
+          <li>Clicks during the roll animation are ignored.</li>
+          <li>Sound is off by default and the toggle is remembered.</li>
+          <li>
+            The revealed dice match the counted result after the animation.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the computer's cup shake when it is "thinking"? Assumed yes,
+            briefly, as a turn indicator alongside the text one.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — small in rules, but the first game-wide sound and motion
+          conventions.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the game play on among the computers after you are out, to
+            settle first place? Assumed <strong>no</strong>: you are told your
+            placing and the game ends, so nobody watches the computer play
+            itself.
+          </li>
+          <li>
+            Should a bid be allowed to go above the number of dice in play, as
+            some tables allow? Assumed <strong>no</strong>: it could never be
+            true, so refusing it only removes a mistake.
+          </li>
+          <li>
+            Should each computer seat have its own difficulty? Assumed
+            <strong>no</strong>: one level for all keeps the setup short, as in
+            Ludo.
+          </li>
+          <li>
+            Should the bid history for the round be shown? Assumed
+            <strong>no</strong> beyond each seat's latest bid, which is shown in
+            its row; a full history would not fit at 400 by 600.
+          </li>
+          <li>
+            Should your own dice be sorted? Assumed <strong>yes</strong>: every
+            player's dice are shown in ascending order, which makes counting
+            faster and gives nothing away.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+        const DELAY = 650
+        let computerDelay = DELAY
+
+        // --- Rules ---------------------------------------------------------
+        // RULES-START
+        const NAMES = ['You', 'Computer A', 'Computer B', 'Computer C']
+        const SING = ['', 'one', 'two', 'three', 'four', 'five', 'six']
+        const PLUR = ['', 'ones', 'twos', 'threes', 'fours', 'fives', 'sixes']
+        const faceWord = (q, f) => (q === 1 ? SING[f] : PLUR[f])
+        const bidText = (b) => `${b.q} ${faceWord(b.q, b.f)}`
+
+        function seededRng(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) | 0
+            let t = Math.imul(a ^ (a >>> 15), 1 | a)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        const total = (st) => st.counts.reduce((a, b) => a + b, 0)
+        const inPlay = (st) =>
+          st.counts.map((c, i) => (c > 0 ? i : -1)).filter((i) => i >= 0)
+        function nextIn(st, from) {
+          for (let k = 1; k <= st.n; k++) {
+            const i = (from + k) % st.n
+            if (st.counts[i] > 0) return i
+          }
+          return from
+        }
+
+        // Why a bid is not allowed, or null when it is.
+        function bidProblem(prev, q, f, tot) {
+          if (q < 1) return 'A bid needs at least one die.'
+          if (q > tot) return `There are only ${tot} dice in play.`
+          if (!prev)
+            return f === 1
+              ? "The opening bid of a round can't be on ones."
+              : null
+          if (prev.f !== 1) {
+            if (f === 1) {
+              const need = Math.ceil(prev.q / 2)
+              return q >= need
+                ? null
+                : `Switching to ones needs at least ${need}.`
+            }
+            if (q > prev.q || (q === prev.q && f > prev.f)) return null
+            return `Raise the quantity, or keep ${prev.q} and name a higher face.`
+          }
+          if (f === 1)
+            return q > prev.q
+              ? null
+              : `A bid on ones must be more than ${prev.q}.`
+          const need = 2 * prev.q + 1
+          return q >= need
+            ? null
+            : `Switching away from ones needs at least ${need}.`
+        }
+
+        function minRaise(prev, f, tot) {
+          let q
+          if (!prev) q = f === 1 ? null : 1
+          else if (prev.f !== 1)
+            q =
+              f === 1 ? Math.ceil(prev.q / 2) : f > prev.f ? prev.q : prev.q + 1
+          else q = f === 1 ? prev.q + 1 : 2 * prev.q + 1
+          return q !== null && q <= tot ? q : null
+        }
+
+        function anyRaise(st) {
+          for (let f = 1; f <= 6; f++)
+            if (minRaise(st.bid, f, total(st)) !== null) return true
+          return false
+        }
+
+        const matches = (d, f) => d === f || (f !== 1 && d === 1)
+        const ownCount = (dice, f) => dice.filter((d) => matches(d, f)).length
+        function tally(st, f) {
+          let face = 0
+          let ones = 0
+          for (const hand of st.dice)
+            for (const d of hand) {
+              if (d === f) face++
+              else if (d === 1 && f !== 1) ones++
+            }
+          return { face, ones, all: face + ones }
+        }
+
+        function roll(st) {
+          const rigged = st.rigged[st.round]
+          st.dice = st.counts.map((c, i) => {
+            let hand
+            if (rigged) {
+              hand = rigged[i].slice()
+              if (hand.length !== c)
+                throw new Error('rigged dice do not match counts')
+            } else {
+              hand = Array.from(
+                { length: c },
+                () => 1 + Math.floor(st.rng() * 6),
+              )
+            }
+            return hand.sort((a, b) => a - b)
+          })
+          st.round++
+        }
+
+        // A fixed layout: counts per seat (each 0..5, at least two players
+        // in), and a first bidder who has dice and either everyone has five
+        // (first round) or they have fewer than five (they just lost one), or
+        // they follow a player who is out.
+        function newGame(opts) {
+          const n = opts.n
+          const counts = opts.counts ? opts.counts.slice() : Array(n).fill(5)
+          const st = {
+            n,
+            counts,
+            dice: [],
+            bid: null,
+            history: [],
+            turn: opts.first,
+            phase: 'bidding',
+            reveal: null,
+            out: counts.map((c, i) => (c === 0 ? i : -1)).filter((i) => i >= 0),
+            rng: opts.rng,
+            rigged: opts.rigged || [],
+            round: 0,
+            winner: null,
+            humanEnds: opts.humanEnds !== false,
+            last: 'New round — everyone has rolled.',
+          }
+          if (inPlay(st).length < 2)
+            throw new Error('need two players with dice')
+          if (counts[st.turn] === 0) throw new Error('first bidder is out')
+          if (counts.some((c) => c < 0 || c > 5)) throw new Error('bad counts')
+          roll(st)
+          return st
+        }
+
+        function placeBid(st, seat, q, f) {
+          if (st.phase !== 'bidding' || seat !== st.turn)
+            throw new Error('not this seat’s turn to bid')
+          const p = bidProblem(st.bid, q, f, total(st))
+          if (p) throw new Error(p)
+          st.bid = { q, f, by: seat }
+          st.history.push(st.bid)
+          st.last = `${NAMES[seat]} bid ${bidText(st.bid)}.`
+          st.turn = nextIn(st, seat)
+        }
+
+        function callLiar(st, seat) {
+          if (st.phase !== 'bidding' || seat !== st.turn || !st.bid)
+            throw new Error('no bid to challenge')
+          const b = st.bid
+          const t = tally(st, b.f)
+          const stands = t.all >= b.q
+          const loser = stands ? seat : b.by
+          st.counts[loser]--
+          const outNow = st.counts[loser] === 0
+          if (outNow) st.out.push(loser)
+          st.reveal = {
+            bid: b,
+            challenger: seat,
+            tally: t,
+            stands,
+            loser,
+            outNow,
+          }
+          st.phase = 'reveal'
+          const left = inPlay(st)
+          if (left.length === 1) {
+            st.phase = 'over'
+            st.winner = left[0]
+          } else if (st.humanEnds && st.counts[0] === 0) {
+            st.phase = 'over'
+            st.winner = null
+          }
+        }
+
+        function nextRound(st) {
+          if (st.phase !== 'reveal') throw new Error('no round to finish')
+          const l = st.reveal.loser
+          st.turn = st.counts[l] > 0 ? l : nextIn(st, l)
+          st.bid = null
+          st.history = []
+          st.reveal = null
+          st.phase = 'bidding'
+          st.last = 'New round — everyone has rolled.'
+          roll(st)
+        }
+
+        // --- Computer players ---
+        function comb(n, k) {
+          let r = 1
+          for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i
+          return r
+        }
+        function atLeast(n, k, p) {
+          if (k <= 0) return 1
+          if (k > n) return 0
+          let s = 0
+          for (let i = k; i <= n; i++)
+            s += comb(n, i) * p ** i * (1 - p) ** (n - i)
+          return s
+        }
+        // Medium and Hard: each other player whose latest bid this round named face f is
+        // assumed to hold one die of it.
+        function hintsFor(st, seat, f) {
+          const latest = {}
+          for (const b of st.history) if (b.by !== seat) latest[b.by] = b.f
+          return Object.values(latest).filter((x) => x === f).length
+        }
+        function chance(st, seat, q, f, useHints) {
+          const own = st.dice[seat]
+          let unseen = total(st) - own.length
+          let need = q - ownCount(own, f)
+          if (useHints) {
+            const h = Math.min(hintsFor(st, seat, f), unseen)
+            need -= h
+            unseen -= h
+          }
+          return atLeast(unseen, need, f === 1 ? 1 / 6 : 1 / 3)
+        }
+
+        function choose(st, seat, level) {
+          const rng = st.rng
+          const tot = total(st)
+          const prev = st.bid
+          const own = st.dice[seat]
+          const cands = []
+          for (let f = 1; f <= 6; f++) {
+            const q = minRaise(prev, f, tot)
+            if (q !== null) cands.push({ q, f })
+          }
+          if (!cands.length) return { liar: true }
+          if (level === 'very-easy') {
+            if (prev && rng() < 0.25) return { liar: true }
+            return cands[Math.floor(rng() * cands.length)]
+          }
+          if (level === 'easy') {
+            if (prev) {
+              const p = prev.f === 1 ? 1 / 6 : 1 / 3
+              const expect = ownCount(own, prev.f) + (tot - own.length) * p
+              if (prev.q > expect + 1.5) return { liar: true }
+            }
+            let best = -1
+            let pick = []
+            for (const c of cands) {
+              const k = ownCount(own, c.f)
+              if (k > best) {
+                best = k
+                pick = [c]
+              } else if (k === best) pick.push(c)
+            }
+            return pick[Math.floor(rng() * pick.length)]
+          }
+          // Medium and Hard both read other players' bids as information.
+          const reads = true
+          if (!prev) {
+            let best = null
+            for (let f = 2; f <= 6; f++) {
+              let q = 1
+              while (q < tot && chance(st, seat, q + 1, f, reads) >= 0.6) q++
+              const k = ownCount(own, f)
+              if (
+                !best ||
+                q > best.q ||
+                (q === best.q && k > best.k) ||
+                (q === best.q && k === best.k && f > best.f)
+              )
+                best = { q, f, k }
+            }
+            return { q: best.q, f: best.f }
+          }
+          const pBid = chance(st, seat, prev.q, prev.f, reads)
+          let best = null
+          let bestP = -1
+          for (const c of cands) {
+            const p = chance(st, seat, c.q, c.f, reads)
+            if (
+              p > bestP + 1e-9 ||
+              (Math.abs(p - bestP) <= 1e-9 && c.f > best.f)
+            ) {
+              best = c
+              bestP = p
+            }
+          }
+          if (level === 'medium') return pBid < 0.4 ? { liar: true } : best
+          return 1 - pBid > bestP ? { liar: true } : best
+        }
+
+        function computerTurn(st, level) {
+          const seat = st.turn
+          const c = choose(st, seat, level)
+          if (c.liar) callLiar(st, seat)
+          else placeBid(st, seat, c.q, c.f)
+        }
+        // RULES-END
+
+        // --- Screen --------------------------------------------------------
+        let st = null
+        let level = 'medium'
+        let sel = { q: 1, f: 2 }
+        let gen = 0
+        let timer = null
+        let peek = false
+        let lastSetup = null
+
+        const facesEl = $('faces')
+        const faceBtns = []
+        for (let f = 1; f <= 6; f++) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'face-btn'
+          b.textContent = String(f)
+          if (f === 1) {
+            const s = document.createElement('small')
+            s.textContent = 'wild'
+            b.append(s)
+          }
+          b.setAttribute(
+            'aria-label',
+            `Face ${f}, ${PLUR[f]}${f === 1 ? ' (wild)' : ''}`,
+          )
+          b.setAttribute('aria-pressed', 'false')
+          b.addEventListener('click', () => {
+            sel.f = f
+            render()
+          })
+          facesEl.append(b)
+          faceBtns.push(b)
+        }
+
+        const nameOf = (seat) => NAMES[seat]
+        const possessive = (seat) => (seat === 0 ? 'your' : `${NAMES[seat]}'s`)
+        const ordinal = (k) => ['', '1st', '2nd', '3rd', '4th'][k]
+
+        function revealText(r) {
+          const b = r.bid
+          const who = r.challenger === 0 ? 'You' : nameOf(r.challenger)
+          const count =
+            b.f === 1
+              ? `${r.tally.all} (ones only)`
+              : `${r.tally.all} (${r.tally.face} ${faceWord(r.tally.face, b.f)} + ${r.tally.ones} ${faceWord(r.tally.ones, 1)})`
+          const verdict = r.stands ? 'the bid stands' : 'the bid fails'
+          const lose =
+            r.loser === 0 ? 'you lose a die' : `${nameOf(r.loser)} loses a die`
+          let s = `${who} called Liar on ${possessive(r.bid.by)} ${bidText(b)}. The count is ${count}, so ${verdict}: ${lose}.`
+          if (r.outNow)
+            s += r.loser === 0 ? ' You are out.' : ` ${nameOf(r.loser)} is out.`
+          return s
+        }
+
+        function statusText() {
+          if (st.phase === 'reveal')
+            return `${revealText(st.reveal)} Press Next round.`
+          if (st.phase === 'over') {
+            const base = revealText(st.reveal)
+            if (st.winner === 0)
+              return `${base} You win — the last player with dice!`
+            if (st.winner !== null && st.n === 2)
+              return `${base} ${nameOf(st.winner)} wins; you finish 2nd.`
+            return `${base} You're out of dice — you finish ${ordinal(inPlay(st).length + 1)}.`
+          }
+          if (st.turn !== 0) return `${st.last} ${nameOf(st.turn)} is thinking…`
+          if (!st.bid) return `${st.last} Your turn — open the bidding.`
+          if (!anyRaise(st))
+            return `${st.last} Your turn — no higher bid is possible, so call Liar.`
+          return `${st.last} Your turn — raise it, or call Liar.`
+        }
+
+        function dieEl(d, shown, counts) {
+          const el = document.createElement('span')
+          el.className = 'die'
+          el.setAttribute('role', 'img')
+          if (d === null) {
+            el.classList.add('empty')
+            el.setAttribute('aria-label', 'lost die')
+          } else if (!shown) {
+            el.classList.add('hidden-die')
+            el.textContent = '?'
+            el.setAttribute('aria-label', 'hidden die')
+          } else {
+            el.textContent = String(d)
+            if (counts) el.classList.add('match')
+            el.setAttribute('aria-label', counts ? `${d}, counts` : String(d))
+          }
+          return el
+        }
+
+        function renderTable() {
+          const table = $('table')
+          table.style.setProperty('--seats', st.n)
+          table.textContent = ''
+          const revealed = st.phase !== 'bidding'
+          const f = revealed ? st.reveal.bid.f : null
+          for (let seat = 0; seat < st.n; seat++) {
+            const row = document.createElement('div')
+            row.className = 'seat'
+            const out =
+              st.counts[seat] === 0 && !(revealed && st.reveal.loser === seat)
+            const toBid = st.phase === 'bidding' && st.turn === seat
+            if (toBid) row.classList.add('turn')
+            if (st.counts[seat] === 0) row.classList.add('out')
+            const label = document.createElement('div')
+            label.className = 'seat-label'
+            const name = document.createElement('div')
+            name.className = 'seat-name'
+            name.textContent = (toBid ? '▶ ' : '') + nameOf(seat)
+            const info = document.createElement('div')
+            const c = st.counts[seat]
+            let line =
+              st.counts[seat] === 0 ? 'out' : `${c} ${c === 1 ? 'die' : 'dice'}`
+            if (toBid) line += ', to bid'
+            const mine = [...st.history].reverse().find((b) => b.by === seat)
+            if (mine) line += ` · bid ${bidText(mine)}`
+            info.textContent = line
+            label.append(name, info)
+            const dice = document.createElement('div')
+            dice.className = 'dice'
+            dice.setAttribute('role', 'group')
+            dice.setAttribute('aria-label', `${nameOf(seat)}'s dice`)
+            // During a reveal the hand still shows the die just lost.
+            const hand = out ? [] : st.dice[seat]
+            const shown = seat === 0 || revealed || peek
+            for (let i = 0; i < 5; i++) {
+              const d = i < hand.length ? hand[i] : null
+              dice.append(
+                dieEl(d, shown, revealed && d !== null && matches(d, f)),
+              )
+            }
+            row.append(label, dice)
+            table.append(row)
+          }
+        }
+
+        function render() {
+          $('status').textContent = statusText()
+          renderTable()
+          const mine = st.phase === 'bidding' && st.turn === 0
+          const tot = total(st)
+          sel.q = Math.max(1, Math.min(sel.q, tot))
+          $('qty').textContent = String(sel.q)
+          $('qty-down').disabled = !mine || sel.q <= 1
+          $('qty-up').disabled = !mine || sel.q >= tot
+          faceBtns.forEach((b, i) => {
+            b.disabled = !mine
+            b.setAttribute('aria-pressed', String(sel.f === i + 1))
+          })
+          const problem = bidProblem(st.bid, sel.q, sel.f, tot)
+          const bid = $('bid')
+          bid.textContent = `Bid ${bidText(sel)}`
+          bid.disabled = !mine || !!problem
+          $('liar').disabled = !mine || !st.bid
+          $('next').disabled = st.phase !== 'reveal'
+          let hint = ''
+          if (mine && !anyRaise(st)) hint = 'No higher bid is possible.'
+          else if (mine && problem) hint = problem
+          $('hint').textContent = hint
+          const end = $('endgame')
+          const over = st.phase === 'over'
+          end.classList.toggle('hidden', !over)
+          if (over) end.removeAttribute('inert')
+          else end.setAttribute('inert', '')
+        }
+
+        // When the turn reaches you, start the controls on a legal bid.
+        function prepareSelection() {
+          if (st.phase !== 'bidding' || st.turn !== 0) return
+          const tot = total(st)
+          if (!bidProblem(st.bid, sel.q, sel.f, tot)) return
+          const prefer = st.bid ? st.bid.f : sel.f
+          const order = [prefer, 2, 3, 4, 5, 6, 1]
+          for (const f of order) {
+            const q = minRaise(st.bid, f, tot)
+            if (q !== null) {
+              sel = { q, f }
+              return
+            }
+          }
+        }
+
+        function schedule() {
+          clearTimeout(timer)
+          if (st.phase !== 'bidding' || st.turn === 0) return
+          const mine = gen
+          timer = setTimeout(() => {
+            if (mine !== gen) return
+            computerTurn(st, level)
+            prepareSelection()
+            render()
+            schedule()
+          }, computerDelay)
+        }
+
+        function start(setup) {
+          gen++
+          clearTimeout(timer)
+          lastSetup = setup
+          level = setup.difficulty
+          peek = setup.peek
+          const rng = seededRng(
+            setup.seed ?? Math.floor(Math.random() * 2 ** 31),
+          )
+          st = newGame({
+            n: setup.n,
+            first: setup.first,
+            counts: setup.counts,
+            rng,
+            rigged: setup.rigged,
+          })
+          for (const m of setup.moves || []) {
+            if (m === 'liar') callLiar(st, st.turn)
+            else if (m === 'next') nextRound(st)
+            else placeBid(st, st.turn, m[0], m[1])
+          }
+          sel = { q: 1, f: 2 }
+          prepareSelection()
+          if (setup.sel) sel = { ...setup.sel }
+          render()
+          schedule()
+        }
+
+        function readControls() {
+          const n = Number($('players').value)
+          let first = Number($('first').value)
+          ;[...$('first').options].forEach(
+            (o) => (o.disabled = Number(o.value) >= n),
+          )
+          if (first >= n) {
+            first = 0
+            $('first').value = '0'
+          }
+          return {
+            n,
+            first,
+            difficulty: $('difficulty').value,
+            peek: $('peek').value === 'yes',
+            seed: $('dice-mode').value === 'fixed' ? 20261216 : undefined,
+          }
+        }
+
+        function restart() {
+          clearCase()
+          start(readControls())
+        }
+
+        for (const id of ['players', 'difficulty', 'first', 'dice-mode'])
+          $(id).addEventListener('change', restart)
+        $('peek').addEventListener('change', () => {
+          peek = $('peek').value === 'yes'
+          render()
+        })
+        $('qty-down').addEventListener('click', () => {
+          sel.q--
+          render()
+        })
+        $('qty-up').addEventListener('click', () => {
+          sel.q++
+          render()
+        })
+        $('bid').addEventListener('click', () => {
+          if (st.phase !== 'bidding' || st.turn !== 0) return
+          if (bidProblem(st.bid, sel.q, sel.f, total(st))) return
+          placeBid(st, 0, sel.q, sel.f)
+          render()
+          schedule()
+        })
+        $('liar').addEventListener('click', () => {
+          if (st.phase !== 'bidding' || st.turn !== 0 || !st.bid) return
+          callLiar(st, 0)
+          render()
+        })
+        $('next').addEventListener('click', () => {
+          if (st.phase !== 'reveal') return
+          nextRound(st)
+          prepareSelection()
+          render()
+          schedule()
+        })
+        $('again').addEventListener('click', () => {
+          if (st.phase !== 'over') return
+          const s = {
+            ...lastSetup,
+            counts: undefined,
+            rigged: undefined,
+            moves: [],
+            sel: undefined,
+          }
+          s.first =
+            Number($('first').value) < s.n ? Number($('first').value) : 0
+          start(s)
+          $('bid').focus()
+        })
+        $('menu').addEventListener('click', () => {
+          restart()
+          $('players').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Every case fixes the dice (rigged hands for the first rounds, then
+        // a fixed seed) and replays its bids through the same rules as a real
+        // game, so each position is one the game can actually reach.
+        const SEED = 20261216
+        const base = {
+          n: 2,
+          difficulty: 'medium',
+          first: 0,
+          seed: SEED,
+          peek: false,
+        }
+        const TWO = [
+          [2, 3, 4, 4, 6],
+          [1, 2, 5, 5, 6],
+        ]
+        const FIVES = [
+          [2, 3, 5, 5, 6],
+          [2, 3, 4, 5, 6],
+        ]
+        const HANDS = [
+          [2, 3, 4, 5, 6],
+          [2, 2, 3, 5, 6],
+        ]
+
+        const CASES = [
+          {
+            group: 'Bidding rules',
+            items: [
+              {
+                text: "The first bidder can't call Liar",
+                setup: { ...base, rigged: [TWO] },
+                do: 'You open the round. Look at the Liar! button.',
+                expect:
+                  'Liar! is disabled because there is no bid yet; the status says "Your turn — open the bidding."',
+              },
+              {
+                text: "The opening bid can't be on ones",
+                setup: { ...base, rigged: [TWO], sel: { q: 2, f: 1 } },
+                do: 'Face 1 is selected with quantity 2. Look at the Bid button, then press face 4 and Bid.',
+                expect:
+                  'With ones selected, Bid is disabled and the hint says the opening bid can\'t be on ones. "Bid 2 fours" is accepted and Computer A answers after a pause.',
+              },
+              {
+                text: 'A raise is a higher quantity, or a higher face',
+                setup: {
+                  ...base,
+                  first: 1,
+                  rigged: [TWO],
+                  moves: [[3, 4]],
+                  sel: { q: 3, f: 3 },
+                },
+                do: 'Computer A has bid 3 fours; 3 threes is selected. Look at Bid, then press face 5 and Bid.',
+                expect:
+                  '"Bid 3 threes" is disabled with the hint "Raise the quantity, or keep 3 and name a higher face." "Bid 3 fives" is accepted.',
+              },
+              {
+                text: 'A lower quantity is refused, even of a higher face',
+                setup: {
+                  ...base,
+                  first: 1,
+                  rigged: [TWO],
+                  moves: [[3, 4]],
+                  sel: { q: 2, f: 6 },
+                },
+                do: 'Computer A has bid 3 fours; 2 sixes is selected. Look at Bid, then press + once and Bid.',
+                expect: '"Bid 2 sixes" is disabled; "Bid 3 sixes" is accepted.',
+              },
+              {
+                text: 'Switching to ones needs half, rounded up',
+                setup: {
+                  ...base,
+                  first: 1,
+                  rigged: [TWO],
+                  moves: [[5, 4]],
+                  sel: { q: 2, f: 1 },
+                },
+                do: 'Computer A has bid 5 fours; 2 ones is selected. Look at Bid, then press + and Bid.',
+                expect:
+                  '"Bid 2 ones" is disabled with the hint "Switching to ones needs at least 3." "Bid 3 ones" is accepted.',
+              },
+              {
+                text: 'Switching away from ones needs double plus one',
+                setup: {
+                  ...base,
+                  rigged: [TWO],
+                  moves: [
+                    [2, 3],
+                    [2, 1],
+                  ],
+                  sel: { q: 4, f: 6 },
+                },
+                do: 'You bid 2 threes, then Computer A bid 2 ones; 4 sixes is selected. Look at Bid, then press + and Bid.',
+                expect:
+                  '"Bid 4 sixes" is disabled with the hint "Switching away from ones needs at least 5." "Bid 5 sixes" is accepted.',
+              },
+              {
+                text: 'Ones over ones must raise the quantity',
+                setup: {
+                  ...base,
+                  rigged: [TWO],
+                  moves: [
+                    [2, 3],
+                    [2, 1],
+                  ],
+                  sel: { q: 2, f: 1 },
+                },
+                do: 'Computer A has bid 2 ones; 2 ones is selected. Look at Bid, then press + and Bid.',
+                expect:
+                  '"Bid 2 ones" is disabled with the hint "A bid on ones must be more than 2." "Bid 3 ones" is accepted.',
+              },
+              {
+                text: 'A bid never exceeds the dice in play',
+                setup: {
+                  ...base,
+                  counts: [1, 1],
+                  rigged: [[[3], [5]]],
+                  sel: { q: 1, f: 6 },
+                },
+                do: 'You and Computer A have one die each. Press + as many times as you can.',
+                expect:
+                  'The quantity stops at 2 — the + button is disabled there — and "Bid 2 sixes" is still accepted.',
+              },
+              {
+                text: 'With no higher bid, only Liar is left',
+                setup: {
+                  ...base,
+                  first: 1,
+                  counts: [1, 1],
+                  rigged: [[[4], [1]]],
+                  moves: [
+                    [2, 6],
+                    [1, 1],
+                    [2, 1],
+                  ],
+                },
+                do: 'Computer A bid 2 sixes, you bid 1 one, Computer A bid 2 ones. Try a few faces and quantities, then press Liar!.',
+                expect:
+                  'Bid stays disabled for every choice, the hint says no higher bid is possible and the status says to call Liar. Liar! reveals a single one: the bid fails, Computer A is out and you win.',
+              },
+            ],
+          },
+          {
+            group: 'Ones are wild',
+            items: [
+              {
+                text: 'Ones count toward a bid on another face',
+                setup: {
+                  ...base,
+                  first: 1,
+                  rigged: [
+                    [
+                      [1, 2, 3, 4, 6],
+                      [1, 2, 4, 5, 5],
+                    ],
+                  ],
+                  moves: [[4, 4]],
+                },
+                do: 'Computer A has bid 4 fours. Press Liar!.',
+                expect:
+                  'The count is 4 (2 fours + 2 ones), and all four of those dice are ticked: the bid stands and you lose a die.',
+              },
+              {
+                text: 'A bid on ones counts only ones',
+                setup: {
+                  ...base,
+                  rigged: [
+                    [
+                      [1, 4, 4, 4, 6],
+                      [4, 4, 5, 5, 6],
+                    ],
+                  ],
+                  moves: [
+                    [2, 4],
+                    [2, 1],
+                  ],
+                },
+                do: 'You bid 2 fours, then Computer A bid 2 ones. Press Liar!.',
+                expect:
+                  'The count is 1 (ones only) — the five fours do not count — so the bid fails and Computer A loses a die.',
+              },
+            ],
+          },
+          {
+            group: 'Challenges',
+            items: [
+              {
+                text: 'An exactly-met bid stands',
+                setup: { ...base, first: 1, rigged: [FIVES], moves: [[3, 5]] },
+                do: 'Computer A has bid 3 fives. Press Liar!.',
+                expect:
+                  'The count is 3 (3 fives + 0 ones): the bid stands and you lose a die, leaving you with 4.',
+              },
+              {
+                text: 'A bid short by one fails',
+                setup: { ...base, first: 1, rigged: [FIVES], moves: [[4, 5]] },
+                do: 'Computer A has bid 4 fives. Press Liar!.',
+                expect:
+                  'The count is 3 (3 fives + 0 ones): the bid fails and Computer A loses a die, leaving it 4.',
+              },
+              {
+                text: 'Hidden dice stay hidden until Liar',
+                setup: {
+                  ...base,
+                  n: 4,
+                  rigged: [
+                    [
+                      [2, 3, 3, 5, 6],
+                      [1, 2, 2, 4, 6],
+                      [3, 4, 4, 5, 5],
+                      [1, 1, 3, 6, 6],
+                    ],
+                  ],
+                },
+                do: 'Look at the table, then bid 2 threes and wait for your turn to come back.',
+                expect:
+                  'Only your dice show numbers; the three computers\' dice show "?" (announced as hidden) through all their bids, and show numbers only after a Liar! call.',
+              },
+              {
+                text: 'Everyone re-rolls; the loser bids first',
+                setup: {
+                  ...base,
+                  first: 1,
+                  rigged: [FIVES],
+                  moves: [[4, 5], 'liar'],
+                },
+                do: 'Computer A lost a die on its 4 fives. Press Next round.',
+                expect:
+                  'Both hands change, Computer A has 4 dice and an empty dashed slot, you still have 5, and Computer A — the loser — bids first.',
+              },
+              {
+                text: 'A computer calls Liar on you',
+                setup: {
+                  ...base,
+                  rigged: [
+                    [
+                      [2, 2, 3, 3, 6],
+                      [4, 4, 5, 6, 6],
+                    ],
+                  ],
+                  sel: { q: 7, f: 3 },
+                },
+                do: '7 threes is selected. Press Bid and wait.',
+                expect:
+                  'Computer A calls Liar at once. The count is 2 (2 threes + 0 ones): the bid fails and you lose a die.',
+              },
+            ],
+          },
+          {
+            group: 'Turn order and dropping out',
+            items: [
+              {
+                text: 'Turns go round in seat order',
+                setup: {
+                  ...base,
+                  n: 4,
+                  rigged: [
+                    [
+                      [2, 3, 3, 5, 6],
+                      [1, 2, 2, 4, 6],
+                      [3, 4, 4, 5, 5],
+                      [1, 1, 3, 6, 6],
+                    ],
+                  ],
+                  sel: { q: 2, f: 3 },
+                },
+                do: 'Press Bid (2 threes) and watch the ▶ marker.',
+                expect:
+                  'Computer A, then Computer B, then Computer C bid in that order, each marked "▶ … to bid" in turn, and then it is your turn again.',
+              },
+              {
+                text: 'Players who are out are skipped',
+                setup: {
+                  ...base,
+                  n: 3,
+                  counts: [3, 0, 2],
+                  rigged: [[[2, 4, 6], [], [3, 5]]],
+                  sel: { q: 1, f: 3 },
+                },
+                do: 'Computer A is out. Press Bid (1 three) and watch.',
+                expect:
+                  'Computer A\'s row says "out" with five empty slots and is never marked to bid; Computer B bids next, then it is your turn.',
+              },
+              {
+                text: 'Losing the last die: out, and the next player starts',
+                setup: {
+                  ...base,
+                  n: 3,
+                  first: 1,
+                  counts: [4, 3, 1],
+                  rigged: [[[2, 3, 4, 6], [2, 2, 3], [5]]],
+                  moves: [
+                    [2, 2],
+                    [4, 5],
+                  ],
+                },
+                do: 'Computer A bid 2 twos, then Computer B bid 4 fives. Press Liar!, then Next round.',
+                expect:
+                  'The count is 1 (1 five + 0 ones): Computer B loses its last die and is out. After Next round, you — the next player still in after B — bid first, and B is skipped from then on.',
+              },
+              {
+                text: 'Losing your own last die ends the game',
+                setup: {
+                  ...base,
+                  n: 3,
+                  first: 1,
+                  counts: [1, 3, 2],
+                  rigged: [[[3], [2, 6, 6], [4, 5]]],
+                  moves: [
+                    [2, 2],
+                    [2, 6],
+                  ],
+                },
+                do: 'Computer A bid 2 twos, Computer B bid 2 sixes. Press Liar!.',
+                expect:
+                  'The count is 2 (2 sixes + 0 ones): the bid stands, you lose your only die and the status says you finish 3rd. Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'Lost dice leave empty slots',
+                setup: {
+                  ...base,
+                  n: 4,
+                  counts: [2, 5, 3, 4],
+                  rigged: [
+                    [
+                      [1, 6],
+                      [2, 2, 3, 4, 5],
+                      [3, 5, 6],
+                      [1, 2, 4, 4],
+                    ],
+                  ],
+                },
+                do: 'Look at the table.',
+                expect:
+                  'Every row has five slots; missing dice show as empty dashed slots, so the rows line up and none is shorter.',
+              },
+            ],
+          },
+          {
+            group: 'Winning and game end',
+            items: [
+              {
+                text: 'The last player with dice wins',
+                setup: {
+                  ...base,
+                  first: 1,
+                  counts: [1, 1],
+                  rigged: [[[5], [3]]],
+                  moves: [[1, 4]],
+                },
+                do: 'Computer A bid 1 four. Press Liar!.',
+                expect:
+                  'The count is 0 (0 fours + 0 ones): Computer A loses its last die and the status says you win. Play Again and Back to Menu appear; Bid, Liar! and Next round are disabled.',
+              },
+              {
+                text: 'End buttons hidden until the game ends',
+                setup: { ...base, rigged: [TWO] },
+                do: 'Press Tab repeatedly from the Next round button.',
+                expect:
+                  'The Play Again / Back to Menu row is invisible and Tab skips it, though the space it needs is already reserved.',
+              },
+              {
+                text: 'Play Again gives everyone five dice',
+                setup: {
+                  ...base,
+                  first: 1,
+                  counts: [1, 1],
+                  rigged: [[[5], [3]]],
+                  moves: [[1, 4], 'liar'],
+                },
+                do: 'You have just won. Press Play Again.',
+                expect:
+                  'Both players have five dice again, the same difficulty is kept, and the first bidder is the one in the First bidder control (Computer A), which bids after a pause.',
+              },
+            ],
+          },
+          {
+            group: 'The computer players',
+            items: [
+              {
+                text: 'Very Easy bids legally, at random',
+                setup: {
+                  ...base,
+                  n: 4,
+                  difficulty: 'very-easy',
+                  peek: true,
+                  rigged: [
+                    [
+                      [2, 3, 3, 5, 6],
+                      [1, 2, 2, 4, 6],
+                      [3, 4, 4, 5, 5],
+                      [1, 1, 3, 6, 6],
+                    ],
+                  ],
+                  sel: { q: 3, f: 3 },
+                },
+                do: 'Hidden dice are shown for this case. Press Bid (3 threes) and keep playing a few rounds.',
+                expect:
+                  'Every computer bid is a smallest legal raise on a seemingly random face, unrelated to its dice, and now and then one calls Liar on a bid its own dice support.',
+              },
+              {
+                text: 'Easy calls an obvious overbid',
+                setup: {
+                  ...base,
+                  difficulty: 'easy',
+                  rigged: [HANDS],
+                  sel: { q: 5, f: 4 },
+                },
+                do: '5 fours is selected. Press Bid.',
+                expect:
+                  'Computer A calls Liar. The count is 1 (1 four + 0 ones): the bid fails and you lose a die.',
+              },
+              {
+                text: 'Easy raises on its best face',
+                setup: {
+                  ...base,
+                  difficulty: 'easy',
+                  peek: true,
+                  rigged: [HANDS],
+                  sel: { q: 3, f: 4 },
+                },
+                do: 'Hidden dice are shown. 3 fours is selected. Press Bid.',
+                expect:
+                  'Computer A, holding two twos, raises to 4 twos instead of calling.',
+              },
+              {
+                text: 'Medium calls an unlikely bid',
+                setup: { ...base, rigged: [HANDS], sel: { q: 5, f: 6 } },
+                do: '5 sixes is selected. Press Bid.',
+                expect:
+                  'Computer A calls Liar. The count is 2 (2 sixes + 0 ones): the bid fails and you lose a die.',
+              },
+              {
+                text: 'Medium raises when its dice back the bid',
+                setup: {
+                  ...base,
+                  peek: true,
+                  rigged: [HANDS],
+                  sel: { q: 2, f: 2 },
+                },
+                do: 'Hidden dice are shown. 2 twos is selected. Press Bid.',
+                expect:
+                  'Computer A, holding two twos itself and reading your bid as a sign you hold a two, does not call; it raises to 3 twos.',
+              },
+              {
+                text: 'Hard can be bluffed',
+                setup: {
+                  ...base,
+                  difficulty: 'hard',
+                  peek: true,
+                  rigged: [
+                    [
+                      [2, 3, 4, 4, 6],
+                      [2, 2, 3, 5, 6],
+                    ],
+                  ],
+                  sel: { q: 3, f: 5 },
+                },
+                do: 'Hidden dice are shown. You hold no fives; 3 fives is selected. Press Bid, then when Computer A answers, press Liar!.',
+                expect:
+                  'Computer A believes you hold fives and raises to 3 sixes instead of calling. Liar! then shows a count of 2 (2 sixes + 0 ones): Computer A loses a die.',
+              },
+              {
+                text: 'Hard calls a hopeless bid',
+                setup: {
+                  ...base,
+                  difficulty: 'hard',
+                  rigged: [HANDS],
+                  sel: { q: 5, f: 4 },
+                },
+                do: '5 fours is selected. Press Bid.',
+                expect:
+                  'Even counting your bid as a sign you hold a four, Computer A calls Liar. The count is 1 (1 four + 0 ones): you lose a die.',
+              },
+              {
+                text: 'Over many computer-only games, every bid is legal and every game ends',
+                manual: 'covered by the automated tests — check in the app',
+              },
+              {
+                text: 'The computer pauses before each bid',
+                manual:
+                  'the pause should feel unhurried but not slow — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Status line and screen reader',
+            items: [
+              {
+                text: 'Status names the turn and the bid to beat',
+                setup: { ...base, first: 1, rigged: [TWO], moves: [[3, 4]] },
+                do: 'Read the status line.',
+                expect:
+                  'It reads "Computer A bid 3 fours. Your turn — raise it, or call Liar."',
+              },
+              {
+                text: 'After Liar, the status gives the count and the loser',
+                setup: { ...base, first: 1, rigged: [FIVES], moves: [[4, 5]] },
+                do: 'Press Liar!.',
+                expect:
+                  'It reads "You called Liar on Computer A\'s 4 fives. The count is 3 (3 fives + 0 ones), so the bid fails: Computer A loses a die. Press Next round."',
+              },
+              {
+                text: 'Dice are announced as numbers; hidden dice as hidden',
+                manual: 'listen with a screen reader — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400 by 600 with four players, nothing scrolls sideways',
+                manual: 'resize the window to the minimum — check in the app',
+              },
+              {
+                text: 'Face buttons stay at least 44 pixels tall',
+                manual: 'at every supported window size — check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('players').value = String(s.n)
+          $('difficulty').value = s.difficulty
+          $('first').value = String(s.first)
+          $('dice-mode').value = 'fixed'
+          $('peek').value = s.peek ? 'yes' : 'no'
+          ;[...$('first').options].forEach(
+            (o) => (o.disabled = Number(o.value) >= s.n),
+          )
+          start(s)
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

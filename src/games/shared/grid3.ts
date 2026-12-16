@@ -77,3 +77,26 @@ export function emptyCells(cells: readonly Cell[]): number[] {
 export function coords(index: number): { row: number; column: number } {
   return { row: Math.floor(index / 3) + 1, column: (index % 3) + 1 }
 }
+
+/**
+ * Where to draw a strike-through over a winning line, in cell units: the 3x3
+ * grid spans 0..3 on both axes, so a cell's centre is at (column + 0.5,
+ * row + 0.5). The stroke runs from the first cell's centre to the last's and
+ * then on past each by `overshoot` cells, so it visibly crosses all three
+ * marks instead of stopping at their middles.
+ */
+export function strikeThrough(
+  line: Line,
+  overshoot = 0.3,
+): { x1: number; y1: number; x2: number; y2: number } {
+  const centre = (index: number) => ({
+    x: (index % 3) + 0.5,
+    y: Math.floor(index / 3) + 0.5,
+  })
+  const a = centre(line[0])
+  const b = centre(line[2])
+  const length = Math.hypot(b.x - a.x, b.y - a.y)
+  const dx = ((b.x - a.x) / length) * overshoot
+  const dy = ((b.y - a.y) / length) * overshoot
+  return { x1: a.x - dx, y1: a.y - dy, x2: b.x + dx, y2: b.y + dy }
+}

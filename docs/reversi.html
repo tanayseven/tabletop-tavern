@@ -1,0 +1,2614 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reversi — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --disc-dark: color-mix(in srgb, var(--game-x) 70%, var(--game-text));
+        --disc-light: color-mix(in srgb, var(--game-o) 70%, var(--game-text));
+        --legal-dot: color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Reversi board --- */
+      .board8 {
+        width: min(100%, 420px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        gap: 2px;
+        padding: 2px;
+        background: var(--grid);
+        border-radius: 6px;
+        margin-inline: auto;
+      }
+
+      .sq {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 2px;
+        background: var(--felt);
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .sq .disc {
+        position: absolute;
+        inset: 12%;
+        border-radius: 50%;
+      }
+
+      .sq .disc.d {
+        background: var(--disc-dark);
+      }
+
+      /* Light discs are rings, so the sides differ by shape, not only shade. */
+      .sq .disc.l {
+        border: 5px solid var(--disc-light);
+      }
+
+      .sq.legal::after {
+        content: '';
+        position: absolute;
+        inset: 40%;
+        border-radius: 50%;
+        background: var(--legal-dot);
+      }
+
+      .sq.last {
+        outline: 3px dashed var(--win);
+        outline-offset: -4px;
+      }
+
+      .score {
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+      }
+
+      .board-frame {
+        width: min(100%, 440px);
+        display: grid;
+        grid-template-columns: 20px 1fr;
+        grid-template-rows: 20px 1fr;
+        margin-inline: auto;
+      }
+
+      .board-frame > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .files,
+      .ranks {
+        display: grid;
+        font-size: 13px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .files {
+        grid-column: 2;
+        grid-row: 1;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: 1fr;
+        padding-inline: 2px;
+      }
+
+      .ranks {
+        grid-column: 1;
+        grid-row: 2;
+        grid-template-columns: 1fr;
+        grid-template-rows: repeat(8, 1fr);
+        padding-block: 2px;
+        align-items: center;
+      }
+
+      .files span,
+      .ranks span {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .board-frame .board8 {
+        grid-column: 2;
+        grid-row: 2;
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Reversi — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A complete game of Reversi behind the "Reversi" menu button, played to
+          the traditional rules on an eight-by-eight board: two sides, Dark and
+          Light, take turns placing discs, and every disc that ends up trapped
+          between the new disc and another of the mover's own flips to the
+          mover's side. Whoever has more discs on the board when nobody can move
+          wins.
+        </p>
+        <p>
+          Like the two Tic Tac Toe games and Chess, it is played either hot-seat
+          against another local player or against a computer opponent of a
+          chosen difficulty, with a mouse, a finger or the keyboard. No
+          networking, no clocks, and no score that survives leaving the game —
+          each game starts from a fresh setup.
+        </p>
+        <p>
+          Two things are new to the collection. Reversi is the first game where
+          a player can be left with <em>no legal move</em> and must pass while
+          the game goes on, and the first where every move can change many
+          squares at once. Both have to be made impossible to miss.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, identical to the other two-player games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss, after which the winner chooses a side: Dark or Light.
+          </li>
+          <li>
+            The standard starting position of four discs in the centre, with
+            Dark always moving first.
+          </li>
+          <li>
+            Placing a disc only where it flips at least one opposing disc, and
+            flipping every bracketed line in all eight directions at once.
+          </li>
+          <li>
+            Automatic passing when a player has no legal move, announced in the
+            status line.
+          </li>
+          <li>
+            The game ending when neither side can move (including a full board
+            and one side losing every disc), won by whoever has more discs, or
+            drawn on equal counts.
+          </li>
+          <li>
+            Legal squares marked on the board itself for whoever is to move, and
+            the last disc placed marked too.
+          </li>
+          <li>A running count of Dark discs, Light discs and empty squares.</li>
+          <li>
+            A status line showing whose turn it is, a pass, or the result.
+          </li>
+          <li>
+            "Play Again" (a fresh game, keeping the same setup) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Full keyboard play, and every square named for screen readers.
+          </li>
+          <li>
+            Automated tests for the rules and for the computer's move selection
+            at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Undo, a move list, or replaying a finished game.</li>
+          <li>Hints that suggest a good move.</li>
+          <li>Board sizes other than eight by eight.</li>
+          <li>Tournament scoring that gives empty squares to the winner.</li>
+          <li>Score tracking across rounds.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as the other two-player games, so a player
+          who knows one knows them all. Clicking the "Reversi" button starts
+          this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — whoever won the toss picks Dark or
+            Light. This screen takes the place of choosing X or O. If the
+            computer wins the toss, it picks its side automatically and this
+            screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          This differs from Tic Tac Toe in the same way Chess does. In Tic Tac
+          Toe the toss winner moves first with whichever mark they pick. In
+          Reversi <strong>Dark always moves first</strong> — that is a rule of
+          the game, not a setup choice — so choosing a side is in effect
+          choosing whether to open. The side screen says so in so many words:
+          "Dark (moves first)" and "Light (moves second)".
+        </p>
+        <p>
+          The board is the same from either side, so it is never turned round.
+          Each setup screen has its own "Back" button exactly as in Tic Tac Toe
+          (stepping back from the toss or the side choice un-does the toss).
+          "Back to Menu" appears once the game has ended; starting Reversi again
+          from the menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games, so the difficulty
+          screen reads the same everywhere:
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks one of its legal moves completely
+            at random.
+          </li>
+          <li>
+            <strong>Easy</strong> — greedy: plays the move that flips the most
+            discs right now, choosing at random between equally good ones. This
+            is the classic beginner's mistake in Reversi — grabbing discs early
+            hands the opponent good squares later — so Easy beats a newcomer
+            sometimes and loses to anyone who has played a few games.
+          </li>
+          <li>
+            <strong>Medium</strong> — knows that squares are not equal. It
+            always takes a corner when one is legal (a corner disc can never be
+            flipped back), and otherwise judges each move by the squares it
+            leaves each side holding — corners and edges good, the squares next
+            to an empty corner bad — after the opponent's best reply. A little
+            randomness keeps its games from repeating.
+          </li>
+          <li>
+            <strong>Hard</strong> — looks several moves ahead, valuing good
+            squares and keeping its own choices open while limiting the
+            opponent's. Once ten or fewer squares are empty it stops estimating
+            and works the rest of the game out exactly, so its finish is
+            perfect: from that point it never misses a win that is there, and
+            never loses a game it could have drawn or won. Its thinking is
+            capped, so it always answers within about a second.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as Advanced Tic Tac Toe's and
+          Chess's: Tic Tac Toe's Hard plays <em>perfectly</em> because that
+          whole game can be examined to the end. Reversi on eight by eight
+          cannot be within the app — researchers have reported that perfect play
+          from the start ends in a draw, but finding that took enormous
+          computing power. Hard plays only its last ten squares perfectly, so
+          over a whole game it is <strong>strong but beatable</strong>: a player
+          who wins the middle of the game by enough can hold on to the end. The
+          difficulty screen must not suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The board and the start:</p>
+        <ul>
+          <li>
+            An eight-by-eight board of identical squares. Columns are lettered a
+            to h from the left, rows numbered 1 to 8 from the top. These names
+            are used below and are what screen readers announce.
+          </li>
+          <li>
+            The game starts with four discs in the centre, in a diagonal
+            pattern: Light on d4 and e5, Dark on d5 and e4. The other 60 squares
+            are empty.
+          </li>
+          <li>
+            Each side has as many discs as it needs; there is no supply to run
+            out of. (Physical sets have 64 discs between them, which is exactly
+            enough to fill the board, so this never makes a difference.)
+          </li>
+          <li>
+            <strong>Dark moves first</strong>, then turns alternate, except when
+            a player has to pass (below).
+          </li>
+        </ul>
+        <p>A move:</p>
+        <ul>
+          <li>
+            On your turn you place one disc of your side on an empty square. The
+            move is legal only if it <strong>brackets</strong> at least one
+            opposing disc: in at least one of the eight directions (up, down,
+            left, right and the four diagonals), the squares next to your new
+            disc hold an unbroken line of one or more opposing discs that ends
+            in a disc of your own.
+          </li>
+          <li>
+            Every bracketed line flips: all the opposing discs in it turn to
+            your side. If the new disc brackets lines in several directions at
+            once, all of them flip in the same move.
+          </li>
+          <li>
+            Only discs bracketed by the new disc flip. A line that runs into an
+            empty square or the edge of the board before reaching one of your
+            discs does not flip, and nor does a line with a gap in it.
+          </li>
+          <li>
+            Flips do not chain: a disc that has just been flipped does not in
+            turn flip anything else, even if it now brackets a line of its own.
+          </li>
+          <li>
+            A square that would flip nothing is not a legal move, even if it
+            touches other discs. Clicking it, or clicking an occupied square,
+            does nothing and does not use up the turn.
+          </li>
+          <li>
+            Discs are never removed and never move; they only change side.
+          </li>
+        </ul>
+        <p>Passing:</p>
+        <ul>
+          <li>
+            If the player to move has no legal move anywhere on the board, they
+            must pass, and the other side moves again. The app does this
+            automatically: the status line says who passed and who moves next,
+            and that message stays until the next disc is placed.
+          </li>
+          <li>
+            Passing is never a choice. A player with even one legal move must
+            play one, so there is no pass button.
+          </li>
+          <li>
+            A side can pass several times in a row if the other side keeps
+            having moves while it has none. Each pass is announced.
+          </li>
+        </ul>
+        <p>The end and the score:</p>
+        <ul>
+          <li>
+            The game ends as soon as <strong>neither</strong> side has a legal
+            move. This covers three situations, and the status line names which:
+            the board is full; one side has lost every disc (which can happen
+            long before the board is full); or empty squares remain but neither
+            side can play on any of them.
+          </li>
+          <li>
+            The score is simply the number of discs of each colour on the board.
+            The side with more discs wins; equal counts are a draw. Empty
+            squares count for nobody. (Some tournaments give remaining empty
+            squares to the winner; that only changes the margin, never the
+            winner, and is planned separately below.)
+          </li>
+          <li>
+            The status line gives the reason and the result, winner's count
+            first, for example "The board is full. Player 2 wins (Light), 33 to
+            31."
+          </li>
+          <li>
+            Once the game ends, the board stops accepting moves and two options
+            appear: start a new game from the four centre discs (keeping the
+            same mode, difficulty and sides — Dark still moves first), or return
+            to the menu.
+          </li>
+        </ul>
+        <p>What the board shows:</p>
+        <ul>
+          <li>
+            Dark discs are solid; Light discs are drawn as thick rings. The two
+            sides differ by shape, not only by shade, and keep the same look in
+            both the light and the dark palette.
+          </li>
+          <li>
+            While a person is to move, every legal square carries a small dot.
+            Nothing is shown on hover, so this works the same on a phone.
+          </li>
+          <li>
+            The disc placed last is outlined with a dashed frame, so after a
+            computer move, or a hot-seat partner's, it is clear where they
+            played.
+          </li>
+          <li>
+            A count line under the board always reads "Dark n · Light n · Empty
+            n" and updates after every move.
+          </li>
+        </ul>
+        <p>Keyboard and screen readers:</p>
+        <ul>
+          <li>
+            The board is one stop in the Tab order. Arrow keys move between
+            squares, and Enter or Space places a disc on the focused square.
+          </li>
+          <li>
+            Every square announces its name, what is on it, and whether it is a
+            legal move or the last move, for example "c4, empty, legal move" or
+            "e5, Light disc, last move".
+          </li>
+          <li>
+            The status line is announced whenever it changes, including passes
+            and the result, so a screen-reader user hears that a pass happened
+            without having to look for it.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row: there is no
+            coin toss, you simply pick the side Player 1 plays. Changing a
+            control starts a fresh game, standing in for "Back to Menu". All the
+            rules are in force, including passes and every way the game can end.
+            The four computer levels behave as described, but their strength
+            here is a rough sketch, and Hard's thinking is capped lower than the
+            app's. Test cases below the board load ready-made positions.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="side">
+                <option value="D">Dark (moves first)</option>
+                <option value="L">Light (moves second)</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="board-frame">
+              <div class="files" aria-hidden="true">
+                <span>a</span><span>b</span><span>c</span><span>d</span
+                ><span>e</span><span>f</span><span>g</span><span>h</span>
+              </div>
+              <div class="ranks" aria-hidden="true">
+                <span>1</span><span>2</span><span>3</span><span>4</span
+                ><span>5</span><span>6</span><span>7</span><span>8</span>
+              </div>
+              <div
+                class="board8"
+                id="board"
+                role="group"
+                aria-label="Reversi board. Arrow keys move between squares."
+              ></div>
+            </div>
+            <p class="score" id="score"></p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Reversi" is currently a placeholder with a grayed-out "Coming soon"
+          label. It becomes a playable entry like the games already built,
+          leading into the setup sequence above. Its title does not change.
+          Because the menu lists playable games first, it moves up to join them;
+          the remaining placeholders keep their relative order and behave
+          exactly as before.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other board — square,
+          centred, shrinking with the window and capped at the same maximum (the
+          smallest of 90% of the window's width, 55% of its height, and 420
+          pixels) — so all the games share one number. The column letters and
+          row numbers sit just outside the board's top and left edges, inside
+          that same box, so they do not add to it.
+        </p>
+        <p>
+          In the default 600×900 window the board reaches its 420-pixel cap,
+          giving squares of about 48 pixels once the grid lines and labels are
+          taken out — the same as Chess. At the 400×600 minimum the height rule
+          wins (55% of 600 is 330 pixels), and each square is about 37 pixels: a
+          disc is about 28 pixels across and a legal-move dot about 7. That is
+          smaller than Chess at the same size but comfortably larger than
+          Advanced Tic Tac Toe's cells, and still a fair fingertip target.
+          Reversi does not strain the portrait window.
+        </p>
+        <p>
+          One thing does cost height: the disc-count line under the board, which
+          the other games do not have. It is a single short line, always present
+          (so it never appears mid-game and pushes the board), and it must fit
+          on one row at 400 pixels wide — "Dark 33 · Light 31 · Empty 0" does,
+          comfortably. The end-of-game buttons keep their space reserved
+          throughout, as in the other games, and the status line is sized for
+          its longest message (a pass followed by whose turn it is) so a pass
+          never makes the screen jump.
+        </p>
+        <p>
+          All 64 squares must stay equally sized whatever is on them: a disc
+          landing, a dot appearing or the last-move frame moving must never
+          nudge a row or column. Discs, dots and frames are laid over the
+          squares rather than sized into them. The board, discs and marks are
+          blends of the existing game palette — no new colours — and the two
+          kinds of disc, the dot and the dashed frame differ in shape as well as
+          colour.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The flipping rule and the pass-and-end logic are where a subtle
+          mistake hides, so they get the most thorough automated coverage,
+          including the standard published counts of possible move sequences
+          from the starting position — any rule that is slightly wrong shows up
+          as a count that is off. The computer's move choice is covered too. The
+          cases below should all be verified, by an automated test or by hand;
+          the mockup's test cases load a position for each one that can be shown
+          there.
+        </p>
+
+        <h3>Starting position and turn order</h3>
+        <ul>
+          <li>
+            The game starts with Light discs on d4 and e5 and Dark discs on d5
+            and e4.
+          </li>
+          <li>Dark always moves first, whoever won the toss.</li>
+          <li>
+            Dark's first move has exactly four legal squares, d3, c4, f5 and e6,
+            and each is marked.
+          </li>
+          <li>Turns alternate while both sides have a legal move.</li>
+        </ul>
+
+        <h3>Placing and flipping</h3>
+        <ul>
+          <li>
+            A move flips the opponent's discs lying in a straight line between
+            the new disc and another of the mover's discs.
+          </li>
+          <li>
+            One move can flip lines in several directions at once, and every
+            such line flips.
+          </li>
+          <li>
+            A line of opponent discs not closed off by one of the mover's discs
+            does not flip.
+          </li>
+          <li>Flipped discs never set off further flips.</li>
+          <li>
+            A square that would flip nothing is not a legal move, even next to
+            other discs.
+          </li>
+          <li>Clicking an occupied square does nothing.</li>
+          <li>The disc counts update after every move.</li>
+        </ul>
+
+        <h3>Passing</h3>
+        <ul>
+          <li>
+            A player with no legal move passes automatically, the status line
+            says so, and the other side moves again.
+          </li>
+          <li>
+            A player who has a legal move cannot pass; there is no pass button.
+          </li>
+          <li>
+            Against the computer, when the computer must pass, you move again
+            straight away.
+          </li>
+          <li>
+            Against the computer, when you must pass, the computer moves again
+            on its own.
+          </li>
+        </ul>
+
+        <h3>Game end and scoring</h3>
+        <ul>
+          <li>
+            Filling the last square ends the game, and the side with more discs
+            wins.
+          </li>
+          <li>The game ends at once when one side has no discs left.</li>
+          <li>
+            The game ends when neither side can move, even with empty squares
+            left, and empty squares count for nobody.
+          </li>
+          <li>Equal disc counts at the end are a draw.</li>
+          <li>Once the game has ended, clicks on the board do nothing.</li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            The Play Again and Back to Menu buttons are hidden and unreachable
+            during play.
+          </li>
+          <li>
+            Play Again starts a fresh game from the four centre discs with the
+            same setup.
+          </li>
+          <li>There is no way back to the menu mid-game.</li>
+          <li>Back to Menu always starts over from mode selection.</li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy plays a random legal move.</li>
+          <li>Easy plays the move that flips the most discs.</li>
+          <li>
+            Medium takes a corner whenever it can, even when another move flips
+            more.
+          </li>
+          <li>Hard plays perfectly once ten or fewer squares are empty.</li>
+          <li>Hard is strong but can be beaten.</li>
+          <li>
+            The computer always answers promptly, even on Hard, and the page
+            never freezes.
+          </li>
+          <li>Clicks while the computer is thinking are ignored.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every square announces its name, what is on it, and whether it is a
+            legal move or the last move.
+          </li>
+          <li>
+            Arrow keys move between squares, and Enter or Space plays a move.
+          </li>
+          <li>
+            Every status change, including passes and the result, is announced
+            by a screen reader.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 64 squares stay equal and square from the default window down to
+            the 400×600 minimum.
+          </li>
+          <li>
+            Placing a disc, showing legal-move dots or marking the last move
+            never changes the size of any square.
+          </li>
+          <li>
+            Dark discs, Light discs, legal-move dots and the last-move frame can
+            be told apart by shape in both palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Undo, a move list, or replaying a finished game.</h3>
+        <h4>Summary</h4>
+        <p>
+          Three related ways of looking back at a game: taking back moves, a
+          written record of the moves played, and stepping through a finished
+          game from the start. They were left out because the first version is
+          about the rules, and because undo raises questions — fairness against
+          the computer, and how it interacts with passes — that deserve their
+          own decisions.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Move list.</strong> Every move is recorded by its square
+            name, numbered and labelled with its side, for example "12. Light
+            c6". A pass is recorded as its own entry, "13. Dark passes", so the
+            list always alternates sides and a reader can see why one side moved
+            twice.
+          </li>
+          <li>
+            <strong>Undo.</strong> In Player vs Player, Undo takes back the most
+            recent disc, restoring every flipped disc and the turn exactly as
+            they were. An automatic pass is never undone on its own: undoing
+            steps back over any passes to the last real move, so the game is
+            never left in the impossible state of a player to move with no legal
+            move.
+          </li>
+          <li>
+            In Player vs Computer, Undo takes back the computer's reply and the
+            player's own move together, returning to the player's previous turn.
+            If the computer moved twice because the player had to pass, both
+            computer moves go too. Undo is unavailable while the computer is
+            thinking and before the player's first move.
+          </li>
+          <li>
+            Undo is offered at every difficulty, but the result line of a game
+            in which Undo was used notes it ("with 3 take-backs"), so a win
+            against Hard reads honestly.
+          </li>
+          <li>
+            Undo is unavailable once the game has ended; the replay below covers
+            looking back at a finished game.
+          </li>
+          <li>
+            <strong>Replay.</strong> After the game ends, a "Review game" button
+            steps through it from the four centre discs: first, previous, next
+            and last. Each step shows the board, the last-move frame and the
+            counts as they were. Reviewing never changes the result, and leaving
+            the review returns to the end-of-game screen.
+          </li>
+          <li>
+            Nothing is saved: the list and the replay live only as long as the
+            game screen, like everything else in this plan.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Undo sits beside the board's count line as a small button, only
+            while a game is in progress. It must reserve its space even when
+            unavailable (disabled rather than removed) so the board never moves.
+          </li>
+          <li>
+            The move list does not fit beside the board in a portrait window. It
+            is opened from a "Moves" button as a panel over the lower part of
+            the screen, closed with a button or Escape, and scrolls on its own.
+          </li>
+          <li>
+            The review reuses the end-of-game row: "Play Again" and "Back to
+            Menu" give way to four step buttons and "Done" while reviewing. At
+            the 400×600 minimum the four step buttons sit in one row using short
+            labels with full names for screen readers.
+          </li>
+          <li>
+            Keyboard: Undo and the step buttons are ordinary buttons; while
+            reviewing, the Left and Right arrow keys also step back and forward.
+            Each step announces the move it shows, for example "Move 12, Light
+            c6, 5 discs flipped".
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs the game to keep the full history of moves and passes rather
+            than only the current board. The first version should be built so
+            this is easy to add, but need not show it.
+          </li>
+          <li>
+            Changes the end-of-game row, which the other games share; the review
+            should be designed so Chess and the Tic Tac Toe games can use it
+            too.
+          </li>
+          <li>
+            Risk: Undo against the computer must cancel any reply already being
+            worked out, or a stale computer move could land on the restored
+            board.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The move list records every move by square name and side, and every
+            pass as its own entry.
+          </li>
+          <li>
+            Undo in Player vs Player restores the board, every flipped disc, the
+            counts and the turn exactly.
+          </li>
+          <li>
+            Undo in Player vs Computer takes back the computer's reply and the
+            player's move together.
+          </li>
+          <li>
+            Undo after a pass steps back to the last real move, never leaving a
+            player to move with no legal move.
+          </li>
+          <li>
+            Undo is unavailable before the first move, while the computer is
+            thinking, and after the game ends.
+          </li>
+          <li>A result reached after take-backs says how many were used.</li>
+          <li>
+            The review steps from the starting position to the final one and
+            shows each position exactly as played.
+          </li>
+          <li>
+            Leaving the review returns to the end-of-game screen with the result
+            unchanged.
+          </li>
+          <li>
+            The board does not move when Undo becomes available or unavailable,
+            at the default window and at 400×600.
+          </li>
+          <li>
+            The move list and review are usable by keyboard and announce each
+            step.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Undo be limited (for example, not at Hard)? Assumed: no
+            limit, but its use is shown in the result.
+          </li>
+          <li>
+            Should the move list use the standard compact notation (a string of
+            square names)? Assumed: numbered, labelled entries for readability;
+            a compact copy can come with saving games, which is not planned.
+          </li>
+          <li>
+            Should the review be offered for games abandoned mid-way? Assumed:
+            no — only finished games, since leaving mid-game is itself not
+            possible yet.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the history itself is simple, but undo's interaction with
+          passes and the computer, plus a new panel and review controls, touch
+          several screens.
+        </p>
+
+        <h3>Hints that suggest a good move.</h3>
+        <h4>Summary</h4>
+        <p>
+          A "Hint" button that points out a good square for the player to move.
+          Left out because the legal-move dots already stop players getting
+          stuck, and a hint needs the computer's judgement, which should be
+          settled and tested first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Pressing Hint marks one legal square — the move Medium would choose
+            in the player's place — until the player moves or presses Hint again
+            to clear it. It never plays the move for them.
+          </li>
+          <li>
+            The hint is the same whatever difficulty the opponent is playing at;
+            using Hard's judgement would make the hint too slow on small devices
+            and would hand the player the opponent's own strength.
+          </li>
+          <li>
+            Hint is available only on a person's turn while the game is in
+            progress, in both modes. In Player vs Player it helps whichever
+            player is to move.
+          </li>
+          <li>
+            Hints are counted, and the result line says how many were used, as
+            for Undo.
+          </li>
+          <li>
+            When the player has exactly one legal move, the hint marks it
+            immediately without thinking.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Hint" button sits beside the count line, always present while a
+            game is running and disabled when no hint is available, so its
+            appearance never moves the board.
+          </li>
+          <li>
+            The hinted square gets a distinct shape — a ring around the
+            legal-move dot — rather than only a colour, and its spoken name adds
+            "suggested".
+          </li>
+          <li>
+            The status line says "Hint: c4" as well, so screen-reader and
+            keyboard users get it without searching the board.
+          </li>
+          <li>
+            At 400×600 the button and the count line must share one row; the
+            count line shortens to "D 33 · L 31 · 0 empty" if needed.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends on Medium's move choice being finished and tested.</li>
+          <li>
+            Adds a second control next to the count line, which Undo also wants;
+            the two should be designed together.
+          </li>
+          <li>
+            Risk: a hint that turns out to be a poor move would undermine trust;
+            the doc for this feature should say plainly that hints are "a good
+            move", not "the best move".
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A hint always marks a legal square, never an occupied or illegal
+            one.
+          </li>
+          <li>
+            The hinted square is the one Medium would play in that position.
+          </li>
+          <li>The hint clears when the player moves or presses Hint again.</li>
+          <li>
+            Hint is disabled on the computer's turn and after the game ends.
+          </li>
+          <li>With exactly one legal move, the hint marks it at once.</li>
+          <li>The result line counts the hints used.</li>
+          <li>
+            The hint is shown by shape and in the status line, not by colour
+            alone.
+          </li>
+          <li>
+            The board does not move when Hint is enabled or disabled, at the
+            default window and at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should there be a limit on hints? Assumed: no limit, but their use
+            is shown in the result.
+          </li>
+          <li>
+            Should hints explain themselves ("takes a corner")? Assumed: no, a
+            square only.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — it reuses Medium's judgement and adds one button and one mark.
+        </p>
+
+        <h3>Board sizes other than eight by eight.</h3>
+        <h4>Summary</h4>
+        <p>
+          Smaller and larger boards — six by six for a quick game, ten by ten
+          for a long one. Left out because the traditional game is eight by
+          eight, the computer's judgement is tuned for that size, and one size
+          keeps the layout simple.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every rule above is unchanged except the board's size. Sizes must be
+            even, so the four starting discs sit exactly in the centre in the
+            same diagonal pattern, with Dark on the square below-left of centre
+            and the one above-right, as on eight by eight.
+          </li>
+          <li>
+            Offered sizes: 6×6, 8×8 (the default) and 10×10. Dark still moves
+            first; passing and the end of the game work exactly as before.
+          </li>
+          <li>
+            Difficulties: Very Easy and Easy work unchanged. Medium's square
+            values are worked out for each size from the same principles
+            (corners best, squares next to an empty corner worst). Hard's
+            perfect finish still starts at ten empty squares; on 6×6, whose
+            whole game is small, Hard can play perfectly from much earlier, and
+            the doc for this feature should say exactly from when.
+          </li>
+          <li>
+            The size is part of the setup, so "Play Again" keeps it and "Back to
+            Menu" forgets it.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A board-size step is added after choosing the mode, before
+            difficulty, in both modes, with 8×8 preselected.
+          </li>
+          <li>
+            The board keeps the shared sizing rule, so a 10×10 board has smaller
+            squares: about 29 pixels at the 400×600 minimum, with a disc about
+            22 pixels across. That is at the edge of comfortable for a finger,
+            the same order as Advanced Tic Tac Toe's cells, and must be checked
+            on a real phone before 10×10 ships.
+          </li>
+          <li>Column letters run a to j on 10×10; row numbers run 1 to 10.</li>
+          <li>Keyboard and screen-reader behaviour is unchanged.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs the setup flow to accept an extra, game-specific step; that
+            step should be designed so other games (a larger Minesweeper, say)
+            can reuse the pattern.
+          </li>
+          <li>
+            Needs Medium's and Hard's judgement retuned and retested per size.
+          </li>
+          <li>
+            Risk: 10×10 games are long and Hard's look-ahead gets slower on a
+            bigger board; its thinking cap must still hold.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each size starts with four discs in the exact centre in the standard
+            diagonal pattern.
+          </li>
+          <li>
+            Flipping, passing and the end of the game behave identically on
+            every size.
+          </li>
+          <li>
+            A full 6×6 board ends the game with 36 discs counted; a full 10×10
+            with 100.
+          </li>
+          <li>
+            Play Again keeps the chosen size; Back to Menu returns to 8×8 as the
+            default.
+          </li>
+          <li>The computer answers promptly on 10×10 at Hard.</li>
+          <li>
+            At 400×600 every 10×10 square is still a usable target and the board
+            stays square.
+          </li>
+          <li>
+            The new setup step has a working Back button, like the others.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should odd sizes or non-square boards be allowed? Assumed: no — the
+            start can't be centred and they are not traditional.
+          </li>
+          <li>
+            Should 4×4 be offered for teaching? Assumed: no; it is solved
+            trivially and over in a few moves.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules generalise easily, but a new setup step, retuned
+          computer play and a tighter layout at 10×10 all need work and
+          checking.
+        </p>
+
+        <h3>Tournament scoring that gives empty squares to the winner.</h3>
+        <h4>Summary</h4>
+        <p>
+          In organised play, when a game ends with empty squares on the board,
+          those squares are added to the winner's count. It was left out because
+          it never changes who wins, only by how much, and the plain disc count
+          is easier to understand on screen.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Applies only when the game ends with empty squares (a wipe-out or
+            both sides stuck). On a full board nothing changes.
+          </li>
+          <li>
+            The winner — the side with more discs — gets every empty square
+            added to their total, so the two scores always add up to 64.
+          </li>
+          <li>
+            On a draw with empty squares left, the empties are split equally:
+            the two counts are equal, so the remaining number is even, and each
+            side gets half.
+          </li>
+          <li>
+            The adjusted score is shown alongside the disc count, never instead
+            of it, for example "Light wins, 39 to 24 (40 to 24 with the empty
+            square)".
+          </li>
+          <li>
+            It is an option chosen during setup, off by default. It does not
+            affect the computer's play: winning is still winning, and Hard's
+            perfect finish already maximises its disc margin.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Empty squares go to the winner" switch on the side screen,
+            reached by keyboard and labelled for screen readers.
+          </li>
+          <li>
+            The result sentence grows by one clause; it must still fit the
+            status line at 400×600, wrapping to a second line at most, with that
+            second line's space reserved so the board does not move.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends only on the end-of-game counting.</li>
+          <li>
+            If score tracking across rounds is built, it must decide which score
+            it adds up; the assumption is the adjusted one when the option is
+            on.
+          </li>
+          <li>
+            Risk: an option most players never touch adds a setup control.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>With the option off, results show the plain disc count only.</li>
+          <li>With the option on and a full board, the result is unchanged.</li>
+          <li>
+            With the option on and empty squares left, the winner's score
+            includes them and both scores add up to 64.
+          </li>
+          <li>A draw with empty squares left splits them equally.</li>
+          <li>A wipe-out with the option on scores 64 to 0.</li>
+          <li>The winner never changes when the option is switched.</li>
+          <li>
+            The longer result sentence fits at 400×600 without moving the board.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should this be the default? Assumed: no; the plain count is what
+            players see on the board.
+          </li>
+          <li>
+            Should the option be remembered between games? Assumed: only for the
+            current match, like the rest of the setup.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one rule applied at the end, one switch, and a longer result
+          sentence.
+        </p>
+
+        <h3>Score tracking across rounds.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running tally of wins, losses and draws for as long as the players
+          keep pressing "Play Again" with the same setup. Left out because the
+          Goal promises a fresh start every game and the first version should
+          prove a single game end to end. Tic Tac Toe's plan describes the same
+          feature; this one follows it so the games behave alike.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The tally belongs to one match: one pass through setup followed by
+            any number of "Play Again" games. It counts games played, wins for
+            each side and draws.
+          </li>
+          <li>
+            Sides are named by who they are, not by colour — "Player 1" and
+            "Player 2", or "You" and "Computer" — because "Play Again" keeps the
+            same sides and Dark still opens, so a person never changes colour
+            mid-tally.
+          </li>
+          <li>
+            A game is counted the moment it ends, so the tally is already right
+            on the end-of-game screen. A total of discs across games is also
+            kept, so two players who keep winning one each can see who is ahead
+            on margin.
+          </li>
+          <li>
+            "Back to Menu" discards the tally, and nothing is saved between app
+            launches.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One short line under the count line, for example "Played 3 — You 2,
+            Computer 1, Draws 0", always present (reading zeros at first) so it
+            never shifts the board.
+          </li>
+          <li>
+            This is a second extra line under the board. At 400×600 it must fit
+            on one row with shortened labels if needed; if both lines together
+            make the screen overflow, the tally moves onto the end-of-game row
+            instead.
+          </li>
+          <li>Plain text, not a control: nothing is added to the Tab order.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends only on the end-of-game result and "Play Again".</li>
+          <li>
+            Changes the Goal's "no score" to "no score beyond the current
+            match".
+          </li>
+          <li>
+            Risk: the extra line takes height from a portrait window that is
+            already height-bound.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Before any game ends the tally reads zero.</li>
+          <li>
+            A win adds one to the winner and to games played, and nothing else;
+            a draw adds one to draws and games played.
+          </li>
+          <li>
+            The tally updates as soon as the game ends, before Play Again is
+            pressed.
+          </li>
+          <li>Play Again keeps the tally; Back to Menu clears it.</li>
+          <li>
+            Side names match the mode and stay with the right person whichever
+            colour they play.
+          </li>
+          <li>
+            The board does not move when the tally changes, and nothing
+            overflows at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sides swap colour between games so each player opens in turn?
+            Assumed: no — "Play Again" keeps the setup, as in every game.
+          </li>
+          <li>Should the tally survive restarts? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a counter updated at game end and one line of text.</p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Discs that turn over visibly when flipped, a disc that drops into
+          place, and short sounds for a move, a pass and the end. Left out
+          because the first version is about correct rules, and motion and sound
+          carry accessibility and asset costs. Reversi benefits more than most
+          games: a move can flip a dozen discs at once, and seeing them turn
+          helps a player follow what happened.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or timing of play. A move counts
+            the instant it is made; the next legal-move dots appear at once.
+          </li>
+          <li>
+            Placing: the new disc appears with a short scale-in. Flipping: each
+            flipped disc turns over, rippling outward from the new disc along
+            each line, the whole flip lasting no more than about half a second
+            however many discs turn.
+          </li>
+          <li>
+            Passing: the status line message is joined by a short, gentle cue
+            and a brief pulse of the count line, so a pass is not missed.
+          </li>
+          <li>
+            Computer moves keep a short, fixed pause before they appear, the
+            same at every difficulty. If the player moves while a flip is still
+            animating, the animation finishes instantly.
+          </li>
+          <li>
+            Sounds: a soft click for a placed disc, a light ripple for flips, a
+            neutral cue for a pass, and distinct cues for a win, a loss and a
+            draw. Sound is off until turned on and the choice is remembered on
+            that device; nothing plays before the player has interacted with the
+            page.
+          </li>
+          <li>
+            With reduced motion requested, discs change instantly and the
+            last-move frame still shows where the move was.
+          </li>
+          <li>
+            "Play Again" and "Back to Menu" cancel any motion or sound in
+            progress.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off button beside the theme switch, shared with the other
+            games, reached by keyboard and labelled by its state.
+          </li>
+          <li>
+            Every animation stays within its own square, so the board never
+            changes size at any window size, including 400×600 and on touch
+            screens.
+          </li>
+          <li>
+            The status line remains the source of truth; screen-reader users
+            hear the same announcements whether or not motion and sound are on.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Sound effects whose licence allows free redistribution; original or
+            public-domain sounds preferred.
+          </li>
+          <li>
+            The app-wide sound setting described in Tic Tac Toe's plan, built
+            once for every game.
+          </li>
+          <li>
+            Risks: audio may be blocked in some webviews; a large flip must stay
+            smooth on slow phones.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A move takes effect immediately; the animation never delays the next
+            legal click.
+          </li>
+          <li>Every flipped disc animates, and only those.</li>
+          <li>
+            A flip of many discs still finishes within about half a second.
+          </li>
+          <li>
+            A pass plays its cue and pulse once, and the status message still
+            appears.
+          </li>
+          <li>
+            With reduced motion requested, nothing animates but the last-move
+            frame still shows.
+          </li>
+          <li>
+            Sound is off on first launch, and the setting survives a reload.
+          </li>
+          <li>Play Again during an animation leaves a clean starting board.</li>
+          <li>
+            The board keeps its size during every animation, at the default
+            window and at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should sound start on or off? Assumed: off.</li>
+          <li>
+            Should flips ripple or all turn together? Assumed: ripple outward,
+            capped at half a second, since it shows which lines flipped.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the flip animation is the most involved in the collection so
+          far, and sound brings assets, licensing and a shared setting.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the final score give remaining empty squares to the winner,
+            as tournaments do? Assumed: no — the plain disc count; see the plan
+            above.
+          </li>
+          <li>
+            Should the legal-move dots be optional, for players who want to find
+            moves themselves? Assumed: always on in the first version; a setting
+            can follow if players ask.
+          </li>
+          <li>
+            Should a pass in hot-seat play wait for the passing player to press
+            "OK", so it can't be missed? Assumed: no — it happens automatically,
+            the status line says so and keeps saying so until the next move.
+          </li>
+          <li>
+            Should the column letters and row numbers be shown around the board?
+            Assumed: yes, small, inside the board's sizing box; they cost about
+            two pixels a square at the minimum window.
+          </li>
+          <li>
+            Should a player be able to leave mid-game? Assumed: no, as in the
+            other games for now — "Back to Menu" appears only once the game has
+            ended. Reversi games are longer than Tic Tac Toe's, which adds to
+            the case for deciding this for every game at once.
+          </li>
+          <li>
+            Should the side screen allow the traditional alternative where the
+            first player chooses to have Light move first? Assumed: no — Dark
+            always opens, which is the modern standard.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // RULES-START
+        const FILES = 'abcdefgh'
+        const DIRS = [
+          [-1, -1],
+          [-1, 0],
+          [-1, 1],
+          [0, -1],
+          [0, 1],
+          [1, -1],
+          [1, 0],
+          [1, 1],
+        ]
+        const CORNERS = [0, 7, 56, 63]
+        const WEIGHTS = [
+          100, -20, 10, 5, 5, 10, -20, 100, -20, -50, -2, -2, -2, -2, -50, -20,
+          10, -2, -1, -1, -1, -1, -2, 10, 5, -2, -1, -1, -1, -1, -2, 5, 5, -2,
+          -1, -1, -1, -1, -2, 5, 10, -2, -1, -1, -1, -1, -2, 10, -20, -50, -2,
+          -2, -2, -2, -50, -20, 100, -20, 10, 5, 5, 10, -20, 100,
+        ]
+        const other = (p) => (p === 'D' ? 'L' : 'D')
+        const sqName = (i) => FILES[i % 8] + (Math.floor(i / 8) + 1)
+        const sqIndex = (s) => (Number(s[1]) - 1) * 8 + FILES.indexOf(s[0])
+
+        function startBoard() {
+          const b = Array(64).fill(null)
+          b[27] = 'L' // d4
+          b[28] = 'D' // e4
+          b[35] = 'D' // d5
+          b[36] = 'L' // e5
+          return b
+        }
+
+        // Every opponent disc the move at i would flip, in all eight directions.
+        function flipsFor(b, i, p) {
+          if (b[i]) return []
+          const r0 = Math.floor(i / 8)
+          const c0 = i % 8
+          const o = other(p)
+          const out = []
+          for (const [dr, dc] of DIRS) {
+            let r = r0 + dr
+            let c = c0 + dc
+            const line = []
+            while (r >= 0 && r < 8 && c >= 0 && c < 8 && b[r * 8 + c] === o) {
+              line.push(r * 8 + c)
+              r += dr
+              c += dc
+            }
+            if (
+              line.length &&
+              r >= 0 &&
+              r < 8 &&
+              c >= 0 &&
+              c < 8 &&
+              b[r * 8 + c] === p
+            )
+              out.push(...line)
+          }
+          return out
+        }
+
+        function legalMoves(b, p) {
+          const moves = []
+          for (let i = 0; i < 64; i++) {
+            const f = flipsFor(b, i, p)
+            if (f.length) moves.push({ i, flips: f })
+          }
+          return moves
+        }
+
+        function playOn(b, i, p) {
+          const f = flipsFor(b, i, p)
+          if (!f.length) return null
+          const n = b.slice()
+          n[i] = p
+          for (const j of f) n[j] = p
+          return n
+        }
+
+        function countDiscs(b) {
+          let D = 0
+          let L = 0
+          for (const v of b) {
+            if (v === 'D') D++
+            else if (v === 'L') L++
+          }
+          return { D, L, empty: 64 - D - L }
+        }
+
+        // What happens after p has moved: the other side moves, or must pass,
+        // or nobody can move and the game is over.
+        function afterMove(b, p) {
+          const o = other(p)
+          if (legalMoves(b, o).length)
+            return { turn: o, passed: null, over: false }
+          if (legalMoves(b, p).length)
+            return { turn: p, passed: o, over: false }
+          return { turn: null, passed: null, over: true }
+        }
+
+        function endReason(b) {
+          const c = countDiscs(b)
+          if (c.empty === 0) return 'The board is full.'
+          if (c.D === 0) return 'Light has taken every disc.'
+          if (c.L === 0) return 'Dark has taken every disc.'
+          return 'Neither side can move.'
+        }
+
+        // Replays a list of square names from the start, through the same rules.
+        function replay(moves) {
+          let b = startBoard()
+          let st = { turn: 'D', passed: null, over: false }
+          let last = null
+          for (const s of moves) {
+            if (st.over) throw new Error('move after the end: ' + s)
+            const i = sqIndex(s)
+            const n = playOn(b, i, st.turn)
+            if (!n) throw new Error('illegal move ' + s + ' for ' + st.turn)
+            b = n
+            last = i
+            st = afterMove(b, st.turn)
+          }
+          return { b, last, ...st }
+        }
+
+        // --- Computer -------------------------------------------------------
+        const BUDGET = { mid: 25000, exact: 120000 }
+        class OutOfTime extends Error {}
+
+        function positional(b, p) {
+          let s = 0
+          for (let i = 0; i < 64; i++) {
+            if (b[i] === p) s += WEIGHTS[i]
+            else if (b[i]) s -= WEIGHTS[i]
+          }
+          return s
+        }
+
+        function evaluate(b, p) {
+          const mine = legalMoves(b, p).length
+          const theirs = legalMoves(b, other(p)).length
+          return positional(b, p) + 4 * (mine - theirs)
+        }
+
+        function search(b, p, depth, alpha, beta, ctx, exact) {
+          if (++ctx.nodes > ctx.limit) throw new OutOfTime()
+          const moves = legalMoves(b, p)
+          if (!moves.length) {
+            if (!legalMoves(b, other(p)).length) {
+              const c = countDiscs(b)
+              const diff = p === 'D' ? c.D - c.L : c.L - c.D
+              return exact ? diff : diff * 1000
+            }
+            return -search(b, other(p), depth, -beta, -alpha, ctx, exact)
+          }
+          if (!exact && depth === 0) return evaluate(b, p)
+          let best = -Infinity
+          for (const m of moves) {
+            const v = -search(
+              playOn(b, m.i, p),
+              other(p),
+              depth - 1,
+              -beta,
+              -alpha,
+              ctx,
+              exact,
+            )
+            if (v > best) best = v
+            if (v > alpha) alpha = v
+            if (alpha >= beta) break
+          }
+          return best
+        }
+
+        function bestBySearch(b, p, moves, depth, ctx, exact) {
+          let best = -Infinity
+          let choice = moves[0]
+          let alpha = -Infinity
+          for (const m of moves) {
+            const v = -search(
+              playOn(b, m.i, p),
+              other(p),
+              depth - 1,
+              -Infinity,
+              -alpha,
+              ctx,
+              exact,
+            )
+            if (v > best) {
+              best = v
+              choice = m
+            }
+            if (v > alpha) alpha = v
+          }
+          return { move: choice, value: best }
+        }
+
+        const EXACT_EMPTIES = 10
+
+        function computerMove(b, p, level, rand) {
+          const moves = legalMoves(b, p)
+          if (!moves.length) return null
+          const pick = (xs) => xs[Math.floor(rand() * xs.length)]
+          if (level === 'very-easy') return pick(moves).i
+          if (level === 'easy') {
+            const most = Math.max(...moves.map((m) => m.flips.length))
+            return pick(moves.filter((m) => m.flips.length === most)).i
+          }
+          if (level === 'medium') {
+            const corners = moves.filter((m) => CORNERS.includes(m.i))
+            if (corners.length) {
+              corners.sort(
+                (a, b2) => b2.flips.length - a.flips.length || a.i - b2.i,
+              )
+              return corners[0].i
+            }
+            let best = -Infinity
+            let choice = moves[0].i
+            for (const m of moves) {
+              const n = playOn(b, m.i, p)
+              const replies = legalMoves(n, other(p))
+              let worst = positional(n, p)
+              for (const r of replies)
+                worst = Math.min(worst, positional(playOn(n, r.i, other(p)), p))
+              const score = worst + rand() * 3
+              if (score > best) {
+                best = score
+                choice = m.i
+              }
+            }
+            return choice
+          }
+          // Hard: the last few squares are played perfectly; before that it
+          // looks ahead as far as its budget allows.
+          const ordered = moves
+            .slice()
+            .sort((a, c) => WEIGHTS[c.i] - WEIGHTS[a.i] || a.i - c.i)
+          if (countDiscs(b).empty <= EXACT_EMPTIES) {
+            try {
+              return bestBySearch(
+                b,
+                p,
+                ordered,
+                64,
+                { nodes: 0, limit: BUDGET.exact },
+                true,
+              ).move.i
+            } catch (e) {
+              if (!(e instanceof OutOfTime)) throw e
+            }
+          }
+          let choice = ordered[0]
+          const ctx = { nodes: 0, limit: BUDGET.mid }
+          for (let depth = 1; depth <= 6; depth++) {
+            try {
+              choice = bestBySearch(b, p, ordered, depth, ctx, false).move
+            } catch (e) {
+              if (!(e instanceof OutOfTime)) throw e
+              break
+            }
+          }
+          return choice.i
+        }
+        // RULES-END
+
+        // CASES-START
+        // Each preset is a list of squares played in order from the start,
+        // replayed through the same rules as a real game (passes happen on
+        // their own), so every position here is one the game can reach.
+        const PASS_9 = 'c4 c3 f5 b4 a4 a5 b2 f4 g4'
+        const WIPE_8 = 'd3 c3 b3 d2 e1 d6 d7 e3'
+        const FULL_59 =
+          'f5 f4 f3 f6 e6 d6 c4 g4 d7 c6 e7 d3 b7 f2 h4 b4 d2 c8 d8 a8 e2 g2 g6 h3 a4 e3 b8 g7 h5 g3 g8 e1 f1 b3 h2 c5 f7 c3 a6 h1 b2 e8 c7 c2 g1 f8 g5 d1 b5 a1 a2 a5 a3 c1 b1 a7 h6 h8 b6'
+        const DRAW_59 =
+          'f5 f6 f7 f4 f3 g4 h5 g2 h1 d6 c6 f2 c3 b6 g3 h2 d7 e3 b7 h4 d3 c5 e6 g7 b4 d8 c8 h6 h7 b2 e2 a5 f1 e1 a6 c4 a3 b5 c2 a4 c1 b8 a8 a2 g6 g1 c7 e8 f8 h8 a1 g8 a7 e7 h3 d2 b3 g5 d1'
+        const STUCK_58 =
+          'c4 e3 f5 b4 d3 e2 f2 f4 c2 e6 d2 b1 d6 g1 g2 c1 b5 f6 f3 c7 f7 g6 d7 h1 g3 b6 h6 c5 h2 e7 b2 b3 a4 c3 b8 d8 a2 f1 f8 h3 b7 a6 g4 e1 d1 a3 a5 c6 a1 h5 h4 g5 a7 h7 e8 a8 c8 g8'
+        const EASY_7 = 'e6 f6 c4 d6 f7 c3 d3'
+        const MEDIUM_23 =
+          'e6 f6 c4 d6 f7 c3 d3 e3 c6 f8 f4 d7 c5 e7 c7 g5 b2 b8 g6 h5 f3 b4 d8'
+        const HARD_51 =
+          'c4 c5 b6 b3 e6 f4 e3 f5 b4 d2 g6 b5 a4 f3 d6 h7 g3 h3 g2 d3 g5 f7 g4 g1 f2 b7 c3 a5 h2 c6 a8 a3 h6 e2 a7 c7 h8 f6 b8 d8 c1 e7 a2 h5 b2 b1 c8 a1 g7 c2 f8'
+        const seq = (s) => (s ? s.split(' ') : [])
+        const pvp = (moves, extra) => ({
+          mode: 'pvp',
+          p1: 'D',
+          moves: seq(moves),
+          ...extra,
+        })
+        const pvc = (level, p1, moves, extra) => ({
+          mode: 'pvc',
+          difficulty: level,
+          p1,
+          moves: seq(moves),
+          ...extra,
+        })
+
+        const CASES = [
+          {
+            group: 'Starting position and turn order',
+            items: [
+              {
+                text: 'The game starts with Light discs on d4 and e5 and Dark discs on d5 and e4.',
+                setup: pvp(''),
+                do: 'Look at the centre of the board and the count line.',
+                expect:
+                  'Rings (Light) on d4 and e5, solid discs (Dark) on d5 and e4. The count reads Dark 2 · Light 2 · Empty 60.',
+                want: { D: 2, L: 2, turn: 'D' },
+              },
+              {
+                text: 'Dark always moves first, whoever won the toss.',
+                setup: pvc('medium', 'L', '', { delay: 1500 }),
+                do: 'Player 1 has chosen Light here, as if they won the toss and picked it. Watch the board.',
+                expect:
+                  "The status says The computer's turn (Dark), and after a moment the computer places the first disc, a Dark one. Then it is your turn (Light).",
+                want: { turn: 'D' },
+              },
+              {
+                text: "Dark's first move has exactly four legal squares, d3, c4, f5 and e6, and each is marked.",
+                setup: pvp(''),
+                do: 'Count the dots on the board.',
+                expect:
+                  'Exactly four dots, on d3, c4, f5 and e6, and nowhere else.',
+                want: { legal: ['d3', 'c4', 'f5', 'e6'] },
+              },
+              {
+                text: 'Turns alternate while both sides have a legal move.',
+                setup: pvp(''),
+                do: 'Play three moves on any dotted squares.',
+                expect:
+                  "The discs placed go Dark, Light, Dark, and the status switches between Player 1's turn (Dark) and Player 2's turn (Light) after every move.",
+              },
+            ],
+          },
+          {
+            group: 'Placing and flipping',
+            items: [
+              {
+                text: "A move flips the opponent's discs lying in a straight line between the new disc and another of the mover's discs.",
+                setup: pvp(''),
+                do: 'Click f5.',
+                expect:
+                  'A Dark disc lands on f5 and e5, between it and the Dark disc on d5, turns Dark. The count reads Dark 4 · Light 1.',
+                click: 'f5',
+                want: { D: 4, L: 1, flipped: ['e5'], turn: 'L' },
+              },
+              {
+                text: 'One move can flip lines in several directions at once, and every such line flips.',
+                setup: pvp('f5 f6 e6 f4 g4'),
+                do: "It is Player 2's turn (Light). Click d6.",
+                expect:
+                  'Three lines flip at once: d5 (upwards), e5 (diagonally) and e6 (to the right) all turn Light. The count reads Dark 2 · Light 8.',
+                click: 'd6',
+                want: { D: 2, L: 8, flipped: ['d5', 'e5', 'e6'] },
+              },
+              {
+                text: "A line of opponent discs not closed off by one of the mover's discs does not flip.",
+                setup: pvp('c4'),
+                do: "It is Player 2's turn (Light). Click c3.",
+                expect:
+                  'd4 turns Light (it lies between c3 and the Light disc on e5). c4, directly below c3, stays Dark, because the square beyond it, c5, is empty.',
+                click: 'c3',
+                want: { flipped: ['d4'], unchanged: ['c4'] },
+              },
+              {
+                text: 'Flipped discs never set off further flips.',
+                setup: pvp('f5 f4 e3 f6'),
+                do: "It is Player 1's turn (Dark). Click g6.",
+                expect:
+                  'Only f5 turns Dark. e5 stays Light, even though it now lies between Dark discs on d5 and f5 — a flipped disc never flips anything itself.',
+                click: 'g6',
+                want: { flipped: ['f5'], unchanged: ['e5'] },
+              },
+              {
+                text: 'A square that would flip nothing is not a legal move, even next to other discs.',
+                setup: pvp(''),
+                do: 'Click c5, which touches d4 and d5 but has no dot.',
+                expect:
+                  "Nothing happens. No disc appears and it is still Player 1's turn (Dark).",
+                click: 'c5',
+                want: { illegal: true },
+              },
+              {
+                text: 'Clicking an occupied square does nothing.',
+                setup: pvp(''),
+                do: 'Click d4, which holds a Light disc.',
+                expect:
+                  "Nothing changes: d4 stays Light and it is still Player 1's turn (Dark).",
+                click: 'd4',
+                want: { illegal: true },
+              },
+              {
+                text: 'The disc counts update after every move.',
+                setup: pvp(''),
+                do: 'Click f5, then any dotted square, watching the count line.',
+                expect:
+                  'After f5 the count reads Dark 4 · Light 1 · Empty 59; after the next move it changes again, and Empty goes down by one each time.',
+                click: 'f5',
+                want: { D: 4, L: 1 },
+              },
+            ],
+          },
+          {
+            group: 'Passing',
+            items: [
+              {
+                text: 'A player with no legal move passes automatically, the status line says so, and the other side moves again.',
+                setup: pvp(PASS_9),
+                do: "It is Player 2's turn (Light). Click a3.",
+                expect:
+                  "Player 1 (Dark) has no legal move and passes. Player 2's turn (Light) — Light moves again, and the dots show Light's moves.",
+                click: 'a3',
+                want: { passed: 'D', turn: 'L', D: 11, L: 3 },
+              },
+              {
+                text: 'A player who has a legal move cannot pass; there is no pass button.',
+                setup: pvp(''),
+                do: 'Look for any way to pass.',
+                expect:
+                  'There is no pass button anywhere. The only way to continue is to play one of the four dotted squares.',
+              },
+              {
+                text: 'Against the computer, when the computer must pass, you move again straight away.',
+                setup: pvc('medium', 'L', PASS_9),
+                do: 'You play Light against a computer Dark. Click a3.',
+                expect:
+                  'The status says The computer (Dark) has no legal move and passes. Your turn (Light). The computer does not move; the dots show your next moves.',
+                click: 'a3',
+                want: { passed: 'D', turn: 'L' },
+              },
+              {
+                text: 'Against the computer, when you must pass, the computer moves again on its own.',
+                setup: pvc('medium', 'D', PASS_9 + ' a3', { delay: 2000 }),
+                do: 'You play Dark. The computer (Light) has just played a3. Watch the status line.',
+                expect:
+                  "The status says You have no legal move and pass. The computer's turn (Light), there are no dots, and after two seconds the computer plays again without you doing anything.",
+                want: { passed: 'D', turn: 'L' },
+              },
+            ],
+          },
+          {
+            group: 'Game end and scoring',
+            items: [
+              {
+                text: 'Filling the last square ends the game, and the side with more discs wins.',
+                setup: pvp(FULL_59),
+                do: "One square, h7, is left and it is Player 1's turn (Dark). Click h7.",
+                expect:
+                  'The board is full. Player 2 wins (Light), 33 to 31. Play Again and Back to Menu appear.',
+                click: 'h7',
+                want: { over: true, D: 31, L: 33 },
+              },
+              {
+                text: 'The game ends at once when one side has no discs left.',
+                setup: pvp(WIPE_8),
+                do: "It is Player 1's turn (Dark), with only nine moves played. Click f4.",
+                expect:
+                  'Every Light disc turns Dark. Dark has taken every disc. Player 1 wins (Dark), 13 to 0 — with 51 squares still empty.',
+                click: 'f4',
+                want: { over: true, D: 13, L: 0 },
+              },
+              {
+                text: 'The game ends when neither side can move, even with empty squares left, and empty squares count for nobody.',
+                setup: pvp(STUCK_58),
+                do: "It is Player 1's turn (Dark). Click g7.",
+                expect:
+                  'Neither side can move. Player 2 wins (Light), 39 to 24. h8 stays empty and counts for nobody: the count reads Empty 1.',
+                click: 'g7',
+                want: { over: true, D: 24, L: 39 },
+              },
+              {
+                text: 'Equal disc counts at the end are a draw.',
+                setup: pvp(DRAW_59),
+                do: "One square, b1, is left and it is Player 2's turn (Light). Click b1.",
+                expect: "The board is full. It's a draw, 32 to 32.",
+                click: 'b1',
+                want: { over: true, D: 32, L: 32 },
+              },
+              {
+                text: 'Once the game has ended, clicks on the board do nothing.',
+                setup: pvp(WIPE_8 + ' f4'),
+                do: 'The game is over. Click several squares, empty and full.',
+                expect:
+                  'Nothing changes: the board, the count and the result stay exactly as they were.',
+                want: { over: true },
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'The Play Again and Back to Menu buttons are hidden and unreachable during play.',
+                setup: pvp('f5 d6'),
+                do: 'Look below the count line, then press Tab through the page.',
+                expect:
+                  'No Play Again or Back to Menu yet. Their space is already reserved, and Tab skips past it.',
+              },
+              {
+                text: 'Play Again starts a fresh game from the four centre discs with the same setup.',
+                setup: { ...pvp(WIPE_8 + ' f4'), p1: 'L' },
+                do: 'Player 1 plays Light here. Click Play Again.',
+                expect:
+                  "The board returns to the four centre discs, the count reads Dark 2 · Light 2 · Empty 60, and the status says Player 2's turn (Dark): sides are kept and Dark still opens.",
+              },
+              {
+                text: 'There is no way back to the menu mid-game.',
+                setup: pvp('f5 d6'),
+                do: 'Look for a way back to the menu.',
+                expect:
+                  'There is none until the game ends. Back to Menu appears only with the result.',
+              },
+              {
+                text: 'Back to Menu always starts over from mode selection.',
+                setup: { ...pvp(WIPE_8 + ' f4'), p1: 'L' },
+                do: 'Click Back to Menu.',
+                expect:
+                  "Every setup choice returns to its default and focus moves to Mode, which stands in for the app's mode screen. The board is back at the start.",
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy plays a random legal move.',
+                setup: pvc('very-easy', 'L', '', { delay: 800 }),
+                do: 'The computer plays Dark and opens. Note its square, then load this case a few more times.',
+                expect:
+                  'It opens on one of d3, c4, f5 or e6, and not always the same one.',
+              },
+              {
+                text: 'Easy plays the move that flips the most discs.',
+                setup: pvc('easy', 'D', EASY_7, { delay: 1500 }),
+                do: 'You play Dark; the computer (Light) is to move. Watch its move.',
+                expect:
+                  'It plays d2, flipping three discs (d3, d4 and d5) — no other move flips more than two.',
+                computer: { level: 'easy', move: 'd2' },
+              },
+              {
+                text: 'Medium takes a corner whenever it can, even when another move flips more.',
+                setup: pvc('medium', 'D', MEDIUM_23, { delay: 1500 }),
+                do: 'You play Dark; the computer (Light) is to move. b6 would flip four discs. Watch its move.',
+                expect: 'It plays the corner a1, which flips only two.',
+                computer: { level: 'medium', move: 'a1' },
+              },
+              {
+                text: 'Hard plays perfectly once ten or fewer squares are empty.',
+                setup: pvc('hard', 'D', HARD_51, { delay: 1500 }),
+                do: 'Nine squares are empty. You play Dark; the computer (Light) is to move. Watch its move, then play on as well as you can.',
+                expect:
+                  'It plays the corner h1 (the greedy g8 would let you win). Whatever you do, Light wins by at least 8 discs.',
+                computer: { level: 'hard', move: 'h1', margin: 8 },
+              },
+              {
+                text: 'Hard is strong but can be beaten.',
+                setup: pvc('hard', 'D', ''),
+                do: 'Play a whole game against Hard. Aim for corners and edges, and avoid the squares next to an empty corner.',
+                expect:
+                  'It plays a strong game, but a careful player can win; it plays perfectly only in the last ten squares. Use Play Again to try again.',
+              },
+              {
+                text: 'The computer always answers promptly, even on Hard, and the page never freezes.',
+                setup: pvc('hard', 'L', '', { delay: 50 }),
+                do: 'The computer opens. Play several moves, scrolling the page while it thinks.',
+                expect:
+                  'Each reply arrives within about a second and the page keeps scrolling smoothly.',
+              },
+              {
+                text: 'Clicks while the computer is thinking are ignored.',
+                setup: pvc('hard', 'L', '', { delay: 2500 }),
+                do: 'The computer opens and takes 2.5 seconds here. Click squares while it is thinking.',
+                expect:
+                  'Your clicks do nothing. The computer plays its Dark disc, and only then do the dots appear and a click places your Light disc.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Every square announces its name, what is on it, and whether it is a legal move or the last move.',
+                setup: pvp('f5'),
+                do: 'With a screen reader on, Tab into the board and move around with the arrow keys.',
+                expect:
+                  'Squares are read as, for example, "f5, Dark disc, last move", "d6, empty, legal move" and "a1, empty".',
+              },
+              {
+                text: 'Arrow keys move between squares, and Enter or Space plays a move.',
+                setup: pvp(''),
+                do: 'Tab into the board, use the arrow keys to reach f5, then press Enter.',
+                expect:
+                  'The focus ring moves square by square and stops at the edges. Enter places a Dark disc on f5 and e5 flips, exactly as a click does.',
+              },
+              {
+                text: 'Every status change, including passes and the result, is announced by a screen reader.',
+                manual:
+                  'the sketch has a live status line, but only a real screen reader shows what is spoken',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'All 64 squares stay equal and square from the default window down to the 400×600 minimum.',
+                manual: 'this page is not the real screen',
+              },
+              {
+                text: 'Placing a disc, showing legal-move dots or marking the last move never changes the size of any square.',
+                manual: 'at both the default window and 400×600',
+              },
+              {
+                text: 'Dark discs, Light discs, legal-move dots and the last-move frame can be told apart by shape in both palettes.',
+                manual:
+                  'in the light and the dark palette, after the colour transitions have settled',
+              },
+            ],
+          },
+        ]
+        // CASES-END
+
+        // --- The sketch ---------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const SIDE = { D: 'Dark', L: 'Light' }
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const scoreEl = $('score')
+        const endgameEl = $('endgame')
+
+        let b, turn, passed, over, last, setup
+        let round = 0
+        let computerDelay = 400
+        let focusIndex = 19
+
+        function who(side) {
+          if (setup.mode === 'pvp')
+            return side === setup.p1 ? 'Player 1' : 'Player 2'
+          return side === setup.p1 ? 'You' : 'The computer'
+        }
+
+        function turnLine(side) {
+          const w = who(side)
+          return w === 'You'
+            ? `Your turn (${SIDE[side]})`
+            : `${w}'s turn (${SIDE[side]})`
+        }
+
+        function passLine(side) {
+          const w = who(side)
+          return w === 'You'
+            ? 'You have no legal move and pass.'
+            : `${w} (${SIDE[side]}) has no legal move and passes.`
+        }
+
+        function resultLine() {
+          const c = countDiscs(b)
+          if (c.D === c.L)
+            return `${endReason(b)} It's a draw, ${c.D} to ${c.L}.`
+          const win = c.D > c.L ? 'D' : 'L'
+          const w = who(win)
+          const head = w === 'You' ? 'You win' : `${w} wins (${SIDE[win]})`
+          return `${endReason(b)} ${head}, ${Math.max(c.D, c.L)} to ${Math.min(c.D, c.L)}.`
+        }
+
+        function computersTurn() {
+          return (
+            setup.mode === 'pvc' && !over && turn !== null && turn !== setup.p1
+          )
+        }
+
+        function render() {
+          const showDots = !over && !computersTurn()
+          const legal = new Set(
+            showDots ? legalMoves(b, turn).map((m) => m.i) : [],
+          )
+          boardEl.querySelectorAll('.sq').forEach((btn, i) => {
+            const v = b[i]
+            const disc = btn.firstChild
+            disc.className = v ? 'disc ' + v.toLowerCase() : ''
+            btn.classList.toggle('legal', legal.has(i))
+            btn.classList.toggle('last', i === last)
+            btn.tabIndex = i === focusIndex ? 0 : -1
+            let label = `${sqName(i)}, ${v ? SIDE[v] + ' disc' : 'empty'}`
+            if (legal.has(i)) label += ', legal move'
+            if (i === last) label += ', last move'
+            btn.setAttribute('aria-label', label)
+          })
+          const c = countDiscs(b)
+          scoreEl.textContent = `Dark ${c.D} · Light ${c.L} · Empty ${c.empty}`
+          statusEl.textContent = over
+            ? resultLine()
+            : (passed ? passLine(passed) + ' ' : '') + turnLine(turn)
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function place(i) {
+          if (over || turn === null) return
+          const n = playOn(b, i, turn)
+          if (!n) return
+          b = n
+          last = i
+          const st = afterMove(b, turn)
+          turn = st.turn
+          passed = st.passed
+          over = st.over
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const scheduledFor = round
+          setTimeout(() => {
+            if (scheduledFor !== round || !computersTurn()) return
+            const i = computerMove(b, turn, setup.difficulty, Math.random)
+            if (i !== null) place(i)
+          }, computerDelay)
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('side').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function newGame() {
+          round++
+          b = startBoard()
+          turn = 'D'
+          passed = null
+          over = false
+          last = null
+          render()
+          maybeComputer()
+        }
+
+        function restart() {
+          computerDelay = 400
+          clearCase()
+          readSetup()
+          newGame()
+        }
+
+        for (let i = 0; i < 64; i++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'sq'
+          btn.append(document.createElement('span'))
+          btn.addEventListener('click', () => {
+            focusIndex = i
+            if (!computersTurn()) place(i)
+          })
+          btn.addEventListener('focus', () => {
+            focusIndex = i
+          })
+          boardEl.append(btn)
+        }
+
+        const STEP = { ArrowUp: -8, ArrowDown: 8, ArrowLeft: -1, ArrowRight: 1 }
+        boardEl.addEventListener('keydown', (e) => {
+          const step = STEP[e.key]
+          if (step === undefined) return
+          e.preventDefault()
+          const r = Math.floor(focusIndex / 8)
+          const c = focusIndex % 8
+          if ((step === -1 && c === 0) || (step === 1 && c === 7)) return
+          if ((step === -8 && r === 0) || (step === 8 && r === 7)) return
+          focusIndex += step
+          render()
+          boardEl.children[focusIndex].focus()
+        })
+
+        ;['mode', 'difficulty', 'side'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', newGame)
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach((s) => (s.selectedIndex = s.id === 'difficulty' ? 2 : 0))
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases -----------------------------------------------------
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('side').value = s.p1
+          readSetup()
+          round++
+          const r = replay(s.moves)
+          b = r.b
+          turn = r.turn
+          passed = r.passed
+          over = r.over
+          last = r.last
+          computerDelay = s.delay ?? 400
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} (${item.manual}) — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

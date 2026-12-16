@@ -22,6 +22,7 @@
     type Mode,
     type Setup,
   } from '../shared/setup'
+  import StrikeThrough from '../shared/StrikeThrough.svelte'
   import { router } from '../../lib/router.svelte'
 
   /** How long the computer "thinks", so its move doesn't appear instantly. */
@@ -218,6 +219,9 @@
           {cell ?? ''}
         </button>
       {/each}
+      {#if line}
+        <StrikeThrough {line} weight={0.07} />
+      {/if}
     </div>
 
     <p class="score">{scoreText}</p>
@@ -346,6 +350,8 @@
   }
 
   .board {
+    /* Anchors the strike-through drawn over a winning line. */
+    position: relative;
     display: grid;
     /* Both axes are explicit. Leaving the rows implicit makes them content-sized,
        so an empty cell's row is short and grows the moment a mark lands in it. */

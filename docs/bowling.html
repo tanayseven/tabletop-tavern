@@ -1,0 +1,3671 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bowling — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --lane: color-mix(
+          in srgb,
+          var(--game-win-highlight) 28%,
+          var(--game-bg)
+        );
+        --lane-edge: color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
+        --gutter: color-mix(in srgb, var(--game-bg) 55%, var(--game-grid));
+        --pin: color-mix(in srgb, var(--game-bg) 80%, var(--tavern-bg));
+        --pin-down: color-mix(in srgb, var(--game-bg) 45%, var(--game-grid));
+        --pin-stripe: var(--game-x);
+        --ball: var(--game-o);
+        --aim: var(--game-win-highlight);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Bowling --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      input[type='number'] {
+        width: 6em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      input:focus-visible,
+      .play-area:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        border-radius: 8px;
+      }
+
+      .sheet {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 13px;
+        color: var(--game-ink);
+      }
+
+      .sheet-row {
+        display: grid;
+        grid-template-columns:
+          5.5em repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr)
+          3em;
+        grid-template-rows: 2.6em;
+        gap: 2px;
+      }
+
+      .sheet-row.head {
+        grid-template-rows: 1.5em;
+        color: var(--text-muted);
+      }
+
+      .sheet-row > * {
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: var(--board-bg);
+        border: 1px solid var(--grid);
+        border-radius: 4px;
+        line-height: 1.15;
+      }
+
+      .sheet-row.head > * {
+        background: transparent;
+        border-color: transparent;
+      }
+
+      .sheet-row .who {
+        align-items: flex-start;
+        padding-left: 4px;
+        white-space: nowrap;
+      }
+
+      .sheet-row.current .who {
+        font-weight: 700;
+        border-width: 2px;
+      }
+
+      .marks {
+        display: flex;
+        gap: 3px;
+        min-height: 1.2em;
+      }
+
+      .marks .split {
+        display: inline-block;
+        min-width: 1.2em;
+        text-align: center;
+        border: 1px solid var(--game-ink);
+        border-radius: 999px;
+      }
+
+      .frame-total {
+        font-weight: 700;
+        min-height: 1.2em;
+      }
+
+      .lane-wrap {
+        width: min(90vw, 55vh, 420px);
+        aspect-ratio: 1;
+        margin-inline: auto;
+      }
+
+      .lane-wrap canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 8px;
+        background: var(--board-bg);
+        touch-action: manipulation;
+      }
+
+      .readout,
+      .pins-text {
+        margin: 0;
+        font-size: 15px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .pad,
+      .rt {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: center;
+      }
+
+      .pad .btn,
+      .rt .btn {
+        min-width: 0;
+        min-height: 44px;
+        padding: 6px 12px;
+      }
+
+      .pad .roll {
+        min-width: 110px;
+        font-weight: 700;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .btn:disabled {
+        cursor: not-allowed;
+        color: var(--text-muted);
+        border-style: dashed;
+        background: var(--btn);
+      }
+
+      .keys {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Bowling — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A game of ten-pin bowling seen from above: line the ball up on the
+          lane, pick an angle, roll it, and watch the pins scatter. A game is
+          ten frames scored the standard way, with strikes, spares and the extra
+          balls of the tenth frame. Up to four bowlers take turns on one device,
+          and any of them can be a computer bowler of a chosen difficulty. No
+          networking and no saved scores — each game starts fresh.
+        </p>
+        <p>
+          This is the first game in the app where something moves in real time.
+          Everything else in the app waits for a click; here the ball and pins
+          move by themselves once the ball is released, and, in the default
+          aiming style, the aim swings back and forth until the player stops it.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            One to four bowlers on one device, each a person or a computer.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer players" below.
+          </li>
+          <li>
+            Lining up: moving the ball sideways along the foul line, one board
+            at a time.
+          </li>
+          <li>
+            Two aiming styles: a sweeping aim the player stops with a second
+            press, and a step-by-step aim set in half-degree steps.
+          </li>
+          <li>
+            A straight ball at one fixed speed, a small random wobble on every
+            release, and pins that knock each other over.
+          </li>
+          <li>
+            Gutters: a ball that leaves the lane runs down the gutter and can't
+            touch a pin.
+          </li>
+          <li>
+            Standard ten-frame scoring, including strike and spare bonuses and
+            the tenth frame's extra balls, on a score sheet that updates after
+            every ball.
+          </li>
+          <li>Splits marked on the score sheet and in the status line.</li>
+          <li>
+            Pause and resume, a slow-motion setting and a one-frame step, and
+            behaviour for players who ask their device for reduced motion.
+          </li>
+          <li>
+            "Play Again" (same bowlers, fresh sheet) and "Back to Menu" once the
+            game ends.
+          </li>
+          <li>
+            Automated tests for the scoring, the frame rules, split detection,
+            the pin physics on fixed lines, and every difficulty's choice of
+            line.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Hook and spin: a ball that curves.</li>
+          <li>Choosing the ball's speed or weight.</li>
+          <li>
+            Lane oil patterns and lane conditions that change during a game.
+          </li>
+          <li>Fouls for crossing the foul line.</li>
+          <li>Handicaps, teams and league-style match scoring.</li>
+          <li>Online play against people on other devices.</li>
+          <li>High scores and statistics kept between sessions.</li>
+          <li>Animations and sound beyond the ball and pins moving.</li>
+          <li>
+            Other bowling games: candlepin, duckpin, five-pin and nine-pin.
+          </li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Bowling does <strong>not</strong> use the setup flow the two Tic Tac
+          Toe games share. That flow is built for exactly two sides, and a
+          bowling game can have one, two, three or four bowlers. There is also
+          no coin toss and no mark to choose: going first or last gives no real
+          advantage in bowling, and every bowler rolls the same ball at the same
+          pins. Like Ludo, it has its own setup screen. Clicking the "Bowling"
+          button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose the bowlers</strong> — how many (one to four), and
+            for each seat whether it is a person or a computer. Seat 1 starts as
+            a person and the other seats start as computers. An all-computer
+            game is allowed and simply plays itself, which is useful for
+            watching the difficulties. This screen has a "Back" button to the
+            menu.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> for each computer seat — only
+            shown if there is at least one. Each computer seat has its own
+            level, so one game can mix them.
+          </li>
+          <li>
+            <strong>Choose an aiming style</strong> — Sweeping (the default) or
+            Step by step. Step by step is the default instead for players whose
+            device asks for reduced motion. The choice applies to every person
+            at the lane, and is remembered for the rest of the session.
+          </li>
+          <li>
+            <strong>Bowl</strong> — the bowlers take turns in seat order, a
+            whole frame each, for ten frames.
+          </li>
+        </ol>
+        <p>
+          A one-bowler game is a solo game: the same screens, with no difficulty
+          step, and the result is just a final score. "Play Again" starts a
+          fresh sheet with the same bowlers, levels and aiming style. "Back to
+          Menu" returns to the menu, and starting Bowling again always begins
+          from the bowlers screen.
+        </p>
+
+        <h2>Computer players</h2>
+        <p>
+          The four levels have the same names as Tic Tac Toe's, but they mean
+          something different here: a computer bowler doesn't search a game
+          tree, it picks a line to roll and then misses it by some amount. Every
+          computer delivery also gets the same random wobble as a person's (see
+          "Game rules"), so even a perfect choice of line is not a guaranteed
+          strike.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks a start and an aim entirely at
+            random, anywhere within what a person could choose. It throws plenty
+            of gutter balls. A typical game is somewhere around 60 to 130.
+          </li>
+          <li>
+            <strong>Easy</strong> — starts within 3 boards of the centre and
+            aims straight at the head pin on a full rack, or at the middle of
+            the standing pins on a spare. Its aim is off by a degree or two most
+            of the time. Rolling straight into the head pin rarely strikes (see
+            "Game rules"), so it leaves many spares and splits. A typical game
+            is around 90 to 170.
+          </li>
+          <li>
+            <strong>Medium</strong> — on a full rack it plays the pocket line:
+            about 10 boards right of centre, angled about 5° left so the ball
+            meets the head pin and the 3 pin together. It misses its board by up
+            to one and its angle by well under a degree most of the time. On a
+            spare it aims at the standing pin nearest the bowler. A typical game
+            is around 100 to 200, with the odd much better one.
+          </li>
+          <li>
+            <strong>Hard</strong> — plays the same pocket line much more
+            tightly: always from 10 boards right, with an angle error of about a
+            quarter of a degree. On a spare it tries a fixed set of lines across
+            the lane through its own copy of the pin rules, each with a little
+            wobble either way, and rolls the one that knocked down the most
+            pins. A typical game is around 160 to 280.
+          </li>
+        </ul>
+        <p>
+          <strong>Hard is strong but beatable.</strong> Bowling can't be solved
+          the way a 3x3 grid can: the release wobble alone means the best line
+          still leaves pins standing roughly three times in ten. This is the
+          same honest framing as Advanced Tic Tac Toe's Hard, and unlike Tic Tac
+          Toe's, which never loses. A person who learns the pocket line can beat
+          Hard regularly.
+        </p>
+        <p>
+          A computer bowler's turn plays out on screen like a person's: the ball
+          moves to its chosen start, the aim line shows its chosen angle for
+          about half a second, and then it rolls. Working out a spare line on
+          Hard takes a moment; it happens after the screen has drawn the new
+          rack, so the game never freezes, and the work is capped (a fixed
+          number of trial rolls, each of a bounded length).
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The lane and pins:</p>
+        <ul>
+          <li>
+            The lane is seen from above, the bowler at the bottom and the pins
+            at the top. It is 39 boards wide (a board is a strip a little over
+            an inch wide), with a gutter down each side.
+          </li>
+          <li>
+            Ten pins stand in a triangle with the point towards the bowler,
+            numbered the standard way: the head pin is 1; the second row is 2
+            (left) and 3 (right); the third row 4, 5, 6; the back row 7, 8, 9,
+            10, left to right. Neighbouring pins are a foot apart, centre to
+            centre.
+          </li>
+          <li>
+            The lane is drawn much shorter than a real one, so the whole thing
+            fits on screen. The pins, the ball and the width of the lane keep
+            their real proportions; only the distance from the foul line to the
+            pins is shortened. That is why the angles involved are small.
+          </li>
+        </ul>
+        <p>Rolling a ball:</p>
+        <ul>
+          <li>
+            <strong>Line up.</strong> The ball sits on the foul line. Move it
+            left or right one board at a time, up to 15 boards either side of
+            centre, which keeps the whole ball on the lane. It starts each ball
+            at the centre.
+          </li>
+          <li>
+            <strong>Aim.</strong> A dashed line shows where the ball will go,
+            from 6° left to 6° right of straight. In the Sweeping style, the
+            first press of Roll sets the line swinging from one side to the
+            other and back, a full swing about every two seconds, and the second
+            press releases the ball along it. Once the swing starts the ball
+            can't be moved sideways. In the Step by step style, aim left and
+            right move the line half a degree at a time, and one press of Roll
+            releases.
+          </li>
+          <li>
+            <strong>Release wobble.</strong> Every release, by a person or a
+            computer, is nudged by a random amount of up to ¾° either way. A
+            perfectly repeated line still doesn't give the same result every
+            time, which keeps step-by-step aiming from turning into a solved
+            game.
+          </li>
+          <li>
+            The ball rolls straight at one fixed speed. It does not curve.
+          </li>
+          <li>
+            <strong>Gutters.</strong> If the middle of the ball crosses the edge
+            of the lane before reaching the pins, it drops into the gutter and
+            runs past the pins without touching any of them. A gutter ball
+            scores nothing. Pins it passes don't fall, even though it runs right
+            beside the 7 or the 10.
+          </li>
+          <li>
+            <strong>Pin action.</strong> A pin falls when the ball, or a pin
+            that has already fallen, strikes it hard enough. A fallen pin slides
+            and spins across the deck, and it can knock down others. Pins
+            knocked down by other pins count exactly like pins the ball hit. A
+            pin that slides off the side of the lane or off the back into the
+            pit has fallen. A pin that is brushed but not knocked down stays
+            standing on its spot.
+          </li>
+          <li>
+            The ball is over once it has gone into the pit and every pin has
+            stopped moving. The pins counted are those down at that moment.
+          </li>
+          <li>
+            Before the next ball, every fallen pin is swept away. Standing pins
+            stay exactly where they were. Nothing that fell ever stands back up.
+          </li>
+          <li>
+            Where the ball meets the pins matters as it does in real bowling: a
+            ball hitting the head pin full on tends to leave pins on both sides,
+            often a split, while a ball entering the "pocket" between the 1 and
+            3 pins from the right side of the lane (or the 1 and 2 from the
+            left) is the most reliable strike.
+          </li>
+        </ul>
+        <p>Frames:</p>
+        <ul>
+          <li>
+            A game is ten frames. In frames 1 to 9, a bowler rolls up to two
+            balls at a full rack of ten. Knocking all ten down with the first
+            ball is a <strong>strike</strong> and ends the frame at once.
+            Knocking down the rest with the second ball is a
+            <strong>spare</strong>. Otherwise it is an <strong>open</strong>
+            frame.
+          </li>
+          <li>
+            Bowlers take whole frames in turn: Bowler 1 rolls their frame, then
+            Bowler 2, and so on, then frame 2 starts with Bowler 1 again.
+          </li>
+          <li>
+            <strong>The tenth frame</strong> is different. A strike on its first
+            ball earns two more balls; a spare earns one more. The rack is reset
+            to a full ten whenever all ten have been cleared, so in the tenth a
+            bowler can roll up to three strikes. If the second ball doesn't
+            clear the rack after a first-ball strike, the third ball is rolled
+            at what's left. An open tenth frame has just two balls.
+          </li>
+          <li>
+            The game ends when the last bowler finishes their tenth frame.
+          </li>
+        </ul>
+        <p>Scoring:</p>
+        <ul>
+          <li>An open frame scores the pins knocked down in it.</li>
+          <li>
+            A strike scores 10 plus the pins from the bowler's next two balls.
+          </li>
+          <li>A spare scores 10 plus the pins from the bowler's next ball.</li>
+          <li>
+            The tenth frame scores the pins from all its balls, with no further
+            bonus; its extra balls exist only to complete the bonus.
+          </li>
+          <li>
+            The score sheet shows a running total in each frame. A frame's total
+            stays blank until it can be worked out: a strike waits for two more
+            balls, a spare for one.
+          </li>
+          <li>
+            Twelve strikes in a row make the highest possible score, 300. Twenty
+            misses make 0.
+          </li>
+          <li>
+            On the sheet, a strike is X, a spare is /, a ball that knocks down
+            nothing is a dash, and anything else is its number.
+          </li>
+        </ul>
+        <p>Splits:</p>
+        <ul>
+          <li>
+            A <strong>split</strong> is the leave after a first ball at a full
+            rack where the head pin is down, at least two pins are standing, and
+            either a pin is down between standing pins (such as the 7 and 10, or
+            the 3 and 10), or a pin is down directly in front of and between two
+            standing neighbours (such as the 5 and 6, with the 3 down). Two pins
+            one directly behind the other, such as the 2 and 8, are not a split.
+          </li>
+          <li>
+            A split doesn't change the score. It is marked by a ring round that
+            ball's count on the sheet, and the word "split" in the status line.
+          </li>
+        </ul>
+        <p>Winning:</p>
+        <ul>
+          <li>
+            With two or more bowlers, the highest total wins. Equal highest
+            totals are a tie, shared by everyone on that total.
+          </li>
+          <li>A solo game has no winner, just a final score.</li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the bowling screen, for trying the rules above. The
+            setup screens are shortened to the first row of controls: one
+            difficulty is shared by every computer seat, and seats after the
+            first are all people or all computers. "Release wobble" and "Seed"
+            exist only so the test cases replay identically; the app has no such
+            controls. The pin physics is the same sketch the rules above
+            describe. Changing a control starts a fresh game.
+          </p>
+          <div class="controls">
+            <label
+              >Bowlers
+              <select id="bowlers">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label
+              >Bowler 1
+              <select id="p1">
+                <option value="human">Person</option>
+                <option value="cpu">Computer</option>
+              </select>
+            </label>
+            <label
+              >Other seats
+              <select id="others">
+                <option value="cpu">Computer</option>
+                <option value="human">Person</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="level">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Aiming
+              <select id="aim">
+                <option value="sweep">Sweeping</option>
+                <option value="step">Step by step</option>
+              </select>
+            </label>
+            <label
+              >Release wobble
+              <select id="wobble">
+                <option value="on">On</option>
+                <option value="off">Off (rigged)</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input id="seed" type="number" min="0" step="1" value="1" />
+            </label>
+          </div>
+          <div
+            class="play-area"
+            id="play"
+            tabindex="0"
+            aria-label="Bowling lane and controls"
+          >
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="sheet" id="sheet" aria-label="Score sheet"></div>
+            <div class="lane-wrap">
+              <canvas
+                id="lane"
+                role="img"
+                aria-label="The lane from above. The standing pins are listed below it."
+              ></canvas>
+            </div>
+            <p class="pins-text" id="pins-text"></p>
+            <p class="readout" id="readout"></p>
+            <div class="pad" role="group" aria-label="Bowl">
+              <button
+                class="btn"
+                id="left"
+                type="button"
+                aria-label="Move ball left"
+              >
+                ◀ Move
+              </button>
+              <button
+                class="btn"
+                id="aim-left"
+                type="button"
+                aria-label="Aim further left"
+              >
+                Aim ◀
+              </button>
+              <button class="btn roll" id="roll" type="button">Roll</button>
+              <button
+                class="btn"
+                id="aim-right"
+                type="button"
+                aria-label="Aim further right"
+              >
+                Aim ▶
+              </button>
+              <button
+                class="btn"
+                id="right"
+                type="button"
+                aria-label="Move ball right"
+              >
+                Move ▶
+              </button>
+            </div>
+            <p class="keys">
+              Keys while the play area has focus: left and right arrows move, Z
+              and X aim, Space or Enter rolls.
+            </p>
+            <div class="rt" role="group" aria-label="Time">
+              <button class="btn" id="pause" type="button" aria-pressed="false">
+                Pause
+              </button>
+              <button class="btn" id="slow" type="button" aria-pressed="false">
+                Slow motion
+              </button>
+              <button class="btn" id="step" type="button">
+                Step one frame
+              </button>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the lane up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          The "Bowling" button in the menu becomes active and opens the bowlers
+          screen described in "Flow". Its menu entry sits under Tabletop &amp;
+          sports. Nothing else in the menu changes, and the game loads only when
+          its button is first used, like every other game.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The lane follows the same sizing rule as every board in the app: a
+          square as large as fits within nine-tenths of the window's width and a
+          little over half its height, never more than 420 pixels. In the
+          default 600 by 900 window that is the full 420 pixels; at the 400 by
+          600 minimum it is 330 pixels.
+        </p>
+        <p>
+          A real lane is about seventeen times longer than it is wide, which no
+          square can show. The lane is drawn top to bottom down the middle of
+          the square with its length shortened (see "Game rules"), and takes
+          about a third of the square's width, gutters included. The margin to
+          the right of the lane holds the pin indicator: the triangle of ten
+          numbered circles, filled when a pin stands and an empty dashed ring
+          when it is down. At 420 pixels a pin on the lane is about 13 pixels
+          across and the ball about 23; at the 330-pixel minimum, about 10 and
+          18. That is small, but nothing on the lane is ever tapped — every
+          action is a button — so it only has to be seen, and the numbered pin
+          indicator and the "Standing" line under the lane say the same thing at
+          a readable size. The lane is drawn at the screen's full pixel density,
+          so it stays crisp on high-density screens.
+        </p>
+        <p>
+          Above the lane is the score sheet: one row per bowler, with a name
+          column, ten frame boxes (the tenth half as wide again, for its three
+          marks) and a total. At the 400-pixel minimum width each frame box is
+          about 20 pixels, enough for two marks at a small size. Below the lane
+          are the "Standing" line, the start and aim readout, one row of five
+          buttons (move left, aim left, Roll, aim right, move right), each at
+          least 44 pixels tall, and the Play Again / Back to Menu row, which is
+          always there but hidden until the game ends so nothing jumps.
+        </p>
+        <p>
+          <strong
+            >This game strains the portrait window more than any board game so
+            far.</strong
+          >
+          In the default window everything fits with one or two bowlers and
+          scrolls a little with four. At 400 by 600, the 330-pixel lane plus the
+          status, a four-row score sheet, the readout and the button row come to
+          roughly 640 pixels before margins. So at the minimum height, with
+          three or four bowlers, the score sheet shrinks to the current bowler's
+          full row plus one line of the others' running totals. Nothing
+          important ever has to be scrolled to mid-roll: the lane, the status
+          and the buttons always fit together. In the app, Pause sits in the
+          game header and its pause screen offers a Slow motion switch; the
+          "Step one frame" button exists only in this page's mockup, as an aid
+          for checking the test cases by eye.
+        </p>
+        <p>
+          A real-time game also has to cope with being paused by the window
+          itself. If the window loses focus or is hidden mid-roll, the game
+          pauses, and resumes only when the player presses Resume, so a roll is
+          never decided while nobody is watching. The simulation steps in fixed
+          ticks of 1/120 of a second whatever the screen's refresh rate, so a
+          slow device shows fewer frames but never a different result.
+        </p>
+        <p>
+          Nothing depends on hover: every control is a visible button, and the
+          keyboard can do everything the buttons can. Nothing depends on colour
+          alone: standing and fallen pins differ in shape (upright circle
+          against lying oval) as well as colour, the pin indicator uses filled
+          numbered circles against empty rings, the current bowler on the sheet
+          has an arrow as well as bold text, and splits have a ring and the word
+          "split". The lane brings no new colours of its own; it is drawn from
+          the game palette, so it works in both light and dark.
+        </p>
+        <p>
+          <strong>Reduced motion.</strong> If the device asks for reduced
+          motion, the aiming style defaults to Step by step, so the line never
+          swings unless the player chooses the Sweeping style. The ball and pins
+          still move, because their movement is the result, but there is no
+          screen flash or banner animation for a strike or spare — just the
+          status text. Slow motion, on the pause screen, is there for anyone who
+          wants to follow the pins more easily.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The scoring, the frame and tenth-frame rules, split detection, the pin
+          physics on fixed lines with the wobble turned off, and each
+          difficulty's choice of line are all plain logic, and get automated
+          tests. The pin physics runs in fixed ticks, so the same start, angle
+          and wobble always give the same pins. The cases below should all be
+          checked by hand too.
+        </p>
+
+        <h3>Lining up and aiming</h3>
+        <ul>
+          <li>Left and right move the ball one board at a time.</li>
+          <li>
+            The ball can't leave the lane: it stops at 15 boards either side.
+          </li>
+          <li>Step aiming moves half a degree and stops at 6°.</li>
+          <li>
+            Sweep aiming: Roll starts the needle, Roll again releases along the
+            line as it stood.
+          </li>
+          <li>Controls do nothing while the ball is rolling.</li>
+          <li>Keyboard: arrows move, Z and X aim, Space rolls.</li>
+          <li>
+            Touch: every control is a button at least 44 pixels tall, with no
+            hover needed.
+          </li>
+        </ul>
+
+        <h3>Ball and pins</h3>
+        <ul>
+          <li>A pocket hit from the right is a strike.</li>
+          <li>A slightly thin hit leaves the 7-10 split.</li>
+          <li>A gutter ball touches no pins, even running beside the 7.</li>
+          <li>
+            Pins knocked down by other pins count: the ball touches only the 6,
+            and the 6 takes out the 10.
+          </li>
+          <li>Knocked-down pins are cleared before the next ball.</li>
+        </ul>
+
+        <h3>Scoring</h3>
+        <ul>
+          <li>An open frame scores its pins.</li>
+          <li>A strike's total waits for two more balls.</li>
+          <li>A spare scores 10 plus the next ball.</li>
+          <li>A strike scores 10 plus the next two balls.</li>
+          <li>Three strikes in a row make 30 in the first frame.</li>
+          <li>Twelve strikes make 300.</li>
+          <li>Twenty misses make 0.</li>
+          <li>A tenth-frame strike earns two more balls on fresh racks.</li>
+          <li>A tenth-frame spare earns one more ball.</li>
+          <li>An open tenth frame ends the game.</li>
+        </ul>
+
+        <h3>Turns and game end</h3>
+        <ul>
+          <li>Each bowler bowls a whole frame in turn.</li>
+          <li>A strike ends the frame at once.</li>
+          <li>The highest total wins.</li>
+          <li>Equal totals are a tie.</li>
+          <li>End-of-game buttons stay hidden until the game ends.</li>
+          <li>Play Again keeps the setup and starts a fresh sheet.</li>
+          <li>Back to Menu resets every choice.</li>
+        </ul>
+
+        <h3>Computer bowlers</h3>
+        <ul>
+          <li>The computer bowls its own turn and locks the controls.</li>
+          <li>Very Easy picks a random line.</li>
+          <li>Easy aims at the head pin from near the centre.</li>
+          <li>Medium aims for the pocket.</li>
+          <li>Hard aims for the pocket more tightly.</li>
+          <li>Hard works out a line for a spare.</li>
+          <li>
+            Hard is strong but beatable: across many games it rarely scores 300.
+          </li>
+        </ul>
+
+        <h3>Real-time controls</h3>
+        <ul>
+          <li>Pause freezes the roll; Resume carries on.</li>
+          <li>Slow motion runs at a quarter of the speed.</li>
+          <li>
+            Step one frame moves exactly one tick (a mockup aid for checking the
+            cases by eye).
+          </li>
+          <li>
+            With reduced motion requested, step aiming is the default and
+            nothing flashes.
+          </li>
+          <li>
+            Hiding or leaving the window mid-roll pauses the game, and the
+            result is the same as if it had not been paused.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>The status line announces each result once.</li>
+          <li>
+            The score sheet reads frame by frame, with marks and totals spoken.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            Lane, score sheet and controls fit without overlap at 400×600 with
+            four bowlers.
+          </li>
+          <li>The lane stays square and crisp on high-density screens.</li>
+          <li>
+            The lane does not move when the end-of-game buttons appear, and
+            reads correctly in both the light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each is
+          written so it could be picked up on its own once the first version has
+          shipped. None of them changes the first version's scoring; where a
+          plan touches the pins, the rolls or the computer bowlers, it says how
+          the first version's behaviour is kept when the option is off.
+        </p>
+
+        <h3>Hook and spin: a ball that curves.</h3>
+        <h4>Summary</h4>
+        <p>
+          Real bowlers curve the ball into the pocket, which hits the pins at a
+          steeper angle and strikes more often. Left out because a straight ball
+          already gives a complete game, and spin adds a third thing to set on
+          every ball, on top of the start position and the aim.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A third setting, Spin, from strong left to strong right in five
+            steps (strong left, gentle left, none, gentle right, strong right).
+            None behaves exactly as the first version, ball for ball.
+          </li>
+          <li>
+            The ball travels straight for the first two-thirds of the lane, then
+            curves towards the spin side, gently at first and more as it nears
+            the pins. Strong spin moves the ball at most about 8 boards sideways
+            by the time it reaches the head pin; gentle spin about 4.
+          </li>
+          <li>
+            Spin is set before the ball is released and cannot change while it
+            rolls. It resets to None at the start of each frame, like the start
+            position and the aim, so a bowler never carries a setting by
+            accident from one frame into the next.
+          </li>
+          <li>
+            A curving ball can still fall into the gutter, under the same rule
+            as now: if the middle of the ball crosses the lane edge, including
+            on the curve itself, it drops and touches no pins.
+          </li>
+          <li>
+            A curving ball reaches the pins at a steeper angle, so the same pin
+            rules give more strikes from the pocket and fewer splits from a full
+            head-pin hit. The pin rules themselves are unchanged; only the
+            ball's path and its direction at impact differ.
+          </li>
+          <li>
+            The release wobble applies to the angle as now; spin itself has no
+            wobble, so the only randomness in a roll is still the wobble.
+          </li>
+          <li>
+            Computer bowlers: Very Easy picks a spin at random; Easy never
+            spins; Medium and Hard play a hooking pocket line with gentle right
+            spin and the start moved accordingly, which raises their strike
+            rates. Hard's spare search adds spin as a third thing to try, still
+            within a fixed number of trial rolls, so it never takes longer to
+            choose than it does today.
+          </li>
+          <li>Scoring, frames, splits and the tenth frame are unchanged.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A third pair of buttons, "Spin ◀" and "Spin ▶", and a third part of
+            the readout ("Start 3 left · Aim 1.5° right · Spin gentle right"),
+            with the spin also described in words, never shown by colour alone.
+          </li>
+          <li>
+            At the 400-pixel minimum width five buttons already fill the row, so
+            the spin pair takes a second row under move and aim. When spin is
+            allowed for the game, that row is laid out for every ball, even when
+            the spin is None, so the lane never moves mid-game. At 400 by 600
+            with three or four bowlers the extra row is paid for by the compact
+            score sheet the first version already uses there.
+          </li>
+          <li>
+            The aim line shows the predicted curve as a dashed path, ending
+            where the ball would meet the pins if the wobble were zero.
+          </li>
+          <li>
+            Keyboard: Q and E for spin, alongside the existing keys. Touch: the
+            two buttons, each at least 44 pixels tall. In the Sweeping style
+            spin is set before the first press of Roll, like the start; once the
+            needle is swinging the spin buttons are disabled.
+          </li>
+          <li>
+            An option on the aiming-style screen, "Allow spin", off by default,
+            so a player who doesn't want a third control never sees it.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version's pin rules, unchanged. The ball's path is the
+            only new movement rule.
+          </li>
+          <li>
+            Risk: tuning. A curve strong enough to matter makes strikes much
+            easier, so the difficulty levels' typical scores need re-measuring,
+            and the release wobble may need to grow with spin.
+          </li>
+          <li>
+            Risk: Lane oil (below) builds on this; the curve must be written so
+            that a later per-strip grip can scale it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>No spin rolls exactly the same path as the first version.</li>
+          <li>Right spin curves right only in the last third of the lane.</li>
+          <li>
+            Strong spin moves the ball about twice as far sideways as gentle
+            spin.
+          </li>
+          <li>
+            A ball curving off the lane edge drops into the gutter there and
+            touches no pins.
+          </li>
+          <li>
+            Spin stops at its strongest setting either way; pressing further
+            does nothing.
+          </li>
+          <li>Spin resets to None at the start of each frame.</li>
+          <li>Spin cannot be changed once the Sweeping needle is moving.</li>
+          <li>
+            With "Allow spin" off, no spin control or readout part is shown and
+            the layout matches the first version.
+          </li>
+          <li>Easy never spins; Medium and Hard do.</li>
+          <li>
+            Hard with spin strikes more often than Hard without, over many
+            games.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should spin be the default for experienced players? Assumed no: None
+            is the default for everyone.
+          </li>
+          <li>
+            Should Easy learn to spin? Assumed no, so the levels stay clearly
+            apart.
+          </li>
+          <li>
+            Should a left-handed choice mirror the pocket line? Assumed no: spin
+            goes either way, so a player can already play the 1-2 pocket from
+            the left.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium: one new path rule and a control, but the retuning of every
+          level takes most of the time.
+        </p>
+
+        <h3>Choosing the ball's speed or weight.</h3>
+        <h4>Summary</h4>
+        <p>
+          Real bowlers choose a ball and throw it harder or softer. Left out
+          because one speed and one weight keep the controls to two settings,
+          and because both mostly matter together with hook.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Before the game, each bowler picks a ball: Light, Medium (the first
+            version's ball) or Heavy. A heavier ball is deflected less by the
+            pins and carries through the deck more, so it leaves fewer single
+            corner pins; a lighter one deflects more.
+          </li>
+          <li>
+            Speed is a setting per ball: Slow, Normal (the first version's) or
+            Fast. A faster ball reaches the pins sooner and knocks pins harder,
+            sending them further; a slow one deflects more. With hook added, a
+            slower ball curves more and a faster one less.
+          </li>
+          <li>
+            Speed is chosen before release and resets to Normal at the start of
+            each frame. The ball weight stays for the whole game.
+          </li>
+          <li>
+            Every ball still ends within the first version's limit on how long a
+            roll may take, so the slow ball cannot stall a game.
+          </li>
+          <li>
+            Computer bowlers use Medium and Normal at Very Easy and Easy. Medium
+            and Hard use a Heavy ball and choose Fast for spares at the corner
+            pins, which is the usual advice; their line-picking otherwise works
+            as now.
+          </li>
+          <li>Scoring and frames are unchanged.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Ball weight is chosen on the bowlers screen next to each seat, as a
+            three-way choice with a word label, not an icon alone.
+          </li>
+          <li>
+            Speed is a three-way switch beside the Roll button, with keys 1, 2
+            and 3, and named in the readout ("Speed fast").
+          </li>
+          <li>
+            At the 400-pixel minimum width the switch sits on its own row under
+            the main buttons, always laid out so nothing jumps; at 400 by 600
+            this row and the spin row (if hook exists) share one line.
+          </li>
+          <li>
+            Touch: every choice is a button at least 44 pixels tall; there is no
+            hold or swipe.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The pin rules from the first version, with the ball's weight and
+            speed already as numbers inside them.
+          </li>
+          <li>
+            Risk: speed changes the time a roll takes, and the slow ball must
+            still finish within the existing time cap on a roll.
+          </li>
+          <li>
+            Risk: a Heavy, Fast ball may make the pocket too forgiving; the
+            levels' typical scores need re-measuring.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Medium and Normal give exactly the first version's results.</li>
+          <li>
+            On a fixed line, a Heavy ball is deflected less than a Light one.
+          </li>
+          <li>
+            On a fixed line, a Fast ball reaches the pins sooner than a Slow
+            one.
+          </li>
+          <li>A Slow ball finishes its roll within the time cap.</li>
+          <li>Speed resets to Normal at the start of each frame.</li>
+          <li>Each bowler keeps their own ball through Play Again.</li>
+          <li>Keys 1, 2 and 3 set the speed and the readout names it.</li>
+          <li>
+            At 400 by 600 the speed switch does not push the lane or the Roll
+            button out of view.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should speed be set by how long Roll is held? Assumed no: a hold is
+            hard for some players and a switch is clearer.
+          </li>
+          <li>
+            Should weight be shown as real pounds? Assumed no: three plain words
+            are enough and avoid unit questions.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium: two numbers become choices, plus re-measuring the
+          computer levels.
+        </p>
+
+        <h3>
+          Lane oil patterns and lane conditions that change during a game.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Real lanes are oiled, and the oil wears as a game goes on, changing
+          where the ball goes. Left out because without hook (see above) the oil
+          has nothing to act on: a straight ball goes straight on any surface.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Needs hook first. A pattern is a map of how much each lengthwise
+            strip of the lane lets the ball curve: oily strips let it skid
+            straight, dry ones let it grip and curve.
+          </li>
+          <li>
+            Three patterns to choose before the game: House (forgiving: dry
+            outside, oily middle, which steers a slightly wide ball back towards
+            the pocket), Sport (even: little help either way) and Dry (the ball
+            curves early and a lot).
+          </li>
+          <li>
+            Every ball that rolls over a strip slightly dries it, so in the
+            busiest strips the ball curves a little more as the game goes on and
+            the pocket line drifts. The drying is the same for every bowler; all
+            bowlers share one lane, as in real bowling.
+          </li>
+          <li>
+            The pattern and its wear are part of the game's seed, so a replay
+            with the same seed and the same rolls gives the same results.
+          </li>
+          <li>
+            Computer bowlers on Medium and Hard move their start one board after
+            each ball that misses the pocket the same way twice. Easy and Very
+            Easy ignore the oil.
+          </li>
+          <li>
+            A straight ball (no spin) is unaffected by oil, so a player who
+            never uses spin sees no change.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A pattern choice on the aiming-style screen, with a one-line
+            description of each pattern in words.
+          </li>
+          <li>
+            The lane can show the oil as a faint pattern of lines drawn from the
+            game palette, with a toggle to hide it; it is never the only way to
+            know the pattern, which is also named in the header.
+          </li>
+          <li>
+            No new controls during play, so the play column, the 400 by 600
+            minimum and the touch and keyboard controls are as for hook and
+            spin.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Hook and spin.</li>
+          <li>
+            Risk: the effect is subtle and hard to see; it must be tuned so
+            players notice the drift without feeling cheated.
+          </li>
+          <li>
+            Risk: in the light and dark palettes the oil lines must stay faint
+            enough not to be mistaken for the aim line.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With wear switched off, the same line gives the same result all
+            game.
+          </li>
+          <li>
+            With wear, a ball through the same strip curves more as the game
+            goes on.
+          </li>
+          <li>A ball with no spin rolls the same on every pattern.</li>
+          <li>
+            On House, a ball two boards wide of the pocket is steered back more
+            than on Sport.
+          </li>
+          <li>
+            Medium and Hard adjust their start after two misses the same way.
+          </li>
+          <li>
+            The same seed and the same rolls give the same pins down, wear
+            included.
+          </li>
+          <li>Hiding the oil lines does not change any result.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should wear carry over into Play Again? Assumed no: fresh oil each
+            game.
+          </li>
+          <li>
+            Should players be able to design patterns? Assumed no: three fixed
+            patterns only.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Large: a new layer of movement rules and a lot of tuning.</p>
+
+        <h3>Fouls for crossing the foul line.</h3>
+        <h4>Summary</h4>
+        <p>
+          In real bowling, stepping over the foul line makes the ball count as
+          zero. Left out because the first version has no approach and no feet,
+          so there is nothing to foul with.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Needs an approach: a short walk-up, timed with the release, where
+            releasing too late carries the bowler over the line.
+          </li>
+          <li>
+            A foul ball counts zero pins, shown as F on the sheet. Any pins it
+            knocked down are stood back up before the next ball, as in the
+            standard rule.
+          </li>
+          <li>
+            A foul on a first ball means the second ball is at a full rack, and
+            knocking all ten down then is a spare, not a strike.
+          </li>
+          <li>
+            A foul on a second ball scores zero for that ball; the frame is open
+            unless the first ball was a strike.
+          </li>
+          <li>
+            In the tenth frame a foul on the first ball still allows the second;
+            a foul on a ball that would have earned a bonus ball loses the
+            bonus.
+          </li>
+          <li>
+            A foul counts as zero pins for any strike or spare bonus that
+            depends on it.
+          </li>
+          <li>
+            Computer bowlers foul only on Very Easy, about one ball in twenty.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A walk-up stage before release, shown as the bowler's marker moving
+            up the approach below the foul line, which needs a little more of
+            the lane's square; the lane is shortened very slightly so the
+            square's size stays the same.
+          </li>
+          <li>
+            The walk-up uses the same Roll button and keys as now, so touch and
+            keyboard need nothing new. The status line says "Foul" in words.
+          </li>
+          <li>
+            Fouls are an option on the aiming-style screen, off by default. With
+            reduced motion, fouls are switched off rather than relying on
+            timing.
+          </li>
+          <li>No new rows, so the 400 by 600 layout is unchanged.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>A timing-based release.</li>
+          <li>
+            Risk: it adds a second timing skill on top of the sweeping aim,
+            which may be one too many on a phone, hence off by default.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A foul ball scores F and zero.</li>
+          <li>Pins knocked down by a foul ball are stood back up.</li>
+          <li>Ten pins on the ball after a first-ball foul is a spare.</li>
+          <li>
+            A foul on the ball after a strike counts zero towards the strike's
+            bonus.
+          </li>
+          <li>A tenth-frame foul that loses a spare loses its bonus ball.</li>
+          <li>With the option off, no ball is ever a foul.</li>
+          <li>With reduced motion, no ball is ever a foul.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should fouls be optional? Assumed yes, off by default.</li>
+          <li>
+            Should Easy foul too? Assumed no: only Very Easy, so the levels
+            above it stay clean.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Medium: the scoring change is small, the walk-up stage is not.</p>
+
+        <h3>Handicaps, teams and league-style match scoring.</h3>
+        <h4>Summary</h4>
+        <p>
+          Leagues give weaker bowlers a handicap and play team against team.
+          Left out because worked-out handicaps need scores across many games,
+          and the first version keeps nothing between games.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Handicap: a number of free pins each bowler adds to their total,
+            entered by hand on the setup screen (0 to 100). The sheet shows the
+            plain total and the total with handicap; the winner is decided on
+            the second. The handicap is added once, at the end, never per frame.
+          </li>
+          <li>
+            Computer seats have no handicap field; their handicap is always 0.
+          </li>
+          <li>
+            Teams: with four seats, a "Teams" switch makes seats 1 and 3 one
+            team and seats 2 and 4 the other. Bowlers still bowl whole frames in
+            seat order, so the teams alternate. A team's score is the sum of its
+            bowlers' totals (with handicap), and the higher team wins.
+          </li>
+          <li>
+            League points (optional, teams only): one point for each bowler who
+            beats the opposing bowler in the same position, and one for the
+            higher team total. Ties split the point.
+          </li>
+          <li>Ties are shared, as now.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A handicap number beside each person's seat, changed with plus and
+            minus buttons or typed; a "Teams" switch on the bowlers screen,
+            shown only when four seats are chosen.
+          </li>
+          <li>
+            The sheet gains a team total row per team. At the 400 by 600 minimum
+            these totals join the compact totals line, so no row is added.
+          </li>
+          <li>
+            Every field works by touch and keyboard; the number field rejects
+            values outside 0 to 100.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Nothing new for hand-entered handicaps.</li>
+          <li>
+            Worked-out handicaps would need saved averages (see the high scores
+            plan).
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A handicap of 20 turns a 150 into 170 for deciding the winner.
+          </li>
+          <li>The plain total is still shown beside the handicapped one.</li>
+          <li>Computer seats cannot be given a handicap.</li>
+          <li>With Teams on, team totals are the sum of their bowlers.</li>
+          <li>A team tie is reported as a tie.</li>
+          <li>League points split a tied position.</li>
+          <li>A handicap of 101 is refused.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Teams of more than two? Assumed no; four seats is the app's maximum.
+          </li>
+          <li>
+            Should a handicap be allowed in a solo game? Assumed no: with no
+            opponent it means nothing.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small: arithmetic and a few setup fields.</p>
+
+        <h3>Online play against people on other devices.</h3>
+        <h4>Summary</h4>
+        <p>
+          Bowling with friends who are elsewhere. Left out because the app has
+          no networking at all, and it would be the first game to need it.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One device hosts and shares a short code; up to three others join.
+            The host sets the seats, levels and aiming style. Turns follow the
+            same seat order as on one device.
+          </li>
+          <li>
+            Only each ball's start, angle and wobble are sent; every device runs
+            the same pin rules in the same fixed steps and reaches the same
+            result. The host's result is final if they ever disagree.
+          </li>
+          <li>
+            A bowler who drops out is taken over by a Medium computer bowler
+            until they return. A bowler who does not roll within two minutes
+            gets a reminder, then is taken over the same way.
+          </li>
+          <li>
+            Pause is not available online; the game waits only for the bowler
+            whose turn it is.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Host" and "Join" choice on the bowlers screen, and a waiting room
+            listing who has joined. The code is typed with any keyboard, on
+            screen or real.
+          </li>
+          <li>
+            During play, other people's balls are watched live with the controls
+            locked, as for computer turns now, and the status line names the
+            bowler.
+          </li>
+          <li>
+            A connection word ("Online", "Reconnecting") in the header, not a
+            colour alone. No new rows, so the 400 by 600 layout is unchanged.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A server or peer-to-peer connection, which the app doesn't have.
+          </li>
+          <li>
+            Risk: privacy and moderation for anything beyond codes shared in
+            person, and keeping results identical on every device.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Two devices given the same ball show the same pins falling.</li>
+          <li>Controls are locked on every device but the bowler's.</li>
+          <li>
+            A dropped bowler is replaced by a Medium computer and can rejoin at
+            their next frame.
+          </li>
+          <li>A bowler idle for two minutes is reminded, then replaced.</li>
+          <li>A wrong code is refused with a clear message.</li>
+          <li>The final sheet is identical on every device.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Chat? Assumed none; quick reactions only, if anything.</li>
+          <li>
+            Local network only, or over the internet? Assumed local network
+            first.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large: the networking is new to the whole app, not just this game.
+        </p>
+
+        <h3>High scores and statistics kept between sessions.</h3>
+        <h4>Summary</h4>
+        <p>
+          A best game, an average, and counts of strikes, spares and splits
+          converted. Left out because the app saves nothing between sessions
+          except the theme.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Kept for people only, on this device, under the seat name. Computer
+            bowlers' games are not recorded. A game left before the tenth frame
+            is not recorded.
+          </li>
+          <li>
+            Records: best game, average of the last ten games, strike and spare
+            percentages, and splits converted out of splits left.
+          </li>
+          <li>
+            A "Reset statistics" button with a confirmation, per name or for
+            everyone.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Statistics" button on the bowlers screen opens a simple list, one
+            name per row, which scrolls if needed (it is a setup screen, not the
+            play screen, so scrolling there is acceptable at 400 by 600).
+          </li>
+          <li>
+            At the end of a game, a new best is mentioned in the status line, in
+            words. The play screen gains nothing else.
+          </li>
+          <li>
+            Every button works by touch and keyboard, and the list reads as a
+            table to a screen reader.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Saved data on the device, as the theme already uses, and editable
+            seat names.
+          </li>
+          <li>
+            Risk: names typed by players are personal data and must stay on the
+            device.
+          </li>
+          <li>
+            Risk: the browser may clear saved data; that is accepted and said on
+            the screen.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A new best game is saved and survives a reload.</li>
+          <li>The average covers only the last ten finished games.</li>
+          <li>A game left before the tenth frame is not recorded.</li>
+          <li>Computer bowlers never appear in the statistics.</li>
+          <li>A split left and then converted counts in "splits converted".</li>
+          <li>Reset clears everything after confirmation, and only then.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Are seat names editable? Assumed yes, with "Bowler 1" as the
+            default.
+          </li>
+          <li>Should statistics be exportable? Assumed no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium: the saving is simple, the names and the statistics screen are
+          not.
+        </p>
+
+        <h3>Animations and sound beyond the ball and pins moving.</h3>
+        <h4>Summary</h4>
+        <p>
+          A strike banner, the rumble of the ball and the crash of pins. Left
+          out to keep the first version focused on getting the rules right.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Sounds: a rolling sound while the ball is on the lane, a crash
+            scaled to how many pins fell, and a short cue for a strike, a spare
+            and a gutter ball. All original.
+          </li>
+          <li>
+            A brief banner for strikes, spares and splits, which never covers
+            the status line and never delays the next ball. It appears only once
+            the pins have settled.
+          </li>
+          <li>
+            Sounds follow the game's own time, so Pause silences them and Slow
+            motion plays them at the moments they happen; nothing replays on
+            Resume.
+          </li>
+          <li>Computer bowlers' balls make the same sounds as a person's.</li>
+          <li>
+            With reduced motion the banner appears without moving; sound has its
+            own on/off switch, off by default.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound switch in the game header beside the theme toggle, labelled
+            by state, at least 44 pixels square for touch and reachable by
+            keyboard.
+          </li>
+          <li>
+            The banner is drawn over the top of the lane's square, so nothing
+            else moves at any window size, including 400 by 600.
+          </li>
+          <li>
+            Everything a sound signals is already in the status line, so nothing
+            depends on hearing it.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Sound files, which must be original or properly licensed.</li>
+          <li>The shared sound setting planned for the other games.</li>
+          <li>
+            Risk: browsers block sound until the player has interacted with the
+            page.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>No sound plays until the switch is turned on.</li>
+          <li>A strike plays its cue once, after the pins settle.</li>
+          <li>
+            Pause silences everything; Resume does not replay missed sounds.
+          </li>
+          <li>The banner never covers the status line or the buttons.</li>
+          <li>With reduced motion, the banner appears without moving.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Sound on by default? Assumed no.</li>
+          <li>
+            Should a 300 game get a special celebration? Assumed yes, a longer
+            banner and cue.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small: no rules change, only presentation.</p>
+
+        <h3>Other bowling games: candlepin, duckpin, five-pin and nine-pin.</h3>
+        <h4>Summary</h4>
+        <p>
+          Regional bowling games with smaller pins, different racks and their
+          own scoring. Left out because each has enough rule differences to be a
+          game of its own.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Each would be a variant choice on the setup screen, reusing the
+            lane, the aiming and the pin rules with its own pin sizes, rack and
+            ball.
+          </li>
+          <li>
+            Candlepin: thin pins and a small ball, three balls per frame, and
+            fallen pins ("wood") stay on the deck between balls of a frame and
+            can knock others down.
+          </li>
+          <li>
+            Duckpin: short, squat pins and a small ball, three balls per frame,
+            fallen pins cleared between balls as in ten-pin.
+          </li>
+          <li>
+            Five-pin: five pins in a V worth different points, three balls per
+            frame, and its own highest score.
+          </li>
+          <li>Nine-pin: nine pins in a diamond, with its own scoring.</li>
+          <li>
+            Each variant's own standard scoring would be written up in full, in
+            its own section of this page, before it is built. The ten-pin game
+            stays the default and is unchanged.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Variant" choice on the bowlers screen, and a score sheet shaped
+            to the variant (three ball boxes per frame where needed).
+          </li>
+          <li>
+            Smaller pins are even smaller at the 400 by 600 minimum, so the
+            numbered pin indicator, shaped to each rack, matters more.
+          </li>
+          <li>
+            A three-box frame is wider; at 400 pixels wide the sheet shows frame
+            totals with the ball marks for the current frame only.
+          </li>
+          <li>Controls, touch and keyboard are as in ten-pin.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A pin rule set that takes pin size and rack layout as settings.
+          </li>
+          <li>
+            Risk: each variant's scoring is its own body of rules, and testing
+            them multiplies the work.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Ten-pin results are unchanged when the variant is ten-pin.</li>
+          <li>
+            Each variant's scoring matches its written rules on fixed rolls.
+          </li>
+          <li>
+            Candlepin leaves fallen pins in play between balls of a frame.
+          </li>
+          <li>Duckpin clears fallen pins between balls.</li>
+          <li>Each variant's pin indicator shows its own rack.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            One variant or all four? Assumed one at a time, most requested
+            first.
+          </li>
+          <li>
+            Should variants be separate menu entries? Assumed no: options inside
+            this game.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Large: four rule sets, each with its own scoring and tests.</p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should bowlers take whole frames in turn, or alternate ball by ball?
+            Assumed whole frames, which is how casual games are bowled.
+          </li>
+          <li>
+            Should the release wobble be smaller on Easy settings for people?
+            Assumed no: the wobble is the same for everyone, and people choose
+            nothing about it.
+          </li>
+          <li>
+            Should the second ball of a frame start where the first one did?
+            Assumed no: the ball returns to the centre each time, so a person
+            always knows where they start.
+          </li>
+          <li>
+            Should a split be marked even if it is then converted? Assumed yes:
+            the ring stays, as on a paper sheet.
+          </li>
+          <li>
+            Is four the right maximum? Assumed yes: four rows is all the score
+            sheet can show at the minimum window, and even then only in compact
+            form.
+          </li>
+          <li>
+            Should an all-computer game be allowed? Assumed yes, as a way to
+            watch the difficulty levels; it can be stopped with Back to Menu
+            from the pause screen.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+
+        // RULES-START
+        const DT = 1 / 120
+        const LANE_HALF = 20.75
+        const GUTTER = 6
+        const BALL_R = 4.25
+        const PIN_R = 2.4
+        const DOWN_R = 3.0
+        const BALL_MASS = 15
+        const PIN_MASS = 3.5
+        const HEAD_Y = 96
+        const ROW = 12 * Math.sin(Math.PI / 3)
+        const PIT_Y = HEAD_Y + 3 * ROW + 12
+        const BALL_SPEED = 240
+        const BOARD = 41.5 / 39
+        const MAX_BOARD = 15
+        const MAX_ANGLE = 6
+        const KNOCK_SPEED = 6
+        const FRICTION = 90
+        const RESTITUTION = 0.55
+        const SETTLE_TICKS = 4 * 120
+        const PIN_SPOTS = [
+          [0, 0],
+          [-6, 1],
+          [6, 1],
+          [-12, 2],
+          [0, 2],
+          [12, 2],
+          [-18, 3],
+          [-6, 3],
+          [6, 3],
+          [18, 3],
+        ].map(([x, r], i) => ({ id: i + 1, x, y: HEAD_Y + r * ROW, row: r }))
+        const ALL_PINS = PIN_SPOTS.map((p) => p.id)
+
+        function mulberry32(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        const boardX = (board) => board * BOARD
+
+        // A delivery: start board, angle in degrees (positive drifts right).
+        function newRoll(standing, board, angle) {
+          const rad = (angle * Math.PI) / 180
+          return {
+            tick: 0,
+            quiet: 0,
+            done: false,
+            ball: {
+              x: boardX(board),
+              y: 0,
+              vx: BALL_SPEED * Math.sin(rad),
+              vy: BALL_SPEED * Math.cos(rad),
+              gutter: false,
+              gone: false,
+              touched: false,
+            },
+            pins: PIN_SPOTS.map((p) => ({
+              id: p.id,
+              x: p.x,
+              y: p.y,
+              vx: 0,
+              vy: 0,
+              state: standing.includes(p.id) ? 'standing' : 'gone',
+            })),
+          }
+        }
+
+        function collide(a, ma, ra, b, mb, rb) {
+          const dx = b.x - a.x
+          const dy = b.y - a.y
+          const dist = Math.hypot(dx, dy)
+          const min = ra + rb
+          if (dist >= min || dist === 0) return 0
+          const nx = dx / dist
+          const ny = dy / dist
+          const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+          const push = (min - dist) / 2
+          a.x -= nx * push
+          a.y -= ny * push
+          b.x += nx * push
+          b.y += ny * push
+          if (rel <= 0) return 0
+          const j = ((1 + RESTITUTION) * rel) / (1 / ma + 1 / mb)
+          a.vx -= (j / ma) * nx
+          a.vy -= (j / ma) * ny
+          b.vx += (j / mb) * nx
+          b.vy += (j / mb) * ny
+          return rel
+        }
+
+        const radius = (p) => (p.state === 'standing' ? PIN_R : DOWN_R)
+
+        function knock(p, speed) {
+          if (p.state === 'standing' && speed > KNOCK_SPEED) p.state = 'down'
+        }
+
+        function stepRoll(sim) {
+          if (sim.done) return
+          sim.tick++
+          const b = sim.ball
+          if (!b.gone) {
+            b.x += b.vx * DT
+            b.y += b.vy * DT
+            if (!b.gutter && Math.abs(b.x) > LANE_HALF) {
+              b.gutter = true
+              b.x = Math.sign(b.x) * (LANE_HALF + GUTTER / 2)
+              b.vx = 0
+              b.vy = BALL_SPEED
+            }
+            if (b.y > PIT_Y + BALL_R) b.gone = true
+          }
+          for (const p of sim.pins) {
+            if (p.state !== 'down') continue
+            const s = Math.hypot(p.vx, p.vy)
+            if (s > 0) {
+              const k = Math.max(0, s - FRICTION * DT) / s
+              p.vx *= k
+              p.vy *= k
+            }
+            p.x += p.vx * DT
+            p.y += p.vy * DT
+            if (Math.abs(p.x) > LANE_HALF || p.y > PIT_Y || p.y < HEAD_Y - 24)
+              p.state = 'gone'
+          }
+          if (!b.gone && !b.gutter)
+            for (const p of sim.pins) {
+              if (p.state === 'gone') continue
+              const rel = collide(b, BALL_MASS, BALL_R, p, PIN_MASS, radius(p))
+              if (rel > 0) {
+                b.touched = true
+                p.byBall = true
+                knock(p, rel)
+              }
+            }
+          const live = sim.pins.filter((p) => p.state !== 'gone')
+          for (let i = 0; i < live.length; i++)
+            for (let j = i + 1; j < live.length; j++) {
+              const p = live[i]
+              const q = live[j]
+              if (p.state === 'standing' && q.state === 'standing') continue
+              const rel = collide(
+                p,
+                PIN_MASS,
+                radius(p),
+                q,
+                PIN_MASS,
+                radius(q),
+              )
+              if (rel > 0) {
+                knock(p, rel)
+                knock(q, rel)
+              }
+            }
+          for (const p of sim.pins)
+            if (p.state === 'standing') {
+              // A standing pin that was pushed but not knocked stays on its spot.
+              p.vx = 0
+              p.vy = 0
+            }
+          const moving = sim.pins.some(
+            (p) => p.state === 'down' && Math.hypot(p.vx, p.vy) > 1,
+          )
+          const ballBusy = !b.gone && b.y < PIT_Y + BALL_R
+          if (!moving && !ballBusy) sim.quiet++
+          else sim.quiet = 0
+          if (sim.quiet >= 30 || sim.tick >= SETTLE_TICKS) sim.done = true
+        }
+
+        const standingAfter = (sim) =>
+          sim.pins.filter((p) => p.state === 'standing').map((p) => p.id)
+
+        function runRoll(standing, board, angle) {
+          const sim = newRoll(standing, board, angle)
+          while (!sim.done) stepRoll(sim)
+          return { sim, leave: standingAfter(sim) }
+        }
+
+        // --- Splits ---
+        const spot = (id) => PIN_SPOTS[id - 1]
+        function linked(a, b) {
+          const p = spot(a)
+          const q = spot(b)
+          const d = Math.hypot(p.x - q.x, p.y - q.y)
+          return d < 12.5 || (p.x === q.x && Math.abs(p.row - q.row) === 2)
+        }
+        function isSplit(leave) {
+          if (leave.includes(1) || leave.length < 2) return false
+          const seen = new Set([leave[0]])
+          const queue = [leave[0]]
+          while (queue.length) {
+            const a = queue.shift()
+            for (const b of leave)
+              if (!seen.has(b) && linked(a, b)) {
+                seen.add(b)
+                queue.push(b)
+              }
+          }
+          if (seen.size < leave.length) return true
+          // Two side-by-side pins with the pin just ahead of them down.
+          for (const a of leave)
+            for (const b of leave) {
+              const p = spot(a)
+              const q = spot(b)
+              if (p.row !== q.row || q.x - p.x !== 12) continue
+              const ahead = PIN_SPOTS.find(
+                (s) => s.row === p.row - 1 && s.x === p.x + 6,
+              )
+              if (ahead && !leave.includes(ahead.id)) return true
+            }
+          return false
+        }
+
+        // --- Frames and scoring ---
+        function newBowler(name, kind) {
+          return { name, kind, rolls: [], leaves: [] }
+        }
+
+        function newGame(bowlers) {
+          return {
+            bowlers,
+            cur: 0,
+            frame: 0,
+            ball: 0,
+            standing: ALL_PINS.slice(),
+            over: false,
+          }
+        }
+
+        // Applies one delivery's leave. Returns a note on what happened.
+        function applyRoll(game, leave) {
+          const bw = game.bowlers[game.cur]
+          const before = game.standing.length
+          const fresh = before === 10
+          const count = before - leave.length
+          bw.rolls.push(count)
+          bw.leaves.push(fresh && isSplit(leave) ? leave.slice() : null)
+          const note = {
+            count,
+            strike: fresh && count === 10,
+            spare: false,
+            split: fresh && isSplit(leave),
+            leave,
+          }
+          if (game.frame < 9) {
+            if (game.ball === 0 && count === 10) return advance(game, note)
+            if (game.ball === 0) {
+              game.ball = 1
+              game.standing = leave
+              return note
+            }
+            note.spare = leave.length === 0
+            return advance(game, note)
+          }
+          // Tenth frame.
+          const tenth = bw.rolls.slice(frameStart(bw.rolls, 9))
+          if (game.ball === 0) {
+            game.ball = 1
+            game.standing = count === 10 ? ALL_PINS.slice() : leave
+            return note
+          }
+          if (game.ball === 1) {
+            const firstStrike = tenth[0] === 10
+            note.spare = !firstStrike && leave.length === 0
+            if (firstStrike || note.spare) {
+              game.ball = 2
+              game.standing = leave.length === 0 ? ALL_PINS.slice() : leave
+              return note
+            }
+            return advance(game, note)
+          }
+          if (tenth[0] === 10 && tenth[1] !== 10)
+            note.spare = leave.length === 0
+          return advance(game, note)
+        }
+
+        function advance(game, note) {
+          game.ball = 0
+          game.standing = ALL_PINS.slice()
+          game.cur++
+          if (game.cur >= game.bowlers.length) {
+            game.cur = 0
+            game.frame++
+            if (game.frame >= 10) game.over = true
+          }
+          note.frameDone = true
+          return note
+        }
+
+        // Index of the first roll of frame f (0-based) in a roll list.
+        function frameStart(rolls, f) {
+          let i = 0
+          for (let k = 0; k < f; k++) {
+            if (i >= rolls.length) return rolls.length
+            i += rolls[i] === 10 ? 1 : 2
+          }
+          return i
+        }
+
+        // Per frame: marks for the boxes and the running total (null if not
+        // yet known because bonus balls are still to come).
+        function scoreSheet(rolls) {
+          const frames = []
+          let i = 0
+          let total = 0
+          for (let f = 0; f < 10; f++) {
+            const r = rolls.slice(i)
+            const marks = []
+            let value = null
+            let used = 0
+            if (f < 9) {
+              if (r[0] === 10) {
+                marks.push('X')
+                used = 1
+                if (r.length >= 3) value = 10 + r[1] + r[2]
+              } else {
+                if (r.length >= 1) marks.push(mark(r[0]))
+                if (r.length >= 2)
+                  marks.push(r[0] + r[1] === 10 ? '/' : mark(r[1]))
+                used = Math.min(2, r.length)
+                if (r.length >= 2 && r[0] + r[1] < 10) value = r[0] + r[1]
+                else if (r.length >= 3) value = 10 + r[2]
+              }
+            } else {
+              const t = r.slice(0, 3)
+              t.forEach((n, k) => {
+                const prev = t[k - 1]
+                const fresh =
+                  k === 0 ||
+                  (k === 1 && t[0] === 10) ||
+                  (k === 2 &&
+                    (t[1] === 10 ||
+                      (t[0] !== 10 && t[0] + t[1] === 10) ||
+                      (t[0] === 10 && t[1] === 10)))
+                if (fresh && n === 10) marks.push('X')
+                else if (!fresh && prev + n === 10) marks.push('/')
+                else marks.push(mark(n))
+              })
+              used = t.length
+              const needs = t[0] === 10 || t[0] + t[1] === 10 ? 3 : 2
+              if (t.length >= needs) value = t.reduce((s, n) => s + n, 0)
+            }
+            if (
+              value !== null &&
+              (frames.length === 0 || frames[f - 1].total !== null)
+            ) {
+              total += value
+              frames.push({ marks, total, start: i })
+            } else frames.push({ marks, total: null, start: i })
+            i += used
+          }
+          return frames
+        }
+        const mark = (n) => (n === 0 ? '-' : String(n))
+
+        // --- Computer bowlers ---
+        const LEVELS = {
+          'very-easy': { spread: 0, boards: 0 },
+          easy: { spread: 1.6, boards: 3 },
+          medium: { spread: 0.7, boards: 1 },
+          hard: { spread: 0.25, boards: 0 },
+        }
+
+        const clampBoard = (b) =>
+          Math.max(-MAX_BOARD, Math.min(MAX_BOARD, Math.round(b)))
+        const clampAngle = (a) => Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, a))
+        const angleTo = (board, x) =>
+          (Math.atan2(x - boardX(board), HEAD_Y) * 180) / Math.PI
+
+        function gauss(rng) {
+          const u = Math.max(rng(), 1e-9)
+          return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng())
+        }
+
+        // The pin nearest the bowler (lowest row), ties to the centre.
+        function keyPin(standing) {
+          return standing
+            .map(spot)
+            .sort((a, b) => a.row - b.row || Math.abs(a.x) - Math.abs(b.x))[0]
+        }
+
+        // What each level is trying to do, before its error is added.
+        function intendedLine(level, standing) {
+          const full = standing.length === 10
+          if (level === 'very-easy' || level === 'easy') {
+            const xs = standing.map((id) => spot(id).x)
+            const target = full ? 0 : xs.reduce((s, x) => s + x, 0) / xs.length
+            const board = 0
+            return { board, angle: angleTo(board, target) }
+          }
+          if (level === 'medium' || !full) {
+            const k = keyPin(standing)
+            const board = clampBoard(-k.x / BOARD / 2)
+            if (full) return POCKET
+            return { board, angle: angleTo(board, k.x) }
+          }
+          return POCKET
+        }
+        const POCKET = { board: 10, angle: -5.25 }
+
+        // Hard searches a small, fixed set of lines through the pins and
+        // keeps the one its own simulation likes best.
+        function hardLine(standing) {
+          if (standing.length === 10) return POCKET
+          let best = null
+          for (const board of [-12, -8, -4, 0, 4, 8, 12])
+            for (let a = -MAX_ANGLE; a <= MAX_ANGLE + 1e-9; a += 0.5) {
+              let down = 0
+              for (const w of [-0.5, 0, 0.5])
+                down +=
+                  standing.length - runRoll(standing, board, a + w).leave.length
+              if (!best || down > best.down) best = { board, angle: a, down }
+            }
+          return best
+        }
+
+        function computerDelivery(level, standing, rng) {
+          const cfg = LEVELS[level]
+          if (level === 'very-easy')
+            return {
+              board: Math.floor(rng() * (2 * MAX_BOARD + 1)) - MAX_BOARD,
+              angle: Math.round((rng() * 2 - 1) * MAX_ANGLE * 4) / 4,
+            }
+          const line =
+            level === 'hard'
+              ? hardLine(standing)
+              : intendedLine(level, standing)
+          const board = clampBoard(
+            line.board +
+              (cfg.boards ? Math.round((rng() * 2 - 1) * cfg.boards) : 0),
+          )
+          const angle = clampAngle(line.angle + gauss(rng) * cfg.spread)
+          return { board, angle }
+        }
+        const WOBBLE = 0.75
+        // Every release, human or computer, wobbles a little.
+        function release(angle, rng, wobble) {
+          return wobble ? angle + (rng() * 2 - 1) * WOBBLE : angle
+        }
+        // RULES-END
+
+        // --- Mockup ---------------------------------------------------------
+        const SWEEP_TICKS = 240
+        const CPU_TICKS = 60
+        const RESULT_TICKS = 100
+        const KNOCK_ORDER = [10, 7, 6, 4, 9, 8, 3, 2, 1, 5]
+        const reduceMotion = () =>
+          !!window.matchMedia &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+        const canvas = $('lane')
+        const ctx = canvas.getContext('2d')
+        const probe = document.createElement('span')
+        probe.hidden = true
+        document.body.append(probe)
+
+        let setup = null
+        let game = null
+        let rng = null
+        let phase = 'position'
+        let d = { board: 0, angle: 0 }
+        let sweepT = 0
+        let cpuT = 0
+        let resultT = 0
+        let sim = null
+        let lastNote = null
+        let paused = false
+        let slow = false
+        let generation = 0
+        let acc = 0
+        let lastTime = null
+        let cpuPlan = null
+
+        function readSetup() {
+          const n = Number($('bowlers').value)
+          setup = {
+            n,
+            p1: $('p1').value,
+            others: $('others').value,
+            level: $('level').value,
+            aim: $('aim').value,
+            wobble: $('wobble').value === 'on',
+            seed: Number($('seed').value) || 0,
+          }
+          $('others').disabled = n === 1
+        }
+
+        function seatName(i) {
+          const kind = i === 0 ? setup.p1 : setup.others
+          return kind === 'cpu' ? `Computer ${i + 1}` : `Bowler ${i + 1}`
+        }
+
+        function newMatch() {
+          generation++
+          const bowlers = []
+          for (let i = 0; i < setup.n; i++)
+            bowlers.push(
+              newBowler(
+                seatName(i),
+                (i === 0 ? setup.p1 : setup.others) === 'cpu' ? 'cpu' : 'human',
+              ),
+            )
+          game = newGame(bowlers)
+          rng = mulberry32(setup.seed)
+          sim = null
+          lastNote = null
+          cpuPlan = null
+          acc = 0
+        }
+
+        const current = () => game.bowlers[game.cur]
+        const humanTurn = () =>
+          !game.over &&
+          current().kind === 'human' &&
+          (phase === 'position' || phase === 'aiming')
+
+        function startTurn() {
+          sim = null
+          sweepT = 0
+          d = { board: 0, angle: 0 }
+          if (game.over) {
+            phase = 'over'
+            return
+          }
+          if (current().kind === 'cpu') {
+            phase = 'thinking'
+            const gen = generation
+            const standing = game.standing.slice()
+            // Let the page paint before the computer works out its line.
+            setTimeout(() => {
+              if (gen !== generation || phase !== 'thinking') return
+              cpuPlan = computerDelivery(setup.level, standing, rng)
+              d = { board: cpuPlan.board, angle: cpuPlan.angle }
+              phase = 'cpu'
+              cpuT = 0
+              render()
+            }, 30)
+          } else phase = 'position'
+        }
+
+        function launch(angle) {
+          const actual = release(angle, rng, setup.wobble)
+          sim = newRoll(game.standing, d.board, actual)
+          lastNote = null
+          phase = 'rolling'
+        }
+
+        function tick() {
+          if (phase === 'aiming') {
+            sweepT++
+            d.angle = MAX_ANGLE * Math.sin((2 * Math.PI * sweepT) / SWEEP_TICKS)
+          } else if (phase === 'cpu') {
+            if (++cpuT >= CPU_TICKS) launch(d.angle)
+          } else if (phase === 'rolling') {
+            stepRoll(sim)
+            if (sim.done) {
+              const leave = standingAfter(sim)
+              const who = current().name
+              lastNote = applyRoll(game, leave)
+              lastNote.who = who
+              lastNote.gutter = sim.ball.gutter
+              phase = 'result'
+              resultT = 0
+            }
+          } else if (phase === 'result') {
+            if (++resultT >= RESULT_TICKS) startTurn()
+          }
+        }
+
+        // --- Input ---
+        function move(step) {
+          if (!humanTurn() || phase !== 'position') return
+          d.board = Math.max(-MAX_BOARD, Math.min(MAX_BOARD, d.board + step))
+          render()
+        }
+        function aim(step) {
+          if (!humanTurn() || phase !== 'position' || setup.aim !== 'step')
+            return
+          d.angle = Math.max(
+            -MAX_ANGLE,
+            Math.min(MAX_ANGLE, Math.round((d.angle + step) * 2) / 2),
+          )
+          render()
+        }
+        function roll() {
+          if (!humanTurn()) return
+          if (setup.aim === 'sweep' && phase === 'position') {
+            phase = 'aiming'
+            sweepT = 0
+          } else launch(d.angle)
+          render()
+        }
+
+        $('left').addEventListener('click', () => move(-1))
+        $('right').addEventListener('click', () => move(1))
+        $('aim-left').addEventListener('click', () => aim(-0.5))
+        $('aim-right').addEventListener('click', () => aim(0.5))
+        $('roll').addEventListener('click', roll)
+        $('play').addEventListener('keydown', (e) => {
+          if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT')
+            return
+          const k = e.key
+          if (k === 'ArrowLeft') move(-1)
+          else if (k === 'ArrowRight') move(1)
+          else if (k === 'z' || k === 'Z') aim(-0.5)
+          else if (k === 'x' || k === 'X') aim(0.5)
+          else if (
+            (k === ' ' || k === 'Enter') &&
+            e.target.tagName !== 'BUTTON'
+          )
+            roll()
+          else return
+          e.preventDefault()
+        })
+
+        $('pause').addEventListener('click', () => {
+          paused = !paused
+          lastTime = null
+          render()
+        })
+        $('slow').addEventListener('click', () => {
+          slow = !slow
+          render()
+        })
+        $('step').addEventListener('click', () => {
+          paused = true
+          tick()
+          render()
+        })
+
+        // --- Loop: fixed-timestep updates on animation frames ---
+        function frame(now) {
+          if (lastTime !== null && !paused) {
+            acc += Math.min(0.25, (now - lastTime) / 1000) * (slow ? 0.25 : 1)
+            let n = 0
+            while (acc >= DT && n < 60) {
+              tick()
+              acc -= DT
+              n++
+            }
+          }
+          lastTime = now
+          draw()
+          syncText()
+          requestAnimationFrame(frame)
+        }
+
+        // --- Text ---
+        const listPins = (ids) =>
+          ids
+            .slice()
+            .sort((a, b) => a - b)
+            .join(', ')
+        const side = (n, unit, l, r) =>
+          Math.abs(n) < 1e-9
+            ? `${unit === 'boards' ? 'centre' : 'straight'}`
+            : `${Math.abs(n)}${unit === 'boards' ? (Math.abs(n) === 1 ? ' board' : ' boards') : '°'} ${n < 0 ? l : r}`
+
+        function ballLabel() {
+          const tenth = game.frame === 9
+          return `frame ${game.frame + 1}, ball ${game.ball + 1}${tenth ? ' of the tenth' : ''}`
+        }
+
+        function resultText(n) {
+          let t
+          if (n.strike) t = 'Strike! All ten pins.'
+          else if (n.spare) t = `Spare! Cleared the last ${n.count}.`
+          else if (n.count === 0)
+            t = n.gutter ? 'Gutter ball. No pins.' : 'Missed. No pins.'
+          else
+            t = `${n.count} ${n.count === 1 ? 'pin' : 'pins'}. Standing: ${listPins(n.leave)}${n.split ? ' (split)' : ''}.`
+          return `${n.who}: ${t}`
+        }
+
+        function finalText() {
+          const totals = game.bowlers.map((b) => ({
+            name: b.name,
+            total: scoreSheet(b.rolls)[9].total,
+          }))
+          if (totals.length === 1)
+            return `Game over. Final score ${totals[0].total}.`
+          const best = Math.max(...totals.map((t) => t.total))
+          const top = totals.filter((t) => t.total === best)
+          if (top.length > 1)
+            return `Game over. Tie at ${best} between ${top.map((t) => t.name).join(' and ')}.`
+          return `Game over. ${top[0].name} wins with ${best}.`
+        }
+
+        function statusText() {
+          const who = current().name
+          switch (phase) {
+            case 'position':
+              return setup.aim === 'step'
+                ? `${who}: ${ballLabel()}. Line up, aim, then Roll.`
+                : `${who}: ${ballLabel()}. Line up, then press Roll to start aiming.`
+            case 'aiming':
+              return `${who}: aiming. Press Roll again to release.`
+            case 'thinking':
+            case 'cpu':
+              return `${who} is lining up (${ballLabel()}).`
+            case 'rolling':
+              return `${who}: rolling.`
+            case 'result':
+              return resultText(lastNote)
+            default:
+              return finalText()
+          }
+        }
+
+        let lastStatus = ''
+        let lastKey = ''
+        function syncText() {
+          // The live region only changes when the phase does, so a screen
+          // reader is not flooded every frame.
+          const s = statusText()
+          if (s !== lastStatus) {
+            $('status').textContent = s
+            lastStatus = s
+          }
+          const key =
+            game.bowlers.map((b) => b.rolls.join(',')).join('|') +
+            game.cur +
+            game.over
+          if (key !== lastKey) {
+            lastKey = key
+            renderSheet()
+          }
+          const shown = phase === 'rolling' || phase === 'result' ? null : d
+          $('readout').textContent = shown
+            ? `Start: ${side(shown.board, 'boards', 'left', 'right')} · Aim: ${side(Math.round(shown.angle * 10) / 10, 'deg', 'left', 'right')}`
+            : `Released from ${side(d.board, 'boards', 'left', 'right')}.`
+          const standing =
+            phase === 'rolling' || phase === 'result'
+              ? standingAfter(sim)
+              : game.over
+                ? []
+                : game.standing
+          $('pins-text').textContent =
+            `Standing: ${standing.length ? listPins(standing) : 'none'} (${standing.length} of 10)`
+          const can = humanTurn()
+          $('left').disabled = !can || phase !== 'position'
+          $('right').disabled = !can || phase !== 'position'
+          $('aim-left').disabled =
+            !can || phase !== 'position' || setup.aim !== 'step'
+          $('aim-right').disabled =
+            !can || phase !== 'position' || setup.aim !== 'step'
+          $('roll').disabled = !can
+          $('roll').textContent = phase === 'aiming' ? 'Release' : 'Roll'
+          $('pause').textContent = paused ? 'Resume' : 'Pause'
+          $('pause').setAttribute('aria-pressed', String(paused))
+          $('slow').setAttribute('aria-pressed', String(slow))
+          const end = $('endgame')
+          const done = phase === 'over'
+          end.classList.toggle('hidden', !done)
+          if (done) end.removeAttribute('inert')
+          else end.setAttribute('inert', '')
+        }
+
+        function renderSheet() {
+          const sheet = $('sheet')
+          sheet.textContent = ''
+          const head = document.createElement('div')
+          head.className = 'sheet-row head'
+          head.setAttribute('aria-hidden', 'true')
+          for (const t of ['', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 'Total']) {
+            const c = document.createElement('div')
+            c.textContent = t
+            head.append(c)
+          }
+          sheet.append(head)
+          game.bowlers.forEach((b, i) => {
+            const row = document.createElement('div')
+            row.className = 'sheet-row'
+            const isCur = !game.over && i === game.cur
+            row.classList.toggle('current', isCur)
+            const frames = scoreSheet(b.rolls)
+            const who = document.createElement('div')
+            who.className = 'who'
+            who.textContent = (isCur ? '▶ ' : '') + b.name
+            row.append(who)
+            frames.forEach((f, k) => {
+              const c = document.createElement('div')
+              c.className = 'frame'
+              const marks = document.createElement('div')
+              marks.className = 'marks'
+              f.marks.forEach((m, j) => {
+                const s = document.createElement('span')
+                s.textContent = m
+                const leave = b.leaves[f.start + j]
+                if (leave) s.className = 'split'
+                marks.append(s)
+              })
+              const tot = document.createElement('div')
+              tot.className = 'frame-total'
+              tot.textContent = f.total === null ? '' : f.total
+              c.append(marks, tot)
+              const splitNote = f.marks.some((_, j) => b.leaves[f.start + j])
+                ? ', split'
+                : ''
+              c.setAttribute(
+                'aria-label',
+                `Frame ${k + 1}: ${f.marks.join(' ') || 'not bowled'}${splitNote}${f.total === null ? '' : `, total ${f.total}`}`,
+              )
+              row.append(c)
+            })
+            const known = frames.filter((f) => f.total !== null)
+            const total = document.createElement('div')
+            total.className = 'grand'
+            total.textContent = known.length ? known[known.length - 1].total : 0
+            row.append(total)
+            row.setAttribute('role', 'group')
+            row.setAttribute('aria-label', b.name)
+            sheet.append(row)
+          })
+        }
+
+        // --- Drawing ---
+        function colour(role) {
+          probe.style.color = `var(${role})`
+          return getComputedStyle(probe).color
+        }
+
+        function draw() {
+          const rect = canvas.getBoundingClientRect()
+          const size = Math.max(200, Math.round(rect.width || 300))
+          const dpr = window.devicePixelRatio || 1
+          if (canvas.width !== Math.round(size * dpr)) {
+            canvas.width = Math.round(size * dpr)
+            canvas.height = Math.round(size * dpr)
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          const C = {
+            bg: colour('--board-bg'),
+            lane: colour('--lane'),
+            edge: colour('--lane-edge'),
+            gutter: colour('--gutter'),
+            pin: colour('--pin'),
+            down: colour('--pin-down'),
+            stripe: colour('--pin-stripe'),
+            ball: colour('--ball'),
+            aim: colour('--aim'),
+            ink: colour('--game-ink'),
+            grid: colour('--grid'),
+          }
+          const s = size / 155
+          const cx = size / 2
+          const X = (x) => cx + x * s
+          const Y = (y) => size - (y + 10) * s
+          ctx.fillStyle = C.bg
+          ctx.fillRect(0, 0, size, size)
+          // Gutters and lane.
+          ctx.fillStyle = C.gutter
+          ctx.fillRect(
+            X(-LANE_HALF - GUTTER),
+            0,
+            2 * (LANE_HALF + GUTTER) * s,
+            size,
+          )
+          ctx.fillStyle = C.lane
+          ctx.fillRect(
+            X(-LANE_HALF),
+            Y(PIT_Y),
+            2 * LANE_HALF * s,
+            (PIT_Y + 10) * s,
+          )
+          ctx.strokeStyle = C.edge
+          ctx.lineWidth = 1
+          ctx.strokeRect(
+            X(-LANE_HALF),
+            Y(PIT_Y),
+            2 * LANE_HALF * s,
+            (PIT_Y + 10) * s,
+          )
+          // Foul line and aiming arrows.
+          ctx.strokeStyle = C.grid
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.moveTo(X(-LANE_HALF), Y(0))
+          ctx.lineTo(X(LANE_HALF), Y(0))
+          ctx.stroke()
+          ctx.fillStyle = C.edge
+          for (let k = -3; k <= 3; k++) {
+            const x = X(k * 5 * BOARD)
+            const y = Y(36 - Math.abs(k) * 3)
+            ctx.beginPath()
+            ctx.moveTo(x, y - 6)
+            ctx.lineTo(x - 3, y + 3)
+            ctx.lineTo(x + 3, y + 3)
+            ctx.fill()
+          }
+          // Pins.
+          const pins = sim
+            ? sim.pins
+            : PIN_SPOTS.map((p) => ({
+                ...p,
+                state: game.standing.includes(p.id) ? 'standing' : 'gone',
+                vx: 0,
+                vy: 1,
+              }))
+          for (const p of pins) {
+            if (p.state === 'gone') continue
+            if (p.state === 'down') {
+              const ang = Math.atan2(-(p.vy || 1), p.vx || 0.001)
+              ctx.save()
+              ctx.translate(X(p.x), Y(p.y))
+              ctx.rotate(ang)
+              ctx.fillStyle = C.down
+              ctx.strokeStyle = C.grid
+              ctx.beginPath()
+              ctx.ellipse(
+                0,
+                0,
+                DOWN_R * 1.6 * s,
+                PIN_R * 0.8 * s,
+                0,
+                0,
+                Math.PI * 2,
+              )
+              ctx.fill()
+              ctx.stroke()
+              ctx.restore()
+            } else {
+              ctx.fillStyle = C.pin
+              ctx.strokeStyle = C.grid
+              ctx.lineWidth = 1
+              ctx.beginPath()
+              ctx.arc(X(p.x), Y(p.y), PIN_R * s, 0, Math.PI * 2)
+              ctx.fill()
+              ctx.stroke()
+              ctx.strokeStyle = C.stripe
+              ctx.beginPath()
+              ctx.arc(X(p.x), Y(p.y), PIN_R * s * 0.55, 0, Math.PI * 2)
+              ctx.stroke()
+            }
+          }
+          // Aim line and ball.
+          const b = sim ? sim.ball : { x: boardX(d.board), y: 0, gone: false }
+          if (!sim && !game.over) {
+            const rad = (d.angle * Math.PI) / 180
+            ctx.strokeStyle = C.aim
+            ctx.lineWidth = 2
+            ctx.setLineDash([6, 5])
+            ctx.beginPath()
+            ctx.moveTo(X(b.x), Y(0))
+            ctx.lineTo(X(b.x + Math.tan(rad) * HEAD_Y), Y(HEAD_Y))
+            ctx.stroke()
+            ctx.setLineDash([])
+          }
+          if (!b.gone && !game.over) {
+            ctx.fillStyle = C.ball
+            ctx.strokeStyle = C.ink
+            ctx.lineWidth = 1.5
+            ctx.beginPath()
+            ctx.arc(X(b.x), Y(b.y), BALL_R * s, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.stroke()
+          }
+          // Pin indicator, numbered, in the right-hand margin.
+          const standing = sim
+            ? standingAfter(sim)
+            : game.over
+              ? []
+              : game.standing
+          const r = Math.max(7, size * 0.028)
+          const gap = r * 2.5
+          const ox = X(LANE_HALF + GUTTER) + (size - X(LANE_HALF + GUTTER)) / 2
+          const oy = size * 0.14
+          ctx.font = `${Math.round(r * 1.1)}px system-ui, sans-serif`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          for (const p of PIN_SPOTS) {
+            const px = ox + (p.x / 12) * gap
+            const py = oy + (3 - p.row) * gap * 0.87
+            const up = standing.includes(p.id)
+            ctx.beginPath()
+            ctx.arc(px, py, r, 0, Math.PI * 2)
+            ctx.lineWidth = 1.5
+            ctx.strokeStyle = C.grid
+            if (up) {
+              ctx.fillStyle = C.pin
+              ctx.fill()
+              ctx.stroke()
+              ctx.fillStyle = C.ink
+              ctx.fillText(String(p.id), px, py)
+            } else {
+              ctx.setLineDash([2, 3])
+              ctx.stroke()
+              ctx.setLineDash([])
+            }
+          }
+        }
+
+        function render() {
+          renderSheet()
+          draw()
+          syncText()
+        }
+
+        // --- Setup controls ---
+        function restart() {
+          readSetup()
+          newMatch()
+          paused = false
+          startTurn()
+          render()
+        }
+        for (const id of [
+          'bowlers',
+          'p1',
+          'others',
+          'level',
+          'aim',
+          'wobble',
+          'seed',
+        ])
+          $(id).addEventListener('change', () => {
+            clearCase()
+            restart()
+          })
+        $('again').addEventListener('click', () => {
+          clearCase()
+          restart()
+          $('play').focus()
+        })
+        $('menu').addEventListener('click', () => {
+          clearCase()
+          setDefaults()
+          restart()
+          $('bowlers').focus()
+        })
+        function setDefaults() {
+          $('bowlers').value = '1'
+          $('p1').value = 'human'
+          $('others').value = 'cpu'
+          $('level').value = 'medium'
+          $('aim').value = reduceMotion() ? 'step' : 'sweep'
+          $('wobble').value = 'on'
+          $('seed').value = '1'
+        }
+
+        // --- Test cases -----------------------------------------------------
+        // Earlier balls are replayed through the same frame rules as a real
+        // game. Each earlier ball knocks pins over in a fixed order, from the
+        // back corners inwards with the head pin late, so short counts never
+        // leave a split by accident. Deliveries below are
+        // fixed lines with the wobble off, so every case replays identically.
+        const STRIKE = { board: 10, angle: -5.5 }
+        const SPLIT = { board: 11, angle: -5 }
+        const GUTTER_LINE = { board: -15, angle: -6 }
+        const SPARE_3_6_10 = { board: -6, angle: 5 }
+        const CLIP_6 = { board: 2, angle: 3.5 }
+        const OPEN_9 = Array.from({ length: 9 }, () => [3, 4]).flat()
+        const solo = { n: 1, p1: 'human', aim: 'step', wobble: 'off' }
+        const duo = {
+          n: 2,
+          p1: 'human',
+          others: 'human',
+          aim: 'step',
+          wobble: 'off',
+        }
+        const twoGames = (b2) => {
+          const seq = []
+          for (let f = 0; f < 9; f++) seq.push(3, 4, ...b2)
+          return seq.concat([3, 4, 7])
+        }
+
+        const CASES = [
+          {
+            group: 'Lining up and aiming',
+            items: [
+              {
+                text: 'Left and right move the ball one board at a time',
+                setup: { ...solo, board: 0, angle: 0 },
+                do: 'Press Move right three times.',
+                expect:
+                  'The ball steps right each time and the readout ends at "Start: 3 boards right".',
+              },
+              {
+                text: "The ball can't leave the lane: it stops at 15 boards either side",
+                setup: { ...solo, board: 15, angle: 0 },
+                do: 'Press Move right twice, then Move left once.',
+                expect:
+                  'Move right does nothing at 15 boards right. Move left takes it to 14 boards right.',
+              },
+              {
+                text: 'Step aiming moves half a degree and stops at 6°',
+                setup: { ...solo, board: 0, angle: 6 },
+                do: 'Press Aim right, then Aim left.',
+                expect:
+                  'Aim right leaves the aim at 6° right. Aim left changes it to 5.5° right, and the dashed line follows.',
+              },
+              {
+                text: 'Sweep aiming: Roll starts the needle, Roll again releases along the line as it stood',
+                setup: { ...solo, aim: 'sweep', board: 10, angle: 0 },
+                do: 'Press Roll and watch the dashed line, then press Release.',
+                expect:
+                  'The line swings between 6° left and 6° right, a full swing about every two seconds. On Release the ball sets off along the line as it stood (the wobble is off here).',
+              },
+              {
+                text: 'Controls do nothing while the ball is rolling',
+                setup: { ...solo, ...STRIKE, freeze: 20 },
+                do: 'The game is paused mid-roll. Press Resume, then press the left and right arrow keys and Space straight away.',
+                expect:
+                  'Move, Aim and Roll are greyed and dashed, the keys do nothing, and the roll finishes as a strike.',
+              },
+              {
+                text: 'Keyboard: arrows move, Z and X aim, Space rolls',
+                setup: { ...solo, board: 0, angle: 0 },
+                do: 'Click an empty part of the play area (not a button), press the right arrow twice, X once, then Space.',
+                expect:
+                  'The readout shows 2 boards right and 0.5° right, then the ball rolls.',
+              },
+              {
+                text: 'Touch: every control is a button at least 44 pixels tall, with no hover needed',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Ball and pins',
+            items: [
+              {
+                text: 'A pocket hit from the right is a strike',
+                setup: { ...solo, ...STRIKE },
+                do: 'Press Roll.',
+                expect:
+                  'The ball meets the head pin and the 3 pin together. Status: "Bowler 1: Strike! All ten pins." Frame 1 shows X.',
+              },
+              {
+                text: 'A slightly thin hit leaves the 7-10 split',
+                setup: { ...solo, ...SPLIT },
+                do: 'Press Roll.',
+                expect:
+                  'Status: "Bowler 1: 8 pins. Standing: 7, 10 (split)." The 8 in frame 1 has a ring round it.',
+              },
+              {
+                text: 'A gutter ball touches no pins, even running beside the 7',
+                setup: { ...solo, ...GUTTER_LINE },
+                do: 'Press Roll.',
+                expect:
+                  'The ball drops into the left gutter at once and runs past the pins. Status: "Bowler 1: Gutter ball. No pins." Frame 1 shows a dash.',
+              },
+              {
+                text: 'Pins knocked down by other pins count: the ball touches only the 6, and the 6 takes out the 10',
+                setup: { ...solo, seq: [8], lastLeave: [6, 10], ...CLIP_6 },
+                do: 'The 6 and 10 are left. Press Roll.',
+                expect:
+                  'The ball touches only the 6 pin, which flies into the 10. Both count: "Spare! Cleared the last 2."',
+              },
+              {
+                text: 'Knocked-down pins are cleared before the next ball',
+                setup: { ...solo, ...SPLIT },
+                do: 'Press Roll and wait for the next ball.',
+                expect:
+                  'The lying pins are swept away. Only the 7 and 10 stand, the status says frame 1, ball 2, and the ball is back at the centre.',
+              },
+            ],
+          },
+          {
+            group: 'Scoring',
+            items: [
+              {
+                text: 'An open frame scores its pins',
+                setup: { ...solo, seq: [3, 4] },
+                do: 'Look at frame 1 of the score sheet.',
+                expect: 'It shows 3 and 4 with a total of 7.',
+              },
+              {
+                text: "A strike's total waits for two more balls",
+                setup: { ...solo, seq: [10] },
+                do: 'Look at frame 1.',
+                expect: 'It shows X and no total yet.',
+              },
+              {
+                text: 'A spare scores 10 plus the next ball',
+                setup: { ...solo, seq: [7, 3], ...STRIKE },
+                do: 'Frame 1 is a spare with no total. Press Roll.',
+                expect:
+                  'A strike. Frame 1 now totals 20; frame 2 shows X with no total yet.',
+              },
+              {
+                text: 'A strike scores 10 plus the next two balls',
+                setup: { ...solo, seq: [10, 3], ...GUTTER_LINE },
+                do: 'Frame 2 has a 3 so far. Press Roll.',
+                expect:
+                  'A gutter ball. Frame 1 totals 13 and frame 2 totals 16.',
+              },
+              {
+                text: 'Three strikes in a row make 30 in the first frame',
+                setup: { ...solo, seq: [10, 10], ...STRIKE },
+                do: 'Press Roll.',
+                expect:
+                  'A third strike. Frame 1 totals 30; frames 2 and 3 wait.',
+              },
+              {
+                text: 'Twelve strikes make 300',
+                setup: { ...solo, seq: Array(11).fill(10), ...STRIKE },
+                do: 'This is the third ball of the tenth frame. Press Roll.',
+                expect:
+                  'A strike, then "Game over. Final score 300." The tenth frame shows X X X.',
+              },
+              {
+                text: 'Twenty misses make 0',
+                setup: { ...solo, seq: Array(19).fill(0), ...GUTTER_LINE },
+                do: 'Press Roll.',
+                expect:
+                  'A gutter ball, then "Game over. Final score 0." Every frame shows dashes and 0.',
+              },
+              {
+                text: 'A tenth-frame strike earns two more balls on fresh racks',
+                setup: { ...solo, seq: OPEN_9, ...STRIKE },
+                do: 'Press Roll.',
+                expect:
+                  'A strike, then a full rack and "frame 10, ball 2 of the tenth". The game is not over.',
+              },
+              {
+                text: 'A tenth-frame spare earns one more ball',
+                setup: {
+                  ...solo,
+                  seq: [...OPEN_9, 7],
+                  lastLeave: [3, 6, 10],
+                  ...SPARE_3_6_10,
+                },
+                do: 'The 3, 6 and 10 are left in the tenth. Press Roll.',
+                expect:
+                  'A spare, then a full rack and "frame 10, ball 3 of the tenth".',
+              },
+              {
+                text: 'An open tenth frame ends the game',
+                setup: {
+                  ...solo,
+                  seq: [...OPEN_9, 7],
+                  lastLeave: [3, 6, 10],
+                  ...GUTTER_LINE,
+                },
+                do: 'Press Roll.',
+                expect:
+                  'A gutter ball, then "Game over. Final score 70." Play Again and Back to Menu appear.',
+              },
+            ],
+          },
+          {
+            group: 'Turns and game end',
+            items: [
+              {
+                text: 'Each bowler bowls a whole frame in turn',
+                setup: {
+                  ...duo,
+                  seq: [7],
+                  lastLeave: [3, 6, 10],
+                  ...GUTTER_LINE,
+                },
+                do: 'Bowler 1 has one ball left in frame 1. Press Roll.',
+                expect:
+                  'After the gutter ball the turn passes: "Bowler 2: frame 1, ball 1." The arrow on the sheet moves to Bowler 2.',
+              },
+              {
+                text: 'A strike ends the frame at once',
+                setup: { ...duo, ...STRIKE },
+                do: 'Press Roll.',
+                expect:
+                  'A strike, and the next status is "Bowler 2: frame 1, ball 1." Bowler 1 gets no second ball.',
+              },
+              {
+                text: 'The highest total wins',
+                setup: {
+                  ...duo,
+                  seq: twoGames([4, 4]),
+                  lastLeave: [3, 6, 10],
+                  ...GUTTER_LINE,
+                },
+                do: 'Bowler 2 is on the last ball of the game with 79. Press Roll.',
+                expect: '"Game over. Bowler 2 wins with 79." Bowler 1 has 70.',
+              },
+              {
+                text: 'Equal totals are a tie',
+                setup: {
+                  ...duo,
+                  seq: twoGames([3, 4]),
+                  lastLeave: [3, 6, 10],
+                  ...GUTTER_LINE,
+                },
+                do: 'Press Roll.',
+                expect: '"Game over. Tie at 70 between Bowler 1 and Bowler 2."',
+              },
+              {
+                text: 'End-of-game buttons stay hidden until the game ends',
+                setup: { ...solo, seq: [3] },
+                do: 'Look below the lane, then press Tab through the page.',
+                expect:
+                  'No Play Again or Back to Menu yet. Their space is already there, and Tab skips it.',
+              },
+              {
+                text: 'Play Again keeps the setup and starts a fresh sheet',
+                setup: {
+                  ...duo,
+                  seq: twoGames([4, 4]),
+                  lastLeave: [3, 6, 10],
+                  ...GUTTER_LINE,
+                },
+                do: 'Press Roll, wait for the result, then press Play Again.',
+                expect:
+                  'Both bowlers are still there, the sheet is empty and the status says "Bowler 1: frame 1, ball 1."',
+              },
+              {
+                text: 'Back to Menu resets every choice',
+                setup: {
+                  ...duo,
+                  seq: twoGames([4, 4]),
+                  lastLeave: [3, 6, 10],
+                  ...GUTTER_LINE,
+                },
+                do: 'Press Roll, wait for the result, then press Back to Menu.',
+                expect:
+                  'Bowlers returns to 1, every other control to its default, focus moves to Bowlers and the sheet is empty.',
+              },
+            ],
+          },
+          {
+            group: 'Computer bowlers',
+            items: [
+              {
+                text: 'The computer bowls its own turn and locks the controls',
+                setup: {
+                  n: 2,
+                  p1: 'human',
+                  others: 'cpu',
+                  level: 'medium',
+                  aim: 'step',
+                  wobble: 'on',
+                  seed: 1,
+                  seq: [10],
+                },
+                do: 'Bowler 1 has struck. Watch Computer 2.',
+                expect:
+                  'Move, Aim and Roll are greyed. "Computer 2 is lining up", its ball moves to its start, and about half a second later it rolls.',
+              },
+              {
+                text: 'Very Easy picks a random line',
+                setup: {
+                  n: 1,
+                  p1: 'cpu',
+                  level: 'very-easy',
+                  aim: 'step',
+                  wobble: 'on',
+                  seed: 4,
+                },
+                do: 'Note where it lines up. Change Seed to 5, then to 6.',
+                expect:
+                  'Each seed gives a different start and aim, anywhere on the lane, and some roll straight into a gutter.',
+              },
+              {
+                text: 'Easy aims at the head pin from near the centre',
+                setup: {
+                  n: 1,
+                  p1: 'cpu',
+                  level: 'easy',
+                  aim: 'step',
+                  wobble: 'on',
+                  seed: 2,
+                },
+                do: 'Read where it lines up. Try a few seeds.',
+                expect:
+                  'It starts within 3 boards of the centre, aimed roughly at the head pin, missing by up to a few degrees.',
+              },
+              {
+                text: 'Medium aims for the pocket',
+                setup: {
+                  n: 1,
+                  p1: 'cpu',
+                  level: 'medium',
+                  aim: 'step',
+                  wobble: 'on',
+                  seed: 2,
+                },
+                do: 'Read where it lines up. Try a few seeds.',
+                expect:
+                  'It starts 9 to 11 boards right and aims about 5° left, give or take a degree or two.',
+              },
+              {
+                text: 'Hard aims for the pocket more tightly',
+                setup: {
+                  n: 1,
+                  p1: 'cpu',
+                  level: 'hard',
+                  aim: 'step',
+                  wobble: 'on',
+                  seed: 2,
+                },
+                do: 'Read where it lines up. Try a few seeds.',
+                expect:
+                  'It always starts 10 boards right and aims at about 5.3° left, nearly always within half a degree of it.',
+              },
+              {
+                text: 'Hard works out a line for a spare',
+                setup: {
+                  n: 1,
+                  p1: 'cpu',
+                  level: 'hard',
+                  aim: 'step',
+                  wobble: 'off',
+                  seed: 1,
+                  seq: [9],
+                  lastLeave: [10],
+                },
+                do: 'Only the 10 pin stands. Watch.',
+                expect:
+                  'It lines up at the centre, aims 6° right across towards the 10, and picks it up: "Spare! Cleared the last 1."',
+              },
+              {
+                text: 'Hard is strong but beatable: across many games it rarely scores 300',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Real-time controls',
+            items: [
+              {
+                text: 'Pause freezes the roll; Resume carries on',
+                setup: { ...solo, ...STRIKE, freeze: 30 },
+                do: 'The ball is paused half-way. Wait, then press Resume.',
+                expect:
+                  'Nothing moves while paused. After Resume the ball carries on and strikes.',
+              },
+              {
+                text: 'Slow motion runs at a quarter of the speed',
+                setup: { ...solo, ...STRIKE },
+                do: 'Press Slow motion, then Roll.',
+                expect:
+                  'The ball takes about a second and a half to reach the pins instead of under half a second, and still strikes.',
+              },
+              {
+                text: 'Step one frame moves exactly one tick (a mockup aid for checking the cases by eye)',
+                setup: { ...solo, ...STRIKE, freeze: 45 },
+                do: 'The ball is paused one tick short of the head pin. Press Step one frame once.',
+                expect:
+                  'The ball moves a fraction and touches the head pin, which falls. Every other pin is still standing.',
+              },
+              {
+                text: 'With reduced motion requested, step aiming is the default and nothing flashes',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Hiding or leaving the window mid-roll pauses the game, and the result is the same as if it had not been paused',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'The status line announces each result once',
+                setup: { ...solo, ...SPLIT },
+                do: 'Press Roll and read the status line as it changes.',
+                expect:
+                  'It reads "Bowler 1: rolling." once, then "Bowler 1: 8 pins. Standing: 7, 10 (split).", then the next ball. It never updates every frame.',
+              },
+              {
+                text: 'The score sheet reads frame by frame, with marks and totals spoken',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Lane, score sheet and controls fit without overlap at 400×600 with four bowlers',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The lane stays square and crisp on high-density screens',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The lane does not move when the end-of-game buttons appear, and reads correctly in both the light and dark palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('bowlers').value = String(s.n)
+          $('p1').value = s.p1
+          $('others').value = s.others ?? 'cpu'
+          $('level').value = s.level ?? 'medium'
+          $('aim').value = s.aim
+          $('wobble').value = s.wobble
+          $('seed').value = String(s.seed ?? 1)
+          readSetup()
+          newMatch()
+          slow = false
+          paused = false
+          const seq = s.seq ?? []
+          seq.forEach((count, i) => {
+            const st = game.standing
+            let leave
+            if (i === seq.length - 1 && s.lastLeave) leave = s.lastLeave.slice()
+            else {
+              const knocked = KNOCK_ORDER.filter((id) => st.includes(id)).slice(
+                0,
+                count,
+              )
+              leave = st.filter((id) => !knocked.includes(id))
+            }
+            applyRoll(game, leave)
+          })
+          startTurn()
+          if (phase === 'position' && s.board !== undefined)
+            d = { board: s.board, angle: s.angle }
+          if (s.freeze) {
+            launch(d.angle)
+            for (let t = 0; t < s.freeze; t++) tick()
+            paused = true
+          }
+          lastTime = null
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        setDefaults()
+        restart()
+        requestAnimationFrame(frame)
+      })()
+    </script>
+  </body>
+</html>

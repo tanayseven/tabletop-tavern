@@ -1,0 +1,2422 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hangman — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --key-hit: color-mix(in srgb, var(--game-o) 30%, var(--game-bg));
+        --key-miss: color-mix(in srgb, var(--game-x) 22%, var(--game-bg));
+        --slot-line: var(--game-grid);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Hangman --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      input[type='text'] {
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 4px 8px;
+        width: min(100%, 16ch);
+        text-transform: uppercase;
+      }
+
+      input[type='text']:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .panel {
+        width: min(100%, 380px);
+        margin-inline: auto;
+        padding: 12px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      .panel p {
+        margin: 0 0 8px;
+      }
+
+      .panel-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .field-error {
+        min-height: 1.6em;
+        margin: 8px 0 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .game {
+        width: min(100%, 380px);
+        margin-inline: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .info-line {
+        margin: 0;
+        font-size: 15px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .figure {
+        width: min(55%, 170px);
+        aspect-ratio: 120 / 140;
+        padding: 6px;
+        background: var(--board-bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      .figure svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      .figure line,
+      .figure circle {
+        fill: none;
+        stroke: var(--game-ink);
+        stroke-width: 4;
+        stroke-linecap: round;
+      }
+
+      .figure .gallows {
+        stroke: var(--grid);
+      }
+
+      .word {
+        display: grid;
+        gap: 6px;
+        grid-template-rows: 44px;
+        max-width: 100%;
+      }
+
+      .slot {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-bottom: 3px solid var(--slot-line);
+        color: var(--game-ink);
+        font-size: clamp(16px, 5vw, 26px);
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .slot.unguessed {
+        color: var(--mark-x);
+        font-style: italic;
+        text-decoration: underline dotted;
+      }
+
+      .keys {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        grid-template-rows: repeat(4, 40px);
+        gap: 6px;
+      }
+
+      .key {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .key.hit {
+        background: var(--key-hit);
+      }
+
+      .key.miss {
+        background: var(--key-miss);
+        text-decoration: line-through;
+        font-weight: 400;
+      }
+
+      .key[aria-disabled='true'] {
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Hangman — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind a new "Hangman" button in the menu's Word games
+          section: the classic letter-guessing game. A secret word is shown as a
+          row of blanks, and the guesser picks letters one at a time. Every
+          right letter fills in its blanks; every wrong letter adds one part to
+          a simple stick-figure drawing. Fill in the whole word before the
+          drawing is complete to win. It is played either alone, against a word
+          the computer deals from its word list, or by two people sharing one
+          device, taking turns to set a word for each other. It plays with a
+          mouse, a keyboard, or a finger on a touch screen. No networking and
+          nothing saved between visits.
+        </p>
+        <p>
+          Like the other word games, it depends on a word list. Everything that
+          list has to provide is spelled out below, and where the list comes
+          from is an open question.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Two modes: Player vs Computer (the computer deals a word, the player
+            guesses) and Player vs Player (local hot-seat: one player types a
+            secret word, the other guesses it).
+          </li>
+          <li>
+            Four difficulty levels for the computer's words — see "Difficulty"
+            below.
+          </li>
+          <li>
+            A category shown with every word as a light clue, such as "Animals"
+            or "Around the house".
+          </li>
+          <li>
+            An on-screen keyboard of the 26 letters A to Z, plus the physical
+            keyboard, to guess letters. Each used letter stays marked as right
+            or wrong.
+          </li>
+          <li>
+            A six-part drawing (head, body, two arms, two legs) that grows with
+            each wrong guess, and a written count of wrong guesses beside it.
+          </li>
+          <li>
+            In Player vs Player: a coin toss, a screen for typing the secret
+            word that refuses anything the rules don't allow, a "pass the
+            device" screen so the guesser never sees the word being typed, and
+            roles that swap every round.
+          </li>
+          <li>
+            A status line saying whose guess it is and how many wrong guesses
+            are left, or the result and the word.
+          </li>
+          <li>
+            A running tally for the current visit: words solved out of words
+            played (alone), or points for each player (two players).
+          </li>
+          <li>"Play Again" and "Back to Menu" buttons once the round ends.</li>
+          <li>
+            Automated tests for the guessing rules, the word checks, the
+            difficulty levels and the dealing of words.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Guessing the whole word in one go.</li>
+          <li>The computer guessing a word that a player sets.</li>
+          <li>Hints, such as revealing a letter for a cost.</li>
+          <li>Phrases, names, or words in other languages.</li>
+          <li>Streaks, best scores, or saved progress between visits.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Hangman uses the app's shared pre-game setup flow (mode, then
+          difficulty, then coin toss, then a choice of side, then play), but
+          only the steps that mean something here. Clicking the "Hangman" button
+          starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Computer, or Player vs
+            Player.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below. Player vs Player has no difficulty: the setter decides how
+            hard the word is.
+          </li>
+          <li>
+            <strong>Coin toss</strong> (Player vs Player only) — Player 1 calls
+            heads or tails, exactly as in Tic Tac Toe.
+          </li>
+          <li>
+            <strong>Choose a side</strong> (Player vs Player only) — the toss
+            winner chooses whether to <em>set</em> the first word or to
+            <em>guess</em> it. This takes the place of choosing X or O.
+          </li>
+          <li>
+            <strong>Set the word</strong> (Player vs Player only) — the setter
+            types a secret word and may pick a category for it. The screen tells
+            the guesser to look away.
+          </li>
+          <li>
+            <strong>Pass the device</strong> (Player vs Player only) — a screen
+            showing no word at all and naming the guesser (for example "Hand the
+            device to Player 2"), with a "Ready" button for the guesser to
+            press.
+          </li>
+          <li><strong>Play</strong> — the round itself.</li>
+        </ol>
+        <p>
+          Player vs Computer skips the coin toss and the choice of side, which
+          is where this game differs from both Tic Tac Toe docs. In this version
+          the computer only ever deals the word and the player only ever
+          guesses, so there is nothing to toss for. (The reverse, the computer
+          guessing the player's word, is planned below as an out-of-scope item;
+          it would bring the toss back.)
+        </p>
+        <p>
+          Every setup screen has a "Back" button to the screen before it. Going
+          back from the pass-the-device screen returns to the word entry with
+          the field empty, so the word is never shown again once it has been
+          accepted. The game screen's existing "Menu" button leaves at any time,
+          as in Sudoku rather than Tic Tac Toe: a round can be long and a player
+          stuck on a word must not be trapped. Leaving abandons the round
+          without scoring it and discards the tally; starting Hangman again from
+          the menu begins at the mode choice.
+        </p>
+        <p>
+          "Play Again" in Player vs Computer deals a new word at the same
+          difficulty. In Player vs Player it swaps the roles — the last guesser
+          now sets — and goes to the word entry screen. This differs from Tic
+          Tac Toe, where "Play Again" keeps the same player starting; in Hangman
+          taking turns to set is the whole point of playing as two.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There is no computer player making moves here, so difficulty describes
+          the computer's <em>choice of word</em>, not how well it plays. Four
+          levels, using the app's usual names. Counter to first instinct, short
+          words are the hard ones: they have fewer letters to find, so each
+          right guess gives away less, and a single uncommon letter can use up
+          most of the six wrong guesses.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — words of 8 to 12 letters. Long words
+            contain many common letters, so almost any early guess finds
+            something.
+          </li>
+          <li><strong>Easy</strong> — words of 6 or 7 letters.</li>
+          <li>
+            <strong>Medium</strong> — words of 3 to 5 letters that use none of
+            the uncommon letters J, K, Q, V, W, X, Y and Z.
+          </li>
+          <li>
+            <strong>Hard</strong> — words of 3 to 5 letters that contain at
+            least one of those uncommon letters.
+          </li>
+        </ul>
+        <p>
+          Every word in the list falls into exactly one level by these rules, so
+          the levels never overlap. The computer deals words at random within
+          the level and does not repeat a word until every word at that level
+          has been dealt once during the visit. It never changes its word
+          mid-round; the word is fixed the moment the round starts. Hard is hard
+          but always fair: every Hard word can be solved with luck and good
+          guessing, and a strong player will still lose some rounds, since six
+          wrong guesses can run out before an uncommon letter is tried.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The secret word is 3 to 12 letters long, using only the letters A to
+            Z. Case does not matter; the word is shown in capitals. There are no
+            spaces, hyphens, apostrophes, digits or accented letters.
+          </li>
+          <li>
+            At the start of the round the word is shown as one blank per letter,
+            so its length is known from the outset. The category is shown above
+            it — the word list's category in Player vs Computer, or the one the
+            setter picked (or "No category") in Player vs Player.
+          </li>
+          <li>
+            The guesser guesses one letter at a time, by pressing it on the
+            on-screen keyboard or typing it. Upper and lower case are the same
+            letter. Any key that is not a letter is ignored.
+          </li>
+          <li>
+            A letter that is in the word is a right guess: <em>every</em>
+            blank holding that letter fills in at once, however many there are.
+            A right guess costs nothing.
+          </li>
+          <li>
+            A letter that is not in the word is a wrong guess: one more part of
+            the drawing appears, in this order — head, body, left arm, right
+            arm, left leg, right leg. The frame the figure hangs from is drawn
+            from the start and is not a part.
+          </li>
+          <li>
+            Each letter can be guessed only once. Pressing a used letter again
+            does nothing: it is not a second wrong guess and it does not pass a
+            turn.
+          </li>
+          <li>
+            The guesser wins the moment every blank is filled — even with five
+            wrong guesses already made.
+          </li>
+          <li>
+            The guesser loses on the sixth wrong guess, when the drawing is
+            complete. The word is then shown in full, with the letters the
+            guesser never found set apart (in italics with a dotted underline,
+            not by colour alone). A right guess can never be the sixth wrong
+            guess, so a round cannot be both won and lost.
+          </li>
+          <li>
+            Once the round is won or lost, no further guesses are accepted.
+          </li>
+          <li>
+            In Player vs Player the setter's word must also be in the game's
+            word list. A word with a typo would otherwise make a round that can
+            never be fairly solved. The word entry refuses, with a message, a
+            word that is too short or too long, contains anything but letters,
+            or is not in the list; the round does not start until a word is
+            accepted.
+          </li>
+          <li>
+            Scoring, alone: the tally counts words solved out of words played,
+            for example "Solved 3 of 5". A round counts the moment it ends.
+          </li>
+          <li>
+            Scoring, two players: each round is worth one point. It goes to the
+            guesser if they solve the word, and to the setter if they don't.
+            There is no target score; players stop when they like, and the tally
+            shows who is ahead.
+          </li>
+          <li>
+            The tally lasts for the visit: "Play Again" keeps it, leaving to the
+            menu or changing the setup clears it, and a round abandoned before
+            it ends is not counted.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Hangman screens, for trying the rules above. The
+            setup screens are shortened to the controls on the first row; the
+            coin toss and choice of side are replaced by choosing who sets the
+            first word. Changing a control starts afresh, standing in for
+            leaving to the menu. The word list here is a small one of about 650
+            words written for this page, so two-player words must come from it.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >First word set by
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="info-line" id="score"></p>
+
+            <div class="panel" id="set-panel" hidden>
+              <p id="set-prompt"></p>
+              <div class="panel-row">
+                <input
+                  type="text"
+                  id="secret"
+                  aria-label="Secret word"
+                  autocomplete="off"
+                  spellcheck="false"
+                  maxlength="20"
+                />
+                <label
+                  >Category
+                  <select id="set-category"></select>
+                </label>
+                <button class="btn" id="set-word" type="button">
+                  Set Word
+                </button>
+              </div>
+              <p class="field-error" id="set-error" aria-live="polite"></p>
+            </div>
+
+            <div class="panel" id="pass-panel" hidden>
+              <p id="pass-prompt"></p>
+              <button class="btn" id="ready" type="button">Ready</button>
+            </div>
+
+            <div class="game" id="game">
+              <p class="info-line" id="category"></p>
+              <div class="figure" id="figure" role="img" aria-label="Drawing">
+                <svg viewBox="0 0 120 140" aria-hidden="true">
+                  <line class="gallows" x1="8" y1="132" x2="70" y2="132" />
+                  <line class="gallows" x1="28" y1="132" x2="28" y2="8" />
+                  <line class="gallows" x1="28" y1="8" x2="84" y2="8" />
+                  <line class="gallows" x1="84" y1="8" x2="84" y2="26" />
+                  <circle class="part" cx="84" cy="38" r="12" />
+                  <line class="part" x1="84" y1="50" x2="84" y2="90" />
+                  <line class="part" x1="84" y1="60" x2="68" y2="78" />
+                  <line class="part" x1="84" y1="60" x2="100" y2="78" />
+                  <line class="part" x1="84" y1="90" x2="70" y2="116" />
+                  <line class="part" x1="84" y1="90" x2="98" y2="116" />
+                </svg>
+              </div>
+              <p class="info-line" id="misses"></p>
+              <div class="word" id="word" role="group"></div>
+              <div
+                class="keys"
+                id="keys"
+                role="group"
+                aria-label="Letters"
+              ></div>
+            </div>
+
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the game up, then
+              follow its instructions. Typed letters reach the sketch while
+              focus is anywhere inside this box, including on a case button.
+              Cases marked "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Hangman is a new entry in the menu's Word games section. Until it is
+          built it behaves like every other placeholder: a grayed-out "Coming
+          soon" label that does nothing. Once built, its button opens the mode
+          choice. Searching the menu for "hang" or "word" finds it. Nothing else
+          about the menu, its order or the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          Hangman has no square board, so the usual board rule (the smallest of
+          nine-tenths of the window width, a little over half its height, or 420
+          pixels) sets the <em>width</em> of the playing column instead: the
+          drawing, the word and the keyboard all share it. From top to bottom
+          the game screen holds the status line, the tally, the category, the
+          drawing, the wrong-guess count, the row of blanks, the on-screen
+          keyboard, and the end-of-round buttons. The column is centred with
+          automatic side margins, and nothing is centred vertically in a way
+          that could push content off the top.
+        </p>
+        <p>
+          <strong>The keyboard</strong> is a grid of 7 columns and 4 rows (A–G,
+          H–N, O–U, V–Z), with every row and column fixed and equal.
+          Alphabetical order rather than a typewriter layout is deliberate: the
+          letters are a checklist of what has been tried, and scanning it in
+          order is easier. At the 400 by 600 minimum the column is 360 pixels
+          wide, so each key is about 46 pixels wide and 40 tall — a comfortable
+          finger target. In the default 600 by 900 window the column reaches the
+          420-pixel cap and keys are about 55 pixels wide.
+        </p>
+        <p>
+          <strong>The word</strong> is one row of equal slots, never wrapped,
+          since a wrapped word would hide its own length. The longest word, 12
+          letters, gets slots of about 24 pixels at the minimum width, which is
+          enough for one capital letter. Shorter words get wider slots up to a
+          sensible cap, so a 3-letter word does not stretch across the screen.
+        </p>
+        <p>
+          <strong>The drawing</strong> takes whatever height is left, and is the
+          one thing that shrinks first. At the default size it is about 200
+          pixels tall; at 400 by 600 it comes down to roughly 120, which still
+          shows all six parts clearly. Adding up the fixed parts at the minimum
+          — header, status, tally, category, wrong-guess count, word, four key
+          rows, and the button row — leaves about that much, so the screen fits
+          without scrolling, but only just. Hangman therefore sits comfortably
+          in the portrait window and does not strain it; if the drawing ever
+          needs to be bigger, it is the tally line that should move, not the
+          keyboard.
+        </p>
+        <p>
+          The end-of-round buttons always occupy their space and are hidden, and
+          out of the focus order, until the round ends, so the keyboard never
+          jumps as the player reads the result. The word entry and
+          pass-the-device steps are their own screens in the app's setup flow,
+          not panels dropped into the game screen. Nothing relies on colour
+          alone: right letters on the keyboard carry a tick as well as a tint,
+          wrong letters are struck through, and missed letters after a loss are
+          italic and underlined. Nothing relies on hover. All new tints are
+          mixed from the existing game palette and must read the same in the
+          light and dark palettes.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The guessing rules and the word checks should be covered by automated
+          tests independent of the screen, along with the sorting of every word
+          in the list into exactly one difficulty level. The cases below should
+          all be verified, whether by an automated test or by hand; the mockup
+          above loads a position for each one it can show.
+        </p>
+
+        <h3>Word choice and difficulty</h3>
+        <ul>
+          <li>Very Easy deals words of 8 to 12 letters.</li>
+          <li>Easy deals words of 6 or 7 letters.</li>
+          <li>
+            Medium deals words of 3 to 5 letters with none of J, K, Q, V, W, X,
+            Y or Z.
+          </li>
+          <li>
+            Hard deals words of 3 to 5 letters containing at least one of J, K,
+            Q, V, W, X, Y or Z.
+          </li>
+          <li>The category is shown above the word and matches it.</li>
+          <li>
+            A word is not dealt again until every word at its level has been
+            dealt once.
+          </li>
+          <li>
+            Every word in the full word list belongs to exactly one level, and
+            every level has enough words to play through many rounds.
+          </li>
+        </ul>
+
+        <h3>Guessing letters</h3>
+        <ul>
+          <li>
+            A right letter fills in every blank holding it, and does not count
+            as a wrong guess.
+          </li>
+          <li>
+            A wrong letter draws exactly one more part and adds one to the
+            wrong-guess count.
+          </li>
+          <li>
+            A letter already used, right or wrong, cannot be guessed again;
+            pressing it changes nothing.
+          </li>
+          <li>Upper and lower case are the same letter.</li>
+          <li>Keys that are not letters are ignored.</li>
+        </ul>
+
+        <h3>Winning and losing</h3>
+        <ul>
+          <li>Filling in the last blank wins at once.</li>
+          <li>
+            Solving the word with five wrong guesses already made is a win.
+          </li>
+          <li>
+            The sixth wrong guess loses, completes the drawing, and shows the
+            word with the missed letters set apart.
+          </li>
+          <li>Letters pressed after the round ends do nothing.</li>
+        </ul>
+
+        <h3>Two-player setup</h3>
+        <ul>
+          <li>
+            The toss winner chooses whether to set the first word or guess it.
+          </li>
+          <li>
+            The word entry screen names the setter and tells the guesser to look
+            away.
+          </li>
+          <li>Words shorter than 3 or longer than 12 letters are refused.</li>
+          <li>
+            Words containing anything other than the letters A to Z are refused.
+          </li>
+          <li>Words missing from the word list are refused.</li>
+          <li>
+            An accepted word is never shown on the pass-the-device screen, and
+            the guesser sees only blanks and the chosen category after pressing
+            Ready.
+          </li>
+          <li>A solved word gives the guesser the point.</li>
+          <li>An unsolved word gives the setter the point.</li>
+          <li>"Play Again" swaps who sets the word, and keeps the tally.</li>
+        </ul>
+
+        <h3>Status line and score</h3>
+        <ul>
+          <li>
+            During play the status line says whose guess it is and how many
+            wrong guesses are left, and updates after every wrong guess.
+          </li>
+          <li>
+            With one wrong guess left it says "1 wrong guess left", in the
+            singular.
+          </li>
+          <li>
+            The win message and the loss message are clearly different, and both
+            name the word.
+          </li>
+          <li>
+            The solo tally counts words solved out of words played, updated as
+            each round ends.
+          </li>
+        </ul>
+
+        <h3>Keyboard and screen reader</h3>
+        <ul>
+          <li>Typing a letter on the physical keyboard guesses it.</li>
+          <li>
+            Each on-screen letter announces whether it has been used, and if so
+            whether it is in the word.
+          </li>
+          <li>
+            The word is announced letter by letter, with unfilled blanks named
+            as blanks.
+          </li>
+          <li>
+            Screen readers announce each status change once, without the whole
+            screen being re-read.
+          </li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            The end-of-round buttons are hidden during play, keep their space,
+            and are skipped by Tab.
+          </li>
+          <li>
+            "Play Again" alone deals a fresh word at the same level, clears the
+            drawing and the keyboard, and keeps the tally.
+          </li>
+          <li>
+            "Back to Menu" returns every setup choice to its default and clears
+            the tally.
+          </li>
+          <li>Leaving mid-round abandons the round without scoring it.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>A 12-letter word fits on one row without wrapping.</li>
+          <li>
+            The whole game screen, including all 26 keys and the drawing, fits
+            without scrolling at the 400 by 600 minimum.
+          </li>
+          <li>
+            Nothing moves when the round ends or when a letter is revealed.
+          </li>
+          <li>
+            Right, wrong and missed letters are distinguishable in both palettes
+            and without colour.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Guessing the whole word in one go.</h3>
+        <h4>Summary</h4>
+        <p>
+          Many people play Hangman allowing the guesser to name the whole word
+          when they think they know it. It was left out because it needs a
+          second way of entering input on the game screen and a rule for what a
+          wrong attempt costs, and the first version should prove the letter
+          game on its own.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            At any point during play, the guesser may attempt the whole word
+            instead of a letter.
+          </li>
+          <li>
+            The attempt must be the right length and letters only; anything else
+            is refused with a message and costs nothing. It does
+            <em>not</em> have to be in the word list, so an attempt is never
+            refused for being unknown.
+          </li>
+          <li>A right attempt fills in every blank and wins at once.</li>
+          <li>
+            A wrong attempt counts as one wrong guess and draws one part, the
+            same as a wrong letter. If it is the sixth, the round is lost. The
+            letters in a wrong attempt are not marked as used on the keyboard.
+          </li>
+          <li>
+            The same wrong word cannot be tried twice; a repeat is refused and
+            costs nothing, matching how used letters behave.
+          </li>
+          <li>
+            Scoring and difficulty are unchanged. Attempts are listed below the
+            wrong-guess count so the player can see what they have tried.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Guess the word" button sits under the keyboard, in the space the
+            end-of-round buttons use (which is empty during play). It opens a
+            single text field with "Guess" and "Cancel"; while it is open the
+            on-screen keyboard types into the field instead of guessing.
+          </li>
+          <li>
+            On a phone the field uses the system keyboard; the on-screen letters
+            remain as a fallback. Enter submits and Escape cancels.
+          </li>
+          <li>
+            At 400 by 600 the field replaces the button in place, so the screen
+            does not grow.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends only on the first version's rules and screen.</li>
+          <li>
+            Changes the rule that only letters are guessed, and the keyboard's
+            behaviour while the field is open.
+          </li>
+          <li>
+            Risk: typing on the physical keyboard must not be read as letter
+            guesses while the field is open.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A right word attempt wins at once and fills every blank.</li>
+          <li>A wrong attempt draws one part and is listed.</li>
+          <li>A wrong attempt as the sixth wrong guess loses the round.</li>
+          <li>
+            An attempt of the wrong length, or with non-letters, is refused and
+            costs nothing.
+          </li>
+          <li>Repeating a wrong attempt is refused and costs nothing.</li>
+          <li>Typing in the field never guesses letters on the keyboard.</li>
+          <li>The field fits at 400 by 600 without moving the keyboard.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a wrong attempt cost two parts, as some households play?
+            Assumed: one, the same as a letter.
+          </li>
+          <li>
+            Should an attempt have to be a real word? Assumed: no; refusing it
+            would leak information about the secret word.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one extra input with two simple rules on top of the existing
+          round.
+        </p>
+
+        <h3>The computer guessing a word that a player sets.</h3>
+        <h4>Summary</h4>
+        <p>
+          The reverse game: the player sets a word and the computer guesses it.
+          It was left out because it needs a real computer guesser with
+          difficulty levels, while the first version's computer only deals
+          words.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            In Player vs Computer the coin toss returns: its winner chooses to
+            set or guess first, and roles swap on "Play Again", as in Player vs
+            Player. Points are scored the same way as two-player rounds.
+          </li>
+          <li>
+            The player's word must be in the word list, as in Player vs Player,
+            and the computer knows the list. It never looks at the secret word;
+            it only sees the blanks and its own guesses.
+          </li>
+          <li>
+            Very Easy guesses letters at random. Easy guesses letters in a fixed
+            order of how common they are in English. Medium counts letters
+            across the words in the list that fit the blanks and its misses so
+            far, and guesses the most common. Hard does the same but chooses the
+            letter that best splits the remaining candidates, so it narrows the
+            word down fastest.
+          </li>
+          <li>
+            Hard is strong but beatable: a short word with uncommon letters that
+            shares its pattern with many other words can still use up its six
+            wrong guesses. It is not a perfect guesser, and the difficulty
+            screen should say so.
+          </li>
+          <li>
+            Each computer guess happens after a short pause, so the player can
+            watch the letters fill in.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The setup flow gains the coin toss and side choice for Player vs
+            Computer, and the word entry screen; there is no pass-the-device
+            screen since the computer cannot peek.
+          </li>
+          <li>
+            The keyboard is shown but does not accept presses while the computer
+            guesses; it still marks letters as used.
+          </li>
+          <li>
+            The screen is otherwise the same, so it fits the portrait window
+            unchanged.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the word list being complete enough to guess against.
+          </li>
+          <li>
+            Changes the Flow: Player vs Computer would no longer skip the toss.
+          </li>
+          <li>
+            Risk: Medium and Hard search the whole list on each guess, which
+            must stay quick on a phone; the work must be bounded.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The computer never guesses a letter twice.</li>
+          <li>Easy's first guess is always the most common letter.</li>
+          <li>
+            Medium and Hard only guess letters that appear in some word still
+            fitting the blanks.
+          </li>
+          <li>
+            Hard solves a long word in fewer wrong guesses on average than
+            Medium over many rounds.
+          </li>
+          <li>
+            Each computer guess appears after the pause, and clicks during it
+            are ignored.
+          </li>
+          <li>
+            Points go to the guesser when solved and to the setter otherwise.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the computer guess whole words when it is sure? Assumed: only
+            if whole-word guessing is built first.
+          </li>
+          <li>
+            Should Very Easy exist here? Assumed: yes, to keep the four usual
+            names.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the guesser itself is modest, but it adds a second side to
+          the setup flow and four behaviours to test.
+        </p>
+
+        <h3>Hints, such as revealing a letter for a cost.</h3>
+        <h4>Summary</h4>
+        <p>
+          A way for a stuck player to get help. Left out because the category
+          already acts as a light clue, and because any hint needs a cost that
+          keeps the game fair.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Hint" button reveals one letter still hidden, chosen as the
+            hidden letter that appears most often in the word (ties broken by
+            first position). All copies of it fill in.
+          </li>
+          <li>
+            A hint costs one wrong guess and draws one part. It is not offered
+            when only one wrong guess is left, since it would lose the round.
+          </li>
+          <li>
+            A hint never fills the last hidden letter; if only one distinct
+            letter is left, the button is unavailable.
+          </li>
+          <li>
+            Solo only. In Player vs Player the setter would have no say, so
+            hints are off.
+          </li>
+          <li>A round solved with a hint still counts as solved.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The button sits beside the wrong-guess count, so it takes no new
+            row. At 400 by 600 it is an icon with the label "Hint" for screen
+            readers.
+          </li>
+          <li>
+            It is reachable by keyboard and announced as unavailable when it
+            cannot be used.
+          </li>
+          <li>
+            On touch it is a full-size target like the letter keys. Its space is
+            reserved from the start, and when hints are unavailable it stays in
+            place, dimmed by its own colour rather than by fading, so nothing
+            shifts. The status line announces which letter the hint revealed.
+          </li>
+          <li>
+            No setup screen changes; hints are simply present in solo rounds.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends only on the first version.</li>
+          <li>
+            Risk: it makes Hard easier; whether Hard allows hints is an open
+            question.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A hint reveals every copy of one hidden letter and draws one part.
+          </li>
+          <li>The hint button is unavailable with one wrong guess left.</li>
+          <li>
+            The hint button is unavailable when one distinct letter is left.
+          </li>
+          <li>There is no hint button in Player vs Player.</li>
+          <li>The hinted letter is marked as used on the keyboard.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should Hard allow hints? Assumed: yes, at the same cost.</li>
+          <li>Should hinted rounds be marked in the tally? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — one button and one rule reusing the wrong-guess count.</p>
+
+        <h3>Phrases, names, or words in other languages.</h3>
+        <h4>Summary</h4>
+        <p>
+          Longer puzzles with spaces and punctuation, proper names, and word
+          lists for languages other than English. Left out because each one
+          changes the word rules, the layout of the blanks, or the keyboard.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Phrases: spaces, hyphens and apostrophes are shown from the start
+            and never need guessing. Only letters are blanks. A phrase is up to
+            24 letters across at most two lines, and lines break only at spaces.
+          </li>
+          <li>
+            Names: off by default; when on, places and people's names from an
+            original list are allowed, still letters only.
+          </li>
+          <li>
+            Other languages: each language brings its own list and keyboard.
+            Accented letters are either their own keys or folded into the plain
+            letter, decided per language and stated on screen.
+          </li>
+          <li>
+            Difficulty levels are redefined per language, since uncommon letters
+            differ.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Phrases wrap onto a second row of blanks, which at 400 by 600 takes
+            height from the drawing; the drawing must not fall below about 100
+            pixels.
+          </li>
+          <li>
+            A language choice joins the setup flow after the mode. Keyboards
+            larger than 28 keys need a fifth row, which may not fit the minimum
+            window and should be checked first.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on word lists for each language with a licence that allows
+            redistribution.
+          </li>
+          <li>Changes the first version's "letters A to Z only" rule.</li>
+          <li>
+            Risk: content review of names and phrases, and translation of the
+            whole screen.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Spaces and punctuation in a phrase are shown from the start and are
+            not blanks.
+          </li>
+          <li>A phrase breaks lines only at spaces.</li>
+          <li>Each language's keyboard has every letter its list uses.</li>
+          <li>The difficulty levels are recomputed for each language.</li>
+          <li>
+            At 400 by 600 a two-line phrase still fits with the drawing visible.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Which language comes first? Assumed: none until the English list is
+            settled.
+          </li>
+          <li>
+            Should phrases be a mode or a level? Assumed: a separate option, off
+            by default.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Large — new content, new layouts and per-language rules.</p>
+
+        <h3>Streaks, best scores, or saved progress between visits.</h3>
+        <h4>Summary</h4>
+        <p>
+          Remembering how a player has done across visits: a run of words solved
+          in a row, and best runs per difficulty. Left out because the first
+          version saves nothing, in line with the other games.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A streak is the number of solo words solved in a row at one
+            difficulty. A loss resets it to zero.
+          </li>
+          <li>
+            Abandoning a round (the Menu button, or closing the app) after at
+            least one guess counts as a loss for the streak, so a player cannot
+            protect a streak by walking away from a word that is going badly.
+            Abandoning before any guess changes nothing. The visit's tally still
+            ignores abandoned rounds, as in the first version.
+          </li>
+          <li>
+            Changing difficulty does not end a streak; each level keeps its own
+            current and best streak.
+          </li>
+          <li>The best streak per difficulty is kept on the device.</li>
+          <li>Two-player rounds never affect streaks.</li>
+          <li>
+            A round in progress is not saved; closing the app abandons it.
+          </li>
+          <li>A "Reset" option clears the saved records after confirmation.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The tally line gains the current and best streak, shortened at 400
+            by 600 if needed.
+          </li>
+          <li>
+            The reset option lives on the difficulty screen, not the game
+            screen.
+          </li>
+          <li>
+            At 400 by 600 the streak shares the tally's existing line (for
+            example "Solved 3 of 5 · Streak 2, best 7"), so the drawing loses no
+            height. The reset option is an ordinary button, reachable by Tab and
+            by touch, and its confirmation is a second screen rather than a
+            hover prompt.
+          </li>
+          <li>
+            When a loss sets a new best before resetting, the end-of-round
+            message says so once.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on saved data on the device, which the app does not yet have
+            for games.
+          </li>
+          <li>
+            Risk: saved data must survive updates and cope with being missing or
+            damaged.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Solving words in a row increases the streak by one each time.</li>
+          <li>A loss resets the streak and keeps the best.</li>
+          <li>The best streak survives a reload and an app restart.</li>
+          <li>Two-player rounds change no streak.</li>
+          <li>Reset clears the records only after confirmation.</li>
+          <li>
+            Leaving mid-round after a guess resets the streak; leaving before
+            any guess does not.
+          </li>
+          <li>Each difficulty keeps its own streak and best.</li>
+          <li>
+            Missing or damaged saved data starts every streak at zero without an
+            error.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should streaks be shared across difficulties? Assumed: no, one per
+            level.
+          </li>
+          <li>Should a daily word exist? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are small, but saved data is new to the app's
+          games.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Motion for letters filling in and parts being drawn, and short sounds
+          for right and wrong guesses. Left out for the same reasons as in the
+          Tic Tac Toe doc: rules first, and sound brings assets and licensing.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never delay a guess; the next letter can be pressed at
+            once.
+          </li>
+          <li>
+            A revealed letter fades in; a new part is drawn as a stroke over
+            about a fifth of a second.
+          </li>
+          <li>
+            Sounds: a soft tone for a right guess, a lower one for a wrong
+            guess, short cues for a win and a loss.
+          </li>
+          <li>
+            Sound is off until turned on, using the same app-wide switch planned
+            in the Tic Tac Toe doc.
+          </li>
+          <li>With reduced motion requested, everything appears instantly.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            No new screen; the shared sound switch sits in the game header.
+          </li>
+          <li>
+            Animations stay inside each slot and the drawing's box, so nothing
+            changes size at 400 by 600.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the app-wide sound switch and on freely licensed sounds.
+          </li>
+          <li>
+            Risk: the loss animation of the figure must stay simple and not
+            grisly.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Pressing letters quickly never loses a guess to an animation.</li>
+          <li>With reduced motion, nothing animates.</li>
+          <li>Sound is off on first launch and follows the shared switch.</li>
+          <li>Nothing changes size during animations at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the loss show any motion of the figure? Assumed: no, only the
+            last part being drawn.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — once the shared sound switch exists, this game only adds a few
+          effects.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Where does the full word list come from, and under what licence?
+            Assumed: an openly licensed English word list, filtered to common
+            words of 3 to 12 letters, with categories added by hand and every
+            word reviewed for anything offensive. Until that is settled the
+            source and licence are open, and the small list in the mockup above
+            is only a stand-in written for this page.
+          </li>
+          <li>
+            Is the traditional gallows drawing acceptable, or should the six
+            parts build something gentler? Assumed: a plain stick figure on a
+            frame, drawn with simple lines and no expression, since the game is
+            named for it; a gentler picture is easy to swap in later because
+            only the drawing changes.
+          </li>
+          <li>
+            Is six wrong guesses right for every level? Assumed: yes; the levels
+            change the words, not the allowance, so the drawing always means the
+            same thing.
+          </li>
+          <li>
+            Must a two-player word be in the word list? Assumed: yes, to catch
+            typos; if the list proves too small in practice, this could become a
+            warning the setter may override.
+          </li>
+          <li>
+            Should two-player rounds use categories? Assumed: optional, picked
+            from the same list of categories, with "No category" as the default.
+          </li>
+          <li>
+            Should the keyboard be alphabetical or typewriter order? Assumed:
+            alphabetical, since it doubles as the list of letters tried.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // A small word list written for this page. Each word sits in exactly
+        // one category; the full game's list is an open question.
+        const WORD_LIST = {
+          Animals:
+            'ant bat bear bee cat cow crab crow deer dog dove duck eagle eel elk fox frog goat goose hare hawk horse kitten koala lamb lion lizard llama mole moose mouse otter owl panda parrot penguin pigeon pony rabbit raven seal shark sheep skunk sloth snail snake spider squirrel swan tiger toad turkey turtle walrus wasp whale wolf worm yak zebra jaguar donkey kangaroo hedgehog flamingo butterfly dolphin elephant giraffe gorilla hamster lobster octopus ostrich peacock pelican rhinoceros salamander scorpion tortoise woodpecker chameleon porcupine caterpillar grasshopper crocodile alligator antelope buffalo camel cheetah coyote falcon ferret gazelle heron jackal leopard magpie monkey oyster panther puffin badger beaver bison',
+          'Food and drink':
+            'apple bread butter cake candy carrot cheese cherry cocoa coffee cookie corn cream egg fig grape honey jam jelly juice kale lemon lime mango melon milk nut oat olive onion orange pasta peach pear pepper pie pizza plum potato rice salad salt soup sugar tea toast tomato water yogurt waffle walnut pancake noodle muffin pickle pretzel popcorn pumpkin radish raisin sandwich spinach squash sausage biscuit broccoli cabbage cucumber avocado blueberry chocolate cinnamon lemonade marmalade meatball mushroom pineapple raspberry strawberry watermelon dumpling porridge zucchini quiche kiwi yam quince vanilla ketchup mustard veal jerky banana',
+          'Around the house':
+            'bath bed bench blanket book bowl box broom brush bucket candle carpet chair clock closet couch cup curtain desk door drawer fork fridge glass jar jug kettle key ladder lamp mirror mop mug oven pan pillow plate pot quilt rug shelf sink soap sofa spoon stairs stool table towel vase window bookcase cupboard doorbell dishwasher fireplace staircase wardrobe bathtub toaster blender freezer cushion hammer drill sieve teapot wok',
+          'Nature and weather':
+            'cloud fog frost hail ice lake leaf moss mud oak pine pond rain river rock sand sea snow storm stream sun thunder tide tree valley wave wind wood breeze canyon cliff desert forest glacier island jungle meadow mountain ocean puddle rainbow sky volcano waterfall avalanche blizzard hurricane lightning sunflower tornado dew fern bush cave hill dune maple willow acorn petal thorn twig ivy mist',
+          Jobs: 'actor baker barber chef clerk coach cook dancer dentist doctor driver farmer guard judge nurse pilot poet singer tailor teacher vet waiter writer artist author banker builder butcher cashier diver editor engineer firefighter gardener janitor jeweller lawyer librarian mechanic musician painter plumber scientist sculptor surgeon carpenter architect navigator detective electrician photographer pharmacist zookeeper spy courier',
+          Clothing:
+            'belt boot cap cape coat dress glove gown hat jacket jeans kilt mitten pants scarf shirt shoe shorts skirt sock suit sweater tie vest apron blouse bonnet button collar hood jumper pocket robe sandal slipper sneaker tights uniform zipper bracelet necklace overalls pyjamas raincoat sunglasses waistcoat cardigan earmuffs handbag backpack veil wig sash cuff lace silk wool yarn',
+          'Sports and games':
+            'ball bike darts golf goal hockey judo jump kick kite race relay rugby sail serve skate ski swim tennis yoga archery badminton baseball basketball boxing canoe cricket cycling diving fencing football gymnast hurdles juggling karate marathon netball paddle puzzle racket referee rowing sailing skiing soccer sprint stadium surfing trophy umpire volleyball wrestling dice quiz team medal dart jog',
+          Music:
+            'band bass bell banjo cello choir chord drum duet flute guitar harp horn jazz lute lyric melody note oboe opera organ piano rhythm song tempo tuba tune verse viola violin voice whistle accordion bagpipes clarinet concert conductor cymbal harmonica keyboard orchestra saxophone symphony trombone trumpet ukulele xylophone tambourine harmonium chorus anthem ballad encore beat solo hum kazoo drumstick',
+          'Travel and places':
+            'airport bridge bus cab canal car castle city ferry harbour hotel lane map market motel museum park path plane port road ship shop station street taxi town tower train tram tunnel van village yacht zoo compass passport suitcase luggage highway lighthouse monument postcard skyscraper subway ticket voyage journey cottage cabin farm field fountain library palace bakery factory garage hospital jetty kiosk quay inn jeep',
+          'Science and space':
+            'atom cell comet crater energy galaxy gravity laser lens magnet meteor moon orbit oxygen planet rocket satellite star telescope vacuum asteroid eclipse fossil gas germ microscope molecule nebula robot spark zinc ion flask quartz beaker volt watt lava ray experiment laboratory thermometer pulley battery circuit crystal element formula spaceship universe dinosaur',
+        }
+        const CATEGORIES = Object.keys(WORD_LIST)
+        const DICT = new Map()
+        for (const category of CATEGORIES)
+          for (const w of WORD_LIST[category].split(/\s+/)) {
+            const word = w.toUpperCase()
+            if (!DICT.has(word)) DICT.set(word, category)
+          }
+
+        // --- Rules ---
+        const MAX_MISSES = 6
+        const MIN_LEN = 3
+        const MAX_LEN = 12
+        const RARE = 'JKQVWXYZ'
+        const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+        function levelOf(word) {
+          if (word.length >= 8) return 'very-easy'
+          if (word.length >= 6) return 'easy'
+          return [...word].some((l) => RARE.includes(l)) ? 'hard' : 'medium'
+        }
+
+        function validate(raw) {
+          const word = String(raw).trim().toUpperCase()
+          if (!/^[A-Z]+$/.test(word))
+            return {
+              error:
+                'Letters only, A to Z: no spaces, digits, hyphens or other marks.',
+            }
+          if (word.length < MIN_LEN || word.length > MAX_LEN)
+            return { error: 'Use 3 to 12 letters.' }
+          if (!DICT.has(word))
+            return {
+              error: `${word} isn't in the word list. Try another word.`,
+            }
+          return { word }
+        }
+
+        const missesOf = (r) => r.guessed.filter((l) => !r.word.includes(l))
+        const isSolved = (r) => [...r.word].every((l) => r.guessed.includes(l))
+
+        function outcome(r) {
+          if (isSolved(r)) return 'won'
+          if (missesOf(r).length >= MAX_MISSES) return 'lost'
+          return null
+        }
+
+        // Returns true if the guess was accepted (a new letter, mid-round).
+        function guess(r, key) {
+          const letter = String(key).toUpperCase()
+          if (!/^[A-Z]$/.test(letter)) return false
+          if (outcome(r) || r.guessed.includes(letter)) return false
+          r.guessed.push(letter)
+          return true
+        }
+
+        function mulberry32(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // Deals every word of a level once, in a shuffled order, before any
+        // word comes round again.
+        function makeDealer(level, rand) {
+          const pool = [...DICT.keys()].filter((w) => levelOf(w) === level)
+          let bag = []
+          return () => {
+            if (!bag.length) {
+              bag = pool.slice()
+              for (let i = bag.length - 1; i > 0; i--) {
+                const j = Math.floor(rand() * (i + 1))
+                ;[bag[i], bag[j]] = [bag[j], bag[i]]
+              }
+            }
+            const word = bag.pop()
+            return { word, category: DICT.get(word), guessed: [] }
+          }
+        }
+        // --- End rules ---
+
+        const $ = (id) => document.getElementById(id)
+        const root = document.querySelector('.mockup')
+        const statusEl = $('status')
+        const scoreEl = $('score')
+        const endgameEl = $('endgame')
+        const parts = [...document.querySelectorAll('#figure .part')]
+        const keyEls = {}
+        const NAMES = { p1: 'Player 1', p2: 'Player 2' }
+        const otherSeat = (s) => (s === 'p1' ? 'p2' : 'p1')
+
+        let setup, phase, round, setter, score, dealers, rand
+
+        function guesser() {
+          return setup.mode === 'pvc' ? null : otherSeat(setter)
+        }
+
+        function freshScore() {
+          return { played: 0, solved: 0, p1: 0, p2: 0 }
+        }
+
+        function dealSolo(fixed) {
+          if (fixed) {
+            round = { word: fixed.word, category: fixed.category, guessed: [] }
+          } else {
+            dealers[setup.difficulty] ??= makeDealer(setup.difficulty, rand)
+            round = dealers[setup.difficulty]()
+          }
+          phase = 'play'
+        }
+
+        function finishIfOver() {
+          const o = outcome(round)
+          if (!o || phase === 'over') return
+          phase = 'over'
+          if (setup.mode === 'pvc') {
+            score.played++
+            if (o === 'won') score.solved++
+          } else {
+            score[o === 'won' ? guesser() : setter]++
+          }
+        }
+
+        function onGuess(key) {
+          if (phase !== 'play') return
+          if (guess(round, key)) finishIfOver()
+          render()
+        }
+
+        function statusText() {
+          if (phase === 'set') return `${NAMES[setter]} is choosing a word.`
+          if (phase === 'pass') return `Pass the device to ${NAMES[guesser()]}.`
+          const o = outcome(round)
+          const g = guesser()
+          if (o === 'won')
+            return g
+              ? `${NAMES[g]} solved it! The word was ${round.word}. Point to ${NAMES[g]}.`
+              : `You solved it! The word was ${round.word}.`
+          if (o === 'lost')
+            return g
+              ? `${NAMES[g]} is out of guesses. The word was ${round.word}. Point to ${NAMES[setter]}.`
+              : `Out of guesses. The word was ${round.word}.`
+          const left = MAX_MISSES - missesOf(round).length
+          const tail = `${left} wrong guess${left === 1 ? '' : 'es'} left.`
+          return g
+            ? `${NAMES[g]}, guess a letter — ${tail}`
+            : `Guess a letter — ${tail}`
+        }
+
+        function render() {
+          statusEl.textContent = statusText()
+          scoreEl.textContent =
+            setup.mode === 'pvc'
+              ? `Solved ${score.solved} of ${score.played}`
+              : `Player 1: ${score.p1} · Player 2: ${score.p2}`
+
+          $('set-panel').hidden = phase !== 'set'
+          $('pass-panel').hidden = phase !== 'pass'
+          $('game').hidden = !(phase === 'play' || phase === 'over')
+          if (phase === 'set')
+            $('set-prompt').textContent =
+              `${NAMES[setter]}, choose a secret word for ${NAMES[otherSeat(setter)]}. ${NAMES[otherSeat(setter)]}, look away!`
+          if (phase === 'pass')
+            $('pass-prompt').textContent =
+              `Hand the device to ${NAMES[guesser()]}, then press Ready. The word stays hidden.`
+
+          const playing = phase === 'play' || phase === 'over'
+          if (playing) {
+            const o = outcome(round)
+            const misses = missesOf(round)
+            $('category').textContent = round.category
+              ? `Category: ${round.category}`
+              : 'No category'
+            parts.forEach((p, i) =>
+              p.setAttribute(
+                'visibility',
+                i < misses.length ? 'visible' : 'hidden',
+              ),
+            )
+            $('figure').setAttribute(
+              'aria-label',
+              `Drawing: ${misses.length} of ${MAX_MISSES} parts`,
+            )
+            $('misses').textContent = misses.length
+              ? `Wrong guesses (${misses.length} of ${MAX_MISSES}): ${misses.join(', ')}`
+              : `Wrong guesses: none yet (0 of ${MAX_MISSES})`
+
+            const wordEl = $('word')
+            const n = round.word.length
+            wordEl.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`
+            wordEl.style.width = `min(100%, ${n * 44}px)`
+            wordEl.replaceChildren()
+            const spoken = []
+            for (const l of round.word) {
+              const slot = document.createElement('span')
+              slot.className = 'slot'
+              slot.setAttribute('aria-hidden', 'true')
+              if (round.guessed.includes(l)) {
+                slot.textContent = l
+                spoken.push(l)
+              } else if (o === 'lost') {
+                slot.textContent = l
+                slot.classList.add('unguessed')
+                spoken.push(`${l}, missed`)
+              } else {
+                spoken.push('blank')
+              }
+              wordEl.append(slot)
+            }
+            wordEl.setAttribute(
+              'aria-label',
+              `Word, ${n} letters: ${spoken.join(', ')}`,
+            )
+
+            for (const l of ALPHABET) {
+              const k = keyEls[l]
+              const used = round.guessed.includes(l)
+              const hit = used && round.word.includes(l)
+              k.className = 'key' + (used ? (hit ? ' hit' : ' miss') : '')
+              k.textContent = hit ? `${l}✓` : l
+              k.setAttribute(
+                'aria-label',
+                used ? `${l}, ${hit ? 'in the word' : 'not in the word'}` : l,
+              )
+              k.setAttribute('aria-disabled', String(used || phase !== 'play'))
+            }
+          }
+
+          const over = phase === 'over'
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function begin() {
+          if (setup.mode === 'pvc') dealSolo()
+          else {
+            setter = setup.first
+            phase = 'set'
+          }
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            first: $('first').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+          $('first').disabled = setup.mode === 'pvc'
+        }
+
+        function resetAll(seed) {
+          readSetup()
+          score = freshScore()
+          dealers = {}
+          rand = mulberry32(seed ?? Math.floor(Math.random() * 2 ** 31))
+          $('secret').value = ''
+          $('set-error').textContent = ''
+          round = null
+        }
+
+        function restart() {
+          clearCase()
+          resetAll()
+          begin()
+          render()
+        }
+
+        function submitWord() {
+          const r = validate($('secret').value)
+          if (r.error) {
+            $('set-error').textContent = r.error
+            return
+          }
+          const cat = $('set-category').value
+          round = { word: r.word, category: cat || null, guessed: [] }
+          $('secret').value = ''
+          $('set-error').textContent = ''
+          phase = 'pass'
+          render()
+          $('ready').focus()
+        }
+
+        function playAgain() {
+          if (phase !== 'over') return
+          if (setup.mode === 'pvc') dealSolo()
+          else {
+            setter = otherSeat(setter)
+            phase = 'set'
+            round = null
+          }
+          render()
+        }
+
+        // Build the keyboard: 7 columns, 4 rows.
+        for (const l of ALPHABET) {
+          const k = document.createElement('button')
+          k.type = 'button'
+          k.className = 'key'
+          k.textContent = l
+          k.addEventListener('click', () => {
+            if (k.getAttribute('aria-disabled') !== 'true') onGuess(l)
+          })
+          keyEls[l] = k
+          $('keys').append(k)
+        }
+        for (const c of ['', ...CATEGORIES]) {
+          const o = document.createElement('option')
+          o.value = c
+          o.textContent = c || 'No category'
+          $('set-category').append(o)
+        }
+
+        root.addEventListener('keydown', (e) => {
+          if (e.target.matches('input, select, textarea')) {
+            if (e.target.id === 'secret' && e.key === 'Enter') submitWord()
+            return
+          }
+          if (e.ctrlKey || e.metaKey || e.altKey) return
+          if (e.key.length === 1 && /[a-z]/i.test(e.key) && phase === 'play') {
+            e.preventDefault()
+            onGuess(e.key)
+          }
+        })
+
+        ;['mode', 'difficulty', 'first'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('set-word').addEventListener('click', submitWord)
+        $('ready').addEventListener('click', () => {
+          if (phase !== 'pass') return
+          phase = 'play'
+          render()
+          keyEls.A.focus()
+        })
+        $('again').addEventListener('click', playAgain)
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('first').value = 'p1'
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Every preset either fixes the word and replays its guesses through
+        // the same rules as a real round, or fixes the dealer's seed, so each
+        // position is reachable and loads the same way every time.
+
+        const BANANA = { word: 'BANANA', category: 'Food and drink' }
+        const solo = (guesses, extra = {}) => ({
+          mode: 'pvc',
+          difficulty: 'easy',
+          fixed: BANANA,
+          guesses,
+          ...extra,
+        })
+        const duo = (guesses, extra = {}) => ({
+          mode: 'pvp',
+          first: 'p1',
+          fixed: BANANA,
+          guesses,
+          ...extra,
+        })
+        const setScreen = (first = 'p1') => ({
+          mode: 'pvp',
+          first,
+          phase: 'set',
+        })
+        const FIVE_MISSES = ['Q', 'X', 'Z', 'J', 'K']
+
+        const CASES = [
+          {
+            group: 'Word choice and difficulty',
+            items: [
+              {
+                text: 'Very Easy deals words of 8 to 12 letters',
+                setup: { mode: 'pvc', difficulty: 'very-easy', seed: 11 },
+                do: 'Count the blanks. Then lose or solve the round and press Play Again a few times, counting each time.',
+                expect: 'Every word has between 8 and 12 blanks.',
+              },
+              {
+                text: 'Easy deals words of 6 or 7 letters',
+                setup: { mode: 'pvc', difficulty: 'easy', seed: 12 },
+                do: 'Count the blanks, then play a few rounds with Play Again.',
+                expect: 'Every word has 6 or 7 blanks.',
+              },
+              {
+                text: 'Medium deals short words without uncommon letters',
+                setup: { mode: 'pvc', difficulty: 'medium', seed: 13 },
+                do: 'Count the blanks, play the round out, and read the word in the status line. Repeat with Play Again.',
+                expect:
+                  'Every word has 3 to 5 letters and contains none of J, K, Q, V, W, X, Y or Z.',
+              },
+              {
+                text: 'Hard deals short words with an uncommon letter',
+                setup: { mode: 'pvc', difficulty: 'hard', seed: 14 },
+                do: 'Count the blanks, play the round out, and read the word in the status line. Repeat with Play Again.',
+                expect:
+                  'Every word has 3 to 5 letters and contains at least one of J, K, Q, V, W, X, Y or Z.',
+              },
+              {
+                text: 'The category is shown above the word and matches it',
+                setup: solo([]),
+                do: 'Read the line above the drawing, then solve the word (try A, B, N).',
+                expect:
+                  'It says Category: Food and drink, and the word turns out to be BANANA.',
+              },
+              {
+                text: 'A word is not dealt again until its level has run out',
+                manual: true,
+              },
+              {
+                text: 'Every word in the full list belongs to exactly one level',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Guessing letters',
+            items: [
+              {
+                text: 'A right letter fills every blank holding it',
+                setup: solo([]),
+                do: 'Press A.',
+                expect:
+                  'All three As appear (second, fourth and sixth blanks), the A key gets a tick, nothing is drawn, and the status still says 6 wrong guesses left.',
+              },
+              {
+                text: 'A wrong letter draws exactly one part',
+                setup: solo([]),
+                do: 'Press Z.',
+                expect:
+                  'The head appears, the line reads Wrong guesses (1 of 6): Z, the Z key is struck through, and the status says 5 wrong guesses left.',
+              },
+              {
+                text: 'A used letter cannot be guessed again',
+                setup: solo(['A', 'Z']),
+                do: 'Press A and Z again, on screen and by typing.',
+                expect:
+                  'Nothing changes: still one part drawn, 1 of 6 wrong guesses, and the As still showing.',
+              },
+              {
+                text: 'Upper and lower case are the same letter',
+                setup: solo([]),
+                do: 'Type a lowercase n, then a capital N (Shift and N).',
+                expect:
+                  'The first fills both Ns; the second does nothing and draws no part.',
+              },
+              {
+                text: 'Keys that are not letters are ignored',
+                setup: solo([]),
+                do: 'Type some digits, punctuation and a space.',
+                expect:
+                  'Nothing changes: no blanks fill, no parts are drawn, no key is marked.',
+              },
+            ],
+          },
+          {
+            group: 'Winning and losing',
+            items: [
+              {
+                text: 'Filling in the last blank wins at once',
+                setup: solo(['A', 'B']),
+                do: 'Press N.',
+                expect:
+                  'The status says You solved it! The word was BANANA. Play Again and Back to Menu appear, and the tally reads Solved 1 of 1.',
+              },
+              {
+                text: 'Solving with five wrong guesses is still a win',
+                setup: solo([...FIVE_MISSES, 'A', 'B']),
+                do: 'Five parts are drawn. Press N.',
+                expect:
+                  'You solved it! The word was BANANA. The drawing stays at five parts.',
+              },
+              {
+                text: 'The sixth wrong guess loses and shows the word',
+                setup: solo([...FIVE_MISSES, 'A']),
+                do: 'Press W.',
+                expect:
+                  'The last leg is drawn, the status says Out of guesses. The word was BANANA., and the B and Ns appear in italics with a dotted underline.',
+              },
+              {
+                text: 'Letters pressed after the round ends do nothing',
+                setup: solo(['A', 'B', 'N']),
+                do: 'Press several letters on screen and by typing.',
+                expect:
+                  'Nothing changes: the keys stay as they were and the result stays You solved it!',
+              },
+            ],
+          },
+          {
+            group: 'Two-player setup',
+            items: [
+              {
+                text: 'The toss winner chooses whether to set or guess',
+                manual: true,
+              },
+              {
+                text: 'The word entry names the setter and tells the guesser to look away',
+                setup: setScreen('p2'),
+                do: 'Read the word entry panel.',
+                expect:
+                  'It says Player 2, choose a secret word for Player 1. Player 1, look away! and the status says Player 2 is choosing a word.',
+              },
+              {
+                text: 'Words shorter than 3 or longer than 12 letters are refused',
+                setup: setScreen(),
+                do: 'Type AB and press Set Word. Then type ABCDEFGHIJKLM (13 letters) and press Set Word.',
+                expect:
+                  'Both times the message Use 3 to 12 letters. appears and the word entry stays on screen.',
+              },
+              {
+                text: 'Words with anything but the letters A to Z are refused',
+                setup: setScreen(),
+                do: 'Type ICE CREAM (with the space) and press Set Word. Then try CAT9.',
+                expect:
+                  'Both are refused with the message Letters only, A to Z: no spaces, digits, hyphens or other marks.',
+              },
+              {
+                text: 'Words missing from the word list are refused',
+                setup: setScreen(),
+                do: 'Type QWERT and press Set Word.',
+                expect:
+                  "The message says QWERT isn't in the word list, and the round does not start.",
+              },
+              {
+                text: 'An accepted word is hidden behind the pass screen',
+                setup: setScreen(),
+                do: 'Type puzzle in lowercase, choose Sports and games, and press Set Word. Read the screen, then press Ready.',
+                expect:
+                  'The pass screen says Hand the device to Player 2 and shows no word. After Ready there are six blanks, Category: Sports and games, and the status says Player 2, guess a letter — 6 wrong guesses left.',
+              },
+              {
+                text: 'A solved word gives the guesser the point',
+                setup: duo(['A', 'B']),
+                do: 'Player 1 set BANANA. Press N.',
+                expect:
+                  'Player 2 solved it! The word was BANANA. Point to Player 2. The tally reads Player 1: 0 · Player 2: 1.',
+              },
+              {
+                text: 'An unsolved word gives the setter the point',
+                setup: duo([...FIVE_MISSES]),
+                do: 'Player 1 set BANANA. Press W.',
+                expect:
+                  'Player 2 is out of guesses. The word was BANANA. Point to Player 1. The tally reads Player 1: 1 · Player 2: 0.',
+              },
+              {
+                text: 'Play Again swaps who sets the word and keeps the tally',
+                setup: duo(['A', 'B', 'N']),
+                do: 'Player 2 has just solved Player 1’s word. Press Play Again.',
+                expect:
+                  'The word entry now says Player 2, choose a secret word for Player 1, and the tally still reads Player 1: 0 · Player 2: 1.',
+              },
+            ],
+          },
+          {
+            group: 'Status line and score',
+            items: [
+              {
+                text: 'During play it names the guesser and counts wrong guesses left',
+                setup: duo(['Z', 'Q']),
+                do: 'Press E (not in the word), then A (in the word).',
+                expect:
+                  'The status starts at Player 2, guess a letter — 4 wrong guesses left, drops to 3 after E, and stays at 3 after A.',
+              },
+              {
+                text: 'With one wrong guess left it uses the singular',
+                setup: solo([...FIVE_MISSES]),
+                do: 'Read the status line.',
+                expect: 'It says Guess a letter — 1 wrong guess left.',
+              },
+              {
+                text: 'Win and loss messages differ and both name the word',
+                setup: solo([...FIVE_MISSES, 'A', 'B']),
+                do: 'Press N and read the status. Load this case again and press W instead.',
+                expect:
+                  'First You solved it! The word was BANANA., then Out of guesses. The word was BANANA.',
+              },
+              {
+                text: 'The solo tally counts words solved out of words played',
+                setup: solo(['A', 'B'], { score: { played: 2, solved: 1 } }),
+                do: 'The tally starts at Solved 1 of 2. Press N, then Play Again.',
+                expect:
+                  'After N it reads Solved 2 of 3, and it stays at Solved 2 of 3 when the next word is dealt.',
+              },
+            ],
+          },
+          {
+            group: 'Keyboard and screen reader',
+            items: [
+              {
+                text: 'Typing a letter guesses it',
+                setup: solo([]),
+                do: 'Without clicking anything else, type b.',
+                expect:
+                  'The first blank fills with B and the B key gets a tick.',
+              },
+              {
+                text: 'Each letter key says whether it was used and whether it is in the word',
+                setup: solo(['A', 'Z']),
+                do: "Inspect the A, Z and C keys with a screen reader or the browser's accessibility panel.",
+                expect:
+                  'They are named A, in the word; Z, not in the word; and plain C.',
+              },
+              {
+                text: 'The word is announced letter by letter with blanks named',
+                setup: solo(['A']),
+                do: "Inspect the row of blanks with a screen reader or the browser's accessibility panel.",
+                expect:
+                  'It is named Word, 6 letters: blank, A, blank, A, blank, A.',
+              },
+              {
+                text: 'Each status change is announced once',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'End-of-round buttons are hidden during play and skipped by Tab',
+                setup: solo(['A']),
+                do: 'Look under the keyboard, then press Tab through the mockup.',
+                expect:
+                  'There is no Play Again or Back to Menu yet, their space is already kept free, and Tab goes from the last letter key straight to the test cases.',
+              },
+              {
+                text: 'Play Again deals a fresh word at the same level',
+                setup: solo(['A', 'B', 'N'], { seed: 21 }),
+                do: 'BANANA is solved at Easy. Press Play Again.',
+                expect:
+                  'A new word with 6 or 7 blanks appears, every key is unused, the drawing is empty, and the tally still reads Solved 1 of 1.',
+              },
+              {
+                text: 'Back to Menu resets the setup and the tally',
+                setup: duo(['A', 'B', 'N']),
+                do: 'Press Back to Menu.',
+                expect:
+                  'Mode returns to Player vs Computer, Difficulty to Medium, focus moves to Mode, and the tally reads Solved 0 of 0.',
+              },
+              {
+                text: 'Leaving mid-round abandons it without scoring',
+                setup: solo(['A', 'Z'], { score: { played: 1, solved: 1 } }),
+                do: 'The tally reads Solved 1 of 1. Change the Difficulty control, which stands in for leaving.',
+                expect:
+                  'A new round starts and the tally reads Solved 0 of 0: the abandoned round was not counted as played.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'A 12-letter word fits on one row',
+                setup: solo([], {
+                  difficulty: 'very-easy',
+                  fixed: { word: 'PHOTOGRAPHER', category: 'Jobs' },
+                }),
+                do: 'Look at the blanks; then narrow the browser window.',
+                expect:
+                  'Twelve equal blanks sit on a single row and shrink together rather than wrapping.',
+              },
+              {
+                text: 'Everything fits without scrolling at 400 by 600',
+                manual: true,
+              },
+              {
+                text: 'Nothing moves when the round ends or a letter is revealed',
+                manual: true,
+              },
+              {
+                text: 'Right, wrong and missed letters read clearly in both palettes and without colour',
+                manual: true,
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('first').value = s.first ?? 'p1'
+          resetAll(s.seed ?? 1)
+          if (s.score) Object.assign(score, s.score)
+          if (s.mode === 'pvc') {
+            dealSolo(s.fixed)
+          } else {
+            setter = setup.first
+            phase = 'set'
+            if (s.fixed) {
+              round = {
+                word: s.fixed.word,
+                category: s.fixed.category,
+                guessed: [],
+              }
+              phase = 'play'
+            }
+          }
+          if (round) {
+            for (const l of s.guesses ?? []) {
+              guess(round, l)
+              finishIfOver()
+            }
+          }
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

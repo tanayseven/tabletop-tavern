@@ -9,11 +9,17 @@ import { WIP_NOTE, type GameEntry } from '../lib/games'
 const READY: GameEntry = {
   id: 'test-game',
   title: 'Test Game',
+  category: 'Puzzles',
   status: 'ready',
   load: async () => ({ default: (() => {}) as never }),
 }
 
-const WIP: GameEntry = { id: 'wip-game', title: 'Wip Game', status: 'wip' }
+const WIP: GameEntry = {
+  id: 'wip-game',
+  title: 'Wip Game',
+  category: 'Puzzles',
+  status: 'wip',
+}
 
 describe('GameCard', () => {
   beforeEach(() => {

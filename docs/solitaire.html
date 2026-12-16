@@ -1,0 +1,2462 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Solitaire — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --brief-bg: color-mix(
+          in srgb,
+          var(--game-win-highlight) 18%,
+          var(--tavern-bg)
+        );
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --card-face: var(--tavern-bg);
+        --suit-red: var(--game-x);
+        --suit-black: var(--game-text);
+        --card-back: var(--game-x);
+        --card-back-stripe: color-mix(
+          in srgb,
+          var(--game-x) 55%,
+          var(--game-bg)
+        );
+        --slot-line: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Solitaire --- */
+      .controls .btn {
+        min-width: 0;
+      }
+
+      .moves {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .table {
+        --gap: 6px;
+        --card-w: calc((100cqw - 6 * var(--gap)) / 7);
+        --card-h: calc(var(--card-w) * 1.4);
+        --fan-down: calc(var(--card-w) * 0.12);
+        --fan-up: calc(var(--card-w) * 0.3);
+        width: min(100%, 600px);
+        container-type: inline-size;
+        padding: 8px;
+        background: var(--felt);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+
+      .top-row,
+      .tableau {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: var(--gap);
+      }
+
+      .top-row {
+        grid-template-rows: var(--card-h);
+        margin-bottom: 12px;
+      }
+
+      .tableau {
+        align-items: start;
+      }
+
+      .pile,
+      .column {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .pile {
+        height: var(--card-h);
+      }
+
+      .column {
+        min-height: var(--card-h);
+      }
+
+      .card {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: var(--card-w);
+        height: var(--card-h);
+        padding: 0;
+        border: 1px solid var(--grid);
+        border-radius: calc(var(--card-w) * 0.08);
+        background: var(--card-face);
+        font-size: calc(var(--card-w) * 0.21);
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .card.red {
+        color: var(--suit-red);
+      }
+
+      .card.black {
+        color: var(--suit-black);
+      }
+
+      .card .idx {
+        position: absolute;
+        top: 5%;
+        left: 7%;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .card .pip {
+        position: absolute;
+        inset: 22% 0 0;
+        display: grid;
+        place-items: center;
+        font-size: calc(var(--card-w) * 0.5);
+      }
+
+      @container (max-width: 420px) {
+        .card .pip {
+          display: none;
+        }
+      }
+
+      .card.down {
+        background: repeating-linear-gradient(
+          45deg,
+          var(--card-back) 0 4px,
+          var(--card-back-stripe) 4px 8px
+        );
+      }
+
+      .card.selected {
+        outline: 3px solid var(--win);
+        outline-offset: -2px;
+        transform: translateX(calc(var(--card-w) * 0.08));
+      }
+
+      .card.slot {
+        display: grid;
+        place-items: center;
+        border: 2px dashed var(--slot-line);
+        background: transparent;
+        color: var(--slot-line);
+        font-size: calc(var(--card-w) * 0.4);
+      }
+
+      .card.slot:disabled {
+        cursor: default;
+      }
+
+      .card.buried {
+        cursor: default;
+      }
+
+      .tests {
+        margin-top: 20px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+
+      .tests h3 {
+        font-size: 16px;
+        margin: 16px 0 6px;
+      }
+
+      .tests ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+
+      .tests .case {
+        width: 100%;
+        min-width: 0;
+        padding: 6px 10px;
+        text-align: left;
+        font-size: 15px;
+      }
+
+      .app-only {
+        font-size: 15px;
+        color: var(--text-muted);
+        padding: 2px 10px;
+      }
+
+      .brief {
+        width: 100%;
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        min-height: 3.4em;
+        border: 2px solid var(--win);
+        border-radius: 8px;
+        background: var(--brief-bg);
+        font-size: 15px;
+      }
+
+      .brief p {
+        margin: 0;
+      }
+
+      .brief p + p {
+        margin-top: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Solitaire — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The "Solitaire" button in the menu leads to Klondike, the patience
+          game most people mean by the word: seven columns of cards, a stock to
+          draw from, and four foundations to fill from Ace to King, one per
+          suit. It is played alone, with a mouse or a finger, and a game can be
+          abandoned and redealt at any time. No networking, no score kept
+          between games.
+        </p>
+        <p>
+          It is also the first game in the collection whose playing area is not
+          square. Seven columns of cards are wide, and the app's window was
+          chosen tall and narrow for square boards. Whether that still holds is
+          answered under "Layout notes".
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>Standard Klondike with one 52-card deck, as described below.</li>
+          <li>A choice of turning one card or three from the stock.</li>
+          <li>
+            Moving cards by selecting a card and then selecting where it should
+            go; sending a card to its foundation with a double-click or
+            double-tap.
+          </li>
+          <li>Moving a run of face-up cards between columns in one go.</li>
+          <li>Face-down cards turning over on their own once uncovered.</li>
+          <li>Undo, back to the start of the deal.</li>
+          <li>A move counter.</li>
+          <li>Finishing the game automatically once every card is face up.</li>
+          <li>
+            A status line describing what is selected, why a move was refused,
+            and the win.
+          </li>
+          <li>"Deal Again" and "Back to Menu" once the game is won.</li>
+          <li>Automated tests for the rules.</li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            Dragging cards. Select-then-place and double-tap work the same with
+            a mouse, a finger, a keyboard and a screen reader; dragging works
+            well only with a mouse, is fiddly on a phone where small cards sit
+            under the finger, and cannot be done from a keyboard at all. It may
+            be added later as a second way of doing the same moves, never as the
+            only way.
+          </li>
+          <li>Scoring (timed or points-based), and statistics across games.</li>
+          <li>A hint button, or detecting that no moves are left.</li>
+          <li>Guaranteeing that every deal can be won.</li>
+          <li>Other patience games (Spider, FreeCell and the rest).</li>
+          <li>Animations of cards flying, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Solitaire does not use the setup flow the two Tic Tac Toe games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark).
+          There is one player, nobody to toss against and no mark to choose. The
+          sequence is:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose the draw</strong> — turn one card at a time, or three
+            (see "Difficulty").
+          </li>
+          <li>
+            <strong>Deal</strong> — the cards are shuffled and laid out at once;
+            there is no separate screen.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          The choose-the-draw screen has a "Back" button to the menu. During
+          play, "New Deal" abandons the game and deals again with the same draw.
+          Unlike the other games, leaving mid-game is allowed: a game of
+          patience can easily stall with no way forward, and making a player
+          finish it first would trap them.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There is no opponent, so "difficulty" is the rule that most changes
+          how often a deal can be won: how many cards are turned from the stock
+          at once. Two choices, not the four levels the Tic Tac Toe games use:
+        </p>
+        <ul>
+          <li>
+            <strong>Draw One</strong> (the easier) — each click on the stock
+            turns one card onto the waste. Every card in the stock is reachable
+            on every pass.
+          </li>
+          <li>
+            <strong>Draw Three</strong> (the harder) — each click turns three
+            cards (or however many are left), and only the last of them can be
+            played. Cards buried in the middle of a group only become reachable
+            when the cards above them have been played.
+          </li>
+        </ul>
+        <p>
+          The stock can be turned over and gone through again as many times as
+          the player likes, in both modes. Limiting the passes is a common way
+          to make the game harder still, and is an open question below.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The deal:</p>
+        <ul>
+          <li>One shuffled deck of 52 cards: four suits, Ace to King.</li>
+          <li>
+            The <strong>tableau</strong> is seven columns, dealt with one card
+            in the first, two in the second and so on up to seven — 28 cards.
+            The last card of each column is face up; the rest are face down.
+          </li>
+          <li>
+            The other 24 cards form the <strong>stock</strong>, face down. Next
+            to it is the <strong>waste</strong>, empty to begin with.
+          </li>
+          <li>
+            Four <strong>foundations</strong> start empty, one for each suit,
+            marked with that suit's symbol.
+          </li>
+        </ul>
+        <p>The stock and waste:</p>
+        <ul>
+          <li>
+            Clicking the stock turns one card (Draw One) or three cards (Draw
+            Three) face up onto the waste, in the order they come off the stock.
+            Only the top card of the waste can be played.
+          </li>
+          <li>
+            When the stock is empty, clicking its place turns the whole waste
+            back over to form a new stock, keeping its order, so the cards come
+            round again in the same sequence. If both are empty, clicking does
+            nothing.
+          </li>
+        </ul>
+        <p>Building on the tableau:</p>
+        <ul>
+          <li>
+            A face-up card can go on the last card of a column if it is
+            <strong>one rank lower and the opposite colour</strong> — a red 7 on
+            a black 8, a black Queen on a red King.
+          </li>
+          <li>
+            Only a <strong>King</strong> — or a run starting with a King — can
+            go into an empty column.
+          </li>
+          <li>
+            Any face-up card in a column can be moved together with every card
+            on top of it, as one run, if the card being moved fits where it is
+            going. Face-down cards can never be moved.
+          </li>
+          <li>
+            When the last face-up card of a column moves away and a face-down
+            card is left on top, it turns face up straight away.
+          </li>
+        </ul>
+        <p>The foundations:</p>
+        <ul>
+          <li>
+            Each foundation takes one suit, starting with its Ace and going up
+            in order to the King.
+          </li>
+          <li>
+            Only one card at a time goes to a foundation — the top card of the
+            waste or the last card of a column.
+          </li>
+          <li>
+            The top card of a foundation can be brought back down onto the
+            tableau if it fits there, which sometimes unlocks a stuck game.
+          </li>
+        </ul>
+        <p>Moving cards:</p>
+        <ul>
+          <li>
+            Click (or tap) a face-up card to select it, together with every card
+            on top of it. Then click where it should go: another column's last
+            card, an empty column, or a foundation.
+          </li>
+          <li>
+            Clicking a selected card again sends it to its foundation if it can
+            go there, and otherwise just deselects it. A double-click or
+            double-tap on a card is exactly that — select, then click again — so
+            it is the quick way to put a card on its foundation.
+          </li>
+          <li>
+            A move that breaks the rules does nothing except clear the selection
+            and say why on the status line ("Only a King can go into an empty
+            column").
+          </li>
+          <li>Clicking the stock always clears any selection first.</li>
+        </ul>
+        <p>Undo and the move counter:</p>
+        <ul>
+          <li>
+            Every move, every card turned from the stock and every turn of the
+            waste back into the stock counts as one move.
+          </li>
+          <li>
+            Undo takes back the last move, including any card that turned face
+            up because of it, and takes the counter back too. It can be repeated
+            back to the deal. Undo is not available once the game is won.
+          </li>
+        </ul>
+        <p>Winning:</p>
+        <ul>
+          <li>The game is won when all 52 cards are on the foundations.</li>
+          <li>
+            Once the stock and waste are both empty and every card on the
+            tableau is face up, the game can no longer be lost, so it finishes
+            itself: cards go up to the foundations one at a time, lowest first,
+            quickly enough to be over in a few seconds but slowly enough to
+            watch.
+          </li>
+          <li>
+            The status line announces the win and the number of moves, and the
+            "Deal Again" and "Back to Menu" buttons appear.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A playable sketch of the Play screen. The draw choice is shortened
+            to the first row of controls; changing it deals again. "New Deal"
+            shuffles at random; the test cases below the table load fixed,
+            prepared layouts instead, and say what to click.
+          </p>
+          <div class="controls">
+            <label
+              >Draw
+              <select id="draw">
+                <option value="1">Draw One</option>
+                <option value="3">Draw Three</option>
+              </select>
+            </label>
+            <button class="btn" id="deal" type="button">New Deal</button>
+            <button class="btn" id="undo" type="button">Undo</button>
+            <span class="moves" id="moves">Moves: 0</span>
+          </div>
+          <div class="play-area">
+            <div class="brief" id="brief" aria-live="polite">
+              <p>Choose a test case below to load a prepared layout.</p>
+            </div>
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="table" id="table">
+              <div
+                class="top-row"
+                role="group"
+                aria-label="Stock, waste and foundations"
+              >
+                <div class="pile" id="stock"></div>
+                <div class="pile" id="waste"></div>
+                <div class="pile" aria-hidden="true"></div>
+                <div class="pile" id="f0"></div>
+                <div class="pile" id="f1"></div>
+                <div class="pile" id="f2"></div>
+                <div class="pile" id="f3"></div>
+              </div>
+              <div
+                class="tableau"
+                id="tableau"
+                role="group"
+                aria-label="Tableau"
+              ></div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Deal Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <div class="tests" id="tests"></div>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Solitaire" is a placeholder today, showing the grayed-out "Coming
+          soon" label like the other unbuilt games. It becomes a real entry,
+          leading to the choose-the-draw screen. The menu keeps its ten entries
+          in the same order, and nothing about the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          This is the game the app's notes single out: every other game in the
+          menu is a square board, which is why the desktop window opens tall and
+          narrow (600 by 900, no smaller than 400 by 600), and a Klondike table
+          is "genuinely wide". The question is whether seven columns fit that
+          window or force it to change shape. Working it through:
+        </p>
+        <ul>
+          <li>
+            <strong>At the default 600-pixel width</strong>, allowing a margin
+            either side and a small gap between columns, each card is about 76
+            pixels wide and 106 tall — a comfortable size, with the rank and
+            suit in the corner and a large suit symbol in the middle.
+          </li>
+          <li>
+            <strong>At the 400-pixel minimum</strong>, each card is about 50
+            pixels wide and 70 tall. That is too small for the middle symbol, so
+            cards show only the rank and suit in the corner — which is all that
+            a card in a fanned column shows anyway.
+          </li>
+          <li>
+            <strong>Height.</strong> The longest column possible is six
+            face-down cards with a full King-to-Ace run on top: 19 cards.
+            Showing a narrow strip of each face-down card and a wider strip of
+            each face-up one, that column is about 440 pixels at the default
+            size and about 290 at the minimum. Add the stock row, status line
+            and buttons and the screen fits in 900 pixels with room to spare,
+            and in 600 pixels with little. If a column would ever run off the
+            bottom, its cards squeeze closer together rather than the screen
+            scrolling.
+          </li>
+          <li>
+            <strong>Width beyond 600.</strong> Cards stop growing at about 90
+            pixels wide. A wider window, or a phone turned sideways, just gets
+            empty margin either side — the same as the square boards.
+          </li>
+        </ul>
+        <p>
+          <strong
+            >Conclusion: the portrait window does not need revisiting for
+            Klondike.</strong
+          >
+          Seven columns fit at every supported size. The cost is elsewhere, and
+          should be stated plainly: Solitaire cannot use the sizing rule both
+          Tic Tac Toe games share (a square no larger than 420 pixels), because
+          at 420 pixels across, cards would be about 56 pixels wide even in a
+          600-pixel window. It is sized by the width available instead, up to
+          its own cap. That breaks the "one sizing rule for every game"
+          principle, deliberately, because a table of cards is not a board.
+        </p>
+        <p>
+          The weak point is the smallest window. A face-up card in a fanned
+          column shows a strip only about 15 pixels tall at 400 by 600 — enough
+          to read, but a small target for a finger. Selecting by clicking any
+          visible part of a card, and the selected run shifting sideways so the
+          player can see what they picked, both help.
+        </p>
+        <p>
+          Everything else the other games learned still applies: the seven
+          columns are fixed equal tracks that never resize as cards arrive, the
+          end-of-game buttons keep their space reserved so the table does not
+          move, and nothing depends on hover. Red and black suits use the
+          palette's mark colours, but every suit also has its own symbol, so a
+          card never relies on colour alone. Face-down cards use a patterned
+          back made from the palette, legible in both light and dark.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — which moves are allowed, the stock and waste, flipping,
+          undo and the win — are the real logic and should be covered by
+          automated tests that do not need the screen, using fixed deals rather
+          than random ones so every test sees the same cards. The cases below
+          should all be verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Dealing</h3>
+        <ul>
+          <li>
+            A deal puts 1 to 7 cards in the columns (28 in all), only the last
+            of each face up, and the other 24 in the stock.
+          </li>
+          <li>Every deal uses each of the 52 cards exactly once.</li>
+        </ul>
+
+        <h3>Stock and waste</h3>
+        <ul>
+          <li>Draw One turns one card at a time onto the waste.</li>
+          <li>
+            Draw Three turns three cards in order, with only the last one
+            playable; with fewer than three left it turns what remains.
+          </li>
+          <li>
+            An empty stock, clicked, takes the waste back in its original order;
+            with both empty, clicking does nothing.
+          </li>
+        </ul>
+
+        <h3>Building on the tableau</h3>
+        <ul>
+          <li>A card goes on one rank higher of the opposite colour.</li>
+          <li>A card of the same colour is refused, with a reason.</li>
+          <li>A card of the wrong rank is refused, with a reason.</li>
+          <li>A King goes into an empty column.</li>
+          <li>Any other card is refused from an empty column.</li>
+          <li>A run of face-up cards moves together.</li>
+        </ul>
+
+        <h3>Foundations</h3>
+        <ul>
+          <li>An Ace goes to its empty foundation.</li>
+          <li>Only the next card of the same suit is accepted.</li>
+          <li>A foundation's top card can come back down to the tableau.</li>
+          <li>A run of more than one card cannot go to a foundation.</li>
+        </ul>
+
+        <h3>Selecting and moving</h3>
+        <ul>
+          <li>
+            Uncovering a face-down card turns it face up, and only the top one.
+          </li>
+          <li>
+            Clicking a selected card again sends it to its foundation if it
+            fits.
+          </li>
+          <li>Clicking a selected card that cannot go up just deselects it.</li>
+          <li>Face-down cards cannot be selected.</li>
+        </ul>
+
+        <h3>Undo and the move counter</h3>
+        <ul>
+          <li>
+            Undo reverses the last move, turns back down any card the move
+            uncovered, and takes the counter back.
+          </li>
+          <li>Undo can be repeated back to the deal, and no further.</li>
+          <li>Drawing and turning the waste over each count as a move.</li>
+        </ul>
+
+        <h3>Winning and auto-complete</h3>
+        <ul>
+          <li>
+            Putting the 52nd card on a foundation wins; the move count is
+            announced and the end-of-game buttons appear.
+          </li>
+          <li>
+            Once the stock and waste are empty and every card is face up, the
+            game finishes itself and is won.
+          </li>
+          <li>Auto-complete does not start while any card is face down.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every face-up card announces its rank, suit and that it is face up;
+            every face-down card announces only that it is face down.
+          </li>
+          <li>
+            A whole game can be played with the keyboard alone, using the same
+            select-then-place moves.
+          </li>
+          <li>Refused moves are announced with their reason.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 600 by 900 the table fits without scrolling, cards about 76 wide.
+          </li>
+          <li>
+            At 400 by 600 the table fits without sideways scrolling, and cards
+            show corner indices only.
+          </li>
+          <li>The longest possible column fits at both sizes.</li>
+          <li>Double-tap sends a card to its foundation on a touch screen.</li>
+          <li>Red and black suits read clearly in both palettes.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          is written so it could be picked up on its own later, and each says
+          what in the first version it would change. Nothing here alters the
+          rules, flow or layout described above until it is actually built.
+        </p>
+
+        <h3>
+          Dragging cards. Select-then-place and double-tap work the same with a
+          mouse, a finger, a keyboard and a screen reader; dragging works well
+          only with a mouse, is fiddly on a phone where small cards sit under
+          the finger, and cannot be done from a keyboard at all. It may be added
+          later as a second way of doing the same moves, never as the only way.
+        </h3>
+        <p>
+          <strong>Summary.</strong> Pressing on a face-up card and dragging it,
+          with any cards on top of it, to a column or foundation, then letting
+          go to make the move. It was left out because select-then-place already
+          does every move for every kind of player, and dragging serves only
+          mouse players well. It would be an addition, never a replacement.
+        </p>
+        <p><strong>Behaviour and rules.</strong></p>
+        <ul>
+          <li>
+            A drag is exactly a select followed by a place. Whatever
+            select-then-place would allow, a drag allows; whatever it would
+            refuse, a drag refuses with the same reason on the status line. No
+            move exists that only dragging can make.
+          </li>
+          <li>
+            Pressing a face-up card picks up that card and every card on top of
+            it, as a selection does. Pressing a face-down card, the empty stock
+            space or the waste below its top card picks up nothing.
+          </li>
+          <li>
+            The drag starts only once the pointer has moved a short distance (a
+            few pixels). A press and release without moving is an ordinary
+            click, so clicking and double-clicking work exactly as before.
+          </li>
+          <li>
+            Letting go over a column or foundation makes the move if it is
+            legal. Letting go anywhere else, or over an illegal target, puts the
+            cards back where they came from; an illegal target also shows the
+            reason. Either way nothing is counted as a move unless a move was
+            made.
+          </li>
+          <li>
+            The drop target is decided by where the dragged card's centre is,
+            not the pointer, so a target can be hit even when a finger covers
+            it. When the centre is over two columns, the one it overlaps more
+            wins.
+          </li>
+          <li>
+            A drag that ends in a move is one move on the counter and one step
+            of undo, the same as the click version.
+          </li>
+          <li>
+            If a selection already exists when a drag starts, the selection is
+            replaced by the dragged cards.
+          </li>
+          <li>
+            Dragging is unavailable during auto-complete and after the win, as
+            clicking is.
+          </li>
+          <li>
+            Draw One and Draw Three are unaffected: only the top waste card can
+            be dragged in either.
+          </li>
+        </ul>
+        <p>
+          <strong>Interface and layout.</strong> While dragging, the picked-up
+          cards follow the pointer, slightly raised, and their original places
+          show as faint outlines. Legal targets are not highlighted in advance
+          (that would be a hint, which is a separate plan). On touch screens the
+          drag begins after the same short movement as with a mouse; a press
+          that is held without moving does nothing special. At the 400 by 600
+          minimum, fanned strips are about 15 pixels tall, so the drag uses the
+          same "any visible part of a card" rule as clicking. Keyboard and
+          screen-reader players continue to use select-then-place; nothing is
+          added for them because nothing is missing. The setup flow is
+          unchanged: dragging is always on, with no setting to switch it.
+        </p>
+        <p>
+          <strong>What it depends on.</strong> The first version's
+          select-then-place rules must exist, since a drag is built on them. It
+          changes nothing in the rules. The risks are a drag being mistaken for
+          a tap on touch screens (a mis-tap that turns into a move, or a move
+          that turns into a mis-tap), and a page that scrolls under the finger
+          instead of moving the card. The table must not scroll while a card is
+          being dragged.
+        </p>
+        <p><strong>Testing.</strong></p>
+        <ul>
+          <li>
+            Dragging a legal card onto a column makes the move and adds one to
+            the counter.
+          </li>
+          <li>
+            Dragging onto an illegal target returns the cards and shows the same
+            reason a click would.
+          </li>
+          <li>
+            Dropping on empty table returns the cards silently and does not
+            count a move.
+          </li>
+          <li>Dragging a run moves the whole run.</li>
+          <li>A face-down card cannot be dragged.</li>
+          <li>
+            A press and release with no movement still selects, and a
+            double-click still sends to the foundation.
+          </li>
+          <li>Undo after a dragged move undoes it exactly.</li>
+          <li>
+            Dragging works with a finger at 400 by 600 and the page does not
+            scroll during the drag.
+          </li>
+          <li>
+            Every move made by dragging in a test game can also be made by
+            select-then-place, and vice versa.
+          </li>
+        </ul>
+        <p><strong>Open questions.</strong></p>
+        <ol>
+          <li>
+            Should legal targets light up while dragging? Assumed
+            <strong>no</strong>; that is hinting and belongs with the hint plan.
+          </li>
+          <li>
+            Should a long press on touch start the drag instead of movement?
+            Assumed <strong>no</strong>; a long press is slower and easy to
+            confuse with a held tap.
+          </li>
+          <li>
+            Should there be a setting to turn dragging off? Assumed
+            <strong>no</strong>; clicking still works alongside it.
+          </li>
+        </ol>
+        <p>
+          <strong>Rough size.</strong> Medium — the rules are reused unchanged,
+          but pointer handling across mouse and touch, drop-target choice and
+          the no-scroll guarantee all need careful testing on real devices.
+        </p>
+
+        <h3>Scoring (timed or points-based), and statistics across games.</h3>
+        <p>
+          <strong>Summary.</strong> Two related additions: a score for each
+          game, either the familiar points system or a time taken, and a record
+          across games of how many were played and won. They were left out
+          because the first version keeps no score between games (see "Goal"),
+          and because points scoring only makes sense alongside a limit on
+          passes through the stock, which is still an open question.
+        </p>
+        <p><strong>Behaviour and rules.</strong></p>
+        <ul>
+          <li>
+            Scoring is a choice made on the choose-the-draw screen: None (the
+            first version's behaviour, and the default), Points, or Timed.
+          </li>
+          <li>
+            <strong>Points:</strong> 5 for a card from the waste to the tableau,
+            10 for any card to a foundation, 5 for turning a face-down card up,
+            minus 15 for bringing a card back down from a foundation, and minus
+            points for turning the waste back over: minus 100 per turn in Draw
+            One, minus 20 per turn after the third in Draw Three. The score
+            never goes below zero.
+          </li>
+          <li>
+            <strong>Timed:</strong> a clock starts with the first move, not the
+            deal, and stops at the win. Pausing is automatic when the window is
+            hidden or the player leaves the screen.
+          </li>
+          <li>
+            Undo reverses the points of the move it takes back. In Points mode,
+            undo also costs a small fixed penalty, so it remains forgiving but
+            not free; in Timed mode it costs nothing, since time keeps running.
+          </li>
+          <li>Auto-complete scores its cards as normal foundation moves.</li>
+          <li>
+            <strong>Statistics</strong> are kept per draw choice: games played,
+            games won, win percentage, current and best winning streak, fewest
+            moves to win, and (when Timed) fastest win. A game counts as played
+            once its first move is made; "New Deal" or "Back to Menu" before
+            winning counts it as lost and ends the streak.
+          </li>
+          <li>
+            Statistics stay on the device only. There is a "Reset statistics"
+            button that asks for confirmation.
+          </li>
+        </ul>
+        <p>
+          <strong>Interface and layout.</strong> The scoring choice is a second
+          row on the choose-the-draw screen. During play, the score or clock
+          sits on the same line as the move counter, so no new row is added and
+          the table does not move. At 400 by 600 the line must still fit on one
+          row ("Moves: 120 · 1,240" or "Moves: 120 · 4:05"). A "Statistics"
+          button on the choose-the-draw screen opens a simple table. The win
+          announcement on the status line adds the score or time. Everything is
+          reachable by keyboard, and the clock is not announced every second to
+          screen readers, only at the win.
+        </p>
+        <p>
+          <strong>What it depends on.</strong> A decision on the open question
+          about limiting passes, since points scoring assumes the Draw Three
+          limit. Saved data on the device, which the app does not keep today for
+          any game except the theme choice; it must survive updates and tolerate
+          being cleared. It changes the first version's "no score kept between
+          games" promise, which "Goal" would need to state differently. Risk:
+          counting an abandoned game as a loss may feel harsh given that leaving
+          mid-game is deliberately allowed.
+        </p>
+        <p><strong>Testing.</strong></p>
+        <ul>
+          <li>
+            With scoring set to None, the game behaves exactly as the first
+            version.
+          </li>
+          <li>Each scoring event awards or deducts the stated points.</li>
+          <li>The score never goes below zero.</li>
+          <li>
+            Undo restores the score and applies its penalty in Points mode.
+          </li>
+          <li>
+            The clock starts at the first move, pauses when hidden, and stops at
+            the win.
+          </li>
+          <li>
+            Winning, abandoning and redealing update played, won and streak
+            correctly.
+          </li>
+          <li>A deal with no moves made is not counted as played.</li>
+          <li>
+            Statistics survive closing and reopening the app, and reset clears
+            them.
+          </li>
+          <li>The score line fits on one row at 400 by 600.</li>
+        </ul>
+        <p><strong>Open questions.</strong></p>
+        <ol>
+          <li>
+            Should abandoning a game count as a loss? Assumed
+            <strong>yes</strong>, once a move is made, as in most Klondike
+            programs.
+          </li>
+          <li>
+            Should points scoring force the pass limit? Assumed
+            <strong>yes</strong> in Points mode only; None and Timed keep
+            unlimited passes.
+          </li>
+          <li>
+            Should statistics be shared between web and desktop? Assumed
+            <strong>no</strong>; each keeps its own.
+          </li>
+        </ol>
+        <p>
+          <strong>Rough size.</strong> Medium — the scoring rules are simple,
+          but saved statistics are the first per-game saved data in the app and
+          need care around updates and clearing.
+        </p>
+
+        <h3>A hint button, or detecting that no moves are left.</h3>
+        <p>
+          <strong>Summary.</strong> A "Hint" button that points out one useful
+          legal move, and a message when no legal move is left. They were left
+          out because doing either properly means looking at every card still to
+          come from the stock, and, as the open questions say, a wrong "no
+          moves" message is worse than none.
+        </p>
+        <p><strong>Behaviour and rules.</strong></p>
+        <ul>
+          <li>
+            A hint looks only at what the player can see and do now: the
+            tableau, the top of the waste, the foundations, and the stock as a
+            whole (but not the order of face-down cards in it).
+          </li>
+          <li>
+            Hints are offered in order of usefulness: a move that turns a
+            face-down card up; a card to a foundation; a move that empties a
+            column when a King is waiting for it; any other tableau move; and
+            finally "Draw from the stock".
+          </li>
+          <li>
+            Moves that only shuffle a card back and forth between two columns
+            are never suggested.
+          </li>
+          <li>
+            Pressing Hint again shows the next suggestion. It does not count as
+            a move and does not change undo.
+          </li>
+          <li>
+            <strong>No moves left</strong> is declared only when it is certainly
+            true: no tableau or foundation move exists, and drawing through the
+            whole stock and waste one full pass would not reveal any playable
+            card. The check uses the face-up order of the stock as it will come
+            round, which differs between Draw One and Draw Three. If it cannot
+            be sure, it says nothing.
+          </li>
+          <li>
+            When no moves are left, the status line says so and offers "Undo"
+            and "New Deal"; the game does not end on its own, because undo may
+            still find a way out.
+          </li>
+        </ul>
+        <p>
+          <strong>Interface and layout.</strong> A "Hint" button joins "New
+          Deal" and "Undo". A hinted move is shown by outlining the card to move
+          and its destination for a couple of seconds, and the status line
+          describes it in words ("Move the red 7 onto the black 8"), which is
+          also what a screen reader hears. The outline must use the palette and
+          be legible in both themes without relying on colour alone (a thick
+          border, not just a tint). At 400 by 600 the three buttons must fit on
+          one row. Hint has a keyboard shortcut. There is no change to the setup
+          flow.
+        </p>
+        <p>
+          <strong>What it depends on.</strong> The first version's rules for
+          legal moves. It changes the "no moves left" open question's answer
+          from no to a cautious yes. Risks: a hint that leads into a dead end
+          feels like a bug, so hints must be described as suggestions, not the
+          best move; and a "no moves" check that is ever wrong damages trust, so
+          it must be tested against many fixed deals.
+        </p>
+        <p><strong>Testing.</strong></p>
+        <ul>
+          <li>
+            On a layout with a card that could turn a face-down card up, that
+            move is hinted first.
+          </li>
+          <li>With only a stock draw available, the hint says to draw.</li>
+          <li>Pressing Hint does not change the counter or undo.</li>
+          <li>A back-and-forth move is never hinted.</li>
+          <li>A prepared stuck layout in Draw One reports no moves left.</li>
+          <li>
+            A layout that is stuck only until the next pass in Draw Three is not
+            reported as stuck.
+          </li>
+          <li>Undo after a "no moves" message clears it.</li>
+          <li>The hint is announced in words to a screen reader.</li>
+          <li>The hint outline is visible in both palettes.</li>
+        </ul>
+        <p><strong>Open questions.</strong></p>
+        <ol>
+          <li>
+            Should hints count against a score if scoring is added? Assumed
+            <strong>yes</strong>, a small penalty in Points mode only.
+          </li>
+          <li>
+            Should "no moves left" be checked automatically after every move, or
+            only on request? Assumed <strong>automatically</strong>, but only
+            announced when certain.
+          </li>
+          <li>
+            Should a hint ever look ahead several moves? Assumed
+            <strong>no</strong>; one move at a time keeps it fast and honest.
+          </li>
+        </ol>
+        <p>
+          <strong>Rough size.</strong> Medium — the hint list is
+          straightforward, but the "no moves left" check needs to be provably
+          never wrong across both draw modes.
+        </p>
+
+        <h3>Guaranteeing that every deal can be won.</h3>
+        <p>
+          <strong>Summary.</strong> An option where every deal is known to be
+          winnable. It was left out because proving a Klondike deal winnable
+          means searching a very large number of possible games, which is slow,
+          and some deals cannot be settled in reasonable time.
+        </p>
+        <p><strong>Behaviour and rules.</strong></p>
+        <ul>
+          <li>
+            A "Winnable deals only" choice on the choose-the-draw screen, off by
+            default. When off, deals are random as in the first version.
+          </li>
+          <li>
+            When on, deals come from a fixed collection of deals already proven
+            winnable ahead of time, one collection for Draw One and one for Draw
+            Three (a deal winnable in Draw One may not be in Draw Three). No
+            searching happens while the player waits.
+          </li>
+          <li>
+            Each deal in the collection has a number. The game picks one the
+            player has not recently played; when all have been seen it starts
+            again in a new order.
+          </li>
+          <li>
+            "Winnable" means winnable with unlimited passes through the stock,
+            the first version's rule. If a pass limit is ever added, deals must
+            be proven again under that limit.
+          </li>
+          <li>
+            Undo, auto-complete and every other rule are unchanged. A winnable
+            deal can still be lost by poor play, and the status line never
+            suggests otherwise.
+          </li>
+        </ul>
+        <p>
+          <strong>Interface and layout.</strong> One extra choice on the
+          choose-the-draw screen, and the deal number shown small on the
+          move-counter line so a player can mention it ("deal 4,812"). It fits
+          the existing row at 400 by 600. Keyboard and screen-reader access are
+          the same as for the draw choice.
+        </p>
+        <p>
+          <strong>What it depends on.</strong> A one-off, offline search to
+          build each collection, and a way to check the collection is correct
+          (each deal comes with a recorded winning sequence that a test
+          replays). It adds to the download size; a few thousand deals per mode
+          is small, but should be measured. If a published collection is used
+          instead of generating one, its licence must allow inclusion. It
+          changes nothing in the rules.
+        </p>
+        <p><strong>Testing.</strong></p>
+        <ul>
+          <li>With the option off, deals are random as before.</li>
+          <li>
+            With it on, every deal comes from the right collection for the draw
+            choice.
+          </li>
+          <li>
+            Each stored deal's recorded winning sequence replays to a win under
+            the normal rules.
+          </li>
+          <li>Every stored deal uses each of the 52 cards exactly once.</li>
+          <li>Deals do not repeat until the collection is exhausted.</li>
+          <li>The deal number is shown and announced.</li>
+        </ul>
+        <p><strong>Open questions.</strong></p>
+        <ol>
+          <li>
+            Should the player be able to type in a deal number to replay it?
+            Assumed <strong>yes</strong>, as a later small addition.
+          </li>
+          <li>
+            Should winnable deals be the default? Assumed <strong>no</strong>;
+            random deals are the classic game.
+          </li>
+        </ol>
+        <p>
+          <strong>Rough size.</strong> Medium — the game-side change is small,
+          but building and verifying the collections is real work done once.
+        </p>
+
+        <h3>Other patience games (Spider, FreeCell and the rest).</h3>
+        <p>
+          <strong>Summary.</strong> More patience games behind the same
+          "Solitaire" entry. They were left out to keep the first version to one
+          well-understood game, and because some of them are wider than Klondike
+          and would reopen the window-shape question.
+        </p>
+        <p><strong>Behaviour and rules.</strong></p>
+        <ul>
+          <li>
+            The choose-the-draw screen becomes a choose-the-game screen first:
+            Klondike, FreeCell, Spider. Klondike then continues to the draw
+            choice as now.
+          </li>
+          <li>
+            <strong>FreeCell:</strong> one deck, all 52 cards dealt face up into
+            eight columns, four free cells that hold one card each, and four
+            foundations. Building down in alternating colours. Moving a run is
+            allowed only if enough free cells and empty columns exist to move it
+            one card at a time. Its "difficulty" is none; nearly every deal is
+            winnable.
+          </li>
+          <li>
+            <strong>Spider:</strong> two decks, ten columns, building down
+            regardless of suit, but only a run of one suit moves together. A
+            full King-to-Ace run of one suit leaves the table. The stock deals
+            one card onto every column, only when no column is empty. Its
+            difficulty is the number of suits: one, two or four.
+          </li>
+          <li>
+            Each game keeps the first version's conventions: select-then-place,
+            double-tap to a foundation where there is one, unlimited undo, a
+            move counter, a status line with reasons, and auto-complete where
+            the game allows it.
+          </li>
+        </ul>
+        <p>
+          <strong>Interface and layout.</strong> FreeCell's eight columns fit
+          the portrait window as Klondike's seven do, with slightly smaller
+          cards. Spider's ten columns do not fit comfortably: at 400 pixels wide
+          each card would be about 35 pixels, too small to tap, and its columns
+          grow much longer. This is the case the first open question names as
+          the reason to revisit the portrait window. Options are a larger
+          minimum width for Spider only, or a landscape table on wider windows.
+          Each new game must be checked at 400 by 600 with touch and keyboard
+          before it is added.
+        </p>
+        <p>
+          <strong>What it depends on.</strong> The first version's card display,
+          selection, undo and status line, which would be shared between the
+          patience games rather than copied. It changes the setup flow by adding
+          one screen in front. Risk: Spider may force a change to the window's
+          minimum size, which affects every game.
+        </p>
+        <p><strong>Testing.</strong></p>
+        <ul>
+          <li>
+            Choosing Klondike leads to the draw choice and plays exactly as
+            before.
+          </li>
+          <li>
+            FreeCell deals 52 face-up cards into eight columns of seven and six.
+          </li>
+          <li>
+            FreeCell refuses a run larger than its free space allows, with a
+            reason.
+          </li>
+          <li>Spider deals 104 cards in ten columns with 50 in the stock.</li>
+          <li>
+            Spider refuses to deal from the stock while a column is empty.
+          </li>
+          <li>A completed Spider suit run leaves the table.</li>
+          <li>
+            Each game fits without sideways scrolling at its supported minimum.
+          </li>
+        </ul>
+        <p><strong>Open questions.</strong></p>
+        <ol>
+          <li>
+            Should the other games be separate menu entries? Assumed
+            <strong>no</strong>; the menu keeps its ten entries.
+          </li>
+          <li>
+            Which comes first? Assumed <strong>FreeCell</strong>, because it
+            fits the current window.
+          </li>
+          <li>
+            Should Spider wait for a decision on the window size? Assumed
+            <strong>yes</strong>.
+          </li>
+        </ol>
+        <p>
+          <strong>Rough size.</strong> Large — each game is a full set of rules
+          and tests, and Spider brings a layout decision for the whole app.
+        </p>
+
+        <h3>Animations of cards flying, and sound.</h3>
+        <p>
+          <strong>Summary.</strong> Cards gliding from where they were to where
+          they go, a celebratory cascade at the win, and short sounds for
+          dealing, placing and winning. They were left out because they add
+          polish rather than play, and the first version keeps only the
+          one-at-a-time auto-complete, which is already slow enough to watch.
+        </p>
+        <p><strong>Behaviour and rules.</strong></p>
+        <ul>
+          <li>
+            Every move animates the card or run from its old place to its new
+            one, quickly (a fraction of a second). Turning a card face up shows
+            a short flip.
+          </li>
+          <li>
+            The game state changes at once; the animation only shows it. A click
+            during an animation finishes it immediately and is then handled as
+            normal, so nothing ever waits on an animation.
+          </li>
+          <li>Undo animates the cards back the way they came.</li>
+          <li>The deal animates cards out to the columns; a click skips it.</li>
+          <li>
+            The win shows a short cascade of cards that any click dismisses, and
+            the end-of-game buttons are usable throughout.
+          </li>
+          <li>
+            Sounds: a soft click on placing, a flick on drawing, a shuffle on
+            dealing, and a short flourish at the win. A refused move has a
+            distinct, gentle sound.
+          </li>
+          <li>
+            If the system asks for reduced motion, cards move instantly and the
+            win cascade is skipped. Sound is off by default.
+          </li>
+        </ul>
+        <p>
+          <strong>Interface and layout.</strong> A sound on/off button sits
+          beside the theme button in the header, so it can be changed mid-game.
+          Animations never change the size or position of any reserved space, so
+          the table still does not move. At 400 by 600 animations are the same,
+          only shorter in distance. Keyboard and screen-reader players get the
+          same announcements as before; sound never replaces a status message.
+        </p>
+        <p>
+          <strong>What it depends on.</strong> Nothing new in the rules. Sound
+          needs audio files whose licence allows inclusion, or sounds made for
+          the project, and they add to the download. Browsers block sound until
+          the player has interacted with the page, so the first sound can only
+          follow a click. The sound choice is a saved setting, like the theme.
+          Risk: animations that delay input make the game feel sluggish, which
+          is why clicks always finish them.
+        </p>
+        <p><strong>Testing.</strong></p>
+        <ul>
+          <li>
+            A move animates and the game accepts the next click without waiting.
+          </li>
+          <li>
+            Clicking during an animation finishes it and handles the click.
+          </li>
+          <li>
+            Undo animates back, and the result matches the first version's undo
+            exactly.
+          </li>
+          <li>With reduced motion set, nothing animates.</li>
+          <li>
+            Sound is off on first launch, and the choice survives a restart.
+          </li>
+          <li>No sound plays before the player's first interaction.</li>
+          <li>The table and buttons do not shift during any animation.</li>
+          <li>Animations look right in both palettes.</li>
+        </ul>
+        <p><strong>Open questions.</strong></p>
+        <ol>
+          <li>
+            Should the sound setting apply to every game? Assumed
+            <strong>yes</strong>, as an app-wide setting like the theme.
+          </li>
+          <li>
+            Should animation speed be adjustable? Assumed <strong>no</strong>;
+            reduced motion covers those who want none.
+          </li>
+        </ol>
+        <p>
+          <strong>Rough size.</strong> Medium — animation is mostly
+          presentation, but keeping input instant during it, and sourcing
+          licensed sounds, both take care.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            <strong
+              >Does Klondike force the portrait window to be revisited?</strong
+            >
+            The app's notes flag a Klondike tableau as the likely reason to.
+            Assumed <strong>no</strong>, and recommended: keep 600 by 900 and
+            the 400 by 600 minimum, size Solitaire's cards from the available
+            width rather than the shared square-board rule, and squeeze columns
+            rather than scroll. Revisit only if testing on a real phone at the
+            minimum size shows people mis-tapping fanned cards, or if a wider
+            patience game (two decks, ten columns) is ever added.
+          </li>
+          <li>
+            Should the number of passes through the stock be limited (commonly
+            three passes in Draw Three, or one in Draw One)? Assumed
+            <strong>no</strong> — unlimited in both modes. A limit mostly
+            matters for scoring, which is out of scope.
+          </li>
+          <li>
+            Should undo exist, and should it cost anything? Assumed
+            <strong>yes</strong>, unlimited, and it takes the move counter back
+            rather than adding to it. Without scoring there is nothing to
+            protect, and undo is what makes a mis-tap on a small card
+            forgivable.
+          </li>
+          <li>
+            Should auto-complete wait for the player to press a "Finish" button?
+            Assumed <strong>no</strong>, it starts by itself: at that point
+            there is no decision left to make.
+          </li>
+          <li>
+            Should the four foundations be fixed to a suit, or take whichever
+            Ace arrives first? Assumed <strong>fixed</strong>, marked with the
+            suit symbol: it means a card always has exactly one foundation to go
+            to, which keeps the double-tap shortcut unambiguous.
+          </li>
+          <li>
+            Should face-down cards turn over automatically, or wait to be
+            tapped? Assumed <strong>automatically</strong> — the tap adds
+            nothing but a chance to forget.
+          </li>
+          <li>
+            Should the game say when no moves are left? Assumed
+            <strong>no</strong> for now; working that out properly needs to
+            consider every future stock card, and a wrong "no moves" message is
+            worse than none. "New Deal" is always available.
+          </li>
+          <li>
+            Should drag-and-drop be added as a second way to move cards? Assumed
+            <strong>not now</strong>, for the touch and accessibility reasons
+            under "Scope". If it is, it must do exactly the same moves as
+            select-then-place.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- rules: start (no page access in this part) ---
+        const SUITS = ['♠', '♥', '♦', '♣']
+        const SUIT_NAMES = ['spades', 'hearts', 'diamonds', 'clubs']
+        const SUIT_CODES = 'SHDC'
+        const RANKS = [
+          'A',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'J',
+          'Q',
+          'K',
+        ]
+        const RANK_NAMES = [
+          'Ace',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'Jack',
+          'Queen',
+          'King',
+        ]
+
+        const isRed = (c) => c.s === 1 || c.s === 2
+        const short = (c) => RANKS[c.r - 1] + SUITS[c.s]
+        const top = (pile) => pile[pile.length - 1]
+
+        function deal(rand, drawN) {
+          const deck = []
+          for (let s = 0; s < 4; s++)
+            for (let r = 1; r <= 13; r++) deck.push({ r, s, up: false })
+          for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(rand() * (i + 1))
+            ;[deck[i], deck[j]] = [deck[j], deck[i]]
+          }
+          const cols = []
+          for (let c = 0; c < 7; c++) {
+            cols.push(deck.splice(0, c + 1))
+            top(cols[c]).up = true
+          }
+          return {
+            stock: deck,
+            waste: [],
+            found: [[], [], [], []],
+            cols,
+            moves: 0,
+            drawN,
+          }
+        }
+
+        // 'QH' is a face-up Queen of hearts, '-QH' face down; '10C' is ten.
+        function card(code) {
+          const up = code[0] !== '-'
+          const body = up ? code : code.slice(1)
+          return {
+            r: RANKS.indexOf(body.slice(0, -1)) + 1,
+            s: SUIT_CODES.indexOf(body.slice(-1)),
+            up,
+          }
+        }
+
+        function fromLayout(p) {
+          const found = [0, 1, 2, 3].map((s) => {
+            const n = (p.found || {})[SUIT_CODES[s]] || 0
+            return Array.from({ length: n }, (_, i) => ({
+              r: i + 1,
+              s,
+              up: true,
+            }))
+          })
+          const cols = [0, 1, 2, 3, 4, 5, 6].map((c) =>
+            (p.cols[c] || []).map(card),
+          )
+          return {
+            stock: (p.stock || []).map((x) => ({ ...card(x), up: false })),
+            waste: (p.waste || []).map((x) => ({ ...card(x), up: true })),
+            found,
+            cols,
+            moves: 0,
+            drawN: p.draw || 1,
+          }
+        }
+
+        function picked(g, sel) {
+          if (!sel) return []
+          if (sel.from === 'waste') return g.waste.length ? [top(g.waste)] : []
+          if (sel.from === 'found')
+            return g.found[sel.f].length ? [top(g.found[sel.f])] : []
+          const run = g.cols[sel.col].slice(sel.index)
+          return run.length && run[0].up ? run : []
+        }
+
+        const canFound = (g, c, f) => f === c.s && g.found[f].length === c.r - 1
+
+        function stackProblem(c, col) {
+          const under = top(col)
+          if (!under)
+            return c.r === 13
+              ? null
+              : 'Only a King can go into an empty column.'
+          if (!under.up) return 'Cards can only go on a face-up card.'
+          if (isRed(under) === isRed(c))
+            return `${short(c)} can't go on ${short(under)}: it needs the opposite colour.`
+          if (under.r !== c.r + 1)
+            return `${short(c)} can't go on ${short(under)}: it needs a card one rank higher.`
+          return null
+        }
+
+        function flipExposed(g) {
+          for (const col of g.cols)
+            if (col.length && !top(col).up) top(col).up = true
+        }
+
+        function take(g, sel, n) {
+          if (sel.from === 'waste') return g.waste.splice(-1)
+          if (sel.from === 'found') return g.found[sel.f].splice(-1)
+          return g.cols[sel.col].splice(g.cols[sel.col].length - n)
+        }
+
+        // Applies the move and returns null, or returns why it is refused.
+        function moveTo(g, sel, dest) {
+          const cards = picked(g, sel)
+          if (!cards.length) return 'Nothing is selected.'
+          if (dest.kind === 'found') {
+            if (sel.from === 'found')
+              return 'That card is already on a foundation.'
+            if (cards.length > 1)
+              return 'Only one card at a time can go to a foundation.'
+            const c = cards[0]
+            if (dest.f !== c.s)
+              return `Only ${SUIT_NAMES[dest.f]} go on that foundation.`
+            if (!canFound(g, c, dest.f))
+              return `The ${SUITS[dest.f]} foundation needs the ${RANKS[g.found[dest.f].length]}${SUITS[dest.f]} next.`
+            g.found[dest.f].push(...take(g, sel, 1))
+          } else {
+            if (sel.from === 'col' && sel.col === dest.col)
+              return 'That card is already in that column.'
+            const problem = stackProblem(cards[0], g.cols[dest.col])
+            if (problem) return problem
+            g.cols[dest.col].push(...take(g, sel, cards.length))
+          }
+          flipExposed(g)
+          g.moves++
+          return null
+        }
+
+        // Turns cards from the stock, or the waste back over. False if neither.
+        function draw(g) {
+          if (g.stock.length) {
+            const n = Math.min(g.drawN, g.stock.length)
+            for (let i = 0; i < n; i++)
+              g.waste.push({ ...g.stock.pop(), up: true })
+          } else if (g.waste.length) {
+            g.stock = g.waste.reverse().map((c) => ({ ...c, up: false }))
+            g.waste = []
+          } else return false
+          g.moves++
+          return true
+        }
+
+        const won = (g) => g.found.every((f) => f.length === 13)
+        const readyToFinish = (g) =>
+          !won(g) &&
+          !g.stock.length &&
+          !g.waste.length &&
+          g.cols.every((col) => col.every((c) => c.up))
+
+        // One auto-complete step: the lowest card that can go up, goes up.
+        function finishStep(g) {
+          let best = -1
+          g.cols.forEach((col, i) => {
+            const c = top(col)
+            if (
+              c &&
+              canFound(g, c, c.s) &&
+              (best < 0 || c.r < top(g.cols[best]).r)
+            )
+              best = i
+          })
+          if (best < 0) return false
+          return (
+            moveTo(
+              g,
+              { from: 'col', col: best, index: g.cols[best].length - 1 },
+              { kind: 'found', f: top(g.cols[best]).s },
+            ) === null
+          )
+        }
+
+        // Fixed layouts for the test-case panel. Stock and waste are listed
+        // bottom first, so the last entry is the top card.
+        const PRESETS = {
+          ace: {
+            stock: ['5C', '9D'],
+            waste: ['AH'],
+            cols: [['-7S', 'QC'], ['4D'], ['-2C', '-8H', 'JS']],
+          },
+          'foundation-order': {
+            found: { S: 1 },
+            cols: [['-6D', '3S'], ['-KC', '2S'], ['9H']],
+          },
+          build: {
+            cols: [
+              ['-4D', '8C'],
+              ['-9S', '7H'],
+              ['-JD', '7S'],
+              ['-3C', 'JS'],
+            ],
+          },
+          'empty-column': {
+            cols: [[], ['-3D', '-6C', 'KD'], ['QC'], ['5H']],
+          },
+          sequence: {
+            cols: [['9S'], ['-5C', '8H', '7C', '6D'], ['JH']],
+          },
+          flip: {
+            cols: [['-JH', '-2S', '4C'], ['5D'], ['-8C', 'KS']],
+          },
+          'from-foundation': {
+            found: { H: 7 },
+            cols: [['-2D', '8C'], ['QS']],
+          },
+          draw1: {
+            stock: ['KD', '3C', '9S'],
+            cols: [['10H'], ['4S']],
+          },
+          draw3: {
+            draw: 3,
+            stock: ['QS', '5H', 'QD', '7C', '4H'],
+            cols: [['5S'], ['KC'], ['8D']],
+          },
+          redeal: {
+            waste: ['2C', '9D', 'JS'],
+            cols: [['6H'], ['10S']],
+          },
+          'one-from-win': {
+            stock: ['KC'],
+            found: { S: 13, H: 13, D: 13, C: 12 },
+            cols: [],
+          },
+          'auto-complete': {
+            found: { S: 10, H: 10, D: 9, C: 11 },
+            cols: [
+              ['KH', 'QS', 'JD'],
+              ['KS', 'QD'],
+              ['KD', 'QC', 'JH'],
+              ['KC', 'QH'],
+              ['-JS', '10D'],
+            ],
+          },
+        }
+        // --- rules: end ---
+
+        const $ = (id) => document.getElementById(id)
+        const statusEl = $('status')
+        const movesEl = $('moves')
+        const undoBtn = $('undo')
+        const endgameEl = $('endgame')
+        const briefEl = $('brief')
+        const tableauEl = $('tableau')
+        const columns = [0, 1, 2, 3, 4, 5, 6].map(() => {
+          const el = document.createElement('div')
+          el.className = 'column'
+          tableauEl.append(el)
+          return el
+        })
+
+        let g, sel, history, message, finishing
+        let gen = 0
+        const IDLE =
+          'Select a card, then where it should go. Click a selected card again to send it to its foundation.'
+
+        const name = (c) =>
+          c.up
+            ? `${RANK_NAMES[c.r - 1]} of ${SUIT_NAMES[c.s]}, face up`
+            : 'face-down card'
+
+        function cardEl(c, selected, tag) {
+          const el = document.createElement(tag || 'button')
+          if (!tag) el.type = 'button'
+          else el.setAttribute('role', 'img')
+          el.className =
+            'card' +
+            (c.up ? (isRed(c) ? ' red' : ' black') : ' down') +
+            (selected ? ' selected' : '')
+          el.setAttribute(
+            'aria-label',
+            name(c) + (selected ? ', selected' : ''),
+          )
+          if (c.up) {
+            const idx = document.createElement('span')
+            idx.className = 'idx'
+            idx.textContent = short(c)
+            const pip = document.createElement('span')
+            pip.className = 'pip'
+            pip.textContent = SUITS[c.s]
+            pip.setAttribute('aria-hidden', 'true')
+            el.append(idx, pip)
+          }
+          return el
+        }
+
+        function slotEl(text, label, onClick, disabled) {
+          const el = document.createElement('button')
+          el.type = 'button'
+          el.className = 'card slot'
+          el.textContent = text
+          el.setAttribute('aria-label', label)
+          el.disabled = Boolean(disabled)
+          if (onClick) el.addEventListener('click', onClick)
+          return el
+        }
+
+        const isSel = (from, a, b) =>
+          sel &&
+          sel.from === from &&
+          (from === 'waste' ||
+            (from === 'found' ? sel.f === a : sel.col === a && b >= sel.index))
+
+        function render() {
+          // Stock
+          const stockEl = $('stock')
+          stockEl.replaceChildren()
+          if (g.stock.length) {
+            const el = cardEl({ up: false })
+            el.setAttribute(
+              'aria-label',
+              `Stock, ${g.stock.length} face-down cards. Draw ${g.drawN === 3 ? 'three' : 'one'}`,
+            )
+            el.addEventListener('click', onStock)
+            stockEl.append(el)
+          } else {
+            stockEl.append(
+              slotEl(
+                '↺',
+                g.waste.length
+                  ? 'Stock empty. Turn the waste back over'
+                  : 'Stock and waste empty',
+                onStock,
+                !g.waste.length,
+              ),
+            )
+          }
+
+          // Waste: up to three showing in Draw Three, only the top playable.
+          const wasteEl = $('waste')
+          wasteEl.replaceChildren()
+          const shown = g.waste.slice(g.drawN === 3 ? -3 : -1)
+          shown.forEach((c, i) => {
+            const last = i === shown.length - 1
+            const el = last
+              ? cardEl(c, isSel('waste'))
+              : cardEl(c, false, 'div')
+            el.style.left = `calc(${i} * var(--card-w) * 0.24)`
+            if (last) el.addEventListener('click', onWaste)
+            else el.classList.add('buried')
+            wasteEl.append(el)
+          })
+          if (!shown.length) {
+            const empty = document.createElement('div')
+            empty.className = 'card slot'
+            empty.setAttribute('aria-label', 'Waste, empty')
+            empty.setAttribute('role', 'img')
+            wasteEl.append(empty)
+          }
+
+          // Foundations
+          for (let f = 0; f < 4; f++) {
+            const el = $('f' + f)
+            el.replaceChildren()
+            const pile = g.found[f]
+            if (pile.length) {
+              const btn = cardEl(top(pile), isSel('found', f))
+              btn.setAttribute(
+                'aria-label',
+                `${SUIT_NAMES[f]} foundation, ${name(top(pile))}${isSel('found', f) ? ', selected' : ''}`,
+              )
+              btn.addEventListener('click', () => onFoundation(f))
+              el.append(btn)
+            } else {
+              el.append(
+                slotEl(SUITS[f], `${SUIT_NAMES[f]} foundation, empty`, () =>
+                  onFoundation(f),
+                ),
+              )
+            }
+          }
+
+          // Tableau
+          g.cols.forEach((col, ci) => {
+            const el = columns[ci]
+            el.replaceChildren()
+            if (!col.length) {
+              el.style.height = ''
+              el.append(
+                slotEl('K', `Empty column ${ci + 1}`, () => onColumn(ci, -1)),
+              )
+              return
+            }
+            let down = 0
+            let up = 0
+            col.forEach((c, i) => {
+              const btn = cardEl(c, c.up && isSel('col', ci, i))
+              btn.style.top = `calc(${down} * var(--fan-down) + ${up} * var(--fan-up))`
+              btn.addEventListener('click', () => onColumn(ci, i))
+              el.append(btn)
+              if (c.up) up++
+              else down++
+            })
+            const last = col[col.length - 1].up ? up - 1 : up
+            el.style.height = `calc(var(--card-h) + ${col[col.length - 1].up ? down : down - 1} * var(--fan-down) + ${last} * var(--fan-up))`
+          })
+
+          movesEl.textContent = `Moves: ${g.moves}`
+          undoBtn.disabled = !history.length || won(g) || finishing
+          if (won(g)) statusEl.textContent = `You won in ${g.moves} moves!`
+          else if (message) statusEl.textContent = message
+          else if (sel) {
+            const cards = picked(g, sel)
+            statusEl.textContent =
+              `Selected ${short(cards[0])}` +
+              (cards.length > 1
+                ? ` and ${cards.length - 1} card${cards.length > 2 ? 's' : ''} on it`
+                : '') +
+              ' — click where it should go, or click it again to send it to its foundation.'
+          } else statusEl.textContent = IDLE
+          const over = won(g)
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        const snapshot = () => JSON.stringify(g)
+        const busy = () => finishing || won(g)
+
+        function act(fn) {
+          const before = snapshot()
+          const ok = fn()
+          if (ok) history.push(before)
+          sel = null
+          render()
+          if (ok && readyToFinish(g)) startFinishing()
+        }
+
+        function tryMove(dest) {
+          const from = sel
+          act(() => {
+            const problem = moveTo(g, from, dest)
+            message = problem
+            return !problem
+          })
+        }
+
+        // Clicking the selected card again: up to its foundation, or deselect.
+        function again() {
+          const cards = picked(g, sel)
+          if (
+            cards.length === 1 &&
+            sel.from !== 'found' &&
+            canFound(g, cards[0], cards[0].s)
+          ) {
+            tryMove({ kind: 'found', f: cards[0].s })
+          } else {
+            sel = null
+            message = 'Deselected.'
+            render()
+          }
+        }
+
+        function select(s) {
+          sel = s
+          message = null
+          render()
+        }
+
+        function onStock() {
+          if (busy()) return
+          sel = null
+          act(() => {
+            message = null
+            return draw(g)
+          })
+        }
+
+        function onWaste() {
+          if (busy()) return
+          if (isSel('waste')) again()
+          else select({ from: 'waste' })
+        }
+
+        function onFoundation(f) {
+          if (busy()) return
+          if (sel && sel.from === 'found' && sel.f === f) {
+            sel = null
+            message = 'Deselected.'
+            render()
+          } else if (sel) tryMove({ kind: 'found', f })
+          else if (g.found[f].length) select({ from: 'found', f })
+        }
+
+        function onColumn(ci, i) {
+          if (busy()) return
+          const c = i >= 0 ? g.cols[ci][i] : null
+          if (sel && !(sel.from === 'col' && sel.col === ci))
+            return tryMove({ kind: 'col', col: ci })
+          if (sel && sel.index === i) return again()
+          if (!c) return
+          if (!c.up) {
+            sel = null
+            message = 'That card is face down.'
+            render()
+            return
+          }
+          select({ from: 'col', col: ci, index: i })
+        }
+
+        function startFinishing() {
+          finishing = true
+          message = 'Every card is face up — finishing the game…'
+          render()
+          const myGen = gen
+          const step = () => {
+            if (myGen !== gen) return
+            if (finishStep(g) && !won(g)) {
+              render()
+              setTimeout(step, 140)
+            } else {
+              finishing = false
+              message = null
+              render()
+            }
+          }
+          setTimeout(step, 400)
+        }
+
+        function begin(state) {
+          gen++
+          g = state
+          sel = null
+          history = []
+          message = null
+          finishing = false
+          render()
+        }
+
+        const newDeal = () => begin(deal(Math.random, +$('draw').value))
+
+        $('draw').addEventListener('change', newDeal)
+        $('deal').addEventListener('click', newDeal)
+        $('again').addEventListener('click', newDeal)
+        $('menu').addEventListener('click', () => {
+          $('draw').value = '1'
+          newDeal()
+          $('draw').focus()
+        })
+        undoBtn.addEventListener('click', () => {
+          if (!history.length || busy()) return
+          g = JSON.parse(history.pop())
+          sel = null
+          message = 'Undone.'
+          render()
+        })
+
+        // --- test-case panel ---
+        const CASES = [
+          [
+            'Dealing',
+            [
+              [
+                'A deal puts 28 cards in seven columns, only the last of each face up, and 24 in the stock.',
+                'deal',
+                'Nothing to click. Columns hold 1 to 7 cards with only the last face up; the stock button announces 24 cards.',
+              ],
+              [
+                'Every deal uses each of the 52 cards exactly once.',
+                null,
+                'Covered by an automated test — check in the app.',
+              ],
+            ],
+          ],
+          [
+            'Stock and waste',
+            [
+              [
+                'Draw One turns one card at a time onto the waste.',
+                'draw1',
+                'Click the stock: 9♠ appears on the waste. Click again: 3♣ covers it. Moves: 2.',
+              ],
+              [
+                'Draw Three turns three in order; only the last is playable; fewer than three turns what remains.',
+                'draw3',
+                'Click the stock: 4♥, 7♣ and Q♦ fan out with Q♦ on top. 4♥ would fit on 5♠ but cannot be clicked — only Q♦ can (try Q♦ onto K♣). Click the stock again: only two cards are left, so 5♥ and Q♠ turn, Q♠ on top.',
+              ],
+              [
+                'An empty stock takes the waste back in its original order.',
+                'redeal',
+                'The stock shows ↺. Click it: the waste empties and the stock holds 3 cards. Click the stock again: 2♣ — the first card of the old waste — comes up first.',
+              ],
+            ],
+          ],
+          [
+            'Building on the tableau',
+            [
+              [
+                'A card goes on one rank higher of the opposite colour.',
+                'build',
+                'Click 7♥, then click 8♣. 7♥ moves onto 8♣, and the 9♠ under it turns face up.',
+              ],
+              [
+                'A card of the same colour is refused, with a reason.',
+                'build',
+                'Click 7♠, then click 8♣. Nothing moves; the status line says it needs the opposite colour.',
+              ],
+              [
+                'A card of the wrong rank is refused, with a reason.',
+                'build',
+                'Click 7♥, then click J♠. Nothing moves; the status line says it needs a card one rank higher.',
+              ],
+              [
+                'A King goes into an empty column.',
+                'empty-column',
+                'Click K♦, then the empty first column (marked K). K♦ moves there and 6♣ turns face up.',
+              ],
+              [
+                'Any other card is refused from an empty column.',
+                'empty-column',
+                'Click Q♣, then the empty first column. Nothing moves; the status line says only a King can go there.',
+              ],
+              [
+                'A run of face-up cards moves together.',
+                'sequence',
+                'Click 8♥ (8♥, 7♣ and 6♦ are all selected), then click 9♠. All three move onto 9♠, and 5♣ turns face up.',
+              ],
+            ],
+          ],
+          [
+            'Foundations',
+            [
+              [
+                'An Ace goes to its empty foundation.',
+                'ace',
+                'Double-click A♥ on the waste (or click it twice). It goes to the ♥ foundation and the waste is left empty.',
+              ],
+              [
+                'Only the next card of the same suit is accepted.',
+                'foundation-order',
+                'Click 3♠, then the ♠ foundation: refused, it needs 2♠ next. Now double-click 2♠: it goes up. Double-click 3♠: it follows.',
+              ],
+              [
+                "A foundation's top card can come back down to the tableau.",
+                'from-foundation',
+                'Click the ♥ foundation (7♥ on top), then click 8♣. 7♥ moves onto 8♣ and the foundation shows 6♥.',
+              ],
+              [
+                'A run of more than one card cannot go to a foundation.',
+                'sequence',
+                'Click 8♥ (three cards selected), then the ♥ foundation. Refused: only one card at a time.',
+              ],
+            ],
+          ],
+          [
+            'Selecting and moving',
+            [
+              [
+                'Uncovering a face-down card turns it face up, and only the top one.',
+                'flip',
+                'Click 4♣, then 5♦. 4♣ moves; 2♠ turns face up, and J♥ beneath it stays face down.',
+              ],
+              [
+                'Clicking a selected card again sends it to its foundation if it fits.',
+                'ace',
+                'Click A♥ once: it is selected and shifts sideways. Click it again: it goes to the ♥ foundation.',
+              ],
+              [
+                'Clicking a selected card that cannot go up just deselects it.',
+                'build',
+                'Click 7♥ once, then again. It is deselected and nothing moves.',
+              ],
+              [
+                'Face-down cards cannot be selected.',
+                'flip',
+                'Click the face-down card under 4♣. The status line says it is face down; nothing is selected.',
+              ],
+            ],
+          ],
+          [
+            'Undo and the move counter',
+            [
+              [
+                'Undo reverses the last move, turns back the uncovered card, and takes the counter back.',
+                'flip',
+                'Click 4♣, then 5♦ (Moves: 1, 2♠ face up). Click Undo: 4♣ is back, 2♠ is face down again, Moves: 0, and Undo is disabled.',
+              ],
+              [
+                'Drawing and turning the waste over each count as a move.',
+                'redeal',
+                'Click the stock twice. Moves: 2.',
+              ],
+            ],
+          ],
+          [
+            'Winning and auto-complete',
+            [
+              [
+                'Putting the 52nd card on a foundation wins.',
+                'one-from-win',
+                'Click the stock (K♣ to the waste), then double-click K♣. The status line says you won in 2 moves, and Deal Again / Back to Menu appear without moving the table.',
+              ],
+              [
+                'Once everything is face up with stock and waste empty, the game finishes itself.',
+                'auto-complete',
+                'Double-click 10♦. It goes up, J♠ turns face up, and every remaining card then goes up on its own, one at a time, ending in a win.',
+              ],
+              [
+                'Auto-complete does not start while any card is face down.',
+                'auto-complete',
+                'Nothing happens until you move 10♦: J♠ is still face down, so the game waits.',
+              ],
+            ],
+          ],
+          [
+            'Screen reader and keyboard',
+            [
+              [
+                'Cards announce rank, suit and face up; face-down cards only that they are face down.',
+                null,
+                'Check in the app with a screen reader.',
+              ],
+              [
+                'A whole game can be played with the keyboard alone.',
+                null,
+                'Check in the app.',
+              ],
+              [
+                'Refused moves are announced with their reason.',
+                null,
+                'Check in the app with a screen reader.',
+              ],
+            ],
+          ],
+          [
+            'Layout/resizing',
+            [
+              [
+                'At 600 by 900 the table fits without scrolling.',
+                null,
+                'Check in the app.',
+              ],
+              [
+                'At 400 by 600 cards show corner indices only, with no sideways scroll.',
+                null,
+                'Check in the app.',
+              ],
+              [
+                'The longest possible column fits at both sizes.',
+                null,
+                'Check in the app.',
+              ],
+              [
+                'Double-tap sends a card to its foundation on a touch screen.',
+                null,
+                'Check in the app on a phone.',
+              ],
+              [
+                'Red and black suits read clearly in both palettes.',
+                null,
+                'Check in the app in light and dark.',
+              ],
+            ],
+          ],
+        ]
+
+        function brief(text, expected) {
+          briefEl.replaceChildren()
+          const a = document.createElement('p')
+          a.innerHTML = '<strong>Case:</strong> '
+          a.append(text)
+          const b = document.createElement('p')
+          b.innerHTML = '<strong>Expected:</strong> '
+          b.append(expected)
+          briefEl.append(a, b)
+          briefEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        }
+
+        function runCase(id) {
+          if (id === 'deal') {
+            $('draw').value = '1'
+            newDeal()
+            return
+          }
+          const p = PRESETS[id]
+          $('draw').value = String(p.draw || 1)
+          begin(fromLayout(p))
+        }
+
+        const testsEl = $('tests')
+        for (const [title, cases] of CASES) {
+          const h = document.createElement('h3')
+          h.textContent = title
+          const ul = document.createElement('ul')
+          for (const [text, id, expected] of cases) {
+            const li = document.createElement('li')
+            if (id) {
+              const btn = document.createElement('button')
+              btn.type = 'button'
+              btn.className = 'btn case'
+              btn.textContent = text
+              btn.setAttribute('aria-label', text)
+              btn.addEventListener('click', () => {
+                runCase(id)
+                brief(text, expected)
+              })
+              li.append(btn)
+            } else {
+              li.className = 'app-only'
+              li.textContent = `${text} — ${expected}`
+            }
+            ul.append(li)
+          }
+          testsEl.append(h, ul)
+        }
+
+        newDeal()
+      })()
+    </script>
+  </body>
+</html>

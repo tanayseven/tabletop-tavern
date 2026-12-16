@@ -1,0 +1,1880 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fifteen Puzzle — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --tile-face: color-mix(
+          in srgb,
+          var(--game-bg) 78%,
+          var(--game-win-highlight)
+        );
+        --tile-home: color-mix(
+          in srgb,
+          var(--game-bg) 55%,
+          var(--game-win-highlight)
+        );
+        --gap-bg: color-mix(in srgb, var(--game-grid) 70%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      input,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select,
+      input {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      input[type='number'] {
+        width: 6em;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      .board:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        grid-template-rows: repeat(4, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .tile {
+        min-width: 0;
+        min-height: 0;
+        border: 2px solid var(--grid);
+        border-radius: 6px;
+        background: var(--tile-face);
+        color: var(--game-ink);
+        font-size: clamp(20px, 8vw, 40px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .tile.gap {
+        background: var(--gap-bg);
+        border: 2px dashed var(--board-bg);
+        cursor: default;
+      }
+
+      .board.solved .tile:not(.gap) {
+        background: var(--tile-home);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Fifteen Puzzle — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A solo sliding-tile puzzle behind a new "Fifteen Puzzle" menu entry,
+          in the logic puzzles part of the menu. Fifteen numbered tiles sit in a
+          four-by-four frame with one empty space. The player slides tiles into
+          the space, one or a short row at a time, until the numbers read 1 to
+          15 in order with the space in the bottom-right corner. It is played by
+          tapping or clicking tiles, or with the arrow keys. There is no
+          opponent, no networking and nothing saved: each puzzle starts from a
+          fresh shuffle and ends when it is solved or the player leaves.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of three difficulties before each puzzle, which set how
+            thoroughly the tiles are shuffled — see "Difficulty" below.
+          </li>
+          <li>
+            A shuffled four-by-four board that can always be solved. Exactly
+            half of all possible arrangements of the tiles cannot be solved, and
+            the game never deals one of them.
+          </li>
+          <li>
+            Sliding a tile into the space by tapping it, and sliding a whole
+            line of tiles at once by tapping a tile further along the space's
+            row or column.
+          </li>
+          <li>Moving tiles with the arrow keys, as well as by tapping.</li>
+          <li>
+            A move counter in the status line, and a message giving the final
+            count when the puzzle is solved.
+          </li>
+          <li>
+            "New Puzzle" (a fresh shuffle at the same difficulty) and "Back to
+            Menu" buttons once the puzzle is solved.
+          </li>
+          <li>
+            Automated tests for sliding, solved detection, and that every
+            shuffle at every difficulty can be solved and is not already solved.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>A timer, best results, or any saved score.</li>
+          <li>Undo, and hints that show a good next move.</li>
+          <li>Other board sizes, such as three-by-three and five-by-five.</li>
+          <li>Picture tiles instead of numbers.</li>
+          <li>Saving a puzzle in progress.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The Fifteen Puzzle is played alone, so it does <strong>not</strong>
+          use the pre-game setup flow the two-player games share (mode, then
+          difficulty, then coin toss, then side or mark, then play). There is
+          nobody to toss against, no side to choose, and no computer player.
+          Clicking the "Fifteen Puzzle" button starts this shorter sequence, the
+          same shape as Sudoku's and Minesweeper's:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard. This
+            screen has a "Back" button that returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — a freshly shuffled board at that difficulty,
+            with the move counter at zero.
+          </li>
+        </ol>
+        <p>
+          The game screen's existing "Menu" button leaves at any time, as in
+          Sudoku: there is no opponent waiting on a move, and a player stuck on
+          a puzzle must not be trapped in it. Leaving abandons the puzzle —
+          nothing is saved — and starting the Fifteen Puzzle again from the menu
+          always begins at the difficulty choice. Because a fresh puzzle is only
+          two taps away that way, there is no separate "shuffle again" button
+          during play (see "Open questions").
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          Difficulty describes the shuffle, not an opponent — there are no
+          computer players. Three levels, not four: the game's own range runs
+          from "a few tiles out of place" to "completely scrambled", and there
+          is no meaningful step below a light shuffle, so there is no Very Easy.
+          The names match Sudoku's and Minesweeper's.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — the board is shuffled by making 20 random
+            slides from the solved position, never immediately undoing the
+            previous slide. It can therefore always be solved in 20 moves or
+            fewer, and most tiles sit at or near their home.
+          </li>
+          <li>
+            <strong>Medium</strong> — the same, with 60 random slides. Always
+            solvable in at most 60 moves, and usually far fewer are needed than
+            a player will actually take.
+          </li>
+          <li>
+            <strong>Hard</strong> — every solvable arrangement is equally
+            likely: a fully random shuffle. The shortest possible solution for
+            such a board is usually a little over 50 moves and can be as long as
+            80; a person solving it by method will typically take a few hundred.
+          </li>
+        </ul>
+        <p>
+          At every level a shuffle that happens to land back on the solved
+          position is thrown away and redone, so a puzzle never starts solved.
+          The 20 and 60 are starting points to be tuned by playing; the fixed
+          promise is the order — each level is at least as scrambled as the one
+          before.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The board is a four-by-four frame holding fifteen tiles numbered 1
+            to 15 and one empty space. Rows are counted from the top and columns
+            from the left.
+          </li>
+          <li>
+            The puzzle is solved when the tiles read 1 to 15 in order, left to
+            right and top to bottom, <strong>and</strong> the empty space is in
+            the bottom-right corner. A board whose tiles are in reading order
+            with the space anywhere else is not solved.
+          </li>
+          <li>
+            A tile directly beside the space — above, below, left or right, not
+            diagonally — can slide into it. Tapping such a tile slides it, and
+            the space moves to where the tile was.
+          </li>
+          <li>
+            Tapping a tile that is in the same row or column as the space but
+            further away slides that tile
+            <em>and every tile between it and the space</em> one step toward the
+            space, all at once. This is what pushing a row of tiles with a
+            finger does on a physical puzzle.
+          </li>
+          <li>
+            Tapping a tile that shares neither a row nor a column with the space
+            does nothing. Tapping the space itself does nothing.
+          </li>
+          <li>
+            <strong>Moves are counted per tile.</strong> A single slide counts
+            one move; a line slide counts one move for each tile it shifts, so
+            sliding three tiles at once counts three. A slide that is undone by
+            sliding the same tile back counts both times. Taps that do nothing
+            count nothing.
+          </li>
+          <li>
+            The arrow keys move a tile in the direction of the arrow: Left
+            slides the tile on the space's right into it, Right slides the tile
+            on its left, Up slides the tile below it, and Down slides the tile
+            above it. An arrow with no tile on that side of the space (because
+            the space is against that edge) does nothing. Arrow keys always move
+            exactly one tile.
+          </li>
+          <li>
+            Every tile is also a focusable button, so Tab reaches each one and
+            Enter or Space acts as a tap on it.
+          </li>
+          <li>
+            The game only deals arrangements that can be reached from the solved
+            position by sliding. Any sequence of legal slides keeps the board
+            solvable, so the player can never make the puzzle impossible.
+          </li>
+          <li>
+            The status line always shows the difficulty and the move count while
+            the puzzle is in progress, and "Solved in N moves!" once it is
+            solved.
+          </li>
+          <li>
+            The moment the last tile lands in place the board stops accepting
+            taps and arrow keys, every tile takes the "home" colour (backed up
+            by the status message, so nothing relies on colour), and "New
+            Puzzle" and "Back to Menu" appear below the board in space that was
+            reserved from the start. "New Puzzle" deals a fresh shuffle at the
+            same difficulty with the counter at zero; "Back to Menu" returns to
+            the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The
+            difficulty screen is shortened to the first row of controls, and the
+            shuffle is driven by a seed number so a deal can be repeated; the
+            app shuffles at random. "Deal" (or changing a control) stands in for
+            going back through the difficulty screen. For arrow keys, click the
+            board's frame or a tile first so it has focus.
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input id="seed" type="number" min="1" max="99999" value="1" />
+            </label>
+            <button class="btn" id="deal" type="button">Deal</button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="board"
+              id="board"
+              role="group"
+              aria-label="Fifteen Puzzle board. Arrow keys slide a tile into the space."
+              tabindex="0"
+            ></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">New Puzzle</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          The Fifteen Puzzle is a new entry rather than a placeholder being
+          filled in. It joins the menu's logic puzzles alongside Sudoku, Mini
+          Sudoku and Minesweeper, and like them leads into its difficulty
+          screen. It is found by name in the menu's search like every other
+          entry. Nothing about the menu's look or the other entries changes.
+          Until it is built, it shows the same grayed-out "Coming soon" label as
+          any other unbuilt game.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other square board in
+          the app: square, centred, as large as the smallest of nine-tenths of
+          the window width, a little over half its height, or 420 pixels. With
+          only sixteen tiles this is the roomiest board in the app. In the
+          default portrait window (600 by 900) the board reaches the 420-pixel
+          cap and each tile is roughly 100 pixels across; at the smallest
+          supported window (400 by 600) the board is about 330 pixels and each
+          tile about 78 pixels — far above what a finger needs. The game does
+          not strain the portrait window in any way.
+        </p>
+        <p>
+          The number on each tile is sized with the tile, not with the window,
+          so two-digit numbers never overflow a tile at the minimum size. The
+          empty space is drawn as a sunken square with a dashed edge, so it is
+          told apart from tiles by shape and by being blank, not only by colour.
+          When the puzzle is solved, the tiles change colour and the status line
+          says so in words.
+        </p>
+        <p>
+          The board is a grid with both its columns and its rows set to four
+          equal tracks, and every tile is allowed to shrink below its number's
+          size, so no tile ever changes size when the space moves — the lesson
+          the Tic Tac Toe boards taught. The status line sits above the board,
+          and the end-of-puzzle row ("New Puzzle", "Back to Menu") sits below
+          it, always present and merely hidden until the puzzle is solved, so
+          the board never shifts at the moment of solving. Nothing depends on
+          hovering, and the whole game works by touch, by mouse and by keyboard
+          alone.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Sliding, solved detection and the shuffle are plain rules and should
+          be covered by automated tests independent of the screen. The rest is
+          interaction, best checked by playing. Every case below should be
+          verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Shuffling</h3>
+        <ul>
+          <li>
+            An Easy deal is only lightly shuffled and can be solved in 20 moves
+            or fewer.
+          </li>
+          <li>A Medium deal is visibly more scrambled than an Easy one.</li>
+          <li>A Hard deal is thoroughly scrambled.</li>
+          <li>
+            Every deal at every difficulty can be solved, including Hard deals
+            whose random arrangement first came out unsolvable — check in the
+            app (an automated test over thousands of deals).
+          </li>
+          <li>
+            A deal is never already solved — check in the app (the same
+            automated test).
+          </li>
+        </ul>
+
+        <h3>Sliding</h3>
+        <ul>
+          <li>
+            Tapping a tile beside the space slides it into the space and adds
+            one move.
+          </li>
+          <li>
+            Tapping a tile two steps away along the space's row slides both
+            tiles and adds two moves.
+          </li>
+          <li>
+            Tapping a tile two steps away along the space's column slides both
+            tiles and adds two moves.
+          </li>
+          <li>
+            Tapping a tile three steps away slides all three tiles at once and
+            adds three moves.
+          </li>
+          <li>
+            Tapping a tile in neither the space's row nor its column does
+            nothing and adds no move.
+          </li>
+          <li>Tapping the space itself does nothing.</li>
+          <li>
+            Sliding a tile and then sliding it straight back counts two moves.
+          </li>
+        </ul>
+
+        <h3>Keyboard</h3>
+        <ul>
+          <li>
+            An arrow key slides the tile on the opposite side of the space in
+            the arrow's direction and adds one move.
+          </li>
+          <li>
+            An arrow key with no tile on that side of the space does nothing.
+          </li>
+          <li>
+            Tab reaches each tile, and Enter or Space on a focused tile acts as
+            a tap.
+          </li>
+        </ul>
+
+        <h3>Solving</h3>
+        <ul>
+          <li>
+            Tiles in reading order with the space anywhere but the bottom-right
+            corner are not solved.
+          </li>
+          <li>
+            The move that completes the order solves the puzzle at once: the
+            status gives the final count and the end-of-puzzle row appears.
+          </li>
+          <li>Solving with a line slide counts every tile it moved.</li>
+          <li>
+            After the puzzle is solved, taps and arrow keys do nothing and the
+            count stays fixed.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>A fresh puzzle shows its difficulty and "Moves: 0".</li>
+          <li>The count updates immediately after each move.</li>
+          <li>
+            The status is announced to screen readers when the puzzle is solved
+            — check in the app.
+          </li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            The end-of-puzzle row is hidden and skipped by Tab while the puzzle
+            is in progress.
+          </li>
+          <li>
+            "New Puzzle" deals a fresh shuffle at the same difficulty, resets
+            the count to zero and hides the end-of-puzzle row.
+          </li>
+          <li>
+            "Back to Menu" returns to the menu, and re-entering starts at the
+            difficulty choice.
+          </li>
+          <li>
+            The game screen's "Menu" button leaves mid-puzzle at any time, and
+            nothing is kept — check in the app.
+          </li>
+        </ul>
+
+        <h3>Accessibility</h3>
+        <ul>
+          <li>
+            Each tile's label names its number, its row and column, and whether
+            it can slide; the space is labelled as the empty space.
+          </li>
+          <li>
+            The space and the solved state are told apart without colour, in
+            both palettes — check in the app.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            The board does not move when the puzzle is solved and the
+            end-of-puzzle row appears.
+          </li>
+          <li>
+            All sixteen tiles stay square, equal and non-overlapping from the
+            default window down to 400 by 600, and two-digit numbers fit inside
+            their tiles — check in the app.
+          </li>
+          <li>
+            No tile changes size as the space moves around the board — check in
+            the app.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>A timer, best results, or any saved score.</h3>
+        <h4>Summary</h4>
+        <p>
+          A clock that runs while the puzzle is being solved, and a record of
+          the player's best move count and best time at each difficulty. Left
+          out because the first version is about the rules and the shuffle, and
+          a saved record brings the app's first saved game data.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The timer starts on the player's first move, not when the board
+            appears, so reading the shuffle is free. It stops the instant the
+            puzzle is solved.
+          </li>
+          <li>
+            Leaving the game screen abandons the puzzle and its time. The timer
+            keeps running if the window merely loses focus; it pauses only when
+            the app is hidden (another tab, minimised), so a player cannot pause
+            to think for free by clicking elsewhere on screen.
+          </li>
+          <li>
+            Bests are kept per difficulty: the fewest moves and, separately, the
+            shortest time, which may come from different puzzles. A solved
+            puzzle that beats either is announced as a new best.
+          </li>
+          <li>
+            Easy and Medium bests are flattering by nature, since the shuffle
+            depth caps them; that is expected. Abandoned puzzles never count.
+          </li>
+          <li>
+            Bests are stored on the device only, and a "Clear records" button on
+            the difficulty screen removes them after a confirmation.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The status line gains the time: "Hard · Moves: 34 · 1:12". It stays
+            one line at 400 by 600; if it cannot, it drops the difficulty name
+            first.
+          </li>
+          <li>
+            The solved message adds the time and, when earned, "New best!". The
+            difficulty screen shows each level's bests beside its button.
+          </li>
+          <li>
+            The time is plain text, not announced every second to screen readers
+            — only in the solved message.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs saved data on the device, shared in design with any other
+            game's records so the app has one approach.
+          </li>
+          <li>
+            Changes the Goal's "nothing saved" promise, which should be restated
+            when this ships.
+          </li>
+          <li>
+            Risk: hidden-app detection differs between browsers, the desktop
+            webview and phones; the pause rule must be checked on each.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The timer reads zero until the first move, then starts.</li>
+          <li>The timer stops exactly when the puzzle is solved.</li>
+          <li>Hiding the app pauses the timer; clicking elsewhere does not.</li>
+          <li>
+            A solve that beats the best moves or time at its difficulty is
+            announced and recorded.
+          </li>
+          <li>Bests at one difficulty never change another's.</li>
+          <li>
+            Bests survive a reload and an app restart; "Clear records" removes
+            them.
+          </li>
+          <li>An abandoned puzzle never changes a record.</li>
+          <li>The status line stays on one line at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the timer show by default? Assumed yes, with no option to
+            hide it, since it starts only on the first move.
+          </li>
+          <li>
+            Should bests be one combined score? Assumed no — fewest moves and
+            fastest time are kept separately.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the timer is small, but saved records bring storage, a
+          clearing control and changes to the difficulty screen.
+        </p>
+
+        <h3>Undo, and hints that show a good next move.</h3>
+        <h4>Summary</h4>
+        <p>
+          An undo button that takes back the last move, and a hint button that
+          points at a tile worth moving. Left out because undo changes how moves
+          are counted, and a useful hint needs a solver that must stay fast on
+          the hardest boards.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Undo takes back the last action exactly: a line slide is undone as
+            one action, restoring every tile it moved. Undo can be pressed
+            repeatedly back to the dealt position.
+          </li>
+          <li>
+            An undone move still counts: undo slides the tiles back, which adds
+            moves just as sliding them back by hand would. That keeps the count
+            honest and means undo is a convenience, not a way to lower a score.
+          </li>
+          <li>
+            Undo is unavailable once the puzzle is solved, and on a fresh deal.
+          </li>
+          <li>
+            A hint highlights one tile that lies on a shortest solution from the
+            current position, labelled and outlined so it does not depend on
+            colour. On Easy and Medium a shortest solution is quick to find. On
+            Hard it may not be; if the search runs past a short time limit, the
+            hint falls back to a move that reduces the total distance of tiles
+            from their homes, and says "a good move" rather than "the best
+            move".
+          </li>
+          <li>
+            Taking a hint does not move anything; the player still makes the
+            move, and it counts normally. The number of hints used is shown in
+            the solved message.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            "Undo" and "Hint" sit in one row between the status line and the
+            board, each at least 44 pixels tall. That row costs about 52 pixels
+            of height, which the 400 by 600 window can spare with the board at
+            roughly 300 pixels.
+          </li>
+          <li>
+            The keyboard gets Z for undo and H for hint, both listed in the
+            buttons' labels.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs a remembered history of moves for the current puzzle, and a
+            solver with a strict time limit so the page never freezes.
+          </li>
+          <li>
+            Risk: a slow solver on Hard. The fallback keeps the hint responsive
+            at the cost of honesty about optimality, which the label states.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undo after a single slide restores the board and adds one move.
+          </li>
+          <li>
+            Undo after a line slide of three restores all three tiles in one
+            press and adds three moves.
+          </li>
+          <li>
+            Undo repeatedly returns to the dealt position and then becomes
+            unavailable.
+          </li>
+          <li>Undo is unavailable after solving.</li>
+          <li>
+            On an Easy deal, following hints alone solves the puzzle in the
+            fewest possible moves.
+          </li>
+          <li>
+            On Hard, a hint always appears within the time limit and the page
+            stays responsive.
+          </li>
+          <li>
+            The hinted tile is marked by outline and label, not colour alone.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should undo be free of moves instead? Assumed no — counting it keeps
+            move counts comparable between players who use it and those who do
+            not.
+          </li>
+          <li>
+            Should hints be limited per puzzle? Assumed no, but they are counted
+            and shown.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — undo is small, but a time-limited solver with a fallback is a
+          real piece of work to make fast and to test.
+        </p>
+
+        <h3>Other board sizes, such as three-by-three and five-by-five.</h3>
+        <h4>Summary</h4>
+        <p>
+          The same puzzle on a three-by-three board (eight tiles) and a
+          five-by-five board (twenty-four tiles). Left out to keep the first
+          version to the puzzle the game is named after.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every rule above carries over unchanged: numbers in reading order
+            with the space in the bottom-right corner, line slides, per-tile
+            move counting, arrow keys.
+          </li>
+          <li>
+            The solvable-shuffle rule differs by width: on an odd-width board
+            whether an arrangement can be solved depends on the order of the
+            tiles alone, while on an even-width board it also depends on the row
+            of the space. The shuffle must apply the right rule for each size.
+          </li>
+          <li>
+            Difficulty keeps its meaning per size: Easy and Medium are random
+            slides from solved (scaled to the board), Hard is a fully random
+            solvable arrangement.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A size choice joins the difficulty screen: three, four (default) or
+            five.
+          </li>
+          <li>
+            The board keeps the same size rule, so five-by-five tiles are about
+            62 pixels at 400 by 600 — still comfortable. Three-by-three tiles
+            are larger than four-by-four ones.
+          </li>
+          <li>The game is still named after the default size in the menu.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's rules being written for any width.
+          </li>
+          <li>
+            Risk: hints (if built) become much slower on five-by-five; the time
+            limit and fallback must cover it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Every shuffle at every size and difficulty can be solved and is not
+            already solved.
+          </li>
+          <li>
+            Solved detection works at each size, with the space in that board's
+            bottom-right corner.
+          </li>
+          <li>Line slides and arrow keys work at each size.</li>
+          <li>Five-by-five tiles stay square and legible at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sizes above five be offered? Assumed no — tiles become too
+            small at the minimum window.
+          </li>
+          <li>
+            Should the size be remembered? Assumed no, it resets to four each
+            visit, since nothing else is saved.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the rules generalise directly; the main work is the per-width
+          solvability rule and the extra choice on the difficulty screen.
+        </p>
+
+        <h3>Picture tiles instead of numbers.</h3>
+        <h4>Summary</h4>
+        <p>
+          An option to show slices of a picture on the tiles, so the solved
+          board forms the whole image. Left out because it needs original
+          artwork and makes the puzzle harder to play by sight alone.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules do not change; each picture slice stands for its number.
+          </li>
+          <li>
+            The number stays available: a small corner number on every tile,
+            shown by default and switchable off, because two plain slices (sky,
+            for instance) can be indistinguishable.
+          </li>
+          <li>
+            Pictures are chosen from a small built-in set of original
+            illustrations. No photos from the player's device in this plan.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Numbers / Picture" choice joins the difficulty screen, with a
+            picture picker when Picture is chosen.
+          </li>
+          <li>
+            At 400 by 600 each tile is about 78 pixels, enough for a
+            recognisable slice and a corner number.
+          </li>
+          <li>
+            Tiles keep their labels ("Tile 7, row 2, column 3"), so screen
+            readers play exactly as before.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs original artwork, licensed for redistribution, that reads in
+            both palettes and contains no trademarked characters.
+          </li>
+          <li>
+            Risk: image files add download size; load them only when chosen.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The solved board shows the whole picture with the space in the
+            bottom-right corner.
+          </li>
+          <li>Corner numbers are on by default and can be turned off.</li>
+          <li>Sliding, counting and solving behave exactly as with numbers.</li>
+          <li>Tile labels for screen readers are unchanged.</li>
+          <li>Pictures load only when the picture option is chosen.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the empty space show its missing slice once solved? Assumed
+            yes — the final slice fades in to complete the picture.
+          </li>
+          <li>
+            Should players use their own photos? Assumed no, to avoid handling
+            personal files.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rule change is nil, but artwork, a picker and loading
+          make up real work.
+        </p>
+
+        <h3>Saving a puzzle in progress.</h3>
+        <h4>Summary</h4>
+        <p>
+          Keeping the current board and move count when the player leaves, so
+          they can resume later. Left out because nothing in the app is saved
+          yet and a Fifteen Puzzle is usually short.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One saved puzzle at a time: the board, the difficulty and the move
+            count (and the time, if the timer exists).
+          </li>
+          <li>
+            Leaving with "Menu" saves it. Re-entering offers "Resume" or "New
+            puzzle" on the difficulty screen; starting a new one discards the
+            save.
+          </li>
+          <li>Solving a puzzle clears the save.</li>
+          <li>
+            A save that cannot be read or is not a legal, solvable board is
+            discarded silently.
+          </li>
+          <li>
+            The save is written after every move, not only on leaving, so
+            closing the window or the app mid-puzzle loses nothing.
+          </li>
+          <li>
+            A puzzle with no moves made yet is still saved: the deal itself is
+            what the player would lose.
+          </li>
+          <li>
+            Resuming restores the exact board, difficulty and move count; it
+            never reshuffles, and the count carries on from where it was.
+          </li>
+          <li>
+            A save of one difficulty is offered whichever difficulty the player
+            is about to pick; choosing a difficulty instead of Resume starts a
+            new deal and discards the save.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Resume" button at the top of the difficulty screen, shown only
+            when a save exists, naming its difficulty and move count (for
+            example "Resume — Medium, 34 moves").
+          </li>
+          <li>
+            It is one more button of the same size as the difficulty buttons, so
+            at 400 by 600 the difficulty screen gains about 50 pixels and still
+            fits without scrolling. It comes first in the Tab order and is a
+            normal button for touch and keyboard.
+          </li>
+          <li>No change to the play screen.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs saved data on the device; shares its approach with records.
+          </li>
+          <li>Changes the Flow's "nothing is saved" rule.</li>
+          <li>
+            Risk: a save from an older version of the app must still load or be
+            discarded cleanly; it carries a version so it can be told apart.
+          </li>
+          <li>
+            Risk: browsers can clear saved data at any time, so a save is a
+            convenience, never a promise.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-puzzle and re-entering offers Resume with the same board
+            and count.
+          </li>
+          <li>Resume survives an app restart.</li>
+          <li>Starting a new puzzle discards the save.</li>
+          <li>Solving clears the save.</li>
+          <li>
+            A corrupted or unsolvable save is ignored and a normal start is
+            offered.
+          </li>
+          <li>
+            Closing the window mid-puzzle and reopening offers Resume with the
+            last move kept.
+          </li>
+          <li>
+            A fresh deal with no moves, left at once, is offered for Resume with
+            0 moves.
+          </li>
+          <li>
+            Picking a difficulty while a save exists starts a new deal and
+            Resume disappears.
+          </li>
+          <li>
+            The difficulty screen with Resume fits at 400 by 600 without
+            scrolling.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should more than one puzzle be saved? Assumed no — one, of any
+            difficulty.
+          </li>
+          <li>
+            Should choosing a new puzzle over a save ask for confirmation?
+            Assumed no — the save is shown plainly, and a Fifteen Puzzle is
+            short enough that losing one is a small cost.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the state is a sixteen-tile board and a counter, though it
+          depends on the app's first saved-data design.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Tiles that glide into the space instead of jumping, and soft sounds
+          for a slide and for solving. Left out because the first version is
+          about correct rules, and motion and sound bring accessibility and
+          asset costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A slide takes effect the instant it is tapped; the glide (about a
+            tenth of a second) is decoration. A tap during a glide is accepted
+            against the board as it already is, so fast play is never blocked.
+          </li>
+          <li>
+            A line slide moves all its tiles together. Solving plays a short
+            ripple across the tiles.
+          </li>
+          <li>
+            Sound is off until turned on, using the app-wide sound switch
+            planned in the Tic Tac Toe doc. Reduced-motion settings replace
+            glides with instant moves.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Tiles move only within the board, so nothing changes size at any
+            window. The sound switch sits in the game header beside the theme
+            switch.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Original or public-domain sound effects; the shared sound switch.
+          </li>
+          <li>
+            Risk: animations must never delay the move count or solved
+            detection.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Rapid taps during glides all register, in order, with the right
+            count.
+          </li>
+          <li>The solved message appears at once, not after the ripple.</li>
+          <li>With reduced motion requested, tiles move instantly.</li>
+          <li>Sound is off on first launch and follows the shared switch.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should tiles be draggable as well as tappable? Assumed no — tapping
+            is enough, and dragging conflicts with line slides.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one kind of motion and two sounds, reusing the shared sound
+          switch once it exists.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should a line slide count as one move instead of one per tile?
+            Assumed <strong>one per tile</strong>, so a move count means the
+            same thing whether the player taps tiles singly or in lines.
+          </li>
+          <li>
+            Should there be a "shuffle again" button during play? Assumed
+            <strong>no</strong> — "Menu" and a difficulty choice give a fresh
+            puzzle in two taps, matching Sudoku and Minesweeper.
+          </li>
+          <li>
+            Should arrows move the tile in the arrow's direction, or move the
+            space? Assumed <strong>the tile</strong>, which matches tapping: the
+            player always thinks about the tile being moved.
+          </li>
+          <li>
+            Are 20 and 60 random slides the right depths for Easy and Medium?
+            Assumed a starting point, to be tuned by playing.
+          </li>
+          <li>
+            Should the solved position ever put the space top-left instead?
+            Assumed <strong>no</strong> — bottom-right only, the common form.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- Rules -------------------------------------------------------
+        // The board is sixteen entries in reading order; 0 is the space.
+        const SIZE = 4
+        const SOLVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0]
+        const SHUFFLE_SLIDES = { easy: 20, medium: 60 }
+
+        const rowOf = (i) => Math.floor(i / SIZE)
+        const colOf = (i) => i % SIZE
+
+        function isSolved(t) {
+          return t.every((v, i) => v === SOLVED[i])
+        }
+
+        // Whether tapping cell i would move anything.
+        function canSlide(t, i) {
+          const g = t.indexOf(0)
+          if (i === g) return false
+          return rowOf(i) === rowOf(g) || colOf(i) === colOf(g)
+        }
+
+        // Slides the tile at cell i, and every tile between it and the space,
+        // one step toward the space. Returns how many tiles moved (0 if none).
+        function slide(t, i) {
+          if (!canSlide(t, i)) return 0
+          const g = t.indexOf(0)
+          const dir =
+            rowOf(i) === rowOf(g) ? Math.sign(i - g) : SIZE * Math.sign(i - g)
+          let pos = g
+          let moved = 0
+          while (pos !== i) {
+            t[pos] = t[pos + dir]
+            pos += dir
+            moved++
+          }
+          t[i] = 0
+          return moved
+        }
+
+        // The cell whose tile an arrow key moves, or -1. The tile moves in
+        // the arrow's direction, so it comes from the opposite side.
+        function cellForKey(t, key) {
+          const g = t.indexOf(0)
+          const r = rowOf(g)
+          const c = colOf(g)
+          if (key === 'ArrowLeft') return c < SIZE - 1 ? g + 1 : -1
+          if (key === 'ArrowRight') return c > 0 ? g - 1 : -1
+          if (key === 'ArrowUp') return r < SIZE - 1 ? g + SIZE : -1
+          if (key === 'ArrowDown') return r > 0 ? g - SIZE : -1
+          return -1
+        }
+
+        // Even-width rule: solvable when the tile inversions plus the space's
+        // row counted from the bottom (starting at 1) is odd.
+        function solvable(t) {
+          const tiles = t.filter((v) => v !== 0)
+          let inversions = 0
+          for (let a = 0; a < tiles.length; a++)
+            for (let b = a + 1; b < tiles.length; b++)
+              if (tiles[a] > tiles[b]) inversions++
+          const fromBottom = SIZE - rowOf(t.indexOf(0))
+          return (inversions + fromBottom) % 2 === 1
+        }
+
+        function neighbours(g) {
+          const out = []
+          if (rowOf(g) > 0) out.push(g - SIZE)
+          if (rowOf(g) < SIZE - 1) out.push(g + SIZE)
+          if (colOf(g) > 0) out.push(g - 1)
+          if (colOf(g) < SIZE - 1) out.push(g + 1)
+          return out
+        }
+
+        function seeded(seed) {
+          let a = seed >>> 0 || 1
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let x = Math.imul(a ^ (a >>> 15), a | 1)
+            x ^= x + Math.imul(x ^ (x >>> 7), x | 61)
+            return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // Easy and Medium: random single slides from solved, never undoing
+        // the previous one. Hard: a uniformly random solvable arrangement.
+        // A deal that lands on solved is redone.
+        function deal(level, rng) {
+          for (;;) {
+            let t
+            if (level === 'hard') {
+              t = SOLVED.slice()
+              for (let i = t.length - 1; i > 0; i--) {
+                const j = Math.floor(rng() * (i + 1))
+                ;[t[i], t[j]] = [t[j], t[i]]
+              }
+              if (!solvable(t)) {
+                const [a, b] = t
+                  .map((v, i) => (v ? i : -1))
+                  .filter((i) => i >= 0)
+                ;[t[a], t[b]] = [t[b], t[a]]
+              }
+            } else {
+              t = SOLVED.slice()
+              let prev = -1
+              for (let k = 0; k < SHUFFLE_SLIDES[level]; k++) {
+                const g = t.indexOf(0)
+                const options = neighbours(g).filter((n) => n !== prev)
+                slide(t, options[Math.floor(rng() * options.length)])
+                prev = g
+              }
+            }
+            if (!isSolved(t)) return t
+          }
+        }
+
+        // --- Page --------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const LEVEL_NAMES = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
+
+        let tiles, moves, over, level
+
+        function render() {
+          boardEl.classList.toggle('solved', over)
+          boardEl.querySelectorAll('.tile').forEach((btn, i) => {
+            const v = tiles[i]
+            const where = `row ${rowOf(i) + 1}, column ${colOf(i) + 1}`
+            btn.className = 'tile' + (v ? '' : ' gap')
+            btn.textContent = v ? String(v) : ''
+            btn.setAttribute(
+              'aria-label',
+              v
+                ? `Tile ${v}, ${where}` +
+                    (!over && canSlide(tiles, i) ? ', can slide' : '')
+                : `Empty space, ${where}`,
+            )
+          })
+          statusEl.textContent = over
+            ? `Solved in ${moves} move${moves === 1 ? '' : 's'}!`
+            : `${LEVEL_NAMES[level]} · Moves: ${moves}`
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function tap(i) {
+          if (over || i < 0) return
+          const moved = slide(tiles, i)
+          if (!moved) return
+          moves += moved
+          over = isSolved(tiles)
+          render()
+        }
+
+        function start(board) {
+          tiles = board
+          moves = 0
+          over = false
+          render()
+        }
+
+        function dealFromControls() {
+          clearCase()
+          level = $('difficulty').value
+          const seed = Math.max(1, Math.floor(Number($('seed').value) || 1))
+          start(deal(level, seeded(seed)))
+        }
+
+        for (let i = 0; i < SIZE * SIZE; i++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'tile'
+          btn.addEventListener('click', () => tap(i))
+          boardEl.append(btn)
+        }
+        boardEl.addEventListener('keydown', (e) => {
+          if (!e.key.startsWith('Arrow')) return
+          e.preventDefault()
+          tap(cellForKey(tiles, e.key))
+        })
+
+        $('difficulty').addEventListener('change', dealFromControls)
+        $('seed').addEventListener('change', dealFromControls)
+        $('deal').addEventListener('click', dealFromControls)
+        $('again').addEventListener('click', () => {
+          const seed = Math.max(1, Math.floor(Number($('seed').value) || 1))
+          $('seed').value = String(seed + 1)
+          dealFromControls()
+        })
+        $('menu').addEventListener('click', () => {
+          $('difficulty').value = 'easy'
+          $('seed').value = '1'
+          dealFromControls()
+          $('difficulty').focus()
+        })
+
+        // --- Test cases --------------------------------------------------
+        // A preset is either a seeded deal, or a list of tiles tapped from
+        // the solved board, replayed through the same rules as play, so
+        // every position is one the game can actually reach. The move count
+        // starts at zero after the preset.
+
+        const MID = [12, 11, 7] // space at row 2, column 3
+        const CORNER = [12, 8, 4] // space top right, 4 8 12 below it
+        const NEAR = [15] // in order, space at row 4, column 3
+        const EDGE = [12] // space at row 3, column 4
+
+        const CASES = [
+          {
+            group: 'Shuffling',
+            items: [
+              {
+                text: 'An Easy deal is only lightly shuffled and can be solved in 20 moves or fewer',
+                setup: { deal: 'easy', seed: 25 },
+                do: 'Look at the board, then try to solve it.',
+                expect:
+                  'Easy · Moves: 0. The top row already reads 1 2 3 4 and half the tiles sit in their home places. This deal can be solved in 10 moves.',
+              },
+              {
+                text: 'A Medium deal is visibly more scrambled than an Easy one',
+                setup: { deal: 'medium', seed: 2 },
+                do: 'Compare it with the Easy case.',
+                expect:
+                  'Medium · Moves: 0. Only tiles 2 and 12 are in their home places, against eight on the Easy case, and it can be solved in at most 60 moves.',
+              },
+              {
+                text: 'A Hard deal is thoroughly scrambled',
+                setup: { deal: 'hard', seed: 3 },
+                do: 'Look at the board.',
+                expect:
+                  'Hard · Moves: 0. No tile is in its home place, and the space is in the top-left corner rather than near its home.',
+              },
+              {
+                text: 'Every deal at every difficulty can be solved, including Hard deals whose random arrangement first came out unsolvable',
+                manual: 'check in the app',
+              },
+              {
+                text: 'A deal is never already solved',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Sliding',
+            items: [
+              {
+                text: 'Tapping a tile beside the space slides it into the space and adds one move',
+                setup: { taps: MID },
+                do: 'The space is at row 2, column 3. Tap tile 8, on its right.',
+                expect:
+                  'Tile 8 moves left into the space, the space moves to row 2, column 4, and the status says Moves: 1.',
+              },
+              {
+                text: "Tapping a tile two steps away along the space's row slides both tiles and adds two moves",
+                setup: { taps: MID },
+                do: 'Tap tile 5, two to the left of the space.',
+                expect:
+                  'Tiles 5 and 6 both shift right; row 2 reads space, 5, 6, 8. Moves: 2.',
+              },
+              {
+                text: "Tapping a tile two steps away along the space's column slides both tiles and adds two moves",
+                setup: { taps: MID },
+                do: 'Tap tile 15, two below the space.',
+                expect:
+                  'Tiles 7 and 15 both shift up; column 3 reads 3, 7, 15, space. Moves: 2.',
+              },
+              {
+                text: 'Tapping a tile three steps away slides all three tiles at once and adds three moves',
+                setup: { taps: CORNER },
+                do: 'The space is top right. Tap tile 1, at the other end of the row.',
+                expect:
+                  'Tiles 1, 2 and 3 shift right together; the top row reads space, 1, 2, 3. Moves: 3.',
+              },
+              {
+                text: "Tapping a tile in neither the space's row nor its column does nothing and adds no move",
+                setup: { taps: MID },
+                do: 'Tap tile 1 (top left), then tile 13.',
+                expect: 'Nothing moves and the status stays Moves: 0.',
+              },
+              {
+                text: 'Tapping the space itself does nothing',
+                setup: { taps: MID },
+                do: 'Tap the empty space at row 2, column 3.',
+                expect: 'Nothing changes; Moves: 0.',
+              },
+              {
+                text: 'Sliding a tile and then sliding it straight back counts two moves',
+                setup: { taps: MID },
+                do: 'Tap tile 8, then tap tile 8 again.',
+                expect:
+                  'Tile 8 goes left, then back right; the board is as it started and the status says Moves: 2.',
+              },
+            ],
+          },
+          {
+            group: 'Keyboard',
+            items: [
+              {
+                text: "An arrow key slides the tile on the opposite side of the space in the arrow's direction and adds one move",
+                setup: { taps: MID },
+                do: 'The board has focus. Press the Left arrow, then the Up arrow.',
+                expect:
+                  'Left slides tile 8 left into the space (Moves: 1); Up then slides tile 11, now below the space, up (Moves: 2).',
+              },
+              {
+                text: 'An arrow key with no tile on that side of the space does nothing',
+                setup: { taps: EDGE },
+                do: 'The space is against the right edge. Press the Left arrow.',
+                expect:
+                  'Nothing moves; Moves: 0. (Pressing Up afterwards slides 12 up and solves it.)',
+              },
+              {
+                text: 'Tab reaches each tile, and Enter or Space on a focused tile acts as a tap',
+                setup: { taps: MID },
+                do: 'Press Tab until tile 7 (row 3, column 3) has focus, then press Enter.',
+                expect:
+                  'Tile 7 slides up into the space and the status says Moves: 1.',
+              },
+            ],
+          },
+          {
+            group: 'Solving',
+            items: [
+              {
+                text: 'Tiles in reading order with the space anywhere but the bottom-right corner are not solved',
+                setup: { taps: NEAR },
+                do: 'Look at the board: 1 to 15 in reading order, space at row 4, column 3.',
+                expect:
+                  'The status says Easy · Moves: 0, not solved, and no end-of-puzzle buttons show. Tap 15 to finish it.',
+              },
+              {
+                text: 'The move that completes the order solves the puzzle at once: the status gives the final count and the end-of-puzzle row appears',
+                setup: { taps: [15, 11] },
+                do: 'Tap tile 11, then tile 15.',
+                expect:
+                  'After 11 the puzzle is still in progress (Moves: 1). After 15 the status says Solved in 2 moves!, the tiles change colour and New Puzzle and Back to Menu appear.',
+              },
+              {
+                text: 'Solving with a line slide counts every tile it moved',
+                setup: { taps: CORNER },
+                do: 'The space is top right. Tap tile 12 at the bottom of the right column.',
+                expect:
+                  'Tiles 4, 8 and 12 shift up together: Solved in 3 moves!',
+              },
+              {
+                text: 'After the puzzle is solved, taps and arrow keys do nothing and the count stays fixed',
+                setup: { taps: NEAR },
+                do: 'Tap 15 to solve it, then tap 15 and 12 again and press the arrow keys.',
+                expect: 'Nothing moves. The status stays Solved in 1 move!',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'A fresh puzzle shows its difficulty and "Moves: 0"',
+                setup: { deal: 'medium', seed: 3 },
+                do: 'Read the status line.',
+                expect: 'It says Medium · Moves: 0.',
+              },
+              {
+                text: 'The count updates immediately after each move',
+                setup: { taps: MID },
+                do: 'Tap tile 8, then tile 11.',
+                expect:
+                  'The status reads Moves: 1 after the first tap and Moves: 2 after the second.',
+              },
+              {
+                text: 'The status is announced to screen readers when the puzzle is solved',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'The end-of-puzzle row is hidden and skipped by Tab while the puzzle is in progress',
+                setup: { taps: MID },
+                do: 'Look below the board, then press Tab past the last tile.',
+                expect:
+                  'No New Puzzle or Back to Menu yet; their space is reserved, and Tab goes straight on to the test cases.',
+              },
+              {
+                text: '"New Puzzle" deals a fresh shuffle at the same difficulty, resets the count to zero and hides the end-of-puzzle row',
+                setup: { taps: NEAR, level: 'medium', seed: 5 },
+                do: 'Tap 15 to solve it, then click New Puzzle.',
+                expect:
+                  'A fresh Medium shuffle appears (seed 6 in this sketch), the status says Medium · Moves: 0 and the end-of-puzzle row hides again.',
+              },
+              {
+                text: '"Back to Menu" returns to the menu, and re-entering starts at the difficulty choice',
+                setup: { taps: NEAR, level: 'hard', seed: 9 },
+                do: 'Tap 15 to solve it, then click Back to Menu.',
+                expect:
+                  "The controls return to Easy and seed 1, focus moves to Difficulty (standing in for the app's difficulty screen), and a fresh Easy puzzle is dealt.",
+              },
+              {
+                text: 'The game screen\'s "Menu" button leaves mid-puzzle at any time, and nothing is kept',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Accessibility',
+            items: [
+              {
+                text: "Each tile's label names its number, its row and column, and whether it can slide; the space is labelled as the empty space",
+                setup: { taps: MID },
+                do: 'With a screen reader, or the browser’s accessibility inspector, read tile 8, tile 1 and the space.',
+                expect:
+                  'Tile 8, row 2, column 4, can slide. Tile 1, row 1, column 1 (no "can slide"). Empty space, row 2, column 3.',
+              },
+              {
+                text: 'The space and the solved state are told apart without colour, in both palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'The board does not move when the puzzle is solved and the end-of-puzzle row appears',
+                setup: { taps: NEAR },
+                do: 'Watch the board’s position and tap 15.',
+                expect:
+                  'The board stays exactly where it was; New Puzzle and Back to Menu appear in the space already reserved below it.',
+              },
+              {
+                text: 'All sixteen tiles stay square, equal and non-overlapping from the default window down to 400 by 600, and two-digit numbers fit inside their tiles',
+                manual: 'check in the app',
+              },
+              {
+                text: 'No tile changes size as the space moves around the board',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function boardFromTaps(taps) {
+          const t = SOLVED.slice()
+          for (const n of taps) slide(t, t.indexOf(n))
+          return t
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          if (s.deal) {
+            $('difficulty').value = s.deal
+            $('seed').value = String(s.seed)
+            dealFromControls()
+          } else {
+            clearCase()
+            level = s.level ?? 'easy'
+            $('difficulty').value = level
+            $('seed').value = String(s.seed ?? 1)
+            start(boardFromTaps(s.taps))
+          }
+          boardEl.focus({ preventScroll: true })
+
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        dealFromControls()
+      })()
+    </script>
+  </body>
+</html>

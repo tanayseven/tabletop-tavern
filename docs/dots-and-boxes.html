@@ -1,0 +1,2479 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dots and Boxes — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --line-open: color-mix(in srgb, var(--game-grid) 22%, var(--game-bg));
+        --box-x: color-mix(in srgb, var(--game-x) 22%, var(--game-bg));
+        --box-o: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .score-line {
+        min-height: 1.6em;
+        margin: 0;
+        font-size: 15px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .board {
+        width: min(84vw, 340px);
+        aspect-ratio: 1;
+        margin-inline: auto;
+        display: grid;
+        padding: 6px;
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+      }
+
+      .board > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .coord {
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        color: var(--text-muted);
+        overflow: hidden;
+      }
+
+      .dot {
+        align-self: center;
+        justify-self: center;
+        width: 100%;
+        height: 100%;
+        max-width: 12px;
+        max-height: 12px;
+        border-radius: 50%;
+        background: var(--game-ink);
+      }
+
+      .line {
+        position: relative;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+      }
+
+      .line::before {
+        content: '';
+        position: absolute;
+        border-radius: 3px;
+        background: var(--line-open);
+      }
+
+      .line.h::before {
+        left: 0;
+        right: 0;
+        top: 35%;
+        bottom: 35%;
+      }
+
+      .line.v::before {
+        top: 0;
+        bottom: 0;
+        left: 35%;
+        right: 35%;
+      }
+
+      .line.drawn::before {
+        background: var(--grid);
+      }
+
+      .line.h.drawn::before {
+        top: 25%;
+        bottom: 25%;
+      }
+
+      .line.v.drawn::before {
+        left: 25%;
+        right: 25%;
+      }
+
+      .line.last::before {
+        background: var(--win);
+      }
+
+      .line.drawn {
+        cursor: default;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .line:not(.drawn):hover::before {
+          background: var(--btn-active);
+        }
+      }
+
+      .box {
+        display: grid;
+        place-items: center;
+        border-radius: 4px;
+        font-weight: 700;
+        font-size: clamp(14px, 6vw, 32px);
+        line-height: 1;
+        overflow: hidden;
+        transition: background-color 120ms;
+      }
+
+      .box.x {
+        background: var(--box-x);
+        color: var(--mark-x);
+      }
+
+      .box.o {
+        background: var(--box-o);
+        color: var(--mark-o);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Dots and Boxes — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The classic pencil-and-paper game behind the "Dots and Boxes" menu
+          button. Two players take turns joining neighbouring dots on a square
+          grid; whoever draws the fourth side of a box claims it and must draw
+          again, and whoever holds more boxes when every line is drawn wins.
+          Like the two Tic Tac Toe games it is played either hot-seat against
+          another local player or against a computer opponent of a chosen
+          difficulty, by mouse, touch or keyboard. No networking, and no score
+          that survives leaving the game — each game starts from a fresh setup.
+        </p>
+        <p>
+          The rules take a minute to learn, but the game hides a real strategy:
+          late in the game the board breaks into chains of boxes, and the player
+          who is forced to open the first long chain usually loses. The stronger
+          computer levels know this, and the weaker ones do not, which is what
+          separates them.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, identical to the Tic Tac Toe games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            Three square board sizes: 3×3 boxes (16 dots), 4×4 boxes (25 dots,
+            the default) and 5×5 boxes (36 dots).
+          </li>
+          <li>
+            A coin toss, after which the winner picks a mark (X or O) and draws
+            the first line.
+          </li>
+          <li>
+            Drawing a line by clicking or tapping the gap between two
+            neighbouring dots; claiming completed boxes; the compulsory extra
+            line after completing a box.
+          </li>
+          <li>
+            A running score, a status line showing whose turn it is or the
+            result, and the last line drawn named in words as well as
+            highlighted.
+          </li>
+          <li>
+            "Play Again" (a fresh board, keeping the same setup) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for the rules and for the computer's line choice at
+            every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Larger and rectangular boards.</li>
+          <li>Three or four players sharing one board.</li>
+          <li>
+            Rule variants, such as the version where the fewest boxes wins.
+          </li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as the Tic Tac Toe games, with one extra
+          step for the board size. Clicking the "Dots and Boxes" button starts
+          this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Choose a board size</strong> — 3×3, 4×4 or 5×5 boxes, with
+            4×4 preselected. The screen says roughly how long each takes (a few
+            minutes for 3×3, ten or more for 5×5).
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a mark</strong> — whoever won the toss picks X or O
+            and draws the first line, exactly as in Tic Tac Toe. If the computer
+            wins the toss, it picks its mark automatically and this screen is
+            skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          The board-size step is the one addition to the shared setup flow, and
+          it is this game's own: it sits between difficulty (or mode, in Player
+          vs Player) and the toss, and its "Back" button returns to whichever
+          screen came before it. Every other setup screen keeps its "Back"
+          button exactly as in Tic Tac Toe, and stepping back from the toss or
+          the mark choice un-does the toss. "Back to Menu" appears once the game
+          has ended; starting Dots and Boxes again from the menu always begins
+          this sequence from the top.
+        </p>
+        <p>
+          One difference from Tic Tac Toe is worth knowing: drawing first is not
+          a clear advantage here. Who ends up forced to open the first long
+          chain depends on the board and on the play, not on who started. The
+          mark screen therefore just says that the chosen mark draws first,
+          without calling it an advantage.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games. Two ideas separate
+          them: a <em>free box</em> is a box with three sides already drawn,
+          which anyone can take; a <em>safe line</em> is one that does not draw
+          the third side of any box, so it hands nothing to the opponent.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — draws any open line completely at
+            random. It often leaves a free box on the board and often draws
+            third sides.
+          </li>
+          <li>
+            <strong>Easy</strong> — always takes a free box when there is one,
+            and keeps taking them while it can; otherwise draws at random, so it
+            regularly hands boxes over.
+          </li>
+          <li>
+            <strong>Medium</strong> — takes every free box, then draws a safe
+            line while any remain. When none remain it gives away as few boxes
+            as it can, by working out how many boxes each possible line would
+            hand over. It always takes a whole chain it is given and never
+            declines boxes to keep control, so a player who understands chains
+            can beat it.
+          </li>
+          <li>
+            <strong>Hard</strong> — plays Medium's way while the board is wide
+            open, and then plays the chain game properly. When only a handful of
+            safe lines are left, it looks ahead through all of them to try to
+            make its opponent the one who must open the first long chain. Once
+            only chains and loops remain, it works out exactly which one to give
+            away, and when it is handed a long chain it judges whether to take
+            it all or to take all but the last two boxes (four, for a loop) and
+            give those back, so that its opponent has to open the next chain.
+            Its thinking is capped, so it always answers within about a second.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as Advanced Tic Tac Toe's and
+          Chess's: Tic Tac Toe's Hard plays <em>perfectly</em> because that game
+          can be examined to the end. Dots and Boxes on these boards cannot be
+          examined to the end within the app, and Hard's look-ahead only starts
+          once few safe lines are left; earlier, it picks safe lines without
+          planning. Where several chains meet at one box, it falls back to
+          Medium's "give away the fewest" rule. So Hard is
+          <strong>strong but beatable</strong>: a player who counts chains early
+          and steers the safe-line phase can beat it. The difficulty screen must
+          not suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The board</h3>
+        <ul>
+          <li>
+            A square grid of dots: 4×4, 5×5 or 6×6 dots, making 3×3, 4×4 or 5×5
+            boxes. Between each pair of dots that are next to each other
+            horizontally or vertically there is room for one line — 24, 40 or 60
+            lines in all.
+          </li>
+          <li>
+            The game starts with no lines drawn, every box unclaimed and both
+            scores at zero.
+          </li>
+          <li>
+            Columns of dots are lettered from the left (A, B, C …) and rows
+            numbered from the top (1, 2, 3 …), so every line can be named by its
+            two dots, for example "A1–B1". A box is named by its top-left dot.
+          </li>
+        </ul>
+        <h3>A turn</h3>
+        <ul>
+          <li>
+            On their turn a player draws exactly one line between two
+            neighbouring dots that are not already joined. Diagonal lines and
+            lines that skip a dot are not possible.
+          </li>
+          <li>
+            Lines belong to nobody: once drawn, a line counts for either
+            player's boxes.
+          </li>
+          <li>
+            If the line completes the fourth side of a box, the player who drew
+            it claims that box — their mark appears inside it and their score
+            goes up by one.
+          </li>
+          <li>
+            A single line can complete two boxes at once (the line between two
+            boxes that each had three sides). The player claims both, scoring
+            two.
+          </li>
+          <li>
+            A player who completes at least one box
+            <strong>must draw another line</strong> straight away. They may not
+            pass. Completing two boxes with one line still earns only one extra
+            line. There is no limit on how many extra lines a player can earn in
+            a row — taking a whole chain of boxes is a single turn.
+          </li>
+          <li>
+            If the line completes no box, the turn passes to the other player.
+          </li>
+          <li>
+            Taking a box is never compulsory. A player may leave a box with
+            three sides and draw anywhere else; the other player can then take
+            it. (Declining boxes on purpose is a real tactic — see Hard above.)
+          </li>
+          <li>
+            Clicking a line that is already drawn, a dot, or a box does nothing
+            and does not use up the turn.
+          </li>
+        </ul>
+        <h3>End of the game</h3>
+        <ul>
+          <li>
+            The game ends when every line has been drawn. At that point every
+            box has been claimed, and the very last line always completes at
+            least one box.
+          </li>
+          <li>
+            The player with more boxes wins. On 3×3 and 5×5 boards the number of
+            boxes is odd, so there is always a winner; on the 4×4 board an 8–8
+            split is a draw.
+          </li>
+          <li>
+            The status line names the winner and the final score, or says it is
+            a draw. Clicks on the board are then ignored, and "Play Again" and
+            "Back to Menu" appear.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and the coin
+            toss is replaced by choosing who starts. Each line is a strip
+            between two dots; the app makes the targets larger. Changing a
+            control starts a fresh game, standing in for "Back to Menu".
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Board
+              <select id="size">
+                <option value="3">3×3 boxes</option>
+                <option value="4" selected>4×4 boxes</option>
+                <option value="5">5×5 boxes</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="human-mark">
+                <option value="X">X</option>
+                <option value="O">O</option>
+              </select>
+            </label>
+            <label
+              >First line
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="score-line" id="score"></p>
+            <div class="board" id="board" role="group" aria-label="Board"></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Lines are named by their two dots:
+              letters across the top, numbers down the side. Cases marked "check
+              in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          The "Dots and Boxes" button stops showing "Coming soon" and opens the
+          setup sequence above. Nothing about the menu's look or the other games
+          changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as the other board games —
+          square, centred, and the smallest of 90% of the window's width, 55% of
+          its height, or 420 pixels — so it is 420 pixels across in the default
+          600×900 window and 330 pixels at the 400×600 minimum. The status line
+          and a one-line score sit above it, and the end-of-game buttons keep
+          their space reserved below it throughout, as in the other games.
+        </p>
+        <p>
+          Dots sit on narrow tracks and boxes on wide ones, and both axes of the
+          board are fixed, so drawing a line or claiming a box never nudges a
+          row or column. At the default window a 5×5 box is about 80 pixels
+          across; at the 400×600 minimum it is about 62, and a 3×3 box about
+          104.
+        </p>
+        <p>
+          The pressure point is the size of the line targets, not the board. A
+          line itself is thin, so in the app each line's target is the whole
+          band between its two dots plus the nearest quarter of each box beside
+          it: tapping anywhere inside a box picks the side nearest the finger,
+          and tapping a dot does nothing. That makes each target at least half a
+          box deep — about 31 pixels on the 5×5 board at the minimum window, and
+          40 or more in the default window.
+          <strong
+            >The 5×5 board at the 400×600 minimum is cramped for touch</strong
+          >, below the usual 44-pixel guideline, though still usable with care;
+          the 3×3 and 4×4 boards are comfortable everywhere. Nothing about the
+          portrait window needs to change, since the board is square.
+        </p>
+        <p>
+          Lines, boxes and highlights are blends of the existing palette — no
+          new colours. An open line shows as a faint thin strip, a drawn line as
+          a thicker solid one, and the last line drawn in the highlight colour
+          as well as being named in the score line. A claimed box is tinted and
+          also shows its owner's letter, X or O, so nothing depends on colour
+          alone.
+        </p>
+        <p>
+          For keyboard play, the board is one stop in the Tab order; the arrow
+          keys move between lines (and wrap between horizontal and vertical
+          lines at each dot), and Enter or Space draws the focused line. Each
+          line is a button announced by its two dots and whether it is drawn;
+          each box is announced by name and owner.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules (turns, extra lines, scoring and the end of the game) and
+          the computer's choices at each level should be covered by automated
+          tests independent of the screen. Everything else is checked by
+          playing. All the cases below should be verified, whether by an
+          automated test or by hand.
+        </p>
+
+        <h3>Drawing lines and turn order</h3>
+        <ul>
+          <li>
+            A fresh board has every line open, the score at 0–0, and the toss
+            winner to move.
+          </li>
+          <li>Drawing a line that completes no box passes the turn.</li>
+          <li>
+            Clicking a line that is already drawn does nothing and keeps the
+            turn.
+          </li>
+          <li>Clicking a dot or an unclaimed box does nothing.</li>
+          <li>Clicks after the game has ended do nothing.</li>
+          <li>
+            Against the computer, clicks count only on your turn, even while it
+            takes several boxes in a row.
+          </li>
+        </ul>
+
+        <h3>Completing boxes</h3>
+        <ul>
+          <li>
+            Drawing the fourth side of a box claims it, and the same player
+            draws again.
+          </li>
+          <li>
+            One line that completes two boxes claims both but earns only one
+            extra line.
+          </li>
+          <li>
+            After the extra line, a line that completes nothing passes the turn.
+          </li>
+          <li>
+            Taking a chain: each box completed keeps the turn, box after box.
+          </li>
+          <li>
+            Drawing the third side of a box claims nothing, and the next player
+            may take it.
+          </li>
+          <li>
+            Taking a box is never compulsory: a player may draw elsewhere
+            instead.
+          </li>
+        </ul>
+
+        <h3>End of the game and scoring</h3>
+        <ul>
+          <li>
+            The game ends when the last line is drawn, and that line completes a
+            box.
+          </li>
+          <li>
+            The player with more boxes wins, and the result gives both scores.
+          </li>
+          <li>On the 4×4 board an 8–8 split is a draw.</li>
+          <li>
+            A 3×3 or 5×5 board can never end in a draw, because the number of
+            boxes is odd.
+          </li>
+        </ul>
+
+        <h3>Status line and score</h3>
+        <ul>
+          <li>
+            While the game is in progress, the status line names whose turn it
+            is and their mark.
+          </li>
+          <li>
+            After a box is completed, the status line says the same player draws
+            again.
+          </li>
+          <li>
+            The score updates the moment a box is claimed, and the score line
+            names the last line drawn.
+          </li>
+          <li>
+            Once the game ends, the status line names the winner and the score
+            and no longer mentions a turn.
+          </li>
+          <li>A draw reads differently from a win.</li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            The end-of-game buttons are hidden and skipped by Tab while the game
+            is in progress.
+          </li>
+          <li>
+            Play Again clears every line and box and keeps the same first mark
+            and board size.
+          </li>
+          <li>There is no way back to the menu mid-game.</li>
+          <li>Back to Menu starts over from mode selection.</li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy draws any open line and often ignores a free box.</li>
+          <li>Easy always takes a free box, then draws again by itself.</li>
+          <li>Medium never draws a third side while a safe line remains.</li>
+          <li>
+            Medium, when every line gives something away, gives away the fewest
+            boxes.
+          </li>
+          <li>
+            Medium takes the whole of an opened chain and then has to open the
+            next one.
+          </li>
+          <li>
+            Hard takes all but the last two boxes of a long chain to keep
+            control.
+          </li>
+          <li>Hard never draws a third side while a safe line remains.</li>
+          <li>Hard answers promptly even on the 5×5 board.</li>
+          <li>
+            Hard is strong but beatable: a player who wins the chain count can
+            beat it.
+          </li>
+        </ul>
+
+        <h3>Screen reader, keyboard and layout</h3>
+        <ul>
+          <li>
+            Every line is a button named by its two dots and whether it is
+            drawn.
+          </li>
+          <li>A claimed box shows its owner's letter as well as a tint.</li>
+          <li>
+            Arrow keys move between lines, and Enter or Space draws the focused
+            line.
+          </li>
+          <li>
+            At 400×600 the 5×5 board fits without scrolling and every line can
+            be tapped.
+          </li>
+          <li>
+            Dots, lines and boxes stay evenly spaced whatever is drawn; the
+            board never changes size, and the end-of-game buttons appearing does
+            not move it.
+          </li>
+          <li>
+            Open lines, drawn lines, the last line and both owners' boxes are
+            clearly distinct in both the light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          below takes an item from the "Out of scope" list and works it out in
+          enough detail to build from later, without changing anything the first
+          version promises.
+        </p>
+
+        <h3>Larger and rectangular boards.</h3>
+        <h4>Summary</h4>
+        <p>
+          Boards beyond 5×5 boxes (6×6, 7×7) and non-square ones such as 3×5 or
+          4×6. Left out because the portrait window already makes the 5×5
+          board's line targets tight at the minimum size, and because Hard's
+          chain reasoning was planned and tested on the three square sizes.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules do not change at all: any rectangle of dots works, and the
+            game still ends when every line is drawn.
+          </li>
+          <li>
+            Offered sizes: 6×6 and 7×7 boxes, plus rectangles of 3×5 and 4×6
+            boxes, always drawn taller than wide so they suit the portrait
+            window.
+          </li>
+          <li>
+            A draw is possible only when the number of boxes is even: 6×6 and
+            4×6 boards can be drawn, 7×7 and 3×5 cannot. The result line already
+            handles a draw.
+          </li>
+          <li>
+            Computer levels behave the same. Hard's look-ahead still waits until
+            few safe lines remain, so a bigger board does not slow it; its
+            capped thinking keeps each reply within about a second. Its
+            early-game play gets relatively weaker on big boards, and the doc's
+            "strong but beatable" promise still stands.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The board-size screen gains the new sizes under a "More sizes"
+            heading, so the three first-version choices stay at the top.
+          </li>
+          <li>
+            A rectangle keeps the shared board width rule for its longer side,
+            so a 4×6 board is 420 pixels tall and 280 wide in the default
+            window.
+          </li>
+          <li>
+            At 400×600 a 7×7 box would be about 47 pixels and its line targets
+            about 23 deep, which is too small to tap reliably. The larger sizes
+            are therefore offered only when the window is big enough for line
+            targets of at least 30 pixels; otherwise they are shown disabled,
+            with a note saying the window is too small.
+          </li>
+          <li>
+            Keyboard play is unchanged; the arrow keys simply have more lines to
+            move through.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends on the first version's board and the size screen.</li>
+          <li>
+            Changes the size screen and the scoring note for draws; changes
+            nothing in the rules.
+          </li>
+          <li>
+            Risk: on phones the largest boards are cramped even in a full-height
+            window. Deciding sizes by available space means the choice list can
+            change when a window is resized, which must not reset a game already
+            in progress.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each new size starts with the right number of dots, lines and boxes.
+          </li>
+          <li>
+            A rectangular board is drawn taller than wide and its rows and
+            columns stay equal.
+          </li>
+          <li>
+            A full game on each new size ends with every box claimed and the
+            right result.
+          </li>
+          <li>
+            A 6×6 game can end 18–18 as a draw; a 3×5 game cannot be drawn.
+          </li>
+          <li>
+            At 400×600 the sizes too large for the window are disabled with an
+            explanation.
+          </li>
+          <li>
+            Resizing the window during a game on a large board does not end or
+            reset the game.
+          </li>
+          <li>Hard still replies within about a second on 7×7.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should rectangles be offered at all? Assumed: yes, two of them, as
+            they fit the portrait window better than larger squares.
+          </li>
+          <li>
+            Should the largest boards be allowed at small windows with a warning
+            instead of being disabled? Assumed: no, disabled is clearer.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the rules already handle any rectangle; the work is the size
+          screen, the sizing rule for rectangles and testing at small windows.
+        </p>
+
+        <h3>Three or four players sharing one board.</h3>
+        <h4>Summary</h4>
+        <p>
+          Dots and Boxes works with more than two players taking turns round the
+          table. Left out because the shared setup flow (toss, two marks) is
+          built for two sides, and because the computer's chain strategy is a
+          two-player idea.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Three or four seats, each a human or a computer, each with its own
+            letter (X, O, plus two more distinct letters such as A and B).
+          </li>
+          <li>
+            Turns pass in seat order. Completing a box still earns an extra line
+            for the same player; a line that completes nothing passes to the
+            next seat.
+          </li>
+          <li>
+            The player with the most boxes wins. Ties for first place are shared
+            wins, named together in the result.
+          </li>
+          <li>
+            Seat order is decided by a draw of random numbers shown on screen,
+            highest first, like Ludo's opening roll, replacing the coin toss.
+          </li>
+          <li>
+            Computer seats use the same four levels, each chosen per seat. The
+            chain-control reasoning of Hard does not hold with more than two
+            players, so with three or more seats Hard plays Medium's rules plus
+            a preference for not opening chains when the next player is the
+            leader. The difficulty screen says so.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The mode screen gains "3 players" and "4 players"; a seat screen
+            then sets each seat to Human or Computer with a level, replacing the
+            coin toss and mark screens.
+          </li>
+          <li>
+            The score line becomes a compact row of letter-and-score pairs, with
+            the current player's pair marked by a pointer symbol as well as the
+            highlight. At 400×600 four pairs still fit on one line.
+          </li>
+          <li>
+            Each seat's boxes need a fourth distinct tint built from the
+            existing palette, and every box still shows its letter.
+          </li>
+          <li>
+            The board itself is unchanged, so the portrait window and the
+            400×600 minimum fit exactly as in the first version. The seat screen
+            is one row per seat, four rows at most, and fits the minimum without
+            scrolling.
+          </li>
+          <li>
+            Touch and keyboard: each seat's Human/Computer choice and level are
+            ordinary buttons reachable with Tab; on the board, lines are tapped
+            or chosen with the arrow keys exactly as now. Screen readers hear
+            whose turn it is by letter after every line.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on a seat-based setup like Ludo's; ideally the same screens
+            are shared rather than built again.
+          </li>
+          <li>
+            Changes the setup flow for this game only when more than two seats
+            are chosen; two-player games are unchanged.
+          </li>
+          <li>
+            Risk: four distinguishable box tints that work in both palettes.
+            Letters make this safe, but it must be checked in both themes.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Turns pass in seat order when no box is completed.</li>
+          <li>
+            Completing a box gives the same seat another line, in a game of
+            four.
+          </li>
+          <li>
+            The seat-order draw decides who starts, and is shown on screen.
+          </li>
+          <li>
+            A tie for most boxes is reported as a shared win naming each tied
+            seat.
+          </li>
+          <li>
+            Each seat's boxes are clearly distinct in both palettes and always
+            show the seat's letter.
+          </li>
+          <li>
+            A game with all computer seats plays through to the end without
+            input.
+          </li>
+          <li>The four-player score row fits on one line at 400×600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should all-computer games be allowed? Assumed: yes, as a way to
+            watch, but at least one human seat is preselected.
+          </li>
+          <li>
+            Which letters for seats three and four? Assumed: A and B, chosen so
+            no two letters look alike.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules barely change, but seat setup, a multi-player score
+          row and a revised computer level all add up.
+        </p>
+
+        <h3>Rule variants, such as the version where the fewest boxes wins.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two common house variants: the "fewest boxes wins" game, and a "no
+          extra line" game where completing a box does not earn another turn.
+          Left out because each one changes the strategy completely and needs
+          its own computer reasoning.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Fewest boxes wins</strong>: every rule is as in the standard
+            game, including the compulsory extra line, but the player with fewer
+            boxes at the end wins. Because the extra line is compulsory, a
+            player may be forced to take boxes they do not want. Taking a box
+            stays optional, as in the standard game.
+          </li>
+          <li>
+            <strong>No extra line</strong>: completing a box claims it, but the
+            turn passes as usual. Everything else is standard.
+          </li>
+          <li>
+            A variant is chosen before the toss and stays fixed for the game and
+            for "Play Again".
+          </li>
+          <li>
+            The computer levels keep their names. Very Easy and Easy are
+            unchanged in spirit (random, and greedy for whatever the variant
+            rewards). Medium and Hard need their own rules for each variant;
+            until those exist, Hard is not offered for a variant and the screen
+            says why.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The board-size screen gains a "Rules" choice: Standard (default),
+            Fewest boxes wins, No extra line, each with a one-sentence
+            explanation.
+          </li>
+          <li>
+            The status line names the variant once at the start, and the result
+            says "fewest boxes" when that variant decides the winner.
+          </li>
+          <li>No change to the board itself; nothing new to fit at 400×600.</li>
+          <li>
+            The rules choice is a short list of large buttons that fits the
+            portrait window and the minimum without scrolling; it is reached
+            with Tab and chosen with Enter, Space or a tap, and "Standard" is
+            preselected so a player can press straight through.
+          </li>
+          <li>
+            A small note under the score names the variant for the whole game,
+            in words, so it is never shown by colour alone and is read out to
+            screen readers with the score.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's rules, which these only adjust.
+          </li>
+          <li>
+            Risk: players may not notice which variant they are in; the status
+            line and the result must always make it clear.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            In "fewest boxes wins", the player with fewer boxes is named the
+            winner.
+          </li>
+          <li>
+            In "fewest boxes wins", completing a box still forces another line.
+          </li>
+          <li>In "no extra line", completing a box passes the turn.</li>
+          <li>"Play Again" keeps the chosen variant.</li>
+          <li>
+            Hard is unavailable for a variant until it has its own reasoning,
+            and the screen says why.
+          </li>
+          <li>The standard game is unchanged when no variant is chosen.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should more variants be added (for example, a box scoring two when
+            its last side is the board edge)? Assumed: no, only these two.
+          </li>
+          <li>
+            Should the variant choice be remembered between games? Assumed: no,
+            Standard every time setup starts.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rule changes are tiny, but each variant needs its own
+          computer reasoning and tests.
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A tally of results across several games. The first version keeps no
+          tally once the player leaves; this follows the Tic Tac Toe plan for a
+          match tally and adds an optional record kept on the device.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A match tally counts games, wins for each side and draws for as long
+            as "Play Again" is pressed with the same setup, and is cleared by
+            "Back to Menu" — as planned for Tic Tac Toe.
+          </li>
+          <li>
+            On top of that, a saved record per board size and difficulty counts
+            the player's wins, losses and draws against the computer, and their
+            best winning margin. Player vs Player games are not saved, since the
+            app does not know who the players are.
+          </li>
+          <li>A game abandoned before it ends is not counted.</li>
+          <li>
+            The record is kept only on that device and can be cleared from the
+            same screen, after a confirmation.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The match tally is one line under the score, always shown so it
+            never shifts the board; at 400×600 it shortens its labels rather
+            than wrapping.
+          </li>
+          <li>
+            The saved record is shown on the difficulty screen beside each
+            level, e.g. "Won 3 of 5", and a "Clear record" button sits at the
+            bottom of that screen.
+          </li>
+          <li>
+            Both are plain text apart from the "Clear record" button, which is
+            an ordinary button reached by Tab or a tap and asks for a second
+            press to confirm. The extra line on the difficulty screen keeps each
+            level's button tall enough to tap at 400×600.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on saved data on the device, as the theme already uses.
+          </li>
+          <li>
+            Risk: a saved record must survive app updates; its stored form needs
+            a version so old records can be read.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A finished game against the computer adds one result to the right
+            size and level.
+          </li>
+          <li>
+            Player vs Player games change the match tally but not the saved
+            record.
+          </li>
+          <li>The record survives a reload and an app restart.</li>
+          <li>"Clear record" asks first, then resets every count to zero.</li>
+          <li>
+            The match tally is cleared by "Back to Menu" and kept by "Play
+            Again".
+          </li>
+          <li>Nothing shifts the board when the tally changes.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the record be split by board size? Assumed: yes, since a 3×3
+            win and a 5×5 win are not comparable.
+          </li>
+          <li>
+            Should it be shared with other games' records on one screen?
+            Assumed: not yet; decide once more games keep records.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a counter, a little saved data and two lines of text.</p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A line sliding in as it is drawn, a box filling as it is claimed, and
+          short sounds for a line, a claimed box and the result. Left out so the
+          first version could concentrate on rules and the computer, and because
+          sound needs licensed assets and a shared on/off setting.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animation never changes the rules or timing: a line counts the
+            instant it is drawn.
+          </li>
+          <li>
+            A drawn line grows from one dot to the other in about a tenth of a
+            second; a claimed box fills with its tint and letter in about a
+            fifth.
+          </li>
+          <li>
+            When the computer takes a chain, its lines appear one at a time with
+            a short fixed pause, so the player can follow each box. Clicks
+            during the pauses are ignored, exactly as on any computer turn.
+          </li>
+          <li>
+            Sounds: a soft tick per line, a brighter note per box claimed (so
+            taking a chain plays a rising run), and short cues for a win, a loss
+            and a draw.
+          </li>
+          <li>
+            Sound is off until turned on and the choice is remembered on that
+            device. With reduced motion requested, nothing animates, but the
+            last line keeps its highlight.
+          </li>
+          <li>
+            "Play Again" and leaving the game stop any animation or sound.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The sound button planned for all games sits beside the theme switch
+            in the game header.
+          </li>
+          <li>
+            Animations stay inside each line's and box's own space, so the board
+            never changes size, at the default window or at 400×600.
+          </li>
+          <li>
+            Screen readers hear the same status and score updates whether or not
+            motion and sound are on.
+          </li>
+          <li>
+            The sound button is reached by Tab and pressed with Enter, Space or
+            a tap, like the theme switch. A player's own tap or key press is
+            never held up by an animation: their line counts at once and the
+            animation catches up. Presses during a computer turn are still
+            ignored.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the app-wide sound setting planned in Tic Tac Toe's doc.
+          </li>
+          <li>
+            Needs original or public-domain sound effects that may be
+            redistributed.
+          </li>
+          <li>
+            Changes the computer's chain-taking from instant to paced, which the
+            turn-order tests must allow for.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A line drawn by the player counts at once; the animation never
+            delays the next legal click.
+          </li>
+          <li>
+            The computer's chain appears one box at a time, and clicks in
+            between are ignored.
+          </li>
+          <li>
+            With reduced motion requested, nothing animates but the last line is
+            still highlighted.
+          </li>
+          <li>
+            Sound is off at first launch, and the setting survives a restart.
+          </li>
+          <li>Taking a chain plays one box sound per box claimed.</li>
+          <li>The board stays the same size during every animation.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the computer's pace while taking a chain be adjustable?
+            Assumed: no, one fixed short pause.
+          </li>
+          <li>Should sound start on? Assumed: off, as in the other games.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the motion is small, but sound brings assets, licensing and a
+          shared setting.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the toss winner be able to choose to draw second instead of
+            choosing a mark? Assumed: no — the chosen mark draws first, as in
+            Tic Tac Toe, since drawing first is no clear advantage here.
+          </li>
+          <li>
+            Should lines show who drew them? Assumed: no; lines belong to nobody
+            in the standard game and colouring them would suggest otherwise.
+            Only the last line is highlighted.
+          </li>
+          <li>
+            Should the default board be 4×4 or 3×3? Assumed: 4×4, long enough
+            for chains to matter but still a short game.
+          </li>
+          <li>
+            Should Hard be made weaker on 3×3, where a careful player rarely
+            beats it? Assumed: no; the levels keep the same meaning at every
+            size.
+          </li>
+          <li>
+            Should a player be able to leave a game mid-way? Assumed: no, as in
+            the other games, until that is decided for all games at once.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- Rules ---
+        const LETTERS = 'ABCDEFGH'
+        const other = (m) => (m === 'X' ? 'O' : 'X')
+        let rand = Math.random
+
+        function geometry(n) {
+          const lines = []
+          const boxLines = Array.from({ length: n * n }, () => [])
+          const add = (h, r, c, boxes, name) => {
+            boxes.forEach((b) => boxLines[b].push(lines.length))
+            lines.push({ h, r, c, boxes, name })
+          }
+          for (let r = 0; r <= n; r++)
+            for (let c = 0; c < n; c++)
+              add(
+                true,
+                r,
+                c,
+                [r > 0 ? (r - 1) * n + c : -1, r < n ? r * n + c : -1].filter(
+                  (b) => b >= 0,
+                ),
+                `${LETTERS[c]}${r + 1}–${LETTERS[c + 1]}${r + 1}`,
+              )
+          for (let r = 0; r < n; r++)
+            for (let c = 0; c <= n; c++)
+              add(
+                false,
+                r,
+                c,
+                [c > 0 ? r * n + c - 1 : -1, c < n ? r * n + c : -1].filter(
+                  (b) => b >= 0,
+                ),
+                `${LETTERS[c]}${r + 1}–${LETTERS[c]}${r + 2}`,
+              )
+          const byName = new Map(
+            lines.map((l, i) => [l.name.replace('–', '-'), i]),
+          )
+          return { n, lines, boxLines, byName }
+        }
+
+        function newGame(g, first) {
+          return {
+            g,
+            drawn: Array(g.lines.length).fill(0),
+            owner: Array(g.n * g.n).fill(null),
+            turn: first,
+            score: { X: 0, O: 0 },
+            over: false,
+            last: -1,
+            lastGain: 0,
+          }
+        }
+
+        const sides = (s, b) =>
+          s.g.boxLines[b].reduce((k, l) => k + s.drawn[l], 0)
+        const deg = (s, b) => 4 - sides(s, b)
+        const openOf = (s, b) => s.g.boxLines[b].filter((l) => !s.drawn[l])
+        const openLines = (s) =>
+          s.drawn.map((d, i) => (d ? -1 : i)).filter((i) => i >= 0)
+        const pick = (xs) => xs[Math.floor(rand() * xs.length)]
+
+        // Draws one line for whoever's turn it is. Returns the boxes it
+        // completed, or null if the line can't be drawn.
+        function play(s, li) {
+          if (s.over || s.drawn[li]) return null
+          s.drawn[li] = 1
+          s.last = li
+          const done = s.g.lines[li].boxes.filter((b) => sides(s, b) === 4)
+          done.forEach((b) => (s.owner[b] = s.turn))
+          s.score[s.turn] += done.length
+          s.lastGain = done.length
+          s.over = s.drawn.every(Boolean)
+          if (!done.length && !s.over) s.turn = other(s.turn)
+          return done
+        }
+
+        // --- Computer players ----------------------------------------------
+        // These work on any object with the board geometry and the drawn lines.
+
+        const capturable = (s) =>
+          s.owner.map((_, b) => b).filter((b) => deg(s, b) === 1)
+        const isSafe = (s, li) =>
+          s.g.lines[li].boxes.every((b) => deg(s, b) >= 3)
+        const safeLines = (s) => openLines(s).filter((l) => isSafe(s, l))
+        const light = (s, drawn) => ({ g: s.g, drawn, owner: s.owner })
+
+        // Boxes the next player could take, one after another, after li.
+        function giveaway(s, li) {
+          const t = light(s, s.drawn.slice())
+          t.drawn[li] = 1
+          let gain = 0
+          for (;;) {
+            const b = capturable(t)[0]
+            if (b === undefined) return gain
+            const l = openOf(t, b)[0]
+            t.drawn[l] = 1
+            gain += t.g.lines[l].boxes.filter((x) => sides(t, x) === 4).length
+          }
+        }
+
+        function fewestGiven(s) {
+          const scored = openLines(s).map((l) => [l, giveaway(s, l)])
+          const least = Math.min(...scored.map(([, g]) => g))
+          return pick(scored.filter(([, g]) => g === least).map(([l]) => l))
+        }
+
+        // Splits a position with no free boxes and no safe lines into chains
+        // and loops. Returns null if any box has more than two open sides.
+        function decompose(s) {
+          const live = s.owner.map((_, b) => b).filter((b) => sides(s, b) < 4)
+          if (live.some((b) => deg(s, b) !== 2)) return null
+          const seen = new Set()
+          const comps = []
+          for (const start of live) {
+            if (seen.has(start)) continue
+            const stack = [start]
+            const boxes = []
+            const lines = new Set()
+            seen.add(start)
+            while (stack.length) {
+              const b = stack.pop()
+              boxes.push(b)
+              for (const l of openOf(s, b)) {
+                lines.add(l)
+                for (const nb of s.g.lines[l].boxes)
+                  if (!seen.has(nb)) {
+                    seen.add(nb)
+                    stack.push(nb)
+                  }
+              }
+            }
+            const ground = [...lines].filter(
+              (l) => s.g.lines[l].boxes.length === 1,
+            )
+            comps.push({
+              type: ground.length ? 'c' : 'l',
+              len: boxes.length,
+              lines: [...lines],
+              ground,
+            })
+          }
+          return comps
+        }
+
+        // Net boxes for the player who must open one of these chains or
+        // loops, if both sides play the rest perfectly.
+        function chainValue(comps, memo) {
+          if (!comps.length) return 0
+          const key = comps
+            .map((c) => c.type + c.len)
+            .sort()
+            .join()
+          if (memo.has(key)) return memo.get(key)
+          let best = -Infinity
+          comps.forEach((c, i) => {
+            const vr = chainValue(
+              comps.filter((_, j) => j !== i),
+              memo,
+            )
+            best = Math.max(best, -replyValue(c, vr))
+          })
+          memo.set(key, best)
+          return best
+        }
+
+        // What the other player nets from an opened chain or loop: take it
+        // all and move on, or keep control by declining the last two (four).
+        function replyValue(c, vr) {
+          if (c.type === 'l') return Math.max(c.len + vr, c.len - 8 - vr)
+          if (c.len >= 3) return Math.max(c.len + vr, c.len - 4 - vr)
+          return c.len + vr
+        }
+
+        function openingLine(s, c) {
+          if (c.type === 'c' && c.len === 2)
+            return c.lines.find((l) => s.g.lines[l].boxes.length === 2)
+          if (c.type === 'c') return c.ground[0]
+          return c.lines[0]
+        }
+
+        function run(s, b) {
+          const l = openOf(s, b)[0]
+          const nb = s.g.lines[l].boxes.find((x) => x !== b)
+          if (nb === undefined || deg(s, nb) !== 2) return { take: l }
+          const l2 = openOf(s, nb).find((x) => x !== l)
+          const nb2 = s.g.lines[l2].boxes.find((x) => x !== nb)
+          if (nb2 === undefined)
+            return { take: l, deal: l2, size: 2, boxes: [b, nb] }
+          if (deg(s, nb2) === 2) {
+            const l3 = openOf(s, nb2).find((x) => x !== l2)
+            const nb3 = s.g.lines[l3].boxes.find((x) => x !== nb2)
+            if (nb3 !== undefined && nb3 !== b && deg(s, nb3) === 1)
+              return { take: l, deal: l2, size: 4, boxes: [b, nb, nb2, nb3] }
+          }
+          return { take: l }
+        }
+
+        function hardCapture(s, cap) {
+          const runs = cap.map((b) => run(s, b))
+          const plain = runs.find((r) => r.deal === undefined)
+          if (plain) return plain.take
+          const keys = new Set(runs.map((r) => [...r.boxes].sort().join()))
+          if (keys.size > 1) return runs[0].take
+          const r = runs[0]
+          const t = light(s, s.drawn.slice())
+          r.boxes.forEach((b) => openOf(t, b).forEach((l) => (t.drawn[l] = 1)))
+          if (capturable(t).length || safeLines(t).length) return r.take
+          const comps = decompose(t)
+          if (!comps || !comps.length) return r.take
+          const vr = chainValue(comps, new Map())
+          return -r.size - vr > r.size + vr ? r.deal : r.take
+        }
+
+        const SEARCH_FROM = 12
+        const BUDGET = 20000
+
+        function hardSafe(s, safe) {
+          if (safe.length > SEARCH_FROM) return pick(safe)
+          const memo = new Map()
+          const values = new Map()
+          let nodes = 0
+          function value(drawn) {
+            const key = drawn.join('')
+            if (memo.has(key)) return memo.get(key)
+            if (++nodes > BUDGET) throw new Error('budget')
+            const t = light(s, drawn)
+            const next = safeLines(t)
+            let v
+            if (!next.length) {
+              const comps = decompose(t)
+              v = comps ? chainValue(comps, values) : 0
+            } else {
+              v = -Infinity
+              for (const l of next) {
+                const d = drawn.slice()
+                d[l] = 1
+                v = Math.max(v, -value(d))
+              }
+            }
+            memo.set(key, v)
+            return v
+          }
+          try {
+            const scored = safe.map((l) => {
+              const d = s.drawn.slice()
+              d[l] = 1
+              return [l, -value(d)]
+            })
+            const best = Math.max(...scored.map(([, v]) => v))
+            return pick(scored.filter(([, v]) => v === best).map(([l]) => l))
+          } catch {
+            return pick(safe)
+          }
+        }
+
+        function computerLine(s, level) {
+          if (level === 'very-easy') return pick(openLines(s))
+          const cap = capturable(s)
+          if (cap.length && level !== 'hard') return openOf(s, cap[0])[0]
+          if (level === 'easy') return pick(openLines(s))
+          if (cap.length) return hardCapture(s, cap)
+          const safe = safeLines(s)
+          if (level === 'medium')
+            return safe.length ? pick(safe) : fewestGiven(s)
+          if (safe.length) return hardSafe(s, safe)
+          const comps = decompose(s)
+          if (!comps) return fewestGiven(s)
+          const values = new Map()
+          const scored = comps.map((c, i) => {
+            const vr = chainValue(
+              comps.filter((_, j) => j !== i),
+              values,
+            )
+            return [c, -replyValue(c, vr)]
+          })
+          const best = Math.max(...scored.map(([, v]) => v))
+          return openingLine(s, pick(scored.filter(([, v]) => v === best))[0])
+        }
+        // --- End of rules ---
+
+        // --- Screen ---------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const scoreEl = $('score')
+        const endgameEl = $('endgame')
+
+        let g, s, setup, startMark
+        let lineEls = []
+        let boxEls = []
+        // Bumped whenever the board is reset, so a computer line scheduled for
+        // an earlier game can't land on this one.
+        let round = 0
+        let computerDelay = 350
+
+        function build(n) {
+          g = geometry(n)
+          boardEl.replaceChildren()
+          const tracks = `minmax(0, 2fr) repeat(${n}, minmax(0, 1fr) minmax(0, 5fr)) minmax(0, 1fr)`
+          boardEl.style.gridTemplateColumns = tracks
+          boardEl.style.gridTemplateRows = tracks
+          lineEls = Array(g.lines.length)
+          boxEls = Array(n * n)
+          const hIndex = (r, c) => r * n + c
+          const vIndex = (r, c) => (n + 1) * n + r * (n + 1) + c
+          const cell = (cls, text = '') => {
+            const el = document.createElement('div')
+            el.className = cls
+            el.textContent = text
+            boardEl.append(el)
+            return el
+          }
+          cell('coord')
+          for (let j = 0; j <= 2 * n; j++)
+            cell('coord', j % 2 ? '' : LETTERS[j / 2]).setAttribute(
+              'aria-hidden',
+              'true',
+            )
+          for (let k = 0; k <= 2 * n; k++) {
+            cell('coord', k % 2 ? '' : String(k / 2 + 1)).setAttribute(
+              'aria-hidden',
+              'true',
+            )
+            for (let j = 0; j <= 2 * n; j++) {
+              const r = Math.floor(k / 2)
+              const c = Math.floor(j / 2)
+              if (k % 2 === 0 && j % 2 === 0) cell('dot')
+              else if (k % 2 === 1 && j % 2 === 1) {
+                const b = cell('box')
+                b.setAttribute('role', 'img')
+                boxEls[r * n + c] = b
+              } else {
+                const li = k % 2 === 0 ? hIndex(r, c) : vIndex(r, c)
+                const btn = document.createElement('button')
+                btn.type = 'button'
+                btn.className = 'line ' + (k % 2 === 0 ? 'h' : 'v')
+                btn.addEventListener('click', () => {
+                  if (!computersTurn()) draw(li)
+                })
+                boardEl.append(btn)
+                lineEls[li] = btn
+              }
+            }
+          }
+        }
+
+        function name(mark) {
+          if (setup.mode === 'pvp')
+            return mark === setup.p1 ? 'Player 1' : 'Player 2'
+          return mark === setup.p1 ? 'You' : 'The computer'
+        }
+
+        function render() {
+          lineEls.forEach((btn, i) => {
+            const drawn = Boolean(s.drawn[i])
+            btn.className =
+              'line ' +
+              (g.lines[i].h ? 'h' : 'v') +
+              (drawn ? ' drawn' : '') +
+              (i === s.last ? ' last' : '')
+            btn.setAttribute(
+              'aria-label',
+              `Line ${g.lines[i].name}, ${drawn ? (i === s.last ? 'drawn, last line' : 'drawn') : 'open'}`,
+            )
+          })
+          boxEls.forEach((el, b) => {
+            const o = s.owner[b]
+            el.textContent = o || ''
+            el.className = 'box' + (o ? ' ' + o.toLowerCase() : '')
+            const r = Math.floor(b / g.n)
+            const c = b % g.n
+            el.setAttribute(
+              'aria-label',
+              `Box ${LETTERS[c]}${r + 1}, ${o ? 'claimed by ' + o : 'unclaimed'}`,
+            )
+          })
+          const left = g.n * g.n - s.score.X - s.score.O
+          scoreEl.textContent =
+            (s.last >= 0 ? `Last line ${g.lines[s.last].name} · ` : '') +
+            `X ${s.score.X} · O ${s.score.O} · ${left} ${left === 1 ? 'box' : 'boxes'} left`
+          const p1 = s.score[setup.p1]
+          const p2 = s.score[other(setup.p1)]
+          const hi = Math.max(p1, p2)
+          const lo = Math.min(p1, p2)
+          if (s.over && p1 === p2) {
+            statusEl.textContent = `It's a draw, ${hi} boxes each.`
+          } else if (s.over) {
+            const winner = p1 > p2 ? setup.p1 : other(setup.p1)
+            const who = name(winner)
+            statusEl.textContent =
+              who === 'You'
+                ? `You win, ${hi} boxes to ${lo}!`
+                : `${who} wins (${winner}), ${hi} boxes to ${lo}.`
+          } else {
+            const who = name(s.turn)
+            const again = s.lastGain > 0
+            const what = s.lastGain === 2 ? 'two boxes' : 'a box'
+            if (who === 'You')
+              statusEl.textContent = again
+                ? `You completed ${what} — draw again (${s.turn})`
+                : `Your turn (${s.turn})`
+            else
+              statusEl.textContent = again
+                ? `${who} completed ${what} and draws again (${s.turn})`
+                : `${who}'s turn (${s.turn})`
+          }
+          endgameEl.classList.toggle('hidden', !s.over)
+          endgameEl.inert = !s.over
+        }
+
+        function draw(li) {
+          if (play(s, li) === null) return
+          render()
+          maybeComputer()
+        }
+
+        function computersTurn() {
+          return setup.mode === 'pvc' && s.turn !== setup.p1 && !s.over
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const scheduledFor = round
+          setTimeout(() => {
+            if (scheduledFor === round && computersTurn())
+              draw(computerLine(s, setup.difficulty))
+          }, computerDelay)
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('human-mark').value,
+            size: Number($('size').value),
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+          startMark = $('first').value === 'p1' ? setup.p1 : other(setup.p1)
+          if (!g || g.n !== setup.size) build(setup.size)
+        }
+
+        function clearBoard() {
+          round++
+          s = newGame(g, startMark)
+        }
+
+        function newGame0() {
+          clearBoard()
+          render()
+          maybeComputer()
+        }
+
+        function restart() {
+          computerDelay = 350
+          clearCase()
+          readSetup()
+          newGame0()
+        }
+
+        ;['mode', 'difficulty', 'size', 'human-mark', 'first'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', newGame0)
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach(
+              (el) =>
+                (el.selectedIndex =
+                  el.id === 'difficulty' ? 2 : el.id === 'size' ? 1 : 0),
+            )
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset is a list of lines drawn in order from an empty board,
+        // replayed through the same rules as a real game, so every position
+        // here is one the game can actually reach. Lines are written by
+        // their two dots.
+
+        const rowsOf = (n) => {
+          const out = []
+          for (let r = 1; r <= n + 1; r++)
+            for (let c = 0; c < n; c++)
+              out.push(`${LETTERS[c]}${r}-${LETTERS[c + 1]}${r}`)
+          return out
+        }
+        const ONE_BOX = ['A1-B1', 'A1-A2', 'C1-D1', 'B1-B2']
+        const TWO_BOX = ['A1-B1', 'B1-C1', 'A1-A2', 'C1-C2', 'A2-B2', 'B2-C2']
+        const CHAIN = [
+          'A1-B1',
+          'B1-C1',
+          'C1-D1',
+          'A2-B2',
+          'B2-C2',
+          'C2-D2',
+          'D1-D2',
+        ]
+        const THIRD = ['A1-B1', 'A1-A2']
+        const FREE = ['A1-B1', 'A1-A2', 'B1-B2']
+        // A whole 3×3 game; the last line, D1–D2, breaks a 4–4 tie for X.
+        const DECIDE = [
+          'B2-B3',
+          'A1-B1',
+          'C4-D4',
+          'C1-D1',
+          'D2-D3',
+          'A1-A2',
+          'B4-C4',
+          'C2-D2',
+          'A3-B3',
+          'A3-A4',
+          'B1-C1',
+          'B2-C2',
+          'D3-D4',
+          'A4-B4',
+          'B3-B4',
+          'C2-C3',
+          'B3-C3',
+          'C3-D3',
+          'C3-C4',
+          'A2-A3',
+          'A2-B2',
+          'B1-B2',
+          'C1-C2',
+        ]
+        const FULL3 = [...DECIDE, 'D1-D2']
+        // A whole 4×4 game; the last line, E3–E4, makes it 8–8.
+        const TIE4 = [
+          'E2-E3',
+          'A4-A5',
+          'E4-E5',
+          'D2-E2',
+          'D3-D4',
+          'C1-D1',
+          'B3-C3',
+          'A2-B2',
+          'C4-C5',
+          'B4-C4',
+          'D1-E1',
+          'C5-D5',
+          'A5-B5',
+          'D4-E4',
+          'B1-B2',
+          'A3-B3',
+          'B1-C1',
+          'C3-D3',
+          'C2-D2',
+          'A3-A4',
+          'B2-B3',
+          'A2-A3',
+          'A1-B1',
+          'A1-A2',
+          'B5-C5',
+          'B4-B5',
+          'A4-B4',
+          'B3-B4',
+          'C3-C4',
+          'C4-D4',
+          'D4-D5',
+          'D5-E5',
+          'D2-D3',
+          'C2-C3',
+          'B2-C2',
+          'C1-C2',
+          'D1-D2',
+          'E1-E2',
+          'D3-E3',
+        ]
+        // Every horizontal line of the 3×3 board except two at the bottom
+        // left: four safe lines remain, around boxes A3 and B3.
+        const SAFE_FEW = rowsOf(3).filter((l) => l !== 'A4-B4' && l !== 'B4-C4')
+        // ...and with B3–B4 too, nothing is safe: box A3 is a chain of one,
+        // B3 and C3 a chain of two, and each upper row a chain of three.
+        const FORCED = [...SAFE_FEW, 'B3-B4']
+        const ROWS4 = rowsOf(4)
+
+        const pvp3 = { mode: 'pvp', size: 3, p1: 'X', first: 'p1' }
+        const pvc3 = (difficulty, extra) => ({
+          mode: 'pvc',
+          size: 3,
+          p1: 'X',
+          first: 'p1',
+          difficulty,
+          delay: 1000,
+          ...extra,
+        })
+
+        const CASES = [
+          {
+            group: 'Drawing lines and turn order',
+            items: [
+              {
+                text: 'A fresh board has every line open, the score at 0–0, and the toss winner to move',
+                setup: { ...pvp3, size: 4, first: 'p2', moves: [] },
+                do: 'Player 2 won the toss here. Look at the board, the score line and the status.',
+                expect:
+                  "All 40 lines are faint and open, no box has a letter, the score reads X 0 · O 0 · 16 boxes left, and the status says Player 2's turn (O).",
+              },
+              {
+                text: 'Drawing a line that completes no box passes the turn',
+                setup: { ...pvp3, moves: [] },
+                do: 'Click line A1–B1 (top left, between dots A1 and B1).',
+                expect:
+                  "The line turns solid and highlighted, no box is claimed, and the status changes to Player 2's turn (O).",
+              },
+              {
+                text: 'Clicking a line that is already drawn does nothing and keeps the turn',
+                setup: { ...pvp3, moves: ['A1-B1'] },
+                do: 'Click line A1–B1 again, which X has already drawn.',
+                expect:
+                  "Nothing changes. It is still Player 2's turn (O) and the score line still names A1–B1 as the last line.",
+              },
+              {
+                text: 'Clicking a dot or an unclaimed box does nothing',
+                setup: { ...pvp3, moves: [] },
+                do: 'Click several dots and the middle of several boxes.',
+                expect:
+                  "Nothing is drawn and the status stays Player 1's turn (X). Dots and boxes are not buttons.",
+              },
+              {
+                text: 'Clicks after the game has ended do nothing',
+                setup: { ...pvp3, moves: FULL3 },
+                do: 'Every line is drawn. Click lines, dots and boxes.',
+                expect:
+                  'Nothing changes. The result stays Player 1 wins (X), 5 boxes to 4.',
+              },
+              {
+                text: 'Against the computer, clicks count only on your turn, even while it takes several boxes in a row',
+                setup: pvc3('easy', { moves: CHAIN, delay: 1500 }),
+                do: 'You just opened the top row. The computer (O, Easy) takes a line every 1.5 seconds here. Keep clicking open lines while it plays.',
+                expect:
+                  'Your clicks do nothing. The computer claims boxes C1, B1 and A1 one at a time, then draws one more line; only then does the status say Your turn (X) and a click draws your line.',
+              },
+            ],
+          },
+          {
+            group: 'Completing boxes',
+            items: [
+              {
+                text: 'Drawing the fourth side of a box claims it, and the same player draws again',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Box A1 has three sides. Click line A2–B2, its bottom side.',
+                expect:
+                  'Box A1 shows X and is tinted, the score reads X 1 · O 0, and the status says Player 1 completed a box and draws again (X).',
+              },
+              {
+                text: 'One line that completes two boxes claims both but earns only one extra line',
+                setup: { ...pvp3, moves: TWO_BOX },
+                do: 'Boxes A1 and B1 each have three sides. Click line B1–B2, the side they share. Then click line D3–D4.',
+                expect:
+                  "After B1–B2 both boxes show X, the score is X 2, and the status says Player 1 completed two boxes and draws again (X). After D3–D4 the turn passes: Player 2's turn (O).",
+              },
+              {
+                text: 'After the extra line, a line that completes nothing passes the turn',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Click A2–B2 to take box A1, then click D3–D4 on the right edge.',
+                expect:
+                  "X keeps the turn after A2–B2. After D3–D4, which completes nothing, the status says Player 2's turn (O).",
+              },
+              {
+                text: 'Taking a chain: each box completed keeps the turn, box after box',
+                setup: { ...pvp3, moves: CHAIN },
+                do: 'X has just opened the top row on the right. As O, click C1–C2, then B1–B2, then A1–A2.',
+                expect:
+                  'Each click claims one more top-row box for O and keeps the turn; after the third, O has 3 boxes and must still draw another line.',
+              },
+              {
+                text: 'Drawing the third side of a box claims nothing, and the next player may take it',
+                setup: { ...pvp3, moves: THIRD },
+                do: 'Click B1–B2, the third side of box A1. Then, as O, click A2–B2.',
+                expect:
+                  'B1–B2 claims nothing and passes the turn to O. A2–B2 then claims box A1 for O, and O draws again.',
+              },
+              {
+                text: 'Taking a box is never compulsory: a player may draw elsewhere instead',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Box A1 has three sides. Ignore it and click D3–D4 instead.',
+                expect:
+                  "The line is drawn, box A1 stays unclaimed, and the turn passes: Player 2's turn (O). O can now take the box.",
+              },
+            ],
+          },
+          {
+            group: 'End of the game and scoring',
+            items: [
+              {
+                text: 'The game ends when the last line is drawn, and that line completes a box',
+                setup: { ...pvp3, moves: DECIDE },
+                do: 'Only line D1–D2 is left. Click it.',
+                expect:
+                  'It completes box C1 for X, every box is now claimed, the score line reads 0 boxes left, and Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'The player with more boxes wins, and the result gives both scores',
+                setup: { ...pvp3, moves: DECIDE },
+                do: 'The score is 4–4 with one line left. Click D1–D2.',
+                expect: 'The status says Player 1 wins (X), 5 boxes to 4.',
+              },
+              {
+                text: 'On the 4×4 board an 8–8 split is a draw',
+                setup: { ...pvp3, size: 4, moves: TIE4 },
+                do: 'O leads 8–7, X has just completed a box and draws again, and only line E3–E4 is left. Click it.',
+                expect:
+                  "It completes a box for X, making 8–8, and the status says It's a draw, 8 boxes each.",
+              },
+              {
+                text: 'A 3×3 or 5×5 board can never end in a draw, because the number of boxes is odd',
+                manual:
+                  'a fact of the box count rather than a position to play, covered by the automated tests',
+              },
+            ],
+          },
+          {
+            group: 'Status line and score',
+            items: [
+              {
+                text: 'While the game is in progress, the status line names whose turn it is and their mark',
+                setup: { ...pvp3, moves: [] },
+                do: 'Click a few open lines that do not complete a box.',
+                expect:
+                  "After every click the status switches between Player 1's turn (X) and Player 2's turn (O).",
+              },
+              {
+                text: 'After a box is completed, the status line says the same player draws again',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Click A2–B2.',
+                expect:
+                  'The status says Player 1 completed a box and draws again (X) — not that it is Player 2’s turn.',
+              },
+              {
+                text: 'The score updates the moment a box is claimed, and the score line names the last line drawn',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Read the score line, then click A2–B2.',
+                expect:
+                  'Before: Last line B1–B2 · X 0 · O 0 · 9 boxes left. After: Last line A2–B2 · X 1 · O 0 · 8 boxes left.',
+              },
+              {
+                text: 'Once the game ends, the status line names the winner and the score and no longer mentions a turn',
+                setup: { ...pvp3, moves: DECIDE },
+                do: 'Click D1–D2, the last line.',
+                expect:
+                  'The status says Player 1 wins (X), 5 boxes to 4. and says nothing about a turn.',
+              },
+              {
+                text: 'A draw reads differently from a win',
+                setup: { ...pvp3, size: 4, moves: TIE4 },
+                do: 'Click E3–E4, the last line.',
+                expect:
+                  "The status says It's a draw, 8 boxes each. and names no winner.",
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'The end-of-game buttons are hidden and skipped by Tab while the game is in progress',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Look below the board, then press Tab past the last line.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is already reserved, and Tab skips past it.',
+              },
+              {
+                text: 'Play Again clears every line and box and keeps the same first mark and board size',
+                setup: { ...pvp3, first: 'p2', moves: FULL3 },
+                do: 'O drew first in this finished 3×3 game. Click Play Again.',
+                expect:
+                  "Every line is open, every box empty, the score 0–0, the board still 3×3, and the status says Player 2's turn (O). There is no new toss.",
+              },
+              {
+                text: 'There is no way back to the menu mid-game',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Look for a way back to the menu.',
+                expect:
+                  'There is none until the game ends. Back to Menu appears only with the result.',
+              },
+              {
+                text: 'Back to Menu starts over from mode selection',
+                setup: { ...pvp3, moves: FULL3 },
+                do: 'Click Back to Menu.',
+                expect:
+                  "Every setup choice returns to its default (including the 4×4 board) and focus moves to Mode, which stands in for the app's mode screen. The board is empty.",
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy draws any open line and often ignores a free box',
+                setup: pvc3('very-easy', { moves: FREE }),
+                do: 'Box A1 has three sides and it is the computer’s turn. Watch, then load this case several more times.',
+                expect:
+                  'Most times the computer draws some other line and leaves box A1 for you; it takes the box only now and then, by chance.',
+              },
+              {
+                text: 'Easy always takes a free box, then draws again by itself',
+                setup: pvc3('easy', { moves: FREE }),
+                do: 'Box A1 has three sides and it is the computer’s turn. Watch.',
+                expect:
+                  'The computer draws A2–B2 and claims box A1 (O 1), then draws one more line straight away before it is your turn.',
+              },
+              {
+                text: 'Medium never draws a third side while a safe line remains',
+                setup: pvc3('medium', { first: 'p2', moves: SAFE_FEW }),
+                do: 'Only four safe lines are left: A3–A4, A4–B4, B3–B4 and B4–C4. Watch the computer, then load this case several more times.',
+                expect:
+                  'Every time, the computer draws one of those four lines, and you have no box to take.',
+              },
+              {
+                text: 'Medium, when every line gives something away, gives away the fewest boxes',
+                setup: pvc3('medium', { moves: FORCED }),
+                do: 'Every open line now hands over boxes: one box at A3, two at B3 and C3, three in each upper row. Watch, then load this case several more times.',
+                expect:
+                  'Every time, the computer draws A3–A4 or A4–B4, giving you only box A3.',
+              },
+              {
+                text: 'Medium takes the whole of an opened chain and then has to open the next one',
+                setup: {
+                  ...pvc3('medium', { moves: ROWS4 }),
+                  size: 4,
+                },
+                do: 'Every row is now a chain of four boxes. Draw A1–A2, the left edge of the top row.',
+                expect:
+                  'The computer takes all four top-row boxes (O 4), then has to draw a line in another row, which hands you that whole row.',
+              },
+              {
+                text: 'Hard takes all but the last two boxes of a long chain to keep control',
+                setup: {
+                  ...pvc3('hard', { moves: ROWS4 }),
+                  size: 4,
+                },
+                do: 'Every row is a chain of four boxes. Draw A1–A2, the left edge of the top row.',
+                expect:
+                  'The computer takes boxes A1 and B1 (O 2), then draws E1–E2 at the far end instead of taking the rest. It is your turn: draw D1–D2 to take C1 and D1 together, after which you must open another row.',
+              },
+              {
+                text: 'Hard never draws a third side while a safe line remains',
+                setup: pvc3('hard', { first: 'p2', moves: SAFE_FEW }),
+                do: 'Only four safe lines are left: A3–A4, A4–B4, B3–B4 and B4–C4. Watch, then load this case several more times.',
+                expect:
+                  'Every time, the computer draws one of those four lines.',
+              },
+              {
+                text: 'Hard answers promptly even on the 5×5 board',
+                setup: {
+                  ...pvc3('hard', { first: 'p2', moves: [], delay: 350 }),
+                  size: 5,
+                },
+                do: 'The computer draws first on an empty 5×5 board. Play a few lines.',
+                expect:
+                  'Each computer line appears within about a second, early and late in the game.',
+              },
+              {
+                text: 'Hard is strong but beatable: a player who wins the chain count can beat it',
+                manual:
+                  'this needs whole games played with some skill rather than one position',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader, keyboard and layout',
+            items: [
+              {
+                text: 'Every line is a button named by its two dots and whether it is drawn',
+                setup: { ...pvp3, moves: [] },
+                do: 'Press Tab onto the board with a screen reader on, then press Enter on a line.',
+                expect:
+                  'Each line is announced like "Line A1–B1, open"; after Enter it becomes "Line A1–B1, drawn, last line".',
+              },
+              {
+                text: 'A claimed box shows its owner’s letter as well as a tint',
+                setup: { ...pvp3, moves: ONE_BOX },
+                do: 'Click A2–B2 to take box A1.',
+                expect:
+                  'Box A1 shows a large X as well as its tint, and is announced as "Box A1, claimed by X".',
+              },
+              {
+                text: 'Arrow keys move between lines, and Enter or Space draws the focused line',
+                manual: 'the sketch uses plain Tab order',
+              },
+              {
+                text: 'At 400×600 the 5×5 board fits without scrolling and every line can be tapped',
+                manual: 'this page is not the real screen',
+              },
+              {
+                text: 'Dots, lines and boxes stay evenly spaced whatever is drawn; the board never changes size, and the end-of-game buttons appearing does not move it',
+                manual: 'at the default window and at 400×600',
+              },
+              {
+                text: 'Open lines, drawn lines, the last line and both owners’ boxes are clearly distinct in both the light and dark palettes',
+                manual: 'in both themes, after transitions settle',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const p = item.setup
+          $('mode').value = p.mode
+          $('difficulty').value = p.difficulty ?? 'medium'
+          $('size').value = String(p.size)
+          $('human-mark').value = p.p1
+          $('first').value = p.first
+          readSetup()
+          clearBoard()
+          for (const m of p.moves) play(s, g.byName.get(m))
+          computerDelay = p.delay ?? 350
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

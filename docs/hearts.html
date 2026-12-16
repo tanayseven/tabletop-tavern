@@ -1,0 +1,3119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hearts — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 18%, var(--game-bg));
+        --card-face: color-mix(in srgb, var(--tavern-bg) 90%, var(--game-bg));
+        --suit-red: var(--game-x);
+        --suit-black: var(--game-text);
+        --seat-bg: color-mix(in srgb, var(--game-bg) 88%, var(--game-grid));
+        --seat-line: color-mix(in srgb, var(--game-grid) 50%, var(--game-bg));
+        --unplayable: color-mix(in srgb, var(--game-bg) 78%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Hearts --- */
+      .controls input[type='checkbox'] {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--btn-active);
+      }
+
+      .play-area {
+        --w: min(86vw, 420px);
+      }
+
+      .table {
+        width: var(--w);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: 22% 1fr 22%;
+        grid-template-rows: 22% 1fr 22%;
+        gap: 4px;
+        padding: 6px;
+        background: var(--felt);
+        border: 2px solid var(--grid);
+        border-radius: 12px;
+        color: var(--game-ink);
+      }
+
+      .table > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .seat {
+        padding: 3px 6px;
+        overflow: auto;
+        background: var(--seat-bg);
+        border: 1px solid var(--seat-line);
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 1.3;
+      }
+
+      .seat.turn {
+        border: 3px double var(--grid);
+      }
+
+      .seat .peek {
+        display: inline-block;
+        margin-top: 2px;
+        color: var(--game-ink);
+        font-size: 11px;
+      }
+
+      #seat-2 {
+        grid-row: 1;
+        grid-column: 2;
+      }
+
+      #seat-1 {
+        grid-row: 2;
+        grid-column: 1;
+      }
+
+      #seat-3 {
+        grid-row: 2;
+        grid-column: 3;
+      }
+
+      #seat-0 {
+        grid-row: 3;
+        grid-column: 2;
+      }
+
+      .trick {
+        grid-row: 2;
+        grid-column: 2;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 2px;
+      }
+
+      .trick > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .trick-card {
+        height: 100%;
+        aspect-ratio: 5 / 7;
+        margin-inline: auto;
+        display: grid;
+        place-items: center;
+        background: var(--card-face);
+        border: 1px solid var(--grid);
+        border-radius: 6px;
+        font-size: 16px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .trick-card.empty {
+        visibility: hidden;
+      }
+
+      .trick-card.won {
+        outline: 3px solid var(--win);
+        outline-offset: 1px;
+      }
+
+      #slot-n {
+        grid-row: 1;
+        grid-column: 2;
+      }
+
+      #slot-w {
+        grid-row: 2;
+        grid-column: 1;
+      }
+
+      #slot-e {
+        grid-row: 2;
+        grid-column: 3;
+      }
+
+      #slot-s {
+        grid-row: 3;
+        grid-column: 2;
+      }
+
+      #trick-info {
+        grid-row: 2;
+        grid-column: 2;
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        text-align: center;
+        color: var(--game-ink);
+      }
+
+      .red {
+        color: var(--suit-red);
+      }
+
+      .black {
+        color: var(--suit-black);
+      }
+
+      .hand-info {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .hand {
+        width: var(--w);
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        grid-template-rows: repeat(2, calc((var(--w) - 36px) / 7 * 1.3));
+        gap: 6px;
+        padding-top: 8px;
+      }
+
+      .hand-card {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        background: var(--card-face);
+        border: 2px solid var(--grid);
+        border-radius: 6px;
+        font-size: clamp(14px, 4vw, 19px);
+        font-weight: 700;
+        line-height: 1.1;
+        cursor: pointer;
+      }
+
+      .hand-card .tag {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 2px;
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .hand-card.chosen {
+        transform: translateY(-6px);
+        outline: 3px solid var(--win);
+        outline-offset: 1px;
+      }
+
+      .hand-card.unplayable {
+        background: var(--unplayable);
+        border-style: dashed;
+        cursor: not-allowed;
+      }
+
+      .action-row.hidden {
+        visibility: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Hearts — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A full game of Hearts, the four-player trick-taking card game where
+          the aim is to avoid points: every heart you take costs a point and the
+          Queen of Spades costs thirteen. In the first version one person plays
+          against three computer players, round after round, until someone's
+          total reaches the target and the lowest total wins. No networking, no
+          real money and nothing saved between visits; scores are points only.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            One person at the bottom seat ("You") against three computer
+            players, West, North and East, seated clockwise.
+          </li>
+          <li>
+            Four computer difficulty levels, one setting for all three seats.
+          </li>
+          <li>
+            A choice of game length: to 100 points (standard) or to 50 (short).
+          </li>
+          <li>
+            The full hand cycle: deal 13 cards each, pass three cards (left,
+            right, across, then no pass, repeating), play 13 tricks, score.
+          </li>
+          <li>
+            Every standard rule enforced: the 2♣ leads the first trick, follow
+            suit, no points on the first trick, hearts must be broken before
+            they are led, the Queen of Spades worth 13, and shooting the moon.
+          </li>
+          <li>
+            Cards you may not play are marked, and clicking one explains why in
+            the status line instead of silently doing nothing.
+          </li>
+          <li>
+            Running totals for all four seats, a hand summary after each hand,
+            and the winner (or shared winners) at the end.
+          </li>
+          <li>
+            "Play Again" (same settings, scores back to zero) and "Back to Menu"
+            once the game ends.
+          </li>
+          <li>
+            Automated tests for the rules, the scoring and the computer's card
+            choice at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            Hot-seat play for two to four people on one device, with a
+            pass-the-device screen.
+          </li>
+          <li>Play over a network, or players on separate devices.</li>
+          <li>
+            Rule variants: the Jack of Diamonds bonus, and subtracting 26 from
+            your own score when you shoot the moon.
+          </li>
+          <li>Games for three or five players.</li>
+          <li>Saving a game part-way through and resuming it later.</li>
+          <li>
+            Animations of cards being dealt, played and collected, and sound.
+          </li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Hearts does not use the setup flow the two Tic Tac Toe games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark). That
+          flow assumes two sides and a mark to choose; Hearts has four seats,
+          and who leads first is settled by the cards themselves: whoever is
+          dealt the 2♣ leads it. There is nothing for a coin to decide. The
+          setup is instead:
+        </p>
+        <ol>
+          <li>
+            <strong>Difficulty</strong> — Very Easy, Easy, Medium or Hard. One
+            level applies to all three computer seats.
+          </li>
+          <li>
+            <strong>Game length</strong> — to 100 points (the standard game, and
+            the default) or to 50 (a short game, roughly half as many hands).
+          </li>
+          <li>
+            <strong>Play</strong> — the first hand is dealt at once and begins
+            with passing.
+          </li>
+        </ol>
+        <p>
+          <strong>The first version is computer opponents only.</strong> Every
+          player's hand is secret, and in Hearts even the passing is secret, so
+          two people sharing one screen would see each other's cards. Doing that
+          properly needs a "pass the device" screen between every turn, which is
+          planned below under "Out-of-scope plans" rather than squeezed into the
+          first version. This is a deliberate difference from Ludo, whose setup
+          lets people take any seat, because nothing in Ludo is hidden.
+        </p>
+        <p>
+          Each setup screen has a "Back" button to the one before it. "Back to
+          Menu" appears once the game ends; starting Hearts again from the menu
+          always begins at the difficulty screen.
+        </p>
+
+        <h2>Computer players</h2>
+        <p>Four levels, from least to most challenging:</p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — passes three cards at random and plays
+            any card the rules allow, at random.
+          </li>
+          <li>
+            <strong>Easy</strong> — passes its three highest cards. When it can
+            follow suit it plays its lowest card; when it cannot, it throws its
+            highest card. When leading, it leads its lowest card. It never
+            thinks about the Queen of Spades on purpose.
+          </li>
+          <li>
+            <strong>Medium</strong> — passes the Queen, Ace and King of Spades
+            first, then its highest hearts, then other high cards. When
+            following, it <em>ducks</em>: it plays the highest card that still
+            loses to the card currently winning the trick. If it cannot duck, it
+            plays its highest card (never the Queen of Spades by choice), and if
+            it is last to play on a trick with no points in it, it takes the
+            trick with its highest card to shed it. When it cannot follow, it
+            throws the Queen of Spades if it holds it, then the Ace or King of
+            Spades while the Queen is still out, then its highest heart. When
+            leading, it leads its lowest card, avoiding the top spades while the
+            Queen is still out.
+          </li>
+          <li>
+            <strong>Hard</strong> — everything Medium does, plus three things a
+            good player does. It remembers every card played, so it knows
+            whether the Queen of Spades is still out. Without the Queen in its
+            own hand, it leads its highest spade below the Queen to drive the
+            Queen out of whoever holds it. It keeps the top spades rather than
+            passing them when it holds five or more spades, since a long suit
+            protects them, and prefers to pass away a short club or diamond suit
+            so it can start discarding sooner. And it watches for a moon: once
+            one other player has taken every point so far, and at least ten of
+            them, it plays to take a trick with a point card in it, and stops
+            feeding that player hearts when it cannot follow.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as the Advanced Tic Tac Toe
+          document: <strong>Hard is strong but beatable.</strong> Hearts is a
+          game of hidden cards, and the computer players never look at a hand
+          they could not see at a real table — not yours, and not each other's.
+          No level can promise to play perfectly, and a good player will beat
+          Hard regularly. Hard also does not deliberately try to shoot the moon
+          in the first version (see Open questions); it only stops others from
+          doing it. This differs from Tic Tac Toe, whose Hard never loses.
+        </p>
+        <p>
+          The computers pass and play on their own, after a short pause for each
+          card so a person can follow what happened. A finished trick stays on
+          the table for about a second, with the winning card starred, before it
+          is collected.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The deal</h3>
+        <ul>
+          <li>
+            A standard 52-card deck, no jokers. Aces are high: 2 is the lowest
+            card of each suit, then 3 up to 10, Jack, Queen, King, Ace. There
+            are no trumps.
+          </li>
+          <li>
+            Every hand, the whole deck is shuffled and dealt, 13 cards to each
+            of the four players. Your hand is shown sorted by suit (clubs,
+            diamonds, spades, hearts) and by rank within each suit; the
+            computers' hands are face down.
+          </li>
+        </ul>
+        <h3>Passing</h3>
+        <ul>
+          <li>
+            Before play, each player chooses three cards from their hand and
+            passes them face down. The direction follows a fixed cycle: hand 1
+            passes to the left, hand 2 to the right, hand 3 across, and hand 4
+            has no passing; then the cycle repeats (hand 5 passes left, and so
+            on).
+          </li>
+          <li>
+            Play goes clockwise, so "left" is the next player to play after you:
+            from your seat, left is West, right is East and across is North.
+            When you pass left, the three cards you receive come from your right
+            (East), and so on.
+          </li>
+          <li>
+            Everyone chooses before anyone receives, so the cards you are given
+            cannot affect what you pass. You must pass exactly three cards; you
+            may pass any three, including the 2♣ and the Queen of Spades.
+          </li>
+        </ul>
+        <h3>Tricks</h3>
+        <ul>
+          <li>
+            Whoever holds the 2♣ after passing leads it to the first trick. It
+            is the only card they may lead.
+          </li>
+          <li>
+            Each player in turn, clockwise, plays one card. You must follow the
+            suit that was led if you hold any card of it. If you hold none, you
+            may play any card, apart from the first-trick rule below.
+          </li>
+          <li>
+            The trick is won by the highest card of the suit that was led. A
+            card of any other suit never wins, however high. The winner takes
+            all four cards and leads the next trick, with any card the leading
+            rules allow.
+          </li>
+          <li>A hand is 13 tricks; it ends when every card has been played.</li>
+        </ul>
+        <h3>Hearts and the Queen of Spades</h3>
+        <ul>
+          <li>
+            <strong>No points on the first trick.</strong> A player who cannot
+            follow clubs on the first trick may not play a heart or the Queen of
+            Spades, unless every card they hold is a heart or the Queen of
+            Spades, in which case they may play any of them.
+          </li>
+          <li>
+            <strong>Breaking hearts.</strong> Hearts may not be led until hearts
+            are "broken", which happens the moment any heart is played to any
+            trick (usually by a player who could not follow suit). The
+            exception: a leader holding nothing but hearts may lead one, and
+            that breaks hearts.
+          </li>
+          <li>
+            The Queen of Spades may be led at any time, and playing it does
+            <em>not</em> break hearts.
+          </li>
+          <li>
+            A line under the table always says whether hearts are broken, so
+            nobody has to remember.
+          </li>
+        </ul>
+        <h3>Scoring</h3>
+        <ul>
+          <li>
+            At the end of each hand, each player scores 1 point for every heart
+            in the tricks they took, and 13 for the Queen of Spades. Every other
+            card is worth nothing. The points in one hand always total 26.
+          </li>
+          <li>
+            <strong>Shooting the moon.</strong> A player who takes all 13 hearts
+            <em>and</em> the Queen of Spades in one hand scores 0 for that hand,
+            and each of the other three players scores 26 instead. Taking every
+            heart without the Queen is not a moon: it simply scores 13.
+          </li>
+          <li>
+            Hand scores are added to running totals, which carry from hand to
+            hand. Lower is better.
+          </li>
+        </ul>
+        <h3>End of the game</h3>
+        <ul>
+          <li>
+            The game ends at the end of the hand in which any player's total
+            reaches or passes the target: 100, or 50 for a short game. A total
+            that passes the target part-way through a hand does not stop the
+            hand; points only count once the hand is scored.
+          </li>
+          <li>
+            The player with the lowest total wins. If two or more players tie
+            for the lowest total, they share the win.
+          </li>
+          <li>
+            Then "Play Again" starts a new game with the same difficulty and
+            length and every total at zero; "Back to Menu" returns to the menu.
+          </li>
+        </ul>
+        <h3>On screen</h3>
+        <ul>
+          <li>
+            On your turn, cards you may not play are marked, and clicking one
+            leaves it in your hand while the status line says why ("You must
+            follow clubs while you hold any.").
+          </li>
+          <li>
+            The status line always says what is happening: whose turn it is and
+            which suit was led, who took the last trick and for how many points,
+            the hand's scores, and the result.
+          </li>
+          <li>
+            Clicks do nothing while it is not your turn, while a finished trick
+            is being shown, or after the game has ended.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A playable sketch of the Play screen, for trying the rules above.
+            The setup screens are shortened to the first row of controls, and
+            changing one deals a new game. Simplified here: there is no
+            animation, the table is drawn with plain boxes, and "Show computer
+            hands" is a testing aid that the real game will not have. "Your
+            seat" can hand your cards to the computer too, so a whole game can
+            be watched. Hard is the level described above, in a plain form.
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="level">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Game to
+              <select id="target">
+                <option value="100">100 points</option>
+                <option value="50">50 points</option>
+              </select>
+            </label>
+            <label
+              >Your seat
+              <select id="south">
+                <option value="human">You play</option>
+                <option value="computer">Computer plays (watch)</option>
+              </select>
+            </label>
+            <label
+              ><input type="checkbox" id="show" /> Show computer hands</label
+            >
+            <button class="btn" id="new-game" type="button">New game</button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="table" role="group" aria-label="Card table">
+              <div class="seat" id="seat-2" role="group"></div>
+              <div class="seat" id="seat-1" role="group"></div>
+              <div class="trick" role="group" aria-label="Current trick">
+                <div class="trick-card empty" id="slot-n"></div>
+                <div class="trick-card empty" id="slot-w"></div>
+                <div id="trick-info"></div>
+                <div class="trick-card empty" id="slot-e"></div>
+                <div class="trick-card empty" id="slot-s"></div>
+              </div>
+              <div class="seat" id="seat-3" role="group"></div>
+              <div class="seat" id="seat-0" role="group"></div>
+            </div>
+            <p class="hand-info" id="hand-info"></p>
+            <div
+              class="hand"
+              id="hand"
+              role="group"
+              aria-label="Your hand"
+            ></div>
+            <div class="action-row hidden" id="action-row" inert>
+              <button class="btn" id="action" type="button">
+                Pass 3 cards
+              </button>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to deal a prepared hand
+              and play it up to the moment that matters, then follow its
+              instructions. The deals are fixed, and the cards played before you
+              take over are replayed through the same rules as a real game.
+              Cases marked "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Hearts is not in the menu yet. It joins the menu as a new entry in the
+          Card games group, showing the grayed-out "Coming soon" label like any
+          unbuilt game until it is ready, and then leading into the setup
+          screens above. Nothing about the other games or the menu's look
+          changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The playing screen is a square table with a seat box on each side
+          (North at the top, West and East at the sides, your own box at the
+          bottom) and the current trick in the middle, laid out as a cross so
+          each card sits in front of the player who played it. Under the table
+          is one line saying which hand this is, the passing direction and
+          whether hearts are broken, then your hand of up to 13 cards in two
+          fixed rows of seven, then one reserved row for the pass or "Next hand"
+          button, then the end-of-game buttons.
+        </p>
+        <p>
+          <strong
+            >Hearts strains the portrait window, and cannot use the shared board
+            size unchanged.</strong
+          >
+          The two Tic Tac Toe games size their board with one rule, a square no
+          bigger than 90% of the width, 55% of the height or 420 pixels. A
+          Hearts table at that size leaves no room for the hand under it at the
+          minimum window: at 400 by 600 the table would be 330 pixels and the
+          hand another 125, and with the status line, the info line and the
+          buttons the screen would need about 700 pixels. So Hearts keeps the
+          same 420-pixel cap and the same 90% width limit, but sizes the table
+          so that <em>the table and the hand together</em> fit the height. This
+          is a deliberate difference from the Tic Tac Toe rule, made for the
+          same reason Solitaire's doc gives for its own: a hand of cards is not
+          a board.
+        </p>
+        <ul>
+          <li>
+            <strong>At the default 600 by 900 window</strong>, the table reaches
+            the full 420 pixels (it does from about 780 pixels tall). Seat boxes
+            are about 92 pixels deep, the cards in the trick about 54 by 76, and
+            the cards in your hand about 55 by 71: comfortable.
+          </li>
+          <li>
+            <strong>At the 400 by 600 minimum</strong>, the table is about 300
+            pixels across. The cards in your hand are about 37 pixels wide and
+            49 tall, smaller than the 44 pixels usually recommended for a
+            fingertip; the cards in the trick are about 38 by 54, but they are
+            only read, never tapped. The seat boxes, about 65 pixels deep, fit a
+            name, a card count and the score on three short lines, so at this
+            size "this hand" joins the score line rather than taking a fourth.
+          </li>
+          <li>
+            Your hand never grows past 13 cards (you pass three before you
+            receive three), and its two rows of seven are fixed tracks, so the
+            hand area keeps its size as cards are played and the table never
+            shifts. The pass button and "Next hand" share one reserved row, and
+            the end-of-game buttons keep their space too, hidden until needed.
+          </li>
+          <li>
+            A wider window only adds margin either side, the same as the square
+            boards. A phone held sideways is the shape this game would prefer,
+            and is worth revisiting with mobile.
+          </li>
+        </ul>
+        <p>
+          Nothing depends on hover or on colour alone: every card shows its suit
+          symbol as well as red or black; cards chosen for passing lift and
+          carry a ▲; cards you may not play have a dashed edge as well as a
+          duller face; the player to move is marked ▶ with a heavier border; and
+          the winning card of a finished trick is starred. Every card is a real
+          button with a full spoken name ("Queen of spades"), and the status
+          line is announced to screen readers.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — legal cards, trick winners, scoring, the moon and the end
+          of the game — should be covered by automated tests that need no
+          screen, as should each computer level's passing and card choice on
+          fixed hands. The cases below should all be verified, whether by an
+          automated test or by hand. The Test cases panel in the mockup sets up
+          each one.
+        </p>
+
+        <h3>Dealing and passing</h3>
+        <ul>
+          <li>
+            Everyone is dealt 13 cards, no card appears twice, and your hand is
+            sorted by suit and then rank.
+          </li>
+          <li>The first hand passes to the left (to West).</li>
+          <li>The second hand passes to the right (to East).</li>
+          <li>The third hand passes across (to North).</li>
+          <li>The fourth hand has no passing; the 2♣ is led at once.</li>
+          <li>
+            Exactly three cards must be chosen to pass: the pass button is
+            unavailable with fewer, a fourth choice is refused with a message,
+            and clicking a chosen card puts it back.
+          </li>
+          <li>
+            Passed cards leave your hand and the three you receive are named,
+            and they come from the opposite direction (passing left, you receive
+            from the right).
+          </li>
+        </ul>
+
+        <h3>Leading and following</h3>
+        <ul>
+          <li>
+            The holder of the 2♣ must lead it; every other card is refused.
+          </li>
+          <li>A computer holding the 2♣ leads it on its own.</li>
+          <li>
+            You must follow suit when you can; another suit is refused with the
+            reason.
+          </li>
+          <li>
+            With none of the led suit, you may play any card (after the first
+            trick).
+          </li>
+          <li>
+            Only the led suit can win a trick; an ace of another suit does not.
+          </li>
+          <li>The winner of a trick leads the next one.</li>
+        </ul>
+
+        <h3>Hearts and the Queen of Spades</h3>
+        <ul>
+          <li>
+            No hearts or Queen of Spades on the first trick when you hold
+            anything else.
+          </li>
+          <li>
+            A hand of nothing but point cards may play one on the first trick.
+          </li>
+          <li>Hearts cannot be led before they are broken.</li>
+          <li>Once a heart has been played, hearts may be led.</li>
+          <li>
+            A leader holding only hearts may lead one before they are broken.
+          </li>
+          <li>
+            The Queen of Spades may be led at any time and does not break
+            hearts.
+          </li>
+        </ul>
+
+        <h3>Scoring</h3>
+        <ul>
+          <li>
+            Hearts score 1 each and the Queen of Spades 13, 26 in every hand.
+          </li>
+          <li>
+            Taking every heart and the Queen shoots the moon: 0 for the shooter,
+            26 for each of the others.
+          </li>
+          <li>Every heart without the Queen is not a moon; it scores 13.</li>
+          <li>
+            Totals carry over from hand to hand, and the passing cycle
+            continues.
+          </li>
+        </ul>
+
+        <h3>End of game</h3>
+        <ul>
+          <li>
+            The game ends after the hand in which someone reaches 100, and the
+            lowest total wins.
+          </li>
+          <li>Players tied on the lowest total share the win.</li>
+          <li>Passing 100 part-way through a hand does not end it early.</li>
+          <li>
+            Play Again starts a new game with the same settings and every total
+            at zero.
+          </li>
+          <li>Back to Menu returns to the start of setup.</li>
+          <li>
+            The end-of-game buttons are hidden during play and out of the
+            keyboard order.
+          </li>
+          <li>A short game to 50 ends sooner, at 50.</li>
+        </ul>
+
+        <h3>Computer players</h3>
+        <ul>
+          <li>Very Easy plays any legal card at random.</li>
+          <li>Easy follows suit with its lowest card.</li>
+          <li>Easy throws its highest card when it cannot follow.</li>
+          <li>Medium ducks under the winning card when it can.</li>
+          <li>
+            Medium throws the Queen of Spades as soon as it cannot follow.
+          </li>
+          <li>Hard leads spades to drive out the Queen.</li>
+          <li>Hard stops a player who is about to shoot the moon.</li>
+          <li>
+            Computer players only ever play legal cards, through a whole game.
+          </li>
+          <li>Computer players never look at cards they cannot see.</li>
+        </ul>
+
+        <h3>Status line and screen reader</h3>
+        <ul>
+          <li>The status names whose turn it is and what was led.</li>
+          <li>A refused card says why.</li>
+          <li>Every card has a spoken name, and unplayable cards say so.</li>
+          <li>The winner of each trick and its points are announced.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            Thirteen cards stay readable, and each can be tapped without hitting
+            its neighbour, at the 400×600 minimum, even though they are smaller
+            than the usual 44-pixel fingertip size.
+          </li>
+          <li>
+            The table and your hand never move when a trick is cleared, a hand
+            ends or the end-of-game buttons appear.
+          </li>
+          <li>
+            Red and black suits, chosen cards and unplayable cards read clearly
+            in both the light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>
+          Hot-seat play for two to four people on one device, with a
+          pass-the-device screen.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Let two, three or four people share one device, each taking a seat,
+          with computers filling any empty seats. It was left out because every
+          hand in Hearts is secret, including the three cards passed, so a
+          shared screen needs a privacy screen between turns, and that changes
+          the pace of the whole game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules do not change. Setup gains a "Who sits where" step: for
+            each of the four seats, a person or the computer. At least one seat
+            must be a person. Difficulty is asked only if a computer seat
+            remains.
+          </li>
+          <li>
+            Whenever the next action belongs to a person other than the one who
+            acted last, the table is covered by a "Pass the device to North"
+            screen showing only the seat's name and a "I'm North — show my
+            cards" button. Nothing about any hand is visible behind it.
+          </li>
+          <li>
+            Passing: each person chooses their three cards in turn, each behind
+            their own privacy screen. Nobody sees what they received until all
+            passes are made, and then only on their own turn, where the status
+            names the three new cards and who sent them.
+          </li>
+          <li>
+            Playing: cards already on the table are public, so the privacy
+            screen shows the current trick and the scores, but never a hand.
+            After a person plays, their hand is hidden at once, before the
+            device changes hands.
+          </li>
+          <li>
+            With exactly one person and three computers, no privacy screens
+            appear, exactly as in the first version. Computer turns never
+            trigger a privacy screen; they play while it is up.
+          </li>
+          <li>
+            Names are the seat names (South, West, North, East) rather than
+            "You", since there is more than one "you". Results name the seats.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The privacy screen fills the game area with the palette's surface
+            colour, the seat name in large text and one large button; it fits
+            the 400×600 minimum easily.
+          </li>
+          <li>
+            The person to play always sees their own hand at the bottom, so the
+            table rotates: the seat names around it change, but the layout does
+            not.
+          </li>
+          <li>
+            The privacy button takes keyboard focus when it appears, so a
+            keyboard player can press Enter, and screen readers announce whose
+            turn it is.
+          </li>
+          <li>
+            On touch screens the button is large enough to press with a thumb
+            and sits in the lower half of the screen, so the person receiving
+            the device does not have to stretch for it.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's rules and computer players,
+            unchanged.
+          </li>
+          <li>
+            Changes the setup flow (one new step) and every "You" in the status
+            line for games with more than one person.
+          </li>
+          <li>
+            Risk: thirteen tricks of four players with a privacy screen between
+            most cards is slow. The open question below about fewer screens
+            should be settled by playing it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With two people, a privacy screen appears before each person's turn
+            and never before a computer's.
+          </li>
+          <li>
+            Behind the privacy screen no hand is visible, only the trick and
+            scores.
+          </li>
+          <li>
+            During passing, nobody sees received cards until all four passes are
+            made.
+          </li>
+          <li>With one person, no privacy screens appear at all.</li>
+          <li>
+            The table rotates so the person to play is always at the bottom.
+          </li>
+          <li>Results name seats correctly, including shared wins.</li>
+          <li>
+            The privacy button can be reached and pressed with the keyboard.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the privacy screen be skipped when the same person plays
+            twice in a row (for example they win a trick and lead)? Assumed yes:
+            it only appears when the person changes.
+          </li>
+          <li>
+            Should people be able to name themselves? Assumed no; seat names
+            only.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are untouched, but setup, the privacy screen and a
+          rotating table touch most of the screen.
+        </p>
+
+        <h3>Play over a network, or players on separate devices.</h3>
+        <h4>Summary</h4>
+        <p>
+          Up to four people, each on their own device, at one table. Left out
+          because the app has no server, no accounts and no networking at all,
+          and Hearts' secret hands mean the cards cannot simply be shared
+          between devices without letting a curious player read them.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One player creates a table and gets a short code to share; others
+            join with it. Empty seats are filled by computer players when the
+            host starts.
+          </li>
+          <li>
+            The shuffle and every hand are kept by a neutral server, which sends
+            each device only its own cards and the public table. Every card
+            played is checked by the server against the same rules.
+          </li>
+          <li>
+            Each turn has a time limit (for example 30 seconds, longer for
+            passing); when it runs out, the computer plays for that seat at
+            Medium. A player who disconnects is replaced by the computer until
+            they return.
+          </li>
+          <li>Scores, moons and the end of the game work exactly as now.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Setup gains "Play online": create or join, a lobby listing seats,
+            and a start button for the host.
+          </li>
+          <li>
+            The table is unchanged apart from a small timer next to the player
+            to move and a connection marker on each seat, in text as well as
+            colour. Both fit inside the existing seat boxes at 400×600.
+          </li>
+          <li>
+            The lobby is a short list of four seats and two buttons, so it fits
+            the portrait window without scrolling. The join code is typed into
+            one text box, works with an on-screen keyboard, and is accepted with
+            Enter.
+          </li>
+          <li>
+            The timer is announced to screen readers only at ten seconds left,
+            not every second.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A hosted server, which the project does not have, and its running
+            costs.
+          </li>
+          <li>
+            Risks: cheating if any hand ever reaches the wrong device; privacy
+            and moderation if names or chat are added; the desktop app's strict
+            content policy must allow the server's address.
+          </li>
+          <li>
+            Should come after hot-seat play, which settles seat naming and
+            rotation.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Each device only ever receives its own hand.</li>
+          <li>An illegal card sent by a modified device is rejected.</li>
+          <li>
+            A timed-out turn is played by the computer and the game continues.
+          </li>
+          <li>A dropped player is replaced and can rejoin their seat.</li>
+          <li>All four devices show the same trick, scores and result.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should there be chat? Assumed no; it brings moderation work.</li>
+          <li>
+            Should strangers be matched together? Assumed no; tables by code
+            only.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — it needs a server, a lobby and reconnection handling, none of
+          which exist in the app today.
+        </p>
+
+        <h3>
+          Rule variants: the Jack of Diamonds bonus, and subtracting 26 from
+          your own score when you shoot the moon.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Two well-known optional rules. In the first, whoever takes the Jack of
+          Diamonds has 10 points taken off their hand score. In the second, a
+          player who shoots the moon may choose to subtract 26 from their own
+          total instead of adding 26 to everyone else's. Left out so the first
+          version teaches one standard game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Jack of Diamonds:</strong> the Jack is worth −10 to whoever
+            takes it. A hand's points then total 16 rather than 26. The Jack is
+            not a point card for the first-trick rule and does not break hearts.
+            Shooting the moon still means all 13 hearts and the Queen; the Jack
+            is not needed, and if the shooter also took it, their hand score is
+            −10.
+          </li>
+          <li>
+            <strong>Moon choice:</strong> after a moon, the shooter chooses
+            "Others +26" or "Me −26". If the shooter is the computer, it picks
+            whichever leaves it furthest ahead of the next-lowest player, and
+            always "Others +26" if that ends the game with it winning. A total
+            may go below zero.
+          </li>
+          <li>
+            Computer players learn the Jack: Medium and Hard try to win it with
+            high diamonds and never throw it away when void.
+          </li>
+          <li>Both options are off by default and apply to the whole game.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Setup gains a "Rules" step with two on/off switches and a one-line
+            description of each. The info line under the table lists the options
+            in force.
+          </li>
+          <li>
+            The moon choice is two buttons in the reserved action row, so the
+            screen does not move. Both fit at 400×600.
+          </li>
+          <li>
+            The switches and the moon buttons are ordinary controls: reachable
+            with Tab, pressed with Enter or Space, and large enough to tap. The
+            moon choice takes focus when it appears, and the status line says
+            what each option would do to the totals.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Changes scoring and the "26 in every hand" check, which must allow
+            16.
+          </li>
+          <li>
+            Needs new computer heuristics for the Jack; Hard's moon watch is
+            unchanged.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Taking the Jack of Diamonds subtracts 10 from that hand's score.
+          </li>
+          <li>With the Jack on, a hand's points total 16.</li>
+          <li>
+            The Jack may be played on the first trick and does not break hearts.
+          </li>
+          <li>
+            A moon with the Jack scores −10 for the shooter under "Others +26".
+          </li>
+          <li>
+            "Me −26" lowers the shooter's total and leaves the others unchanged.
+          </li>
+          <li>
+            A computer shooter picks the option that wins the game when one
+            does.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Can "Me −26" take a total below zero? Assumed yes.</li>
+          <li>
+            Should the Jack variant change the default target? Assumed no; 100
+            stays.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — scoring changes and one new choice, with the rules of play
+          untouched.
+        </p>
+
+        <h3>Games for three or five players.</h3>
+        <h4>Summary</h4>
+        <p>
+          Hearts is also played with three or five. Left out because it changes
+          the deal, the passing cycle and the table layout, and four is by far
+          the usual game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Three players:</strong> the 2♦ is removed and each player
+            gets 17 cards. Passing cycles left, right, none.
+          </li>
+          <li>
+            <strong>Five players:</strong> the 2♦ and 2♠ are removed and each
+            player gets 10 cards. Passing cycles left, right, none.
+          </li>
+          <li>
+            The 2♣ still leads; every other rule, the 26 points and the moon are
+            unchanged.
+          </li>
+          <li>
+            Computer levels behave the same, counting the removed cards as gone.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>Setup gains "Number of players".</li>
+          <li>
+            With three, the North seat is empty and the trick is a triangle.
+            With five, two seats sit across the top.
+          </li>
+          <li>
+            A hand of 17 needs three rows of six instead of two of seven, which
+            makes the hand cards at 400×600 even shorter. This is the variant
+            most likely to need a landscape layout.
+          </li>
+          <li>
+            At the 600×900 default the table stays at the 420-pixel cap; the
+            extra seat with five players makes each seat box narrower, not the
+            table larger.
+          </li>
+          <li>
+            Touch and keyboard work as in the first version: every card is a
+            button, and Tab moves through the hand in order whatever its length.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Changes the deal, passing and the table layout.</li>
+          <li>
+            Risk: the 400×600 minimum with 17 cards; measure before committing.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Three players each get 17 cards and the 2♦ is not dealt.</li>
+          <li>
+            Five players each get 10 cards and the 2♦ and 2♠ are not dealt.
+          </li>
+          <li>The passing cycle is left, right, none for both.</li>
+          <li>
+            Each hand still totals 26 points, and a moon still gives 26 to every
+            other player.
+          </li>
+          <li>Seventeen cards fit at 400×600 without overlapping.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should five-player games pass two cards? Assumed no, three.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules barely change, but two new table layouts must be
+          designed and checked at the minimum window.
+        </p>
+
+        <h3>Saving a game part-way through and resuming it later.</h3>
+        <h4>Summary</h4>
+        <p>
+          A game to 100 takes several hands, and leaving the app loses it. Left
+          out because nothing in the app saves data yet apart from the theme.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The game is saved on the device after every card and every pass: the
+            totals, hand number, every hand, the cards already played and whose
+            turn it is.
+          </li>
+          <li>
+            Opening Hearts with a saved game offers "Resume" or "New game".
+            Resume returns to exactly the same moment; a computer whose turn it
+            was plays after the usual pause.
+          </li>
+          <li>Finishing a game, or choosing "New game", deletes the save.</li>
+          <li>
+            A save from an older version that cannot be read is discarded with a
+            short notice, never half-loaded.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One extra screen before Difficulty with two buttons; it fits at
+            400×600.
+          </li>
+          <li>
+            The screen says how far the saved game had got ("Hand 3, You 18,
+            West 22, North 9, East 30") so the choice is an informed one.
+          </li>
+          <li>
+            "Resume" takes keyboard focus, and both buttons are full-size touch
+            targets. "New game" asks once for confirmation, since it deletes the
+            save.
+          </li>
+          <li>Nothing changes on the table.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Storage on the device that works on web, desktop and mobile.</li>
+          <li>
+            Risk: the save holds every hidden hand, so it must not be shown
+            anywhere a player could read it; this matters more once hot-seat
+            play exists.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-trick and resuming restores the same hand, trick and
+            scores.
+          </li>
+          <li>
+            Leaving during passing restores the passing screen with nothing
+            chosen.
+          </li>
+          <li>Finishing a game removes the save.</li>
+          <li>An unreadable save is discarded and a new game starts.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should cards chosen for passing be saved? Assumed no; passing
+            restarts.
+          </li>
+          <li>One save or several? Assumed one.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the game state is small and already complete; the work is
+          storage and the resume screen.
+        </p>
+
+        <h3>
+          Animations of cards being dealt, played and collected, and sound.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Cards sliding from each seat to the middle, the trick sweeping to its
+          winner, a short deal at the start of each hand, and soft card sounds.
+          Left out because the first version is about correct rules and a clear
+          table; motion and sound carry accessibility and asset costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or the order of play. A card
+            counts the moment it is clicked; the slide is decoration.
+          </li>
+          <li>
+            The existing pause after a finished trick becomes the sweep: the
+            four cards move together toward the winner's seat.
+          </li>
+          <li>
+            Sounds: a soft card sound for each play, a different one when a
+            heart is broken, and a short cue for the Queen of Spades landing and
+            for a moon. Sound is off until turned on.
+          </li>
+          <li>
+            With reduced motion requested, cards appear and disappear instantly.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The sound switch is the app-wide one planned in the Tic Tac Toe doc,
+            beside the theme switch.
+          </li>
+          <li>
+            Animations stay inside the table, so nothing moves the layout at
+            400×600.
+          </li>
+          <li>
+            Keyboard and touch play are unchanged: a card can be played while
+            the previous one is still sliding, and focus moves to the next card
+            in the hand, not to the moving one.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Sound effects with a licence allowing redistribution; original
+            sounds preferred.
+          </li>
+          <li>The app-wide sound setting.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Playing a card takes effect at once; the slide does not delay the
+            next legal click.
+          </li>
+          <li>The sweep goes to the correct winner every time.</li>
+          <li>Reduced motion turns every animation into an instant change.</li>
+          <li>
+            Sound is off on first launch and the switch is reachable by
+            keyboard.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the deal be animated every hand? Assumed yes, but kept under
+            half a second.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the motion is simple, but sound brings assets, licensing and
+          a shared setting.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            How should a moon be scored? Assumed: the shooter scores 0 and
+            everyone else 26, the most common rule. Subtracting 26 from the
+            shooter is a planned option (see Rule variants).
+          </li>
+          <li>
+            Does playing the Queen of Spades break hearts? Assumed
+            <strong>no</strong>; only a heart does. Some tables say yes.
+          </li>
+          <li>
+            What happens when two or more players tie for the lowest total at
+            the end? Assumed: they share the win. Playing further hands until
+            the tie breaks is the main alternative.
+          </li>
+          <li>
+            On the first trick, may a player holding only hearts and the Queen
+            of Spades play the Queen? Assumed yes: with nothing else to play,
+            any of their cards is allowed.
+          </li>
+          <li>
+            Should Hard deliberately try to shoot the moon? Assumed
+            <strong>no</strong> in the first version: it is a gamble that,
+            played badly, hands everyone else 26, and a computer that tries it
+            too often is easy to exploit. It still defends against yours.
+          </li>
+          <li>
+            Should there be a way to look back at the previous trick? Assumed
+            no: a finished trick stays on the table for about a second with the
+            winning card starred, and each seat shows its points this hand.
+          </li>
+          <li>
+            Can the game be left part-way through? Assumed: it follows the
+            decision made once for all games, the same as Tic Tac Toe and Ludo.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        // RULES-START
+        // Everything from here to RULES-END is plain rules and computer play, with no
+        // page access, so the same positions can be replayed outside the page.
+        const SUITS = ['C', 'D', 'S', 'H']
+        const RANKS = [
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'J',
+          'Q',
+          'K',
+          'A',
+        ]
+        const SUIT_NAME = {
+          C: 'clubs',
+          D: 'diamonds',
+          S: 'spades',
+          H: 'hearts',
+        }
+        const SUIT_SYM = { C: '♣', D: '♦', S: '♠', H: '♥' }
+        const RANK_NAME = { J: 'Jack', Q: 'Queen', K: 'King', A: 'Ace' }
+        const SEATS = ['You', 'West', 'North', 'East']
+        // Seats go clockwise: You (south), West, North, East. Passing to the left is
+        // the next seat clockwise; to the right is the previous one.
+        const PASS_OFFSET = [1, 3, 2, 0]
+        const PASS_WORD = ['to the left', 'to the right', 'across', 'none']
+
+        const suitOf = (c) => c.slice(-1)
+        const rankOf = (c) => RANKS.indexOf(c.slice(0, -1)) + 2
+        const DECK = SUITS.flatMap((s) => RANKS.map((r) => r + s))
+        const cardOrder = (a, b) =>
+          SUITS.indexOf(suitOf(a)) - SUITS.indexOf(suitOf(b)) ||
+          rankOf(a) - rankOf(b)
+        const byHeight = (a, b) =>
+          rankOf(a) - rankOf(b) ||
+          SUITS.indexOf(suitOf(a)) - SUITS.indexOf(suitOf(b))
+        const sortCards = (cs) => cs.slice().sort(cardOrder)
+        const lowToHigh = (cs) => cs.slice().sort(byHeight)
+        const pointsOf = (c) => (suitOf(c) === 'H' ? 1 : c === 'QS' ? 13 : 0)
+        const short = (c) => c.slice(0, -1) + SUIT_SYM[suitOf(c)]
+        const longName = (c) =>
+          `${RANK_NAME[c.slice(0, -1)] ?? c.slice(0, -1)} of ${SUIT_NAME[suitOf(c)]}`
+        const total = (xs) => xs.reduce((a, b) => a + b, 0)
+        const listCards = (cs) => cs.map(short).join(', ')
+
+        function mulberry(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function shuffledDeal(rng) {
+          const d = DECK.slice()
+          for (let i = d.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1))
+            ;[d[i], d[j]] = [d[j], d[i]]
+          }
+          return [0, 1, 2, 3].map((s) =>
+            sortCards(d.slice(s * 13, s * 13 + 13)),
+          )
+        }
+
+        function parseHands(strs) {
+          const hands = strs.map((s) => s.trim().split(/\s+/))
+          const all = hands.flat()
+          if (
+            hands.some((h) => h.length !== 13) ||
+            new Set(all).size !== 52 ||
+            !all.every((c) => DECK.includes(c))
+          )
+            throw new Error('A preset deal must be 52 different cards, 13 each')
+          return hands.map(sortCards)
+        }
+
+        function newHandState(hands, handIndex, totals, target) {
+          const st = {
+            hands: hands.map(sortCards),
+            handIndex,
+            totals: totals.slice(),
+            target,
+            offset: PASS_OFFSET[handIndex % 4],
+            phase: 'pass',
+            passed: null,
+            received: null,
+            trick: [],
+            lastTrick: null,
+            trickNo: 0,
+            leader: -1,
+            turn: -1,
+            heartsBroken: false,
+            taken: [[], [], [], []],
+            played: [],
+            handScores: null,
+            moonSeat: -1,
+            winners: null,
+          }
+          if (!st.offset) startPlay(st)
+          return st
+        }
+
+        function startPlay(st) {
+          st.phase = 'play'
+          st.leader = st.turn = st.hands.findIndex((h) => h.includes('2C'))
+        }
+
+        function applyPasses(st, choices) {
+          if (st.phase !== 'pass') throw new Error('Not the passing phase')
+          choices.forEach((cs, seat) => {
+            if (
+              cs.length !== 3 ||
+              new Set(cs).size !== 3 ||
+              !cs.every((c) => st.hands[seat].includes(c))
+            )
+              throw new Error(`Seat ${seat} must pass three of its own cards`)
+          })
+          const out = st.hands.map((h, seat) =>
+            h.filter((c) => !choices[seat].includes(c)),
+          )
+          st.received = [null, null, null, null]
+          choices.forEach((cs, seat) => {
+            const to = (seat + st.offset) % 4
+            out[to].push(...cs)
+            st.received[to] = { from: seat, cards: sortCards(cs) }
+          })
+          st.passed = choices.map(sortCards)
+          st.hands = out.map(sortCards)
+          startPlay(st)
+        }
+
+        const handPoints = (st, seat) => total(st.taken[seat].map(pointsOf))
+
+        function legalCards(st, seat) {
+          const hand = st.hands[seat]
+          if (st.phase !== 'play' || seat !== st.turn) return []
+          if (!st.trick.length) {
+            if (st.trickNo === 0) return hand.filter((c) => c === '2C')
+            if (!st.heartsBroken) {
+              const other = hand.filter((c) => suitOf(c) !== 'H')
+              if (other.length) return other
+            }
+            return hand.slice()
+          }
+          const led = suitOf(st.trick[0].card)
+          const follow = hand.filter((c) => suitOf(c) === led)
+          if (follow.length) return follow
+          if (st.trickNo === 0) {
+            const safe = hand.filter((c) => !pointsOf(c))
+            if (safe.length) return safe
+          }
+          return hand.slice()
+        }
+
+        function refusal(st, seat, card) {
+          if (legalCards(st, seat).includes(card)) return null
+          if (!st.trick.length) {
+            if (st.trickNo === 0)
+              return 'The first trick must be led with the 2♣.'
+            return 'Hearts are not broken yet, so you cannot lead a heart while you hold another suit.'
+          }
+          const led = suitOf(st.trick[0].card)
+          if (st.hands[seat].some((c) => suitOf(c) === led))
+            return `You must follow ${SUIT_NAME[led]} while you hold any.`
+          return 'No hearts and no Queen of Spades on the first trick while you hold another card.'
+        }
+
+        function winningPlay(trick) {
+          const led = suitOf(trick[0].card)
+          let best = trick[0]
+          for (const p of trick)
+            if (suitOf(p.card) === led && rankOf(p.card) > rankOf(best.card))
+              best = p
+          return best
+        }
+
+        function playCard(st, card) {
+          const seat = st.turn
+          if (!legalCards(st, seat).includes(card))
+            throw new Error(`${SEATS[seat]} cannot play ${card} here`)
+          st.hands[seat] = st.hands[seat].filter((c) => c !== card)
+          st.trick.push({ seat, card })
+          st.played.push({ seat, card, trickNo: st.trickNo })
+          if (suitOf(card) === 'H') st.heartsBroken = true
+          if (st.trick.length < 4) {
+            st.turn = (seat + 1) % 4
+            return
+          }
+          const winner = winningPlay(st.trick).seat
+          st.taken[winner].push(...st.trick.map((p) => p.card))
+          st.lastTrick = {
+            cards: st.trick,
+            winner,
+            points: total(st.trick.map((p) => pointsOf(p.card))),
+            trickNo: st.trickNo,
+          }
+          st.trick = []
+          st.trickNo++
+          st.leader = st.turn = winner
+          if (st.trickNo === 13) scoreHand(st)
+        }
+
+        function scoreHand(st) {
+          const pts = [0, 1, 2, 3].map((s) => handPoints(st, s))
+          if (total(pts) !== 26) throw new Error('A hand must hold 26 points')
+          st.moonSeat = pts.indexOf(26)
+          st.handScores =
+            st.moonSeat >= 0
+              ? pts.map((_, s) => (s === st.moonSeat ? 0 : 26))
+              : pts
+          st.totals = st.totals.map((t, s) => t + st.handScores[s])
+          st.turn = -1
+          if (Math.max(...st.totals) >= st.target) {
+            const low = Math.min(...st.totals)
+            st.winners = [0, 1, 2, 3].filter((s) => st.totals[s] === low)
+            st.phase = 'game-over'
+          } else st.phase = 'hand-over'
+        }
+
+        // --- Computer players. They read only their own hand and what has been
+        // played face up; never another seat's hand.
+
+        function passScore(c) {
+          if (c === 'QS') return 100
+          if (c === 'AS') return 90
+          if (c === 'KS') return 85
+          return suitOf(c) === 'H' ? rankOf(c) + 10 : rankOf(c)
+        }
+
+        function choosePass(hand, level, rng) {
+          if (level === 'very-easy') {
+            const pool = hand.slice()
+            const out = []
+            while (out.length < 3)
+              out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0])
+            return out
+          }
+          if (level === 'easy') return lowToHigh(hand).slice(-3)
+          let score = passScore
+          if (level === 'hard') {
+            const count = (s) => hand.filter((x) => suitOf(x) === s).length
+            score = (c) => {
+              const s = suitOf(c)
+              if (count('S') >= 5 && ['QS', 'KS', 'AS'].includes(c))
+                return rankOf(c) - 20
+              let v = passScore(c)
+              if ((s === 'C' || s === 'D') && count(s) <= 2) v += 20
+              return v
+            }
+          }
+          return hand
+            .slice()
+            .sort((a, b) => score(b) - score(a) || byHeight(b, a))
+            .slice(0, 3)
+        }
+
+        // Another seat that has taken every point so far, and at least 10 of them.
+        function moonThreat(st, seat) {
+          const pts = [0, 1, 2, 3].map((s) => handPoints(st, s))
+          const holders = pts.map((p, s) => (p ? s : -1)).filter((s) => s >= 0)
+          if (
+            holders.length !== 1 ||
+            holders[0] === seat ||
+            pts[holders[0]] < 10
+          )
+            return -1
+          return holders[0]
+        }
+
+        function choosePlay(st, seat, level, rng) {
+          const legal = legalCards(st, seat)
+          if (legal.length === 1) return legal[0]
+          if (level === 'very-easy')
+            return legal[Math.floor(rng() * legal.length)]
+          const asc = lowToHigh(legal)
+          const lowest = asc[0]
+          const highest = asc[asc.length - 1]
+          const queenGone = st.played.some((p) => p.card === 'QS')
+
+          if (!st.trick.length) {
+            if (level === 'easy') return lowest
+            if (
+              level === 'hard' &&
+              !queenGone &&
+              !st.hands[seat].includes('QS')
+            ) {
+              const lowSpades = asc.filter(
+                (c) => suitOf(c) === 'S' && rankOf(c) < 12,
+              )
+              if (lowSpades.length) return lowSpades[lowSpades.length - 1]
+            }
+            let options = asc
+            if (!queenGone) {
+              const safer = asc.filter((c) => !['QS', 'KS', 'AS'].includes(c))
+              if (safer.length) options = safer
+            }
+            return options[0]
+          }
+
+          const led = suitOf(st.trick[0].card)
+          const following = suitOf(legal[0]) === led
+          if (level === 'easy') return following ? lowest : highest
+
+          const best = winningPlay(st.trick)
+          const trickPoints = total(st.trick.map((p) => pointsOf(p.card)))
+          const notQueen = asc.filter((c) => c !== 'QS')
+          const highestSafe = notQueen.length
+            ? notQueen[notQueen.length - 1]
+            : 'QS'
+
+          if (level === 'hard') {
+            const threat = moonThreat(st, seat)
+            if (threat >= 0 && best.seat === threat) {
+              if (following && trickPoints > 0) {
+                const beat = asc.filter((c) => rankOf(c) > rankOf(best.card))
+                if (beat.length) return beat[0]
+              }
+              if (!following) {
+                const blank = asc.filter((c) => !pointsOf(c))
+                if (blank.length) return blank[blank.length - 1]
+              }
+            }
+          }
+
+          if (following) {
+            if (st.trick.length === 3 && trickPoints === 0) return highestSafe
+            const under = asc.filter((c) => rankOf(c) < rankOf(best.card))
+            if (under.length) return under[under.length - 1]
+            return highestSafe
+          }
+          if (legal.includes('QS')) return 'QS'
+          if (!queenGone)
+            for (const c of ['AS', 'KS']) if (legal.includes(c)) return c
+          const hearts = asc.filter((c) => suitOf(c) === 'H')
+          if (hearts.length) return hearts[hearts.length - 1]
+          return highest
+        }
+
+        // --- Preset deals for the test cases. Each lists You, West, North, East.
+        const DEALS = {
+          base: [
+            '4C 9C AC 3D 8D QD 2S 7S JS 4H 8H JH AH',
+            '2C 5C 10C 2D 6D 10D KD 4S 9S KS 2H 6H 10H',
+            '3C 6C JC KC 4D 7D JD 5S 8S QS 3H 7H QH',
+            '7C 8C QC 5D 9D AD 3S 6S 10S AS 5H 9H KH',
+          ],
+          // As base, but you hold the Queen of Spades and North the 2 of spades.
+          queen: [
+            '4C 9C AC 3D 8D QD QS 7S JS 4H 8H JH AH',
+            '2C 5C 10C 2D 6D 10D KD 4S 9S KS 2H 6H 10H',
+            '3C 6C JC KC 4D 7D JD 5S 8S 2S 3H 7H QH',
+            '7C 8C QC 5D 9D AD 3S 6S 10S AS 5H 9H KH',
+          ],
+          // As queen, but you hold the 2 of clubs and West the 4.
+          lead: [
+            '2C 9C AC 3D 8D QD QS 7S JS 4H 8H JH AH',
+            '4C 5C 10C 2D 6D 10D KD 4S 9S KS 2H 6H 10H',
+            '3C 6C JC KC 4D 7D JD 5S 8S 2S 3H 7H QH',
+            '7C 8C QC 5D 9D AD 3S 6S 10S AS 5H 9H KH',
+          ],
+          // You have no clubs.
+          void: [
+            '3D 8D QD KD 7S QS AS 2H 3H 4H 8H JH AH',
+            '2C 5C 10C JC 2D 6D 10D 4S 9S KS 6H 9H 10H',
+            '3C 6C 9C KC 4D 7D JD 2S 5S 8S 5H 7H QH',
+            '4C 7C 8C QC AC 5D 9D AD 3S 6S 10S JS KH',
+          ],
+          // You hold nothing but point cards.
+          points: [
+            'QS 2H 3H 4H 5H 6H 7H 8H 9H 10H JH QH KH',
+            '2C 3C 4C 5C 2D 3D 4D 5D 2S 3S 4S 5S AH',
+            '6C 7C 8C 9C 6D 7D 8D 9D 6S 7S 8S 9S 10S',
+            '10C JC QC KC AC 10D JD QD KD AD JS KS AS',
+          ],
+          // You hold the Ace of clubs and twelve hearts.
+          hearts: [
+            'AC 2H 3H 4H 5H 6H 7H 8H 9H 10H JH QH KH',
+            '2C 3C 4C 2D 3D 4D 5D 2S 3S 4S 5S 6S AH',
+            '5C 6C 7C 8C 6D 7D 8D 9D 7S 8S 9S 10S JS',
+            '9C 10C JC QC KC 10D JD QD KD AD QS KS AS',
+          ],
+          // East has no diamonds.
+          broken: [
+            'AC KD AD 2S 3S 4H 5H 6H 7H 8H 9H 10H JH',
+            '2C 3C 4C 5C 6C 2D 3D 4D 5D 6D 4S 5S 6S',
+            '7C 8C 9C 10C 7D 8D 9D 10D JD QD 7S 8S 9S',
+            'JC QC KC 10S JS QS KS AS 2H 3H QH KH AH',
+          ],
+          // You hold the top card of every suit you hold: you win every trick.
+          moon: [
+            'AC KC QC AD KD QD AS KS AH KH QH JH 10H',
+            '2C 3C 4C 5C 2D 3D 4D 5D 2S 3S 4S 2H 3H',
+            '6C 7C 8C 9C 6D 7D 8D 9D 5S 6S 7S 4H 5H',
+            '10C JC 10D JD 8S 9S 10S JS QS 6H 7H 8H 9H',
+          ],
+          // All the hearts can reach you, but the Queen goes to North.
+          nearMoon: [
+            'AC KC QC AD KD QD 2S AH KH QH JH 10H 9H',
+            '2C 3C 4C 5C 2D 3D 4D QS 3S 4S 2H 3H 4H',
+            '6C 7C 8C 5D 6D 7D 8D AS 5S 6S 7S 5H 6H',
+            '9C 10C JC 9D 10D JD KS JS 10S 9S 8S 7H 8H',
+          ],
+          // You can take the Queen and threaten a moon; West holds 2, 4 and 9 of hearts.
+          defend: [
+            'AC KS AS 3H 5H 6H 7H 8H 10H JH QH KH AH',
+            '2C 3C 4C 2D 3D 4D 5D 2S 3S 4S 2H 4H 9H',
+            '5C 6C 7C 8C 6D 7D 8D 9D 10D QS 5S 6S 7S',
+            '9C 10C JC QC KC JD QD KD AD 8S 9S 10S JS',
+          ],
+        }
+
+        // --- Test cases. Each position is built by replaying a fixed deal through
+        // the rules above: named plays, plus "*" for Medium's choice for whoever is
+        // to play, plus an optional run of Medium plays up to a stopping point.
+        const MID = { handIndex: 3, totals: [18, 20, 22, 18] }
+        const NEAR_MOON_OPENING = [
+          '2C',
+          '6C',
+          '9C',
+          'AC',
+          '2S',
+          'QS',
+          'AS',
+          '8S',
+          '5D',
+          '9D',
+          'AD',
+          '2D',
+        ]
+        const DEFEND_OPENING = [
+          '2C',
+          '5C',
+          '9C',
+          'AC',
+          'KS',
+          '4S',
+          'QS',
+          '8S',
+          'AS',
+          '3S',
+          '7S',
+          '9S',
+        ]
+        const LATE = { handIndex: 7, totals: [30, 90, 40, 22] }
+
+        const CASES = [
+          {
+            group: 'Dealing and passing',
+            items: [
+              {
+                id: 'deal13',
+                text: 'Everyone is dealt 13 cards, and your hand is sorted',
+                setup: {
+                  dealSeed: 2026,
+                  handIndex: 0,
+                  totals: [0, 0, 0, 0],
+                  show: true,
+                },
+                do: 'Show computer hands is ticked for this case. Look at every seat and at your own hand.',
+                expect:
+                  'Each seat holds 13 cards and no card appears twice. Your hand runs clubs, diamonds, spades, hearts, each from low to high.',
+              },
+              {
+                id: 'pass-left',
+                text: 'The first hand passes to the left',
+                setup: { deal: 'base', handIndex: 0, totals: [0, 0, 0, 0] },
+                do: 'Read the status line and the button under your hand.',
+                expect:
+                  'Hand 1 passes to the left: the button reads "Pass 3 cards to West" and is unavailable until three cards are chosen.',
+              },
+              {
+                id: 'pass-right',
+                text: 'The second hand passes to the right',
+                setup: { deal: 'base', handIndex: 1, totals: [6, 4, 13, 3] },
+                do: 'Read the button under your hand.',
+                expect:
+                  'Hand 2 passes to the right: the button reads "Pass 3 cards to East".',
+              },
+              {
+                id: 'pass-across',
+                text: 'The third hand passes across',
+                setup: { deal: 'base', handIndex: 2, totals: [10, 17, 13, 12] },
+                do: 'Read the button under your hand.',
+                expect:
+                  'Hand 3 passes across: the button reads "Pass 3 cards to North".',
+              },
+              {
+                id: 'no-pass',
+                text: 'The fourth hand has no passing',
+                setup: { deal: 'base', ...MID },
+                do: 'Look under your hand, then watch the table.',
+                expect:
+                  'Hand 4 keeps every card: there is no pass button, and West, who holds the 2♣, leads it straight away.',
+              },
+              {
+                id: 'choose-three',
+                text: 'Exactly three cards must be chosen to pass',
+                setup: { deal: 'base', handIndex: 0, totals: [0, 0, 0, 0] },
+                do: 'Click three cards, then a fourth, then click one of the chosen cards again.',
+                expect:
+                  'Each chosen card lifts and is marked ▲. The fourth click is refused with a message. The pass button is available only while exactly three are chosen, and clicking a chosen card puts it back.',
+              },
+              {
+                id: 'pass-swap',
+                text: 'Passed cards leave your hand and the three you receive are named',
+                setup: { deal: 'base', handIndex: 0, totals: [0, 0, 0, 0] },
+                do: 'Choose the A♥, J♥ and Q♦, then click "Pass 3 cards to West".',
+                expect:
+                  'Those three leave your hand. The status says you received A♠, 9♥, K♥ from East (passing left, your new cards come from the right), and they are marked "new". West then leads the 2♣.',
+              },
+            ],
+          },
+          {
+            group: 'Leading and following',
+            items: [
+              {
+                id: 'lead-2c',
+                text: 'The holder of the 2♣ must lead it',
+                setup: { deal: 'lead', ...MID },
+                do: 'Click any card other than the 2♣, then click the 2♣.',
+                expect:
+                  'Every other card is refused with "The first trick must be led with the 2♣." The 2♣ is played and West, North and East follow.',
+              },
+              {
+                id: 'computer-2c',
+                text: 'A computer holding the 2♣ leads it on its own',
+                setup: { deal: 'base', ...MID },
+                do: 'Just watch.',
+                expect:
+                  'West leads the 2♣, North and East follow with clubs, and then the status says it is your turn.',
+              },
+              {
+                id: 'follow',
+                text: 'You must follow suit when you can',
+                setup: { deal: 'base', ...MID, moves: ['2C', 'KC', 'QC'] },
+                do: 'Click the 3♦, then click one of your clubs.',
+                expect:
+                  'The 3♦ is refused: "You must follow clubs while you hold any." The club is accepted.',
+              },
+              {
+                id: 'void-any',
+                text: 'With none of the led suit, you may play any card',
+                setup: {
+                  deal: 'void',
+                  ...MID,
+                  moves: ['2C', 'KC', 'AC', '3D', '4C'],
+                },
+                do: 'You have no clubs and the first trick is over. Click the Q♠.',
+                expect:
+                  'It is accepted. Every card in your hand was playable, hearts and the Queen included.',
+              },
+              {
+                id: 'offsuit',
+                text: 'Only the led suit can win a trick',
+                setup: {
+                  deal: 'void',
+                  ...MID,
+                  moves: ['2C', 'KC', 'AC', '3D', '4C'],
+                },
+                do: 'Clubs were led and you have none. Click your A♠.',
+                expect:
+                  'West and North follow with clubs and West takes the trick with the J♣. Your ace does not win, because spades were not led.',
+              },
+              {
+                id: 'winner-leads',
+                text: 'The winner of a trick leads the next one',
+                setup: { deal: 'queen', ...MID, moves: ['2C', 'KC', 'QC'] },
+                do: 'Click the A♣.',
+                expect:
+                  'You take the trick with the A♣, and the status then says it is your lead.',
+              },
+            ],
+          },
+          {
+            group: 'Hearts and the Queen of Spades',
+            items: [
+              {
+                id: 'first-trick-points',
+                text: 'No hearts or Queen of Spades on the first trick when you hold anything else',
+                setup: { deal: 'void', ...MID, moves: ['2C', 'KC', 'AC'] },
+                do: 'You have no clubs. Click a heart, then the Q♠, then the 3♦.',
+                expect:
+                  'The heart and the Q♠ are refused: "No hearts and no Queen of Spades on the first trick while you hold another card." The 3♦ is accepted.',
+              },
+              {
+                id: 'first-trick-all-points',
+                text: 'A hand of nothing but point cards may play one on the first trick',
+                setup: { deal: 'points', ...MID, moves: ['2C', '6C', '10C'] },
+                do: 'Every card you hold is a heart or the Q♠. Click the 5♥.',
+                expect:
+                  'It is accepted, and the line under the table now says hearts are broken.',
+              },
+              {
+                id: 'no-heart-lead',
+                text: 'Hearts cannot be led before they are broken',
+                setup: {
+                  deal: 'queen',
+                  ...MID,
+                  moves: ['2C', 'KC', 'QC', 'AC'],
+                },
+                do: 'It is your lead. Click the 4♥, then the 3♦.',
+                expect:
+                  'The 4♥ is refused: "Hearts are not broken yet, so you cannot lead a heart while you hold another suit." The 3♦ is accepted.',
+              },
+              {
+                id: 'broken-lead',
+                text: 'Once a heart has been played, hearts may be led',
+                setup: {
+                  deal: 'broken',
+                  ...MID,
+                  moves: ['2C', '7C', 'JC', 'AC', 'AD', '2D', '7D', '2H'],
+                },
+                do: 'East threw the 2♥ on your A♦, so hearts are broken and you won the trick. Click the 4♥.',
+                expect: 'It is accepted as the lead.',
+              },
+              {
+                id: 'only-hearts-lead',
+                text: 'A leader holding only hearts may lead one before they are broken',
+                setup: {
+                  deal: 'hearts',
+                  ...MID,
+                  moves: ['2C', '5C', '9C', 'AC'],
+                },
+                do: 'You hold nothing but hearts and they are not broken. Click any heart.',
+                expect:
+                  'It is accepted, and the line under the table now says hearts are broken.',
+              },
+              {
+                id: 'queen-lead',
+                text: 'The Queen of Spades may be led at any time and does not break hearts',
+                setup: {
+                  deal: 'queen',
+                  ...MID,
+                  moves: ['2C', 'KC', 'QC', 'AC'],
+                },
+                do: 'It is your lead. Click the Q♠.',
+                expect:
+                  'It is accepted and the line under the table still says hearts are not broken. Everyone follows with a lower spade, so you take your own Queen: 13 points.',
+              },
+            ],
+          },
+          {
+            group: 'Scoring',
+            items: [
+              {
+                id: 'score-26',
+                text: 'Hearts score 1 each and the Queen of Spades 13, 26 in every hand',
+                setup: { deal: 'base', ...MID, autoTo: 'south-last' },
+                do: 'Twelve tricks have been played for you. Play your last card, the J♥.',
+                expect:
+                  'This hand: You 4, West 13, North 0, East 9, which is 26 in all. Totals become You 22, West 33, North 22, East 27.',
+              },
+              {
+                id: 'moon',
+                text: 'Taking every heart and the Queen shoots the moon',
+                setup: { deal: 'moon', ...MID, autoTo: 'south-last' },
+                do: 'You have won every trick so far. Play your A♥.',
+                expect:
+                  'You shot the moon: you score 0 this hand and West, North and East each take 26. Totals become You 18, West 46, North 48, East 44.',
+              },
+              {
+                id: 'no-moon',
+                text: 'Every heart without the Queen is not a moon',
+                setup: {
+                  deal: 'nearMoon',
+                  ...MID,
+                  moves: NEAR_MOON_OPENING,
+                  autoTo: 'south-last',
+                },
+                do: 'North took the Q♠ early, and you have taken every heart played since. Play your A♥.',
+                expect:
+                  'No moon: you took all 13 hearts but not the Queen. You score 13 and North 13; totals become You 31, West 20, North 35, East 18.',
+              },
+              {
+                id: 'carry',
+                text: 'Totals carry over from hand to hand',
+                setup: { deal: 'base', ...MID, autoTo: 'south-last' },
+                do: 'Play your J♥, then click Next hand.',
+                expect:
+                  'The totals stay You 22, West 33, North 22, East 27. A fresh deal starts as hand 5, which passes to the left again.',
+              },
+            ],
+          },
+          {
+            group: 'End of game',
+            items: [
+              {
+                id: 'game-end',
+                text: 'The game ends after the hand in which someone reaches 100, and the lowest total wins',
+                setup: { deal: 'base', ...LATE, autoTo: 'south-last' },
+                do: 'Play your last card.',
+                expect:
+                  'West reaches 103, so the game ends. East has the lowest total, 31, and wins. Play Again and Back to Menu appear.',
+              },
+              {
+                id: 'tie',
+                text: 'Players tied on the lowest total share the win',
+                setup: {
+                  deal: 'base',
+                  handIndex: 7,
+                  totals: [27, 95, 31, 29],
+                  autoTo: 'south-last',
+                },
+                do: 'Play your last card.',
+                expect:
+                  'West passes 100. You and North both finish on 31, the lowest, and share the win.',
+              },
+              {
+                id: 'mid-hand',
+                text: 'Passing 100 part-way through a hand does not end it early',
+                setup: { deal: 'base', ...LATE, autoTo: 'crossed' },
+                do: 'West started on 90 and has just taken the Queen. Keep playing your cards.',
+                expect:
+                  'Nothing ends yet. The hand is played to its 13th trick, and only then is the game over and a winner named.',
+              },
+              {
+                id: 'play-again',
+                text: 'Play Again starts a new game with the same settings',
+                setup: {
+                  deal: 'base',
+                  ...LATE,
+                  autoTo: 'south-last',
+                  level: 'hard',
+                },
+                do: 'Play your last card, then click Play Again.',
+                expect:
+                  'Every total is back to 0, it is hand 1 passing to the left, and Difficulty still says Hard.',
+              },
+              {
+                id: 'back-menu',
+                text: 'Back to Menu returns to the start of setup',
+                setup: {
+                  deal: 'base',
+                  ...LATE,
+                  autoTo: 'south-last',
+                  level: 'hard',
+                },
+                do: 'Play your last card, then click Back to Menu.',
+                expect:
+                  "Every setting returns to its default and focus moves to Difficulty, which stands in for the app's setup screen. A fresh game is dealt.",
+              },
+              {
+                id: 'hidden-end',
+                text: 'The end-of-game buttons are hidden during play',
+                setup: { deal: 'base', ...MID },
+                do: 'Look below your hand, then press Tab through the page.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is already reserved, and Tab skips past it.',
+              },
+              {
+                id: 'short',
+                text: 'A short game to 50 ends sooner',
+                setup: {
+                  deal: 'base',
+                  handIndex: 3,
+                  totals: [20, 40, 10, 8],
+                  target: 50,
+                  autoTo: 'south-last',
+                },
+                do: 'Game to 50 is set. Play your last card.',
+                expect:
+                  'West reaches 53, so the game ends, and North wins with 10.',
+              },
+            ],
+          },
+          {
+            group: 'Computer players',
+            items: [
+              {
+                id: 'very-easy',
+                text: 'Very Easy plays any legal card at random',
+                setup: {
+                  deal: 'base',
+                  ...MID,
+                  level: 'very-easy',
+                  varySeed: true,
+                },
+                do: 'Watch North and East answer the 2♣, then load this case a few more times.',
+                expect:
+                  'They play different clubs from one load to the next, but always clubs.',
+              },
+              {
+                id: 'easy-follow',
+                text: 'Easy follows suit with its lowest card',
+                setup: { deal: 'base', ...MID, level: 'easy' },
+                do: 'Watch the first trick.',
+                expect:
+                  'North plays the 3♣ and East the 7♣, their lowest clubs.',
+              },
+              {
+                id: 'easy-void',
+                text: 'Easy throws its highest card when it cannot follow',
+                setup: {
+                  deal: 'broken',
+                  ...MID,
+                  level: 'easy',
+                  moves: ['2C', '7C', 'JC', 'AC'],
+                },
+                do: 'Click the A♦ to lead it, and watch East, who has no diamonds.',
+                expect: 'East throws its highest card, the A♥.',
+              },
+              {
+                id: 'medium-duck',
+                text: 'Medium ducks under the winning card when it can',
+                setup: { deal: 'base', ...MID },
+                do: 'Watch the first trick.',
+                expect:
+                  'North cannot go under the 2♣, so it plays its highest club, the K♣. East ducks with the Q♣, its highest club below the King.',
+              },
+              {
+                id: 'medium-queen',
+                text: 'Medium throws the Queen of Spades as soon as it cannot follow',
+                setup: {
+                  deal: 'broken',
+                  ...MID,
+                  moves: ['2C', '7C', 'JC', 'AC'],
+                },
+                do: 'Click the A♦ to lead it, and watch East, who has no diamonds.',
+                expect:
+                  'East throws the Q♠ onto your trick, so you take 13 points.',
+              },
+              {
+                id: 'hard-flush',
+                text: 'Hard leads spades to drive out the Queen',
+                setup: {
+                  deal: 'queen',
+                  ...MID,
+                  level: 'hard',
+                  moves: ['2C', 'KC', 'QC', 'AC'],
+                },
+                do: 'Click the 3♦ to lead it. East wins the trick; watch what East leads next.',
+                expect:
+                  'East leads the 10♠, its highest spade below the Queen, to force out the Queen you hold. (Medium would lead its lowest card, the 3♠.)',
+              },
+              {
+                id: 'hard-defend',
+                text: 'Hard stops a player who is about to shoot the moon',
+                setup: {
+                  deal: 'defend',
+                  ...MID,
+                  level: 'hard',
+                  moves: DEFEND_OPENING,
+                },
+                do: 'You have taken the Queen and every trick. Lead the 5♥.',
+                expect:
+                  'West plays the 9♥ and takes a trick with a heart in it, so you can no longer shoot the moon. (At Medium, West ducks with the 4♥.)',
+              },
+              {
+                id: 'watch',
+                text: 'Computer players only ever play legal cards, through a whole game',
+                setup: {
+                  dealSeed: 7,
+                  handIndex: 0,
+                  totals: [0, 0, 0, 0],
+                  level: 'hard',
+                  south: 'computer',
+                  show: true,
+                  fast: true,
+                },
+                do: 'Your seat is played by the computer too. Watch the game to its end; it takes about two minutes.',
+                expect:
+                  'Every card follows the rules, the passing goes left, right, across, none in turn, and the game ends with a winner and the end-of-game buttons.',
+              },
+              {
+                text: 'Computer players never look at cards they cannot see',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Status line and screen reader',
+            items: [
+              {
+                id: 'status-turn',
+                text: 'The status names whose turn it is and what was led',
+                setup: { deal: 'base', ...MID },
+                do: 'Watch the status while West, North and East play.',
+                expect:
+                  'It names each player in turn, then reads "Your turn: clubs were led."',
+              },
+              {
+                id: 'status-why',
+                text: 'A refused card says why',
+                setup: { deal: 'base', ...MID, moves: ['2C', 'KC', 'QC'] },
+                do: 'Click the A♥.',
+                expect:
+                  'The card stays in your hand and the status explains: "You must follow clubs while you hold any."',
+              },
+              {
+                id: 'names',
+                text: 'Every card has a spoken name',
+                setup: { deal: 'base', ...MID, moves: ['2C', 'KC', 'QC'] },
+                do: 'Read the labels of your cards with a screen reader or the browser inspector.',
+                expect:
+                  'Each card is a button named in full, such as "Ace of hearts". On your turn, cards you may not play add "cannot be played now", and they also show a dashed edge, not only a different shade.',
+              },
+              {
+                id: 'status-trick',
+                text: 'The winner of each trick and its points are announced',
+                setup: {
+                  deal: 'void',
+                  ...MID,
+                  moves: ['2C', 'KC', 'AC', '3D', '4C'],
+                },
+                do: 'Click the 2♥.',
+                expect:
+                  'The status announces "West takes the trick (1 point)." before West leads the next one.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Thirteen cards stay readable, and each can be tapped without hitting its neighbour, at the 400×600 minimum, even though they are smaller than the usual 44-pixel fingertip size',
+                manual: true,
+              },
+              {
+                text: 'The table and your hand never move when a trick is cleared, a hand ends or the end-of-game buttons appear',
+                manual: true,
+              },
+              {
+                text: 'Red and black suits, chosen cards and unplayable cards read clearly in both the light and dark palettes',
+                manual: true,
+              },
+            ],
+          },
+        ]
+
+        function buildPreset(p) {
+          const hands = p.deal
+            ? parseHands(DEALS[p.deal])
+            : shuffledDeal(mulberry(p.dealSeed))
+          const st = newHandState(hands, p.handIndex, p.totals, p.target ?? 100)
+          for (const m of p.moves ?? [])
+            playCard(st, m === '*' ? choosePlay(st, st.turn, 'medium') : m)
+          const done = {
+            'south-last': (s) => s.turn === 0 && s.hands[0].length === 1,
+            crossed: (s) =>
+              s.turn === 0 &&
+              [0, 1, 2, 3].some(
+                (x) => s.totals[x] + handPoints(s, x) >= s.target,
+              ),
+          }[p.autoTo]
+          for (
+            let guard = 0;
+            done && !done(st) && st.phase === 'play' && guard < 60;
+            guard++
+          )
+            playCard(st, choosePlay(st, st.turn, 'medium'))
+          if (done && !done(st))
+            throw new Error('Preset did not reach its stopping point')
+          return st
+        }
+        // RULES-END
+
+        // --- The page ------------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const statusEl = $('status')
+        const handEl = $('hand')
+        const actionRow = $('action-row')
+        const actionBtn = $('action')
+        const endgameEl = $('endgame')
+        const SLOT_OF = ['slot-s', 'slot-w', 'slot-n', 'slot-e']
+        const NORMAL = { play: 450, trick: 1100 }
+        const FAST = { play: 90, trick: 260 }
+
+        let st = null
+        let rng = mulberry(1)
+        let setup = null
+        let round = 0
+        let showing = false
+        let chosen = []
+        let note = ''
+        let delays = NORMAL
+
+        const isComputer = (seat) => seat !== 0 || setup.south === 'computer'
+        const nameOf = (seat) => SEATS[seat]
+        const takes = (seat) =>
+          seat === 0 ? 'You take' : `${SEATS[seat]} takes`
+        const passPhrase = (i) =>
+          PASS_OFFSET[i % 4] ? `passes ${PASS_WORD[i % 4]}` : 'has no passing'
+        const plural = (n) => `${n} point${n === 1 ? '' : 's'}`
+
+        function readSetup() {
+          setup = {
+            level: $('level').value,
+            target: Number($('target').value),
+            south: $('south').value,
+          }
+        }
+
+        function cardFace(el, card) {
+          el.textContent = short(card)
+          el.classList.add(
+            suitOf(card) === 'H' || suitOf(card) === 'D' ? 'red' : 'black',
+          )
+        }
+
+        function handSummary() {
+          const s = st.handScores
+          const parts = SEATS.map((n, i) => `${n} ${s[i]}`).join(', ')
+          if (st.moonSeat >= 0) {
+            const who =
+              st.moonSeat === 0 ? 'You shot' : `${nameOf(st.moonSeat)} shot`
+            const others = SEATS.filter((_, i) => i !== st.moonSeat).join(', ')
+            return `${who} the moon! ${others} each take 26.`
+          }
+          return `This hand: ${parts}.`
+        }
+
+        function statusText() {
+          const n = st.handIndex + 1
+          if (showing) {
+            const t = st.lastTrick
+            const pts = t.points ? `(${plural(t.points)})` : '(no points)'
+            return `${takes(t.winner)} the trick ${pts}.`
+          }
+          if (st.phase === 'pass') {
+            const to = nameOf((0 + st.offset) % 4)
+            if (setup.south === 'computer')
+              return `Hand ${n}: everyone is choosing 3 cards to pass.`
+            return `Hand ${n}: choose 3 cards to pass to ${to} (${chosen.length} of 3 chosen).`
+          }
+          if (st.phase === 'hand-over')
+            return `Hand ${n} is over. ${handSummary()} The next hand ${passPhrase(st.handIndex + 1)}.`
+          if (st.phase === 'game-over') {
+            const low = st.totals[st.winners[0]]
+            let result
+            if (st.winners.length > 1)
+              result = `${st.winners.map(nameOf).join(' and ')} share the win with ${low}.`
+            else if (st.winners[0] === 0) result = `You win with ${low}!`
+            else result = `${nameOf(st.winners[0])} wins with ${low}.`
+            return `Game over. ${handSummary()} ${result}`
+          }
+          let base
+          if (st.turn === 0 && !isComputer(0)) {
+            if (!st.trick.length)
+              base = st.trickNo === 0 ? 'Your lead: lead the 2♣.' : 'Your lead.'
+            else
+              base = `Your turn: ${SUIT_NAME[suitOf(st.trick[0].card)]} were led.`
+          } else
+            base = `${nameOf(st.turn)} ${st.turn === 0 ? 'are' : 'is'} playing…`
+          return note ? `${note} ${base}` : base
+        }
+
+        function renderSeats() {
+          const show = $('show').checked
+          for (let s = 0; s < 4; s++) {
+            const box = $('seat-' + s)
+            const hp = handPoints(st, s)
+            const turn = st.phase === 'play' && !showing && st.turn === s
+            box.classList.toggle('turn', turn)
+            const lines = [
+              `<strong>${turn ? '▶ ' : ''}${nameOf(s)}</strong>`,
+              `${st.hands[s].length} cards`,
+              `Score ${st.totals[s]}`,
+              `This hand ${hp}`,
+            ]
+            if (show && s !== 0 && st.hands[s].length)
+              lines.push(`<span class="peek">${listCards(st.hands[s])}</span>`)
+            box.innerHTML = lines.join('<br />')
+            box.setAttribute(
+              'aria-label',
+              `${nameOf(s)}: ${st.hands[s].length} cards, score ${st.totals[s]}, ${hp} this hand${turn ? ', to play' : ''}`,
+            )
+          }
+        }
+
+        function renderTrick() {
+          const cards = showing ? st.lastTrick.cards : st.trick
+          SLOT_OF.forEach((id) => {
+            const el = $(id)
+            el.textContent = ''
+            el.className = 'trick-card empty'
+            el.removeAttribute('aria-label')
+          })
+          for (const p of cards) {
+            const el = $(SLOT_OF[p.seat])
+            el.className = 'trick-card'
+            cardFace(el, p.card)
+            let label = `${nameOf(p.seat)}: ${longName(p.card)}`
+            if (showing && p.seat === st.lastTrick.winner) {
+              el.classList.add('won')
+              el.textContent = '★ ' + el.textContent
+              label += ', wins the trick'
+            }
+            el.setAttribute('aria-label', label)
+          }
+          const shownNo = showing
+            ? st.lastTrick.trickNo
+            : Math.min(st.trickNo, 12)
+          $('trick-info').textContent =
+            st.phase === 'pass' ? 'Passing' : `Trick ${shownNo + 1} of 13`
+        }
+
+        function renderHand() {
+          handEl.textContent = ''
+          const mine =
+            st.turn === 0 && st.phase === 'play' && !showing && !isComputer(0)
+          const legal = mine ? legalCards(st, 0) : null
+          const fresh =
+            st.received?.[0] && !st.played.some((p) => p.seat === 0)
+              ? st.received[0].cards
+              : []
+          for (const card of st.hands[0]) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'hand-card'
+            cardFace(btn, card)
+            let label = longName(card)
+            if (st.phase === 'pass' && chosen.includes(card)) {
+              btn.classList.add('chosen')
+              btn.setAttribute('aria-pressed', 'true')
+              btn.insertAdjacentHTML('beforeend', '<span class="tag">▲</span>')
+              label += ', chosen to pass'
+            } else if (st.phase === 'pass')
+              btn.setAttribute('aria-pressed', 'false')
+            if (fresh.includes(card)) {
+              btn.insertAdjacentHTML(
+                'beforeend',
+                '<span class="tag">new</span>',
+              )
+              label += ', just received'
+            }
+            if (legal && !legal.includes(card)) {
+              btn.classList.add('unplayable')
+              label += ', cannot be played now'
+            }
+            btn.setAttribute('aria-label', label)
+            btn.addEventListener('click', () => onCard(card))
+            handEl.append(btn)
+          }
+        }
+
+        function setShown(el, shown) {
+          el.classList.toggle('hidden', !shown)
+          el.inert = !shown
+        }
+
+        function render() {
+          statusEl.textContent = statusText()
+          renderSeats()
+          renderTrick()
+          renderHand()
+          const n = st.handIndex + 1
+          $('hand-info').textContent =
+            `Hand ${n} ${passPhrase(st.handIndex)} · Hearts ${st.heartsBroken ? 'broken' : 'not broken yet'} · Game to ${st.target}`
+          const passing = st.phase === 'pass' && setup.south !== 'computer'
+          const between = st.phase === 'hand-over' && setup.south !== 'computer'
+          if (passing) {
+            actionBtn.textContent = `Pass 3 cards to ${nameOf(st.offset)}`
+            actionBtn.disabled = chosen.length !== 3
+          } else if (between) {
+            actionBtn.textContent = 'Next hand'
+            actionBtn.disabled = false
+          }
+          setShown(actionRow, (passing || between) && !showing)
+          setShown(endgameEl, st.phase === 'game-over' && !showing)
+        }
+
+        function afterChange() {
+          render()
+          schedule()
+        }
+
+        function doPlay(card) {
+          playCard(st, card)
+          if (st.trick.length) return afterChange()
+          showing = true
+          const r = round
+          render()
+          setTimeout(() => {
+            if (r !== round) return
+            showing = false
+            afterChange()
+          }, delays.trick)
+        }
+
+        function doPasses(mine) {
+          const choices = [0, 1, 2, 3].map((s) =>
+            s === 0 ? mine : choosePass(st.hands[s], setup.level, rng),
+          )
+          applyPasses(st, choices)
+          const got = st.received[0]
+          note =
+            setup.south === 'computer'
+              ? ''
+              : `You passed ${listCards(st.passed[0])} to ${nameOf(st.offset)} and received ${listCards(got.cards)} from ${nameOf(got.from)}.`
+          chosen = []
+          afterChange()
+        }
+
+        function nextHand() {
+          st = newHandState(
+            shuffledDeal(rng),
+            st.handIndex + 1,
+            st.totals,
+            setup.target,
+          )
+          note = ''
+          chosen = []
+          afterChange()
+        }
+
+        function schedule() {
+          if (showing) return
+          const r = round
+          const later = (fn, ms) =>
+            setTimeout(() => r === round && !showing && fn(), ms)
+          if (st.phase === 'pass' && setup.south === 'computer')
+            later(
+              () =>
+                st.phase === 'pass' &&
+                doPasses(choosePass(st.hands[0], setup.level, rng)),
+              delays.play,
+            )
+          else if (st.phase === 'hand-over' && setup.south === 'computer')
+            later(() => st.phase === 'hand-over' && nextHand(), delays.trick)
+          else if (st.phase === 'play' && isComputer(st.turn))
+            later(() => {
+              if (st.phase === 'play' && isComputer(st.turn))
+                doPlay(choosePlay(st, st.turn, setup.level, rng))
+            }, delays.play)
+        }
+
+        function onCard(card) {
+          if (showing) return
+          if (st.phase === 'pass') {
+            if (setup.south === 'computer') return
+            if (chosen.includes(card)) chosen = chosen.filter((c) => c !== card)
+            else if (chosen.length === 3) {
+              note =
+                'Three cards are already chosen; click one of them to put it back first.'
+              statusEl.textContent = note
+              return
+            } else chosen.push(card)
+            render()
+            return
+          }
+          if (st.phase !== 'play' || isComputer(0)) return
+          if (st.turn !== 0) {
+            statusEl.textContent = `Wait for ${nameOf(st.turn)} to play.`
+            return
+          }
+          const why = refusal(st, 0, card)
+          if (why) {
+            note = why
+            render()
+            return
+          }
+          note = ''
+          doPlay(card)
+        }
+
+        function newGame(seed) {
+          round++
+          showing = false
+          chosen = []
+          note = ''
+          delays = NORMAL
+          rng = mulberry(seed ?? Date.now() % 4294967296)
+          st = newHandState(shuffledDeal(rng), 0, [0, 0, 0, 0], setup.target)
+          afterChange()
+        }
+
+        function restart() {
+          clearCase()
+          readSetup()
+          newGame()
+        }
+
+        actionBtn.addEventListener('click', () => {
+          if (st.phase === 'pass' && chosen.length === 3)
+            doPasses(chosen.slice())
+          else if (st.phase === 'hand-over') nextHand()
+        })
+        ;['level', 'target', 'south'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('show').addEventListener('change', render)
+        $('new-game').addEventListener('click', restart)
+        $('again').addEventListener('click', () => newGame())
+        $('menu').addEventListener('click', () => {
+          $('level').value = 'medium'
+          $('target').value = '100'
+          $('south').value = 'human'
+          $('show').checked = false
+          restart()
+          $('level').focus()
+        })
+
+        // --- Test cases panel ------------------------------------------------------
+        const brief = $('case-brief')
+        let activeButton = null
+        let loads = 0
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const p = item.setup
+          $('level').value = p.level ?? 'medium'
+          $('target').value = String(p.target ?? 100)
+          $('south').value = p.south ?? 'human'
+          $('show').checked = Boolean(p.show)
+          readSetup()
+          round++
+          showing = false
+          chosen = []
+          note = ''
+          delays = p.fast ? FAST : NORMAL
+          rng = mulberry(p.varySeed ? 1000 + ++loads : 99)
+          st = buildPreset({ ...p, target: setup.target })
+          afterChange()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const caseList = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          caseList.append(heading, buttons)
+          if (manual.children.length) caseList.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

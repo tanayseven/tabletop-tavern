@@ -14,6 +14,7 @@
     type Setup,
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
+  import StrikeThrough from '../shared/StrikeThrough.svelte'
   import { router } from '../../lib/router.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import {
@@ -22,6 +23,7 @@
     isPlayable,
     matchStatus,
     matchWinningLine,
+    smallWinningLine,
     play,
     type Game,
     type Move,
@@ -294,6 +296,10 @@
           {/each}
 
           {#if game.owners[board]}
+            {@const won = smallWinningLine(game, board)}
+            {#if won}
+              <StrikeThrough line={won} weight={0.1} />
+            {/if}
             <!-- Absolutely positioned, so a glyph this large never takes part
                  in sizing the tracks underneath it. -->
             <span
@@ -305,6 +311,10 @@
           {/if}
         </div>
       {/each}
+      {#if metaLine}
+        <!-- Last, so it paints over the boards it crosses. -->
+        <StrikeThrough line={metaLine} weight={0.06} />
+      {/if}
     </div>
 
     <p class="score">{scoreText}</p>
@@ -441,6 +451,8 @@
      growing this board past the other one. */
   .board {
     --board-size: min(90vw, 55vh, 420px);
+    /* Anchors the strike-through drawn over the match-winning line. */
+    position: relative;
     display: grid;
     /* Both axes, at *both* nesting levels. Implicit rows are content-sized, so
        a textless cell's row is short and grows the moment a mark lands in it. */

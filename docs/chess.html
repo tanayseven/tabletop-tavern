@@ -1,0 +1,3305 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chess — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Eight-by-eight board: roles for this page only --- */
+      /* Pieces keep their own lightness in both palettes, so "Light" and
+         "Dark" mean the same thing whichever theme is live. */
+      :root {
+        --piece-light: var(--tavern-bg);
+        --piece-dark: var(--tavern-text-primary);
+        --sq-light: color-mix(
+          in srgb,
+          var(--piece-light) 62%,
+          var(--tavern-primary)
+        );
+        --sq-dark: color-mix(
+          in srgb,
+          var(--piece-dark) 45%,
+          var(--tavern-primary)
+        );
+        --sq-last-light: color-mix(in srgb, var(--win) 55%, var(--sq-light));
+        --sq-last-dark: color-mix(in srgb, var(--win) 55%, var(--sq-dark));
+        --sq-check: color-mix(in srgb, var(--mark-x) 70%, var(--sq-light));
+        --target: var(--mark-o);
+        --select: var(--mark-o);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --piece-light: var(--tavern-text-primary);
+          --piece-dark: var(--tavern-bg);
+        }
+      }
+
+      .board-wrap {
+        position: relative;
+        width: min(100%, max(280px, 55vh), 420px);
+      }
+
+      .board8 {
+        width: 100%;
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        border: 4px solid var(--grid);
+        border-radius: 6px;
+        overflow: hidden;
+        container-type: inline-size;
+      }
+
+      .sq {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        display: grid;
+        place-items: center;
+        background: var(--sq-light);
+        font-size: 9.5cqi;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .sq.dark {
+        background: var(--sq-dark);
+      }
+
+      .sq.light.last {
+        background: var(--sq-last-light);
+      }
+
+      .sq.dark.last {
+        background: var(--sq-last-dark);
+      }
+
+      .sq.check {
+        background: var(--sq-check);
+      }
+
+      .sq.sel {
+        box-shadow: inset 0 0 0 0.9cqi var(--select);
+      }
+
+      .board8 .sq:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -3px;
+        z-index: 1;
+      }
+
+      .piece {
+        font-family:
+          'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', serif;
+        pointer-events: none;
+      }
+
+      .piece.light {
+        color: var(--piece-light);
+        text-shadow:
+          1px 0 0 var(--piece-dark),
+          -1px 0 0 var(--piece-dark),
+          0 1px 0 var(--piece-dark),
+          0 -1px 0 var(--piece-dark);
+      }
+
+      .piece.dark {
+        color: var(--piece-dark);
+        text-shadow:
+          1px 0 0 var(--piece-light),
+          -1px 0 0 var(--piece-light),
+          0 1px 0 var(--piece-light),
+          0 -1px 0 var(--piece-light);
+      }
+
+      /* Legal destinations: always drawn, never hover-only. */
+      .dot {
+        position: absolute;
+        width: 30%;
+        height: 30%;
+        border-radius: 50%;
+        background: var(--target);
+        box-shadow: 0 0 0 0.4cqi var(--piece-light);
+        pointer-events: none;
+      }
+
+      .dot.capture {
+        width: 88%;
+        height: 88%;
+        background: none;
+        border: 0.8cqi solid var(--target);
+        box-shadow: none;
+      }
+
+      .coord {
+        position: absolute;
+        font-size: 2.3cqi;
+        font-weight: 700;
+        pointer-events: none;
+      }
+
+      .coord.rank {
+        top: 0.5cqi;
+        left: 0.6cqi;
+      }
+
+      .coord.file {
+        bottom: 0.4cqi;
+        right: 0.7cqi;
+      }
+
+      .sq.light .coord {
+        color: var(--sq-dark);
+      }
+
+      .sq.dark .coord {
+        color: var(--sq-light);
+      }
+
+      .promo {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .promo[hidden] {
+        display: none;
+      }
+
+      .promo-panel {
+        padding: 12px;
+        background: var(--surface);
+        border: 2px solid var(--border);
+        border-radius: 10px;
+        text-align: center;
+      }
+
+      .promo-panel p {
+        margin: 0 0 8px;
+        font-weight: 600;
+      }
+
+      .promo-choices {
+        display: flex;
+        gap: 6px;
+      }
+
+      .promo-choices button {
+        width: 56px;
+        height: 56px;
+        font-size: 40px;
+        line-height: 1;
+        background: var(--sq-light);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      /* --- Test cases panel --- */
+      .case-box {
+        min-height: 5.5em;
+        margin: 0 0 12px;
+        padding: 8px 12px;
+        background: var(--board-bg);
+        border: 2px solid var(--win);
+        border-radius: 8px;
+        color: var(--game-ink);
+        font-size: 15px;
+        scroll-margin-top: 12px;
+      }
+
+      .case-box p {
+        margin: 0;
+      }
+
+      .case-box p + p {
+        margin-top: 4px;
+      }
+
+      .cases {
+        margin-top: 20px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases-title {
+        margin: 12px 0 0;
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .cases h3 {
+        font-size: 16px;
+        margin: 16px 0 6px;
+      }
+
+      .cases ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .cases li + li {
+        margin-top: 6px;
+      }
+
+      .case-btn {
+        width: 100%;
+        padding: 6px 10px;
+        text-align: left;
+        font-size: 15px;
+        line-height: 1.4;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        border-color: var(--win);
+        box-shadow: inset 4px 0 0 var(--win);
+      }
+
+      .app-only {
+        padding: 6px 10px;
+        font-size: 15px;
+        color: var(--text-muted);
+        border: 1px dashed var(--border);
+        border-radius: 6px;
+      }
+
+      .app-only strong {
+        color: var(--text);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Chess — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A complete game of chess behind the "Chess" menu button, played to the
+          standard international rules on an ordinary eight-by-eight board. Like
+          the two Tic Tac Toe games, it is played either hot-seat against
+          another local player or against a computer opponent of a chosen
+          difficulty, with a mouse, a finger, or the keyboard. No networking, no
+          clocks, and no score that survives leaving the game — each game starts
+          from a fresh setup.
+        </p>
+        <p>
+          Chess is also the first game in the collection whose rules are long
+          enough that most players have forgotten one of them. Every rule below
+          is enforced, including the rare ones, and the board always shows which
+          moves are legal so nobody has to remember them.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, identical to the Tic Tac Toe games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss, after which the winner chooses a side: Light or Dark.
+          </li>
+          <li>
+            Every piece moving by its own rules, plus castling, en passant
+            capture and pawn promotion with a free choice of piece.
+          </li>
+          <li>
+            Check, checkmate and stalemate, and the three automatic draws: the
+            same position three times, fifty moves each with no capture or pawn
+            move, and too little material left for either side to checkmate.
+          </li>
+          <li>
+            Selecting a piece shows every square it may legally move to, marked
+            on the board itself rather than on hover.
+          </li>
+          <li>Highlighting of the last move played and of a king in check.</li>
+          <li>A status line showing whose move it is, check, or the result.</li>
+          <li>
+            "Play Again" (a fresh game, keeping the same setup) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for the rules and for the computer's move selection
+            at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Clocks or any form of timed play.</li>
+          <li>Resigning and offering a draw — see "Open questions".</li>
+          <li>
+            A written move list, move notation, undo, or replaying a finished
+            game.
+          </li>
+          <li>Loading or saving positions, puzzles, or opening books.</li>
+          <li>Chess variants (Chess960 and the like).</li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as both Tic Tac Toe games, so a player who
+          knows one knows them all. Clicking the "Chess" button starts this
+          sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — whoever won the toss picks Light or
+            Dark. This screen takes the place of choosing X or O. If the
+            computer wins the toss, it picks its side automatically and this
+            screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          One difference from Tic Tac Toe matters here. In Tic Tac Toe the toss
+          winner moves first with whichever mark they pick. In chess,
+          <strong>Light always moves first</strong> — that is a rule of the
+          game, not a setup choice. So the toss winner choosing a side is in
+          effect choosing whether to move first: pick Light to open the game, or
+          Dark to answer. The side screen should say this in so many words,
+          because a player expecting the Tic Tac Toe behaviour would otherwise
+          pick Dark and be surprised to be waiting.
+        </p>
+        <p>
+          The board is drawn from Player 1's side: Light at the bottom if Player
+          1 plays Light, Dark at the bottom if they play Dark. It does not turn
+          round between moves in hot-seat play — two people sharing a screen
+          would find a board that spins every move harder to follow, not easier.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button exactly as in Tic Tac Toe
+          (stepping back from the toss or the side choice un-does the toss).
+          "Back to Menu" appears once the game has ended; starting Chess again
+          from the menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games, so the difficulty
+          screen reads the same everywhere:
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks a legal move completely at
+            random.
+          </li>
+          <li>
+            <strong>Easy</strong> — greedy: takes the most valuable piece it can
+            capture right now, and otherwise moves at random. It does not notice
+            when the capture loses its own piece in return, and it does not look
+            for checkmate.
+          </li>
+          <li>
+            <strong>Medium</strong> — looks at each of its moves and at every
+            reply to it, and picks the move that leaves it best off once the
+            reply has been played, judging positions by material and by simple
+            principles (control of the centre, developing pieces, keeping the
+            king safe). A little randomness keeps it from playing identical
+            games. It sees one-move traps but not deeper combinations.
+          </li>
+          <li>
+            <strong>Hard</strong> — looks three moves deep (its move, the reply,
+            and its next move), then keeps following any captures still pending
+            so it does not stop counting in the middle of an exchange. It plays
+            sound, purposeful chess and will punish a loose piece or a missed
+            threat. Its thinking is capped, so it always answers promptly.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as Advanced Tic Tac Toe's: Tic Tac
+          Toe's Hard plays <em>perfectly</em> and cannot be beaten, because that
+          whole game can be examined to the end. Chess cannot — not by this app,
+          and not by anyone. Hard looks only a few moves ahead, so it is
+          <strong>strong but beatable</strong>: a player who plans further ahead
+          than it does, or sets up a slow attack, can beat it. The difficulty
+          screen must not suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The board and the start:</p>
+        <ul>
+          <li>
+            An eight-by-eight board of alternating light and dark squares, with
+            a light square in each player's right-hand corner. Columns are
+            lettered a to h from Light's left, rows numbered 1 to 8 from Light's
+            side.
+          </li>
+          <li>
+            Each side starts with eight pawns on its second row and, behind
+            them, rook, knight, bishop, queen, king, bishop, knight, rook — the
+            queen on her own colour (Light's on d1, Dark's on d8).
+          </li>
+          <li>Light moves first, then the sides alternate.</li>
+        </ul>
+        <p>How the pieces move:</p>
+        <ul>
+          <li><strong>King</strong> — one square in any direction.</li>
+          <li>
+            <strong>Queen</strong> — any distance in a straight line along a
+            row, column or diagonal.
+          </li>
+          <li><strong>Rook</strong> — any distance along a row or column.</li>
+          <li><strong>Bishop</strong> — any distance along a diagonal.</li>
+          <li>
+            <strong>Knight</strong> — in an L: two squares one way and one
+            square at right angles. It is the only piece that jumps over others.
+          </li>
+          <li>
+            <strong>Pawn</strong> — one square straight forward into an empty
+            square, or two from its starting row if both squares are empty. It
+            captures one square diagonally forward, and never captures straight
+            ahead. Pawns never move backwards.
+          </li>
+          <li>
+            Queens, rooks and bishops stop at the first piece in their way: they
+            may capture it if it is an enemy piece, but never pass through it.
+          </li>
+          <li>
+            A piece captures by moving onto an enemy piece's square, which
+            removes the enemy piece. No piece may move onto a square held by its
+            own side.
+          </li>
+        </ul>
+        <p>Special moves:</p>
+        <ul>
+          <li>
+            <strong>Castling</strong> — the king moves two squares towards one
+            of its rooks, and that rook jumps to the square the king crossed. It
+            is allowed only when all of these hold: neither the king nor that
+            rook has moved yet this game (even if it has since moved back);
+            every square between them is empty; the king is not in check; and
+            the king does not pass through or land on a square attacked by the
+            enemy. The rook may be attacked, and on the long side the square
+            next to the rook may be, since the king does not cross it.
+          </li>
+          <li>
+            <strong>En passant</strong> — when a pawn moves two squares and
+            lands beside an enemy pawn, that enemy pawn may capture it as if it
+            had moved only one square, landing on the square it skipped. The
+            chance lasts for the very next move only; if it is not taken
+            immediately, it is gone.
+          </li>
+          <li>
+            <strong>Promotion</strong> — a pawn reaching the far row becomes a
+            queen, rook, bishop or knight of its own side, chosen by its player
+            as part of the same move. The choice is not limited by pieces
+            already captured, so a player may have two queens. The computer
+            always chooses a queen.
+          </li>
+        </ul>
+        <p>Check, and the end of the game:</p>
+        <ul>
+          <li>
+            A king attacked by an enemy piece is <strong>in check</strong>. A
+            player may never make a move that leaves their own king in check —
+            so a player in check must get out of it, by moving the king,
+            capturing the attacker, or blocking the line of attack. A piece
+            shielding its king from attack (a <strong>pinned</strong> piece) may
+            move only along that line, if at all.
+          </li>
+          <li>
+            <strong>Checkmate</strong> — the player to move is in check and has
+            no legal move. The other player wins.
+          </li>
+          <li>
+            <strong>Stalemate</strong> — the player to move is not in check but
+            has no legal move. The game is a draw, however much material either
+            side has.
+          </li>
+          <li>
+            <strong>Draw by repetition</strong> — the same position arises for
+            the third time, with the same player to move and the same castling
+            and en passant possibilities. It need not be three times in a row.
+            The draw is automatic; nobody has to claim it.
+          </li>
+          <li>
+            <strong>Fifty-move rule</strong> — fifty moves by each player have
+            passed without any capture or any pawn move. Also automatic.
+          </li>
+          <li>
+            <strong>Insufficient material</strong> — neither side has enough
+            left to checkmate by any series of moves: king against king, king
+            and one bishop or one knight against a lone king, or kings and
+            bishops only, with every bishop on the same colour of square. The
+            game ends as a draw the moment that happens.
+          </li>
+        </ul>
+        <p>What the screen always shows:</p>
+        <ul>
+          <li>
+            A status line: whose move it is and which side they play, with
+            "check" added when it applies; or the result and how it came about
+            once the game ends (checkmate, stalemate, or which draw).
+          </li>
+          <li>
+            The selected piece, and every legal destination for it: a dot on an
+            empty square, a ring around a piece that can be captured. A piece
+            with no legal move cannot be selected, and the status line says why.
+          </li>
+          <li>The two squares of the last move.</li>
+          <li>A king in check, on its own square.</li>
+          <li>Row numbers and column letters along two edges of the board.</li>
+          <li>
+            Once the game ends, two options: a fresh game (same mode, difficulty
+            and sides) or return to the menu.
+          </li>
+        </ul>
+        <p>Playing a move:</p>
+        <ul>
+          <li>
+            Click (or tap) one of your pieces to select it; click one of its
+            marked squares to move there. Clicking the selected piece again, or
+            any square that isn't a destination, cancels the selection; clicking
+            another of your own pieces selects that one instead.
+          </li>
+          <li>
+            Castling is played by moving the king two squares; the rook follows
+            on its own.
+          </li>
+          <li>
+            Moving a pawn to the far row brings up a choice of four pieces over
+            the board; the move is not made until one is chosen, and the choice
+            can be cancelled.
+          </li>
+          <li>
+            From the keyboard: the board is a single stop in the tab order;
+            arrow keys move between squares, Enter or Space acts as a click, and
+            Escape cancels a selection. Every square announces its coordinate
+            and what stands on it ("e4, light knight"), and a legal destination
+            says so.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row: there is no
+            coin toss, you simply pick the side you play (Player 1's side in
+            hot-seat). Changing a control starts a fresh game, standing in for
+            "Back to Menu". All the rules are in force — castling, en passant,
+            promotion with a choice of piece, every draw — but the computer here
+            is a rough sketch of the four levels, not their final strength. The
+            test cases below the board load ready-made positions.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >You play
+              <select id="side">
+                <option value="w">Light (moves first)</option>
+                <option value="b">Dark</option>
+              </select>
+            </label>
+          </div>
+          <div class="case-box" id="case-box" aria-live="polite" tabindex="-1">
+            <p>
+              No test case loaded — this is an ordinary game from the start.
+              Pick a case below the board to load its position here.
+            </p>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="board-wrap">
+              <div
+                class="board8"
+                id="board"
+                role="group"
+                aria-label="Chess board. Arrow keys move between squares."
+              ></div>
+              <div class="promo" id="promo" hidden>
+                <div
+                  class="promo-panel"
+                  role="dialog"
+                  aria-label="Promote the pawn"
+                >
+                  <p>Promote to</p>
+                  <div class="promo-choices" id="promo-choices"></div>
+                  <button class="btn" id="promo-cancel" type="button">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <div class="cases" id="cases" aria-label="Test cases"></div>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Chess" is currently a placeholder with a grayed-out "Coming soon"
+          label. It becomes a playable entry like the two Tic Tac Toe games,
+          leading into the setup sequence above. Its title does not change.
+          Because the menu lists playable games first, it moves up to join them;
+          the remaining placeholders keep their relative order and behave
+          exactly as before.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as both Tic Tac Toe boards —
+          square, centred, shrinking with the window and capped at the same
+          maximum — so all three games share one number. Eight squares across
+          that maximum is about 52 pixels a square, roomier than Advanced Tic
+          Tac Toe's cells, and still comfortably above a fingertip at the
+          smallest window the app supports. Nothing about the portrait window
+          needs to change for this game.
+        </p>
+        <p>
+          All 64 squares must stay equally sized whatever stands on them: a
+          piece arriving, a dot appearing or a king coming under check must
+          never nudge a row or column. The piece symbols, the legal-move marks
+          and the coordinates are laid over the squares rather than sized into
+          them. The promotion choice appears over the board instead of pushing
+          it, and the end-of-game buttons keep their space reserved throughout,
+          as in the other games.
+        </p>
+        <p>
+          The squares, pieces and highlights are blends of the existing palette
+          — no new colours. The pieces keep the same lightness in both themes,
+          so "Light" and "Dark" never swap meaning when the theme changes, and
+          each piece carries a thin outline in the opposite colour so it stays
+          readable on either kind of square. The legal-move marks, the last move
+          and check must be told apart by shape as well as colour: a dot, a
+          ring, a tint, and the status line naming the check.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules are the bulk of the work and the easiest place to hide a
+          mistake, so they get the most thorough automated coverage, including
+          the standard published move counts from well-known test positions —
+          any rule that is subtly wrong shows up as a count that is off. The
+          computer's move choice is covered too. The cases below should all be
+          verified, by an automated test or by hand; the mockup's test cases
+          load a position for each one that can be shown there.
+        </p>
+
+        <h3>Piece movement</h3>
+        <ul>
+          <li>
+            From the starting position, a knight can jump over the pawns but a
+            bishop cannot move at all.
+          </li>
+          <li>
+            A pawn moves one or two squares from its starting row, one square
+            afterwards, captures only diagonally, and is blocked by a piece
+            directly in front of it.
+          </li>
+          <li>
+            A pinned piece cannot leave the line between its king and the
+            attacker; a pinned knight cannot move at all.
+          </li>
+          <li>
+            The number of legal move sequences from the starting position (and
+            from standard test positions) matches the published counts.
+          </li>
+        </ul>
+
+        <h3>Castling</h3>
+        <ul>
+          <li>
+            With nothing in the way and nothing attacked, the king may castle on
+            either side, and the rook lands beside it.
+          </li>
+          <li>
+            Castling is not offered while pieces stand between king and rook.
+          </li>
+          <li>
+            The king may not castle through a square the enemy attacks, but may
+            still castle on the other side.
+          </li>
+          <li>The king may not castle out of check.</li>
+          <li>
+            Once the king has moved — even if it has since gone back — it may
+            never castle.
+          </li>
+          <li>
+            Once a rook has moved, the king may no longer castle on that side,
+            but may still castle on the other.
+          </li>
+        </ul>
+
+        <h3>En passant</h3>
+        <ul>
+          <li>
+            Immediately after an enemy pawn's two-square move lands beside a
+            pawn, that pawn may capture it en passant, and the captured pawn
+            disappears from its own square.
+          </li>
+          <li>If the chance is not taken at once, it is gone for good.</li>
+        </ul>
+
+        <h3>Promotion</h3>
+        <ul>
+          <li>
+            A pawn reaching the far row, by moving or by capturing, offers a
+            choice of queen, rook, bishop or knight, and becomes the piece
+            chosen.
+          </li>
+          <li>Cancelling the choice leaves the pawn where it was.</li>
+          <li>The computer promotes to a queen.</li>
+        </ul>
+
+        <h3>Check, checkmate and stalemate</h3>
+        <ul>
+          <li>
+            A player in check is offered only moves that get out of it, and the
+            king's square and the status line show the check.
+          </li>
+          <li>
+            A move that checkmates ends the game at once and names the winner.
+          </li>
+          <li>
+            A move that leaves the opponent with no legal move but not in check
+            ends the game as a stalemate draw.
+          </li>
+        </ul>
+
+        <h3>Draws</h3>
+        <ul>
+          <li>
+            The same position arising a third time ends the game as a draw.
+          </li>
+          <li>
+            The hundredth half-move in a row without a capture or a pawn move
+            ends the game as a draw; a capture or a pawn move restarts the
+            count.
+          </li>
+          <li>
+            A capture that leaves too little material to checkmate ends the game
+            as a draw immediately.
+          </li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>
+            Light always moves first: a player who chooses Dark against the
+            computer waits for the computer's opening move.
+          </li>
+          <li>
+            Only the side to move can select a piece; clicking an opponent's
+            piece or an empty square does nothing.
+          </li>
+          <li>
+            Once the game has ended, clicking the board does nothing, and the
+            end-of-game buttons are available.
+          </li>
+          <li>
+            In Player vs Computer, clicks are only accepted on the human's turn.
+          </li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Easy takes a piece left undefended.</li>
+          <li>Hard finds a checkmate in one move when there is one.</li>
+          <li>
+            Every difficulty only ever plays legal moves, in every kind of
+            position, including castling, en passant and promotion.
+          </li>
+          <li>
+            Hard is deterministic: the same position always produces the same
+            move.
+          </li>
+          <li>
+            Hard's thinking is capped by a fixed amount of work, not by time, so
+            its reply arrives promptly and behaves the same on every machine.
+          </li>
+          <li>
+            A game between any two difficulties always reaches a legal finish —
+            the automatic draws guarantee it ends.
+          </li>
+          <li>
+            Hard beats Very Easy in the overwhelming majority of games. Not
+            "Hard never loses".
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each square announces its coordinate and its piece, or that it is
+            empty, and whether it is a legal destination right now.
+          </li>
+          <li>
+            The board is one stop in the tab order; arrow keys move between
+            squares, Enter selects and moves, Escape cancels.
+          </li>
+          <li>
+            The end-of-game buttons are out of the keyboard order entirely while
+            the game is in progress.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 64 squares remain visible, equally sized and non-overlapping
+            across the range of window sizes the app supports.
+          </li>
+          <li>
+            No square changes size when a piece, a dot or a highlight appears,
+            and the board does not move when the promotion choice or the
+            end-of-game buttons appear.
+          </li>
+          <li>
+            At the smallest supported window the board stays square and the
+            screen does not scroll sideways.
+          </li>
+          <li>
+            Pieces, legal-move marks and highlights are legible in both the
+            light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          below takes an item from the "Out of scope" list and works it out in
+          enough detail to build from later, without changing anything the first
+          version promises. Where the first version deliberately turned
+          something down, the plan says why and what would have to change.
+        </p>
+
+        <h3>Clocks or any form of timed play.</h3>
+        <h4>Summary</h4>
+        <p>
+          A chess clock for each side: each player has a fixed amount of
+          thinking time for the whole game, and runs out of it at their peril.
+          It was left out because none of the games in the collection has a
+          timer, because two people sharing one screen in hot-seat play have no
+          physical clock to press, and because the first version's job is to get
+          the rules right — timing adds a way to lose that has nothing to do
+          with the position on the board.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A time control is chosen before the game: <strong>None</strong>
+            (the default, and exactly the first version's behaviour), or one of
+            a few fixed presets — 5 minutes each, 10 minutes each, and 15
+            minutes each with 10 seconds added after every move. No custom
+            times.
+          </li>
+          <li>
+            Only the side to move has its clock running. Completing a move stops
+            that side's clock, adds any per-move bonus to it, and starts the
+            other side's.
+          </li>
+          <li>
+            Neither clock runs until Light has made the first move, so nobody
+            loses time while getting their bearings; Dark's clock starts the
+            moment Light's first move lands.
+          </li>
+          <li>
+            A promotion choice is part of the move, so the clock keeps running
+            while the choice is open and stops only once a piece is chosen.
+          </li>
+          <li>
+            A player whose clock reaches zero loses — unless the other side has
+            too little material to checkmate by any series of moves, in which
+            case the game is a draw. This is the same test as the "Insufficient
+            material" rule, applied to one side only.
+          </li>
+          <li>
+            Checkmate, stalemate and every automatic draw stop both clocks at
+            once; a result on the board always beats a clock that runs out in
+            the same instant.
+          </li>
+          <li>
+            The computer has a clock too, so the two sides are treated alike.
+            Its thinking is already capped and prompt at every difficulty, so in
+            practice its clock barely moves and it never loses on time.
+          </li>
+          <li>
+            Both clocks pause automatically when the window is hidden or the app
+            is sent to the background, and resume when it returns, so a phone
+            call or a minimised window never loses a game. There is no pause
+            button.
+          </li>
+          <li>
+            "Play Again" keeps the time control along with the rest of the
+            setup, and starts both clocks full.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The setup flow gains one screen,
+            <strong>Choose a time control</strong>, after the difficulty (or
+            after the mode in Player vs Player) and before the coin toss. It has
+            its own "Back" button, like the other setup screens.
+          </li>
+          <li>
+            When a time control is in use, both clocks share one line directly
+            above the board, each labelled with its side ("Light 4:32", "Dark
+            5:00"). The running clock is marked by a shape and weight, not by
+            colour alone. With None chosen, the line is not shown at all.
+          </li>
+          <li>
+            The digits are of fixed width so the line does not jiggle as seconds
+            tick. Below ten seconds the clock shows tenths and gains a warning
+            mark.
+          </li>
+          <li>
+            The extra line costs height. In the default portrait window it fits
+            easily; at the 400×600 minimum the board must shrink by the height
+            of one line to keep the screen from scrolling, which means the
+            shared board-sizing rule needs a variant for this screen — see the
+            open questions.
+          </li>
+          <li>
+            Touch and mouse play are unchanged. For keyboard and screen-reader
+            users the clocks are not announced every second; they announce when
+            a clock crosses one minute and ten seconds, and the current times
+            can be read on demand from the clock line.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing beyond the first version. It changes the setup flow (one
+            more screen), the status line's list of results ("Dark wins on
+            time", "Draw — time ran out, but Light cannot checkmate"), and the
+            vertical space budget of the Play screen.
+          </li>
+          <li>
+            Risk: a hidden browser tab slows down or stops timers. The clocks
+            must measure real elapsed time rather than count ticks, or a
+            background tab would quietly gift a player minutes.
+          </li>
+          <li>
+            Risk: automated tests of timed play must be able to control time, or
+            they will be slow and flaky.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With no time control, no clock line appears and play is unchanged.
+          </li>
+          <li>
+            No clock runs before Light's first move; after it, only Dark's clock
+            runs.
+          </li>
+          <li>
+            Each move stops the mover's clock and starts the other; the per-move
+            bonus is added to the mover's clock only.
+          </li>
+          <li>
+            A clock running out with the other side able to checkmate ends the
+            game as a loss on time and names the winner.
+          </li>
+          <li>
+            A clock running out when the other side has only a king (or a king
+            and one minor piece) ends the game as a draw.
+          </li>
+          <li>Checkmate stops both clocks; neither changes afterwards.</li>
+          <li>The clock keeps running while the promotion choice is open.</li>
+          <li>
+            Hiding the window pauses both clocks; showing it again resumes them
+            with no time lost.
+          </li>
+          <li>
+            The computer never loses on time at any difficulty in the shortest
+            preset.
+          </li>
+          <li>
+            At the 400×600 minimum, with a clock line shown, the screen does not
+            scroll and the board stays square.
+          </li>
+          <li>The board does not move as the clock digits change.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the clocks start before Light's first move? Assumed
+            <strong>no</strong>, as is usual in online play.
+          </li>
+          <li>
+            Should there be a pause button? Assumed <strong>no</strong>; pausing
+            when the window is hidden covers interruptions.
+          </li>
+          <li>
+            Should the board shrink on this screen at the smallest windows, or
+            should the clocks move into the status line instead? Assumed
+            <strong>shrink</strong>, by one line's height only.
+          </li>
+          <li>
+            Should the computer's clock be shown at all? Assumed
+            <strong>yes</strong>, for symmetry with hot-seat play.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the clock itself is simple, but the setup
+          screen, the background-pause behaviour and the layout budget at the
+          smallest window each need care.
+        </p>
+
+        <h3>Resigning and offering a draw — see "Open questions".</h3>
+        <h4>Summary</h4>
+        <p>
+          A way to end a game early: resigning concedes it, and a draw offer
+          ends it as a draw if the other side accepts. Both were left out to
+          match the rule in every other game that a round is played out, and
+          because against the computer there is nobody sensible to accept a draw
+          (Open questions 1 and 2). Chess games are long and lost positions drag
+          on, so this is the strongest case in the collection for a way out.
+          Building it means answering those two open questions "yes" and saying
+          in this doc that Chess departs from the other games here.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Resign</strong> is available whenever the game is in
+            progress. In Player vs Computer it always resigns for the human,
+            even during the computer's brief thinking (whose move is then
+            discarded). In hot-seat it resigns for the side to move, and the
+            button says which ("Resign as Dark"), since both players share the
+            screen.
+          </li>
+          <li>
+            Resigning asks for confirmation first — a single mistaken tap must
+            never end a long game. Confirming ends the game at once: "Light
+            resigns — Dark wins", and the usual end-of-game options appear.
+          </li>
+          <li>
+            <strong>Offer Draw</strong> is available to the side to move, before
+            it moves. In hot-seat the other player is then asked to accept or
+            decline on the same screen; declining returns the turn to the player
+            who offered, who still has to move. A side may offer at most once
+            per turn, so a refused offer cannot be repeated straight away.
+          </li>
+          <li>
+            Against the computer, the computer judges the offer with the same
+            judgement its difficulty already uses. Very Easy and Easy have no
+            real sense of the position and always decline. Medium and Hard
+            accept only when they judge themselves clearly worse off, so an
+            offer is a genuine bargain and never a way out of a lost position.
+            Hard's answer is deterministic, like its moves. The computer never
+            offers a draw itself and never resigns.
+          </li>
+          <li>
+            While the promotion choice is open, neither option is available; the
+            choice must be made or cancelled first.
+          </li>
+          <li>
+            Neither option exists once the game has ended. A draw agreed or a
+            resignation is reported in the status line just like the other
+            results.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The row reserved for "Play Again" and "Back to Menu" is already
+            there, hidden, throughout the game. During play it shows "Offer
+            Draw" and "Resign" instead, and swaps to the end-of-game buttons
+            when the game ends — so nothing is inserted into the column and the
+            board never moves.
+          </li>
+          <li>
+            The confirmation and the accept/decline question replace the row's
+            two buttons with "Yes, resign" and "Keep playing" (or "Accept draw"
+            and "Decline"), in the same space.
+          </li>
+          <li>
+            Two buttons side by side already fit the end-of-game row at the
+            400px minimum width, so these fit too.
+          </li>
+          <li>
+            Touch and mouse use the buttons directly. For keyboard users the
+            in-play buttons join the tab order after the board while the game is
+            in progress; the end-of-game buttons stay out of it until the game
+            ends, as today. The question to the other player is announced to
+            screen readers when it appears.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new must exist first. It resolves Open questions 1 and 2,
+            and changes the first version's "a round is played out" behaviour
+            for Chess only.
+          </li>
+          <li>
+            Risk: if a persistent score is ever added, a resignation must count
+            as a loss, or resigning becomes a way to dodge one.
+          </li>
+          <li>
+            Risk: the computer's draw judgement must be calibrated so Medium and
+            Hard neither accept everything nor refuse obviously fair offers.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Pressing Resign asks for confirmation; "Keep playing" changes
+            nothing.
+          </li>
+          <li>
+            Confirming a resignation ends the game, names the winner, and shows
+            the end-of-game buttons.
+          </li>
+          <li>
+            In hot-seat, Resign resigns for the side to move and its label names
+            that side.
+          </li>
+          <li>
+            In hot-seat, a declined draw offer leaves the same player to move,
+            and a second offer that turn is not available.
+          </li>
+          <li>An accepted draw offer ends the game as an agreed draw.</li>
+          <li>Very Easy and Easy decline every draw offer.</li>
+          <li>
+            Hard declines a draw when it is a queen up, and its answer to the
+            same offer in the same position is always the same.
+          </li>
+          <li>
+            Neither option is available while the promotion choice is open.
+          </li>
+          <li>
+            The board does not move when the row changes from the in-play
+            buttons to the confirmation or to the end-of-game buttons.
+          </li>
+          <li>
+            The in-play buttons are reachable by keyboard during the game; the
+            end-of-game buttons are not.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the other two games get Resign as well, for consistency?
+            Assumed <strong>no</strong> — their rounds are short enough to play
+            out.
+          </li>
+          <li>
+            Should the computer ever resign a hopeless position? Assumed
+            <strong>no</strong>; a player who is winning should get to deliver
+            checkmate.
+          </li>
+          <li>
+            In hot-seat, may a player resign on the other player's turn? Assumed
+            <strong>no</strong>; they can wait one move.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — resigning alone is small, but the draw offer
+          needs a calibrated answer from each computer difficulty.
+        </p>
+
+        <h3>
+          A written move list, move notation, undo, or replaying a finished
+          game.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Four features that all rest on the game's history: a list of the moves
+          played so far, written in the standard chess notation; taking moves
+          back; and stepping through a finished game afterwards. They were left
+          out because the portrait window has little room beside or below the
+          board, because notation is jargon to many players, and because undo
+          against the computer changes what the difficulty levels mean.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Move list</strong>: moves are numbered in pairs (Light's
+            then Dark's) in standard short notation — the piece, the square it
+            reached, "x" for a capture, "O-O" and "O-O-O" for castling, "=Q" for
+            a promotion, "+" for check and a hash sign for checkmate. The
+            starting square is added only when two identical pieces could have
+            reached the same square. Pieces are shown as small piece symbols
+            rather than letters, so the list reads without knowing the letters.
+            The list ends with the result once the game is over.
+          </li>
+          <li>
+            <strong>Undo</strong>, in hot-seat, takes back the last move. In
+            Player vs Computer it takes back the human's last move and the
+            computer's reply together, so it is the human's turn again; if the
+            computer is thinking, its pending move is discarded. Undo can be
+            repeated all the way back to the start (or, when the computer opened
+            as Light, back to the position after its first move).
+          </li>
+          <li>
+            Undo restores everything about the position, not just the pieces:
+            castling rights, the en passant chance, the fifty-move count and the
+            record of repeated positions. A position that was about to be
+            repeated a third time is therefore counted correctly after undoing
+            and replaying.
+          </li>
+          <li>
+            Undo is also available once the game has ended: undoing the
+            finishing move reopens the game and the end-of-game buttons are
+            hidden again. Hard is deterministic, so replaying the same move gets
+            the same reply.
+          </li>
+          <li>
+            <strong>Replay</strong>: once a game has ended, "Review" lets the
+            players step backwards and forwards through every position, or jump
+            to any move in the list. The board is read-only while reviewing, and
+            the last-move and check highlights follow the position shown.
+            Leaving the review returns to the end-of-game screen.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A single line between the status line and the board shows the most
+            recent moves, scrolling sideways within itself to keep the latest
+            move in view. Its space is reserved from the first move so the board
+            never moves. Tapping it opens the full list over the board, the same
+            way the promotion choice appears, with a "Close" button.
+          </li>
+          <li>
+            Undo is a small button on that line, not a third button in the
+            end-of-game row, which has room for only two buttons at the 400px
+            minimum width. If Resign and Offer Draw are added too, they keep
+            that row.
+          </li>
+          <li>
+            In review, the end-of-game row becomes three compact controls —
+            previous move, next move and "Done" — sized to fit 400px; left and
+            right arrow keys also step through the game.
+          </li>
+          <li>
+            Each move is announced to screen readers in words as it is played
+            ("Dark, knight takes e5, check") rather than in notation symbols,
+            and the full list reads the same way.
+          </li>
+          <li>
+            The move line adds height; at the 400×600 minimum the board must
+            give up one line's height, as with the clocks.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The game already keeps a history of positions to detect repetition;
+            this needs the moves themselves kept as well, in order.
+          </li>
+          <li>
+            It changes the Play screen's vertical layout and the meaning of "the
+            game has ended" (a game can now be reopened by undo).
+          </li>
+          <li>
+            Risk: notation has subtle cases (two knights able to reach the same
+            square, a pawn capture, promotion with check). Getting one wrong is
+            visible to every player who knows chess.
+          </li>
+          <li>
+            Risk: an undo in the middle of the computer's turn must never leave
+            a stray computer move landing on the restored position.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The list shows numbered pairs, castling as "O-O" or "O-O-O",
+            captures with "x", promotion with the piece chosen, check and
+            checkmate marked.
+          </li>
+          <li>
+            When two knights (or rooks) can reach the same square, the move
+            names which one moved; otherwise it does not.
+          </li>
+          <li>In hot-seat, Undo takes back exactly one move.</li>
+          <li>
+            Against the computer, Undo takes back the human's move and the
+            reply, leaving the human to move.
+          </li>
+          <li>
+            Undo during the computer's thinking discards its move; no move lands
+            afterwards.
+          </li>
+          <li>
+            After undoing a castling move, castling is available again; after
+            undoing a two-square pawn move, the en passant chance it created is
+            gone; after undoing a capture, the fifty-move count is restored.
+          </li>
+          <li>
+            Undoing the checkmating move reopens the game and hides the
+            end-of-game buttons.
+          </li>
+          <li>
+            Review steps through every position of a finished game in order and
+            ends on the final position; the board cannot be played on during
+            review.
+          </li>
+          <li>
+            The board does not move when the first move appears in the move
+            line.
+          </li>
+          <li>At the 400×600 minimum, the screen does not scroll.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Piece symbols or letters in the list? Assumed
+            <strong>symbols</strong>, which need no explanation.
+          </li>
+          <li>
+            Should undo be limited at higher difficulties? Assumed
+            <strong>no</strong> — unlimited at every level, with no mark against
+            the game.
+          </li>
+          <li>
+            Should the move list be copyable as text? Assumed
+            <strong>no</strong>; that is a form of saving, covered under the
+            next plan.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Large</strong> — four separate features, correct notation, and
+          a tight layout budget at the smallest window.
+        </p>
+
+        <h3>Loading or saving positions, puzzles, or opening books.</h3>
+        <h4>Summary</h4>
+        <p>
+          Three related additions. <strong>Saving</strong> keeps an unfinished
+          game on the device so it can be resumed later, and
+          <strong>loading</strong> starts a game from any position a player sets
+          up or pastes in. <strong>Puzzles</strong> are ready-made positions
+          with one winning idea to find. An <strong>opening book</strong> is a
+          list of well-known opening moves the computer can draw on. They were
+          left out because each needs something the first version does not have:
+          data kept on the device, content that someone has to write or license,
+          and — for the book — a change to how the computer chooses its first
+          moves.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Saving</strong> is automatic: the game in progress is saved
+            after every move, with its mode, difficulty, sides and full history
+            (so repetition and the fifty-move count still work after resuming).
+            There is one saved game only. A finished game is not kept.
+          </li>
+          <li>
+            When Chess is opened and a saved game exists, the first setup screen
+            offers <strong>Resume game</strong> above the mode choice. Starting
+            a new game instead asks for confirmation and discards the saved one.
+            A saved game that a newer version of the app can no longer read is
+            discarded with a short note, never half-loaded.
+          </li>
+          <li>
+            <strong>Loading a position</strong> is done in a position editor:
+            place and remove pieces, choose the side to move and which castling
+            rights remain — or paste a position in the standard text form chess
+            programs use. A position is accepted only if it could be played:
+            exactly one king each, no pawns on the first or last row, the side
+            not to move not in check, castling rights only where the king and
+            rook are on their starting squares, and an en passant chance only
+            where a pawn could just have moved two squares. A position that is
+            already checkmate, stalemate or insufficient material is refused
+            with the reason.
+          </li>
+          <li>
+            A loaded position is played through the usual mode, difficulty and
+            toss screens, except that the side to move is fixed by the position.
+            Repetition counting starts fresh from it.
+          </li>
+          <li>
+            <strong>Puzzles</strong> are a third choice on the mode screen. The
+            player is shown a position and a goal ("Light to move — checkmate in
+            two"). The opponent's replies are played automatically. Any move
+            that achieves the goal counts, not only the move the puzzle's author
+            had in mind. A wrong move is taken back with "Not quite — try
+            again"; a "Hint" shows which piece to move. Puzzles solved are
+            remembered on the device.
+          </li>
+          <li>
+            The <strong>opening book</strong> is used by Medium and Hard for the
+            first few moves only, while the game is still in a known line.
+            Medium picks among the book's moves at random; Hard always picks the
+            first listed move, so it stays deterministic as the testing section
+            requires. Very Easy and Easy never use it — a book would make them
+            look far stronger in the opening than they are afterwards.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            "Resume game" is one extra button on the first setup screen, shown
+            only when there is something to resume.
+          </li>
+          <li>
+            The position editor shows the board with the twelve kinds of piece
+            beneath it in two rows of six, then the side to move, the castling
+            choices and the buttons "Clear", "Start position", "Paste" and
+            "Done". At the 400×600 minimum the board shrinks to fit everything
+            without scrolling sideways; vertical scrolling is acceptable on this
+            screen only, since nothing is being played on it.
+          </li>
+          <li>
+            On touch, tapping a piece type and then a square places it; tapping
+            a placed piece removes it. From the keyboard, the piece row and the
+            board are each one stop in the tab order, with arrow keys moving
+            within them.
+          </li>
+          <li>
+            In a puzzle, the status line carries the goal, and the end-of-game
+            row holds "Hint" during the puzzle and "Next puzzle" and "Back to
+            Menu" afterwards.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Device storage, which no game uses yet — only the theme choice is
+            stored today. Web storage can be cleared by the browser, and the web
+            and desktop versions keep separate storage, so a game saved in one
+            cannot be resumed in the other.
+          </li>
+          <li>
+            Saved data needs a version mark so a later release can recognise old
+            saves and discard what it cannot read.
+          </li>
+          <li>
+            Puzzles and the opening book are content. They must be written for
+            this app or taken from a source whose licence allows it, with any
+            required credit given. Both must stay small, since they travel with
+            the game.
+          </li>
+          <li>
+            The opening book changes Medium's and Hard's first moves, so tests
+            of their opening play must account for it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving a game mid-way and reopening Chess offers "Resume game",
+            which restores the position, the side to move and the setup.
+          </li>
+          <li>
+            After resuming, a position that had occurred twice before still ends
+            the game on its third occurrence.
+          </li>
+          <li>A finished game is not offered for resuming.</li>
+          <li>
+            A saved game from an unreadable older format is discarded with a
+            note.
+          </li>
+          <li>
+            The editor refuses a position with two kings of one side, with a
+            pawn on the last row, or with the side not to move in check.
+          </li>
+          <li>
+            The editor refuses a castling right when the king or rook is off its
+            starting square.
+          </li>
+          <li>
+            A pasted position in the standard text form loads exactly; a
+            malformed one is refused with a message and changes nothing.
+          </li>
+          <li>
+            In a mate-in-two puzzle with two different winning first moves, both
+            are accepted.
+          </li>
+          <li>A wrong puzzle move is taken back and the puzzle continues.</li>
+          <li>
+            Hard plays the same opening every time from the start; Medium varies
+            within the book; Very Easy and Easy never follow it deliberately.
+          </li>
+          <li>
+            At the 400×600 minimum, the editor does not scroll sideways and its
+            board stays square.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            More than one saved game? Assumed <strong>no</strong> — one slot,
+            saved automatically.
+          </li>
+          <li>
+            Should puzzles be their own menu entry rather than a mode of Chess?
+            Assumed <strong>no</strong>; they belong to Chess.
+          </li>
+          <li>
+            How many puzzles to ship? Assumed <strong>a few dozen</strong>, from
+            mate in one to mate in three.
+          </li>
+          <li>
+            Should saved games be resumable on another device? Assumed
+            <strong>no</strong>; there is no networking.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Large</strong> — three features, the first saved game data in
+          the collection, and content that has to be sourced and checked.
+        </p>
+
+        <h3>Chess variants (Chess960 and the like).</h3>
+        <h4>Summary</h4>
+        <p>
+          Games played on the same board with a changed rule. The obvious first
+          one is <strong>Chess960</strong>, where the pieces behind the pawns
+          start in a shuffled order so opening knowledge counts for nothing.
+          Others — "Three-check" (three checks win), "King of the Hill" (a king
+          reaching the centre wins) — are candidates but are not planned here in
+          detail. Variants were left out because Chess960 changes castling, the
+          most intricate rule in the first version, and because the computer's
+          sense of good play is tuned to the standard start.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The pieces behind the pawns are shuffled under two constraints: the
+            bishops stand on opposite colours, and the king stands somewhere
+            between the two rooks. Dark's pieces mirror Light's exactly. One of
+            the 960 legal arrangements is chosen at random for each game.
+          </li>
+          <li>
+            <strong>Castling</strong> ends with the king and rook on the same
+            squares as in ordinary chess: king on g1 and rook on f1 on the short
+            side, king on c1 and rook on d1 on the long side (and the same on
+            Dark's row). It is allowed when neither has moved, every square the
+            king or that rook must cross or land on is empty apart from the two
+            of them, the king is not in check, and no square the king passes
+            through or lands on is attacked.
+          </li>
+          <li>
+            Because the king may move one square, or not at all, when castling,
+            "move the king two squares" no longer works as the way to castle.
+            Castling is played by moving the king onto its own rook; where the
+            king does move two or more squares, moving it to its destination is
+            also accepted.
+          </li>
+          <li>
+            Every other rule — en passant, promotion, check, every draw — is
+            unchanged. Castling rights are remembered per rook, so repetition
+            still compares like with like.
+          </li>
+          <li>
+            The computer plays every variant at every difficulty. Very Easy and
+            Easy are unaffected. Medium's and Hard's principles (develop pieces,
+            keep the king safe) are general enough to apply; Hard stays
+            deterministic for a given position. The opening book, if it exists,
+            is not used.
+          </li>
+          <li>"Play Again" deals a new random arrangement.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The setup flow gains a <strong>Choose a variant</strong> screen
+            after the mode: "Standard" and "Chess960", with Standard first. It
+            has its own "Back" button.
+          </li>
+          <li>
+            The status line names the variant at the start of each game. The
+            board, its size and every highlight are unchanged, so the layout at
+            400×600 is unaffected.
+          </li>
+          <li>
+            When the king is selected and castling is possible, its rook is
+            marked as a destination with the same ring as a capture but a
+            different shape inside it, so a player can see that touching the
+            rook castles. Screen readers announce it as "castle".
+          </li>
+          <li>
+            Touch and keyboard play are otherwise exactly as in standard chess.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version assumes the rooks start in the corners and the
+            king on e1 or e8, and that castling is a two-square king move. Both
+            assumptions must give way.
+          </li>
+          <li>
+            Published move counts exist for Chess960 starting positions, so the
+            same count-based tests can catch subtle castling mistakes.
+          </li>
+          <li>
+            Risk: a castling bug in a rare arrangement (king and rook side by
+            side, or the rook already on its destination square) is easy to miss
+            without those counts.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Every generated arrangement has opposite-coloured bishops and the
+            king between the rooks, and Dark mirrors Light.
+          </li>
+          <li>Move counts from published Chess960 test positions match.</li>
+          <li>
+            Castling short and long ends with king and rook on the standard
+            squares, from an arrangement where the king does not move at all.
+          </li>
+          <li>
+            Castling is refused when a square the rook must cross is occupied,
+            even if the king's path is clear.
+          </li>
+          <li>
+            Moving the king onto its own rook castles; with castling
+            unavailable, the rook is not marked as a destination.
+          </li>
+          <li>
+            The standard start is still offered and plays exactly as before.
+          </li>
+          <li>Every difficulty plays only legal moves in Chess960.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should "Play Again" keep the same arrangement so the players can try
+            it again? Assumed <strong>no</strong> — a new one each game.
+          </li>
+          <li>
+            Should the variant screen appear at all until there are two or more
+            variants? Assumed <strong>yes</strong>, since Chess960 makes two.
+          </li>
+          <li>
+            Which variant follows Chess960? Assumed <strong>none</strong> until
+            players ask for one.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the shuffle is trivial, but castling must be
+          rebuilt around arbitrary starting squares and tested thoroughly.
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A record of wins, draws and losses against the computer that is still
+          there the next time Chess is opened. It was left out because no game
+          in the collection keeps anything after it is left, and because it
+          needs data stored on the device. Chess has no running score even
+          within a session in the first version, since a single game is long.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Only Player vs Computer games are recorded, separately for each
+            difficulty: wins, draws and losses. Hot-seat players have no
+            identity the app could attach a result to, so hot-seat games are not
+            recorded.
+          </li>
+          <li>
+            A game is recorded once, when it ends on the board. A game left
+            unfinished is not recorded. If resigning is ever added, a
+            resignation is a loss.
+          </li>
+          <li>
+            Games from a loaded position, puzzles and variants, if they exist,
+            are not mixed into the standard record — a variant keeps its own,
+            and loaded positions and puzzles are not counted.
+          </li>
+          <li>
+            The record can be reset, with confirmation. Nothing else ever
+            removes it.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen shows each level's record in small text inside
+            its button ("3 won · 1 drawn · 7 lost"). Each button keeps an
+            explicit accessible name so screen readers announce the level and
+            the record separately.
+          </li>
+          <li>
+            At the end of a game against the computer the status line adds the
+            updated record for that level.
+          </li>
+          <li>
+            "Reset record" is a small button at the foot of the difficulty
+            screen, asking for confirmation in place.
+          </li>
+          <li>
+            The extra line inside each difficulty button must not push the four
+            buttons off the screen at 400×600; the buttons may grow by one line
+            each but the screen must not scroll sideways. Touch and keyboard
+            behave as for the other setup buttons.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Device storage, with a version mark, shared with saved games if both
+            are built. The web and desktop versions keep separate records, and a
+            browser may clear the web record without warning.
+          </li>
+          <li>
+            A collection-wide decision: if other games want records too, this is
+            better built once for all of them than inside Chess.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Winning against Medium adds one win to Medium's record and nothing
+            to any other level.
+          </li>
+          <li>
+            Checkmate, stalemate and each automatic draw are recorded correctly.
+          </li>
+          <li>A game left before its end is not recorded.</li>
+          <li>Hot-seat games are not recorded.</li>
+          <li>The record survives closing and reopening the app.</li>
+          <li>
+            Resetting asks for confirmation; confirming clears every level, and
+            cancelling clears nothing.
+          </li>
+          <li>
+            Screen readers announce each difficulty's name and its record
+            separately.
+          </li>
+          <li>At 400×600 the difficulty screen does not scroll sideways.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should hot-seat games keep a Light/Dark tally? Assumed
+            <strong>no</strong>.
+          </li>
+          <li>
+            Should Chess also show a running score within one sitting, like the
+            Tic Tac Toe games? Assumed <strong>no</strong>; the lasting record
+            replaces it.
+          </li>
+          <li>
+            Should the record live in the shell for every game? Assumed
+            <strong>yes</strong> if a second game wants one; built in Chess
+            until then.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — a handful of counters and one reset, though
+          it is the first stored game data unless saving comes first.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Pieces gliding to their new squares, and short sounds for a move, a
+          capture, check and the end of the game. Left out because they are
+          polish rather than rules, because no game in the collection makes a
+          sound yet, and because sounds are content that must be made or
+          licensed.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every move — the player's and the computer's — slides the piece from
+            its square to its destination in a fraction of a second. The knight
+            slides in a straight line. In castling, king and rook move together.
+            A captured piece fades out as the capturing piece arrives; in en
+            passant it fades from its own square. A promoting pawn slides, then
+            becomes the chosen piece.
+          </li>
+          <li>
+            An animation never blocks input: a click or key press during one
+            finishes it at once and is then handled as usual. It never delays
+            the end of the game or the end-of-game buttons.
+          </li>
+          <li>
+            When the system asks for reduced motion, pieces move instantly, as
+            in the first version.
+          </li>
+          <li>
+            The check highlight stays as it is — a still tint, not a pulse.
+          </li>
+          <li>
+            Sounds: one for a move (including castling), one for a capture, one
+            for check, and one each for a win, a loss and a draw. Nothing plays
+            for an ignored click.
+          </li>
+          <li>
+            Sound is <strong>off</strong> by default and switched on by the
+            player; the choice is remembered on the device.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The moving piece is drawn above the board while it travels, so no
+            square changes size and the board never moves.
+          </li>
+          <li>
+            A sound on/off button sits beside the theme toggle in the game-host
+            header, with an accessible name that says its current state. On a
+            400px-wide window the header has room for it beside the existing
+            controls.
+          </li>
+          <li>
+            Screen-reader announcements of moves are unchanged and are not
+            delayed by the animation.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Sound files must be original or under a licence that allows them,
+            and small. They are bundled with the app, which the strict security
+            rules of the desktop app already allow.
+          </li>
+          <li>
+            The sound toggle sits in the shared game-host header, so it is a
+            shell change that every game would see; games without sounds would
+            have to hide it or simply ignore it.
+          </li>
+          <li>
+            Browsers refuse to play sound before the player has interacted with
+            the page; since sound is off by default and switched on by a click,
+            this never arises.
+          </li>
+          <li>
+            Automated tests must be able to switch animations off, or every test
+            waits on them.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A move slides the piece; with reduced motion it moves instantly.
+          </li>
+          <li>Castling animates both king and rook.</li>
+          <li>
+            A click during an animation finishes it and is acted on; no input is
+            lost.
+          </li>
+          <li>
+            No square changes size and the board does not move during an
+            animation.
+          </li>
+          <li>With sound off, nothing plays.</li>
+          <li>
+            With sound on, a move, a capture, check and each kind of result play
+            their own sound, once each.
+          </li>
+          <li>The sound choice survives reopening the app.</li>
+          <li>
+            The sound button announces its state and is reachable from the
+            keyboard.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should sound be on by default? Assumed <strong>no</strong>.</li>
+          <li>
+            How long should a move take to slide? Assumed about
+            <strong>150 milliseconds</strong> — noticeable, never in the way.
+          </li>
+          <li>
+            Should the other games get sounds at the same time? Assumed
+            <strong>no</strong>; the toggle simply has nothing to do there until
+            they do.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the animation itself is modest, but the
+          sounds need sourcing and the toggle is a shell change.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should a player be able to resign? Assumed <strong>no</strong> for
+            now, matching the other games' rule that a round is played out. But
+            chess games are long and lost positions can drag on, so this is the
+            strongest case yet for a way out mid-game — perhaps one "Resign"
+            button that ends the game as a loss and shows the usual end-of-game
+            options.
+          </li>
+          <li>
+            Should players be able to offer and accept a draw? Assumed
+            <strong>no</strong>. Against the computer there is nobody sensible
+            to accept it; in hot-seat the two players can simply agree and
+            resign. Revisit alongside resigning.
+          </li>
+          <li>
+            Should repetition and the fifty-move rule end the game
+            automatically, or only when a player claims the draw, as in
+            over-the-board play? Assumed <strong>automatic</strong> — there is
+            no claim button to press, and the computer opponents should never
+            shuffle forever.
+          </li>
+          <li>
+            Should the board turn round each move in hot-seat play? Assumed
+            <strong>no</strong>, as explained under "Flow".
+          </li>
+          <li>
+            Should the computer ever promote to something other than a queen (to
+            avoid a stalemate, say)? Assumed <strong>no</strong> — the
+            situations are rare and the human can still choose freely.
+          </li>
+          <li>
+            Should captured pieces be shown beside the board? Assumed
+            <strong>no</strong> for a first version; it is the most likely first
+            addition, and the layout must leave room for it without breaking the
+            portrait window.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ---- Rules ----
+        const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+        const FILES = 'abcdefgh'
+        const VALUE = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 0 }
+        const KNIGHT = [
+          [-2, -1],
+          [-2, 1],
+          [-1, -2],
+          [-1, 2],
+          [1, -2],
+          [1, 2],
+          [2, -1],
+          [2, 1],
+        ]
+        const DIAG = [
+          [-1, -1],
+          [-1, 1],
+          [1, -1],
+          [1, 1],
+        ]
+        const ORTH = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ]
+        const KING = DIAG.concat(ORTH)
+        const CASTLE_ROOK = { 62: [63, 61], 58: [56, 59], 6: [7, 5], 2: [0, 3] }
+        const RIGHTS = { 60: 'KQ', 63: 'K', 56: 'Q', 4: 'kq', 7: 'k', 0: 'q' }
+
+        // Squares run 0..63 from a8 across to h1: row 0 is Dark's back row.
+        const isWhite = (p) => p <= 'Z'
+        const other = (c) => (c === 'w' ? 'b' : 'w')
+        const sqName = (s) => FILES[s & 7] + (8 - (s >> 3))
+        const onBoard = (r, f) => r >= 0 && r < 8 && f >= 0 && f < 8
+        const pick = (xs) => xs[Math.floor(Math.random() * xs.length)]
+
+        function fromFen(fen) {
+          const [rows, turn, castle, ep, half] = fen.split(' ')
+          const b = []
+          for (const ch of rows.replace(/\//g, '')) {
+            if (ch >= '1' && ch <= '8')
+              for (let i = 0; i < +ch; i++) b.push(null)
+            else b.push(ch)
+          }
+          if (b.length !== 64) throw new Error('bad position: ' + fen)
+          return {
+            b,
+            turn,
+            castle: castle === '-' ? '' : castle,
+            ep: ep === '-' ? -1 : (8 - +ep[1]) * 8 + FILES.indexOf(ep[0]),
+            half: +half || 0,
+          }
+        }
+
+        function attacked(b, sq, by) {
+          const r = sq >> 3
+          const f = sq & 7
+          const is = (p, t) =>
+            p !== null && p === (by === 'w' ? t : t.toLowerCase())
+          const pr = by === 'w' ? r + 1 : r - 1
+          for (const df of [-1, 1])
+            if (onBoard(pr, f + df) && is(b[pr * 8 + f + df], 'P')) return true
+          for (const [dr, df] of KNIGHT)
+            if (onBoard(r + dr, f + df) && is(b[(r + dr) * 8 + f + df], 'N'))
+              return true
+          for (const [dr, df] of KING)
+            if (onBoard(r + dr, f + df) && is(b[(r + dr) * 8 + f + df], 'K'))
+              return true
+          for (const [dirs, t] of [
+            [DIAG, 'B'],
+            [ORTH, 'R'],
+          ])
+            for (const [dr, df] of dirs) {
+              let rr = r + dr
+              let ff = f + df
+              while (onBoard(rr, ff)) {
+                const p = b[rr * 8 + ff]
+                if (p !== null) {
+                  if (is(p, t) || is(p, 'Q')) return true
+                  break
+                }
+                rr += dr
+                ff += df
+              }
+            }
+          return false
+        }
+
+        function pseudoMoves(st) {
+          const { b, turn } = st
+          const white = turn === 'w'
+          const out = []
+          const enemy = (p) => p !== null && isWhite(p) !== white
+          for (let s = 0; s < 64; s++) {
+            const p = b[s]
+            if (p === null || isWhite(p) !== white) continue
+            const t = p.toUpperCase()
+            const r = s >> 3
+            const f = s & 7
+            if (t === 'P') {
+              const dir = white ? -1 : 1
+              const nr = r + dir
+              const promo = nr === (white ? 0 : 7)
+              const push = (to, flag) => {
+                if (promo)
+                  for (const q of 'QRBN')
+                    out.push({ from: s, to, promo: q, flag })
+                else out.push({ from: s, to, flag })
+              }
+              if (b[nr * 8 + f] === null) {
+                push(nr * 8 + f)
+                const two = (r + 2 * dir) * 8 + f
+                if (r === (white ? 6 : 1) && b[two] === null)
+                  out.push({ from: s, to: two, flag: 'double' })
+              }
+              for (const df of [-1, 1]) {
+                if (!onBoard(nr, f + df)) continue
+                const to = nr * 8 + f + df
+                if (enemy(b[to])) push(to)
+                else if (to === st.ep) out.push({ from: s, to, flag: 'ep' })
+              }
+            } else if (t === 'N' || t === 'K') {
+              for (const [dr, df] of t === 'N' ? KNIGHT : KING) {
+                if (!onBoard(r + dr, f + df)) continue
+                const to = (r + dr) * 8 + f + df
+                if (b[to] === null || enemy(b[to])) out.push({ from: s, to })
+              }
+            } else {
+              const dirs = t === 'B' ? DIAG : t === 'R' ? ORTH : KING
+              for (const [dr, df] of dirs) {
+                let rr = r + dr
+                let ff = f + df
+                while (onBoard(rr, ff)) {
+                  const to = rr * 8 + ff
+                  if (b[to] === null) out.push({ from: s, to })
+                  else {
+                    if (enemy(b[to])) out.push({ from: s, to })
+                    break
+                  }
+                  rr += dr
+                  ff += df
+                }
+              }
+            }
+          }
+          // Castling: rights, empty squares between, and no attacked square
+          // on the king's path (including the one it starts on).
+          const by = other(turn)
+          const safe = (...sqs) => sqs.every((s) => !attacked(b, s, by))
+          const empty = (...sqs) => sqs.every((s) => b[s] === null)
+          const [k, rk, rq] = white ? ['K', 'R', 'R'] : ['k', 'r', 'r']
+          const home = white ? 60 : 4
+          if (b[home] === k) {
+            if (
+              st.castle.includes(white ? 'K' : 'k') &&
+              b[home + 3] === rk &&
+              empty(home + 1, home + 2) &&
+              safe(home, home + 1, home + 2)
+            )
+              out.push({ from: home, to: home + 2, flag: 'castle' })
+            if (
+              st.castle.includes(white ? 'Q' : 'q') &&
+              b[home - 4] === rq &&
+              empty(home - 1, home - 2, home - 3) &&
+              safe(home, home - 1, home - 2)
+            )
+              out.push({ from: home, to: home - 2, flag: 'castle' })
+          }
+          return out
+        }
+
+        function makeMove(st, m) {
+          const b = st.b.slice()
+          const p = b[m.from]
+          const captured = b[m.to]
+          b[m.to] = m.promo
+            ? st.turn === 'w'
+              ? m.promo
+              : m.promo.toLowerCase()
+            : p
+          b[m.from] = null
+          if (m.flag === 'ep') b[m.to + (st.turn === 'w' ? 8 : -8)] = null
+          if (m.flag === 'castle') {
+            const [rf, rt] = CASTLE_ROOK[m.to]
+            b[rt] = b[rf]
+            b[rf] = null
+          }
+          let castle = st.castle
+          for (const s of [m.from, m.to])
+            for (const c of RIGHTS[s] || '') castle = castle.replace(c, '')
+          const reset = p.toUpperCase() === 'P' || captured !== null
+          return {
+            b,
+            turn: other(st.turn),
+            castle,
+            ep: m.flag === 'double' ? (m.from + m.to) >> 1 : -1,
+            half: reset ? 0 : st.half + 1,
+          }
+        }
+
+        const kingSq = (b, c) => b.indexOf(c === 'w' ? 'K' : 'k')
+        const inCheck = (st) =>
+          attacked(st.b, kingSq(st.b, st.turn), other(st.turn))
+
+        function legalMoves(st) {
+          return pseudoMoves(st).filter((m) => {
+            const n = makeMove(st, m)
+            return !attacked(n.b, kingSq(n.b, st.turn), n.turn)
+          })
+        }
+
+        function perft(st, depth) {
+          if (depth === 0) return 1
+          let n = 0
+          for (const m of legalMoves(st)) n += perft(makeMove(st, m), depth - 1)
+          return n
+        }
+
+        // Two positions repeat only if the same moves are possible, so an en
+        // passant square counts only while a capture onto it is legal.
+        function positionKey(st, moves) {
+          const ep = moves.some((m) => m.flag === 'ep') ? st.ep : -1
+          return st.b.map((p) => p || '.').join('') + st.turn + st.castle + ep
+        }
+
+        function insufficient(b) {
+          const rest = []
+          b.forEach((p, s) => {
+            if (p !== null && p.toUpperCase() !== 'K')
+              rest.push([p.toUpperCase(), s])
+          })
+          if (rest.length === 0) return true
+          if (rest.length === 1 && 'NB'.includes(rest[0][0])) return true
+          if (rest.every(([t]) => t === 'B'))
+            return (
+              new Set(rest.map(([, s]) => ((s >> 3) + (s & 7)) % 2)).size === 1
+            )
+          return false
+        }
+
+        function outcome(st, moves, keys) {
+          if (moves.length === 0)
+            return inCheck(st)
+              ? { winner: other(st.turn), reason: 'checkmate' }
+              : { reason: 'stalemate' }
+          if (insufficient(st.b)) return { reason: 'material' }
+          if (st.half >= 100) return { reason: 'fifty' }
+          const last = keys[keys.length - 1]
+          if (keys.filter((k) => k === last).length >= 3)
+            return { reason: 'repetition' }
+          return null
+        }
+
+        function moveName(m) {
+          return (
+            sqName(m.from) +
+            sqName(m.to) +
+            (m.promo ? m.promo.toLowerCase() : '')
+          )
+        }
+
+        // ---- Computer ----
+        const MATE = 100000
+        const ABORT = { abort: true }
+        const HARD_CAP = 40000
+
+        function evaluate(st) {
+          let heavy = 0
+          for (const p of st.b)
+            if (p !== null && !'PKpk'.includes(p))
+              heavy += VALUE[p.toUpperCase()]
+          const endgame = heavy <= 2600
+          let score = 0
+          st.b.forEach((p, s) => {
+            if (p === null) return
+            const w = isWhite(p)
+            const t = p.toUpperCase()
+            const r = s >> 3
+            const f = s & 7
+            const rank = w ? 7 - r : r
+            const centre = 3.5 - Math.max(Math.abs(r - 3.5), Math.abs(f - 3.5))
+            let v = VALUE[t]
+            if (t === 'P')
+              v +=
+                (rank - 1) * (endgame ? 14 : 5) +
+                ((f === 3 || f === 4) && rank >= 3 ? 12 : 0)
+            else if (t === 'N') v += centre * 10 - (rank === 0 ? 12 : 0)
+            else if (t === 'B') v += centre * 5 - (rank === 0 ? 12 : 0)
+            else if (t === 'R') v += rank === 6 ? 15 : 0
+            else if (t === 'Q') v += centre * 2
+            else if (endgame) v += centre * 10
+            else v += rank === 0 ? (f <= 2 || f >= 6 ? 20 : 0) : -25 * rank
+            score += w ? v : -v
+          })
+          return st.turn === 'w' ? score : -score
+        }
+
+        function orderMoves(st, moves, first) {
+          const weight = (m) => {
+            if (
+              first &&
+              m.from === first.from &&
+              m.to === first.to &&
+              m.promo === first.promo
+            )
+              return 1e9
+            const victim = m.flag === 'ep' ? 'P' : st.b[m.to]
+            let k = 0
+            if (victim)
+              k +=
+                1000 +
+                10 * VALUE[victim.toUpperCase()] -
+                VALUE[st.b[m.from].toUpperCase()] / 10
+            if (m.promo) k += VALUE[m.promo]
+            return k
+          }
+          return moves
+            .map((m) => [weight(m), m])
+            .sort((a, b) => b[0] - a[0])
+            .map((x) => x[1])
+        }
+
+        function quiesce(st, alpha, beta, ctx, qd) {
+          if (++ctx.nodes > ctx.cap) throw ABORT
+          const stand = evaluate(st)
+          if (stand >= beta) return beta
+          if (stand > alpha) alpha = stand
+          if (qd >= 4) return alpha
+          const captures = legalMoves(st).filter(
+            (m) => st.b[m.to] !== null || m.flag === 'ep' || m.promo === 'Q',
+          )
+          for (const m of orderMoves(st, captures)) {
+            const s = -quiesce(makeMove(st, m), -beta, -alpha, ctx, qd + 1)
+            if (s >= beta) return beta
+            if (s > alpha) alpha = s
+          }
+          return alpha
+        }
+
+        function negamax(st, depth, alpha, beta, ctx, ply) {
+          if (++ctx.nodes > ctx.cap) throw ABORT
+          const moves = legalMoves(st)
+          if (moves.length === 0) return inCheck(st) ? -MATE + ply : 0
+          if (st.half >= 100 || insufficient(st.b)) return 0
+          if (depth === 0)
+            return ctx.quiesce ? quiesce(st, alpha, beta, ctx, 0) : evaluate(st)
+          for (const m of orderMoves(st, moves)) {
+            const s = -negamax(
+              makeMove(st, m),
+              depth - 1,
+              -beta,
+              -alpha,
+              ctx,
+              ply + 1,
+            )
+            if (s >= beta) return beta
+            if (s > alpha) alpha = s
+          }
+          return alpha
+        }
+
+        // Deepens one level at a time and keeps the last finished answer, so
+        // hitting the work cap never leaves it without a move.
+        function searchRoot(st, moves, maxDepth, opts) {
+          const ctx = { nodes: 0, cap: opts.cap, quiesce: opts.quiesce }
+          let best = moves[0]
+          for (let d = 1; d <= maxDepth; d++) {
+            let alpha = -Infinity
+            let choice = best
+            try {
+              for (const m of orderMoves(st, moves, best)) {
+                let s = -negamax(
+                  makeMove(st, m),
+                  d - 1,
+                  -Infinity,
+                  opts.noise ? Infinity : -alpha,
+                  ctx,
+                  1,
+                )
+                if (opts.noise) s += Math.random() * opts.noise
+                if (s > alpha) {
+                  alpha = s
+                  choice = m
+                }
+              }
+            } catch (e) {
+              if (e !== ABORT) throw e
+              break
+            }
+            best = choice
+          }
+          return best
+        }
+
+        // The computer always promotes to a queen.
+        function chooseMove(st, level) {
+          const moves = legalMoves(st).filter(
+            (m) => !m.promo || m.promo === 'Q',
+          )
+          if (level === 'very-easy') return pick(moves)
+          if (level === 'easy') {
+            const gain = (m) =>
+              m.flag === 'ep'
+                ? 100
+                : st.b[m.to]
+                  ? VALUE[st.b[m.to].toUpperCase()]
+                  : 0
+            const best = Math.max(...moves.map(gain))
+            return pick(moves.filter((m) => gain(m) === best))
+          }
+          if (level === 'medium')
+            return searchRoot(st, moves, 2, {
+              cap: 30000,
+              quiesce: false,
+              noise: 12,
+            })
+          return searchRoot(st, moves, 3, { cap: HARD_CAP, quiesce: true })
+        }
+
+        // ---- Test cases ----
+        // fen: the position; moves: played on top of it, so history-dependent
+        // rules (castling rights, en passant, repetition) are real history.
+        const CASTLE_READY =
+          'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1'
+        const MATE_IN_ONE = '6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1'
+        const CASES = [
+          {
+            group: 'Piece movement',
+            text: 'From the starting position, a knight can jump over the pawns but a bishop cannot move.',
+            expected:
+              'Click the knight on b1: dots appear on a3 and c3. Click the bishop on c1: it is not selected, and the status line says it has no legal move.',
+            fen: START,
+          },
+          {
+            group: 'Piece movement',
+            text: 'A pawn moves one or two squares from its starting row, captures diagonally, and is blocked straight ahead.',
+            expected:
+              'Click the pawn on e2: dots on e3 and e4. Click the pawn on d4: only a ring on c5 — d5 is blocked, and the pawn cannot capture straight ahead.',
+            fen: '4k3/8/8/2pp4/3P4/8/4P3/4K3 w - - 0 1',
+          },
+          {
+            group: 'Piece movement',
+            text: 'A pinned knight cannot move at all.',
+            expected:
+              'The Light knight on d2 shields its king on e1 from the Dark bishop on b4. Click it: it is not selected and the status line says it has no legal move.',
+            fen: '4k3/8/8/8/1b6/8/3N4/4K3 w - - 0 1',
+          },
+          {
+            group: 'Piece movement',
+            app: 'The number of legal move sequences from the starting position and standard test positions matches the published counts.',
+          },
+          {
+            group: 'Castling',
+            text: 'With nothing in the way and nothing attacked, the king may castle on either side.',
+            expected:
+              'Click the king on e1: dots on c1 and g1 as well as d1 and f1. Click g1: the king lands on g1 and the rook jumps from h1 to f1. (Play Again and try c1: the rook goes to d1.)',
+            fen: CASTLE_READY,
+          },
+          {
+            group: 'Castling',
+            text: 'Castling is not offered while pieces stand between king and rook.',
+            expected:
+              'Click the king on e1: it has no legal move at all, so it is not selected.',
+            fen: START,
+          },
+          {
+            group: 'Castling',
+            text: 'The king may not castle through an attacked square, but may castle on the other side.',
+            expected:
+              'The Dark rook on f8 attacks f1. Click the king on e1: c1 is marked (as are d1, d2 and e2), but neither f1 nor g1.',
+            fen: '4kr2/8/8/8/8/8/8/R3K2R w KQ - 0 1',
+          },
+          {
+            group: 'Castling',
+            text: 'The king may not castle out of check.',
+            expected:
+              'The Dark rook on e8 checks the king on e1. Click the king: it may step to d1, d2, f1 or f2, but c1 and g1 are not marked — no castling either way.',
+            fen: '4r1k1/8/8/8/8/8/8/R3K2R w KQ - 0 1',
+          },
+          {
+            group: 'Castling',
+            text: 'Once the king has moved, even if it went back, it may never castle.',
+            expected:
+              'Already played: the Light king went e1–f1 and back to e1. Click the king: d1 and f1 are marked, but not c1 or g1.',
+            fen: CASTLE_READY,
+            moves: ['e1f1', 'a7a6', 'f1e1', 'a6a5'],
+          },
+          {
+            group: 'Castling',
+            text: 'Once a rook has moved, the king may not castle on that side, but may on the other.',
+            expected:
+              'Already played: the h1 rook went to g1 and back. Click the king on e1: c1 is marked, g1 is not.',
+            fen: CASTLE_READY,
+            moves: ['h1g1', 'a7a6', 'g1h1', 'a6a5'],
+          },
+          {
+            group: 'En passant',
+            text: 'Right after a two-square pawn move lands beside a pawn, it can be captured en passant.',
+            expected:
+              'Dark has just played d7–d5, beside the Light pawn on e5. Click the pawn on e5: d6 is marked. Click d6: the pawn lands on d6 and the Dark pawn on d5 disappears.',
+            fen: START,
+            moves: ['e2e4', 'a7a6', 'e4e5', 'd7d5'],
+          },
+          {
+            group: 'En passant',
+            text: 'If the en passant chance is not taken at once, it is gone.',
+            expected:
+              'Dark played d7–d5 beside the e5 pawn, but Light then played h2–h3 instead. Click the pawn on e5: only e6 is marked, not d6.',
+            fen: START,
+            moves: ['e2e4', 'a7a6', 'e4e5', 'd7d5', 'h2h3', 'h7h6'],
+          },
+          {
+            group: 'Promotion',
+            text: 'A pawn reaching the far row, by moving or capturing, offers a choice of piece and becomes it.',
+            expected:
+              'Click the pawn on b7: b8 has a dot and the rook on c8 a ring. Click either: a choice of queen, rook, bishop or knight appears over the board. Choose the knight: a Light knight stands there.',
+            fen: '2r5/1P2k3/8/8/8/8/8/4K3 w - - 0 1',
+          },
+          {
+            group: 'Promotion',
+            text: 'Cancelling the promotion choice leaves the pawn where it was.',
+            expected:
+              'Click the pawn on b7, then b8, then Cancel (or press Escape): the pawn is still on b7 and it is still your move.',
+            fen: '2r5/1P2k3/8/8/8/8/8/4K3 w - - 0 1',
+          },
+          {
+            group: 'Promotion',
+            text: 'The computer promotes to a queen.',
+            expected:
+              'You play Dark against Medium; the computer (Light) is to move with a pawn on b7. It promotes on b8 or c8 and the new piece is a queen.',
+            fen: '2r5/1P2k3/8/8/8/8/8/4K3 w - - 0 1',
+            mode: 'pvc',
+            side: 'b',
+            difficulty: 'medium',
+          },
+          {
+            group: 'Check, checkmate and stalemate',
+            text: 'A player in check is offered only moves that get out of it.',
+            expected:
+              'The Dark rook on e8 checks the king on e1; the king’s square is highlighted and the status line says check. The pawns on d2 and f2 cannot be selected. The rook on a4 may only go to e4 (a block), and the king only to d1 or f1.',
+            fen: '4r1k1/8/8/8/R7/8/3P1P2/4K3 w - - 0 1',
+          },
+          {
+            group: 'Check, checkmate and stalemate',
+            text: 'A move that checkmates ends the game at once and names the winner.',
+            expected:
+              'Move the rook from a1 to a8. The status line says checkmate and that Player 1 (Light) wins; the end-of-game buttons appear.',
+            fen: MATE_IN_ONE,
+          },
+          {
+            group: 'Check, checkmate and stalemate',
+            text: 'A move that leaves the opponent no legal move, but not in check, is stalemate.',
+            expected:
+              'Move the queen from g5 to g6. The Dark king on h8 is not in check but has nowhere to go: the status line says stalemate, a draw.',
+            fen: '7k/8/8/6Q1/8/8/8/6K1 w - - 0 1',
+          },
+          {
+            group: 'Draws',
+            text: 'The same position arising a third time ends the game as a draw.',
+            expected:
+              'Both knights have already hopped out and back once, and Light’s has gone out and back again. It is Dark’s move: play the knight from f6 back to g8. The starting position has now occurred three times, and the status line announces a draw by repetition.',
+            fen: START,
+            moves: ['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1'],
+          },
+          {
+            group: 'Draws',
+            text: 'A hundredth half-move in a row without a capture or a pawn move is a draw.',
+            expected:
+              'Ninety-nine half-moves have passed with no capture or pawn move. Move the rook from a1 to a2: the status line announces a draw under the fifty-move rule.',
+            fen: '8/8/8/4k3/8/8/8/R3K3 w - - 99 80',
+          },
+          {
+            group: 'Draws',
+            text: 'A capture that leaves too little material to checkmate is an immediate draw.',
+            expected:
+              'Capture the Dark pawn on d2, with the king or the bishop. Only king and bishop against king remain: the status line announces a draw by insufficient material.',
+            fen: '4k3/8/8/8/8/8/3p4/3KB3 w - - 0 1',
+          },
+          {
+            group: 'Turn order and input handling',
+            text: 'Light always moves first: choosing Dark against the computer means waiting for its opening move.',
+            expected:
+              'You play Dark against Easy. Without any click from you, the computer (Light) makes the first move, and then the status line says it is your move.',
+            fen: START,
+            mode: 'pvc',
+            side: 'b',
+            difficulty: 'easy',
+          },
+          {
+            group: 'Turn order and input handling',
+            text: 'Only the side to move can select a piece.',
+            expected:
+              'Light is to move. Click a Dark piece, or an empty square: nothing is selected and nothing changes. Click a Light pawn: it is selected.',
+            fen: START,
+          },
+          {
+            group: 'Turn order and input handling',
+            text: 'Once the game has ended, clicking the board does nothing.',
+            expected:
+              'Already played: the shortest possible checkmate. The status line says Dark wins. Click any piece: nothing is selected. The end-of-game buttons are available.',
+            fen: START,
+            moves: ['f2f3', 'e7e5', 'g2g4', 'd8h4'],
+          },
+          {
+            group: 'Turn order and input handling',
+            app: 'In Player vs Computer, clicks are only accepted on the human’s turn — clicking during the computer’s short thinking pause does nothing.',
+          },
+          {
+            group: 'The computer opponent',
+            text: 'Easy takes a piece left undefended.',
+            expected:
+              'You play Dark against Easy, and the computer is to move. Your rook on a4 is undefended: the computer’s queen captures it.',
+            fen: '4k3/8/8/8/r7/8/8/3QK3 w - - 0 1',
+            mode: 'pvc',
+            side: 'b',
+            difficulty: 'easy',
+          },
+          {
+            group: 'The computer opponent',
+            text: 'Hard finds a checkmate in one move when there is one.',
+            expected:
+              'You play Dark against Hard, and the computer is to move. It plays its rook from a1 to a8: checkmate, and the status line says the computer wins.',
+            fen: MATE_IN_ONE,
+            mode: 'pvc',
+            side: 'b',
+            difficulty: 'hard',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Every difficulty only ever plays legal moves, including castling, en passant and promotion.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Hard is deterministic: the same position always produces the same move.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Hard’s thinking is capped by a fixed amount of work, not time, so it answers promptly and identically on every machine.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'A game between any two difficulties always reaches a legal finish.',
+          },
+          {
+            group: 'The computer opponent',
+            app: 'Hard beats Very Easy in the overwhelming majority of games.',
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'Each square announces its coordinate, its piece, and whether it is a legal destination.',
+            expected:
+              'With a screen reader on, tab onto the board: it reads "a1, light rook". Arrow up twice: "a3, empty". Select the knight on b1 and arrow to a3: it reads "a3, empty, legal move".',
+            fen: START,
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'The board is one tab stop; arrows move, Enter selects and moves, Escape cancels.',
+            expected:
+              'Tab onto the board, then Tab again: focus leaves the board entirely. Shift+Tab back, use the arrows to reach e2, press Enter, arrow up twice to e4 and press Enter: the pawn moves. Select another piece and press Escape: the selection is cleared.',
+            fen: START,
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'The end-of-game buttons are out of the keyboard order while the game is in progress.',
+            expected:
+              'Tab from the board: focus skips the hidden Play Again and Back to Menu buttons and goes on to the test cases.',
+            fen: START,
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'All 64 squares stay visible, equal and non-overlapping across every supported window size.',
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'No square changes size when a piece, dot or highlight appears, and the board does not move when the promotion choice or end-of-game buttons appear.',
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'At the smallest supported window the board stays square and the screen does not scroll sideways.',
+          },
+          {
+            group: 'Layout/resizing',
+            app: 'Pieces, legal-move marks and highlights are legible in both the light and dark palettes.',
+          },
+        ]
+
+        // ---- Screen ----
+        const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' }
+        const NAMES = {
+          P: 'pawn',
+          N: 'knight',
+          B: 'bishop',
+          R: 'rook',
+          Q: 'queen',
+          K: 'king',
+        }
+        const SIDE = { w: 'Light', b: 'Dark' }
+        const DRAWS = {
+          stalemate: 'Stalemate — the game is a draw.',
+          repetition: 'Draw — the same position has occurred three times.',
+          fifty: 'Draw — fifty moves each without a capture or a pawn move.',
+          material: 'Draw — neither side has enough left to checkmate.',
+        }
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const promoEl = $('promo')
+        const caseBox = $('case-box')
+        const squares = []
+
+        let setup, game, sel, hint, promoMoves, activeCase
+        let focusV = 56
+        let roundId = 0
+
+        const toSq = (v) => (setup.p1 === 'b' ? 63 - v : v)
+
+        function el(tag, cls, text) {
+          const e = document.createElement(tag)
+          if (cls) e.className = cls
+          if (text !== undefined) e.textContent = text
+          return e
+        }
+
+        function who(c) {
+          if (setup.mode === 'pvp')
+            return c === setup.p1 ? 'Player 1' : 'Player 2'
+          return c === setup.p1 ? 'You' : 'the computer'
+        }
+
+        function statusText() {
+          const o = game.over
+          if (o && o.reason === 'checkmate') {
+            const w = who(o.winner)
+            return w === 'You'
+              ? 'Checkmate — you win!'
+              : `Checkmate — ${w} wins (${SIDE[o.winner]}).`
+          }
+          if (o) return DRAWS[o.reason]
+          const turn = game.st.turn
+          const w = who(turn)
+          const check = inCheck(game.st) ? ' Check!' : ''
+          if (w === 'You') return `Your move (${SIDE[turn]}).${check}`
+          if (w === 'the computer')
+            return `The computer is thinking (${SIDE[turn]})…${check}`
+          return `${w} to move (${SIDE[turn]}).${check}`
+        }
+
+        function render() {
+          const st = game.st
+          const targets = new Map()
+          if (sel !== null)
+            for (const m of game.moves) if (m.from === sel) targets.set(m.to, m)
+          const checked = inCheck(st) ? kingSq(st.b, st.turn) : -1
+          squares.forEach((btn, v) => {
+            const s = toSq(v)
+            const p = st.b[s]
+            const cls = ['sq', ((s >> 3) + (s & 7)) % 2 ? 'dark' : 'light']
+            if (game.last && (s === game.last.from || s === game.last.to))
+              cls.push('last')
+            if (s === sel) cls.push('sel')
+            if (s === checked) cls.push('check')
+            btn.className = cls.join(' ')
+            btn.replaceChildren()
+            if (p !== null)
+              btn.append(
+                el(
+                  'span',
+                  'piece ' + (isWhite(p) ? 'light' : 'dark'),
+                  GLYPH[p.toUpperCase()] + '\uFE0E',
+                ),
+              )
+            const t = targets.get(s)
+            const capture = t && (p !== null || t.flag === 'ep')
+            if (t) btn.append(el('span', capture ? 'dot capture' : 'dot'))
+            if (v % 8 === 0)
+              btn.append(el('span', 'coord rank', String(8 - (s >> 3))))
+            if (v >= 56) btn.append(el('span', 'coord file', FILES[s & 7]))
+            let label = sqName(s) + ', '
+            label +=
+              p === null
+                ? 'empty'
+                : `${SIDE[isWhite(p) ? 'w' : 'b'].toLowerCase()} ${NAMES[p.toUpperCase()]}`
+            if (s === sel) label += ', selected'
+            if (s === checked) label += ', in check'
+            if (t) label += capture ? ', legal capture' : ', legal move'
+            btn.setAttribute('aria-label', label)
+            btn.tabIndex = v === focusV ? 0 : -1
+          })
+          statusEl.textContent = statusText() + (hint ? ' ' + hint : '')
+          const over = Boolean(game.over)
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function computersTurn() {
+          return setup.mode === 'pvc' && game.st.turn !== setup.p1 && !game.over
+        }
+
+        function apply(m) {
+          game.st = makeMove(game.st, m)
+          game.last = m
+          game.moves = legalMoves(game.st)
+          game.keys.push(positionKey(game.st, game.moves))
+          game.over = outcome(game.st, game.moves, game.keys)
+        }
+
+        function play(m) {
+          apply(m)
+          sel = null
+          hint = ''
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const round = roundId
+          // The status line has already said "thinking"; the timeout lets the
+          // browser paint it before the search starts.
+          setTimeout(() => {
+            if (round !== roundId || !computersTurn()) return
+            play(chooseMove(game.st, setup.difficulty))
+          }, 350)
+        }
+
+        function openPromo(moves) {
+          promoMoves = moves
+          const box = $('promo-choices')
+          box.replaceChildren()
+          for (const q of 'QRBN') {
+            const b = el('button')
+            b.type = 'button'
+            b.append(
+              el(
+                'span',
+                'piece ' + (game.st.turn === 'w' ? 'light' : 'dark'),
+                GLYPH[q] + '\uFE0E',
+              ),
+            )
+            b.setAttribute('aria-label', NAMES[q])
+            b.addEventListener('click', () => {
+              const m = promoMoves.find((x) => x.promo === q)
+              closePromo()
+              play(m)
+            })
+            box.append(b)
+          }
+          promoEl.hidden = false
+          box.firstChild.focus()
+        }
+
+        function closePromo() {
+          promoEl.hidden = true
+          promoMoves = null
+        }
+
+        function onSquare(s) {
+          if (game.over || computersTurn() || promoMoves) return
+          hint = ''
+          if (sel !== null) {
+            const ms = game.moves.filter((m) => m.from === sel && m.to === s)
+            if (ms.length > 1) return openPromo(ms)
+            if (ms.length === 1) return play(ms[0])
+          }
+          const p = game.st.b[s]
+          const own = p !== null && isWhite(p) === (game.st.turn === 'w')
+          if (own && s !== sel && game.moves.some((m) => m.from === s)) sel = s
+          else {
+            if (own && s !== sel)
+              hint = `That ${NAMES[p.toUpperCase()]} has no legal move.`
+            sel = null
+          }
+          render()
+        }
+
+        function load(c) {
+          roundId++
+          closePromo()
+          game = { st: fromFen(c.fen), last: null, keys: [] }
+          game.moves = legalMoves(game.st)
+          game.keys.push(positionKey(game.st, game.moves))
+          game.over = null
+          for (const name of c.moves || []) {
+            const m = game.moves.find((x) => moveName(x) === name)
+            if (!m) throw new Error('illegal preset move ' + name)
+            apply(m)
+          }
+          sel = null
+          hint = ''
+          render()
+          maybeComputer()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('side').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function showCase(c) {
+          caseBox.replaceChildren()
+          if (!c) {
+            caseBox.append(
+              el(
+                'p',
+                '',
+                'No test case loaded — this is an ordinary game from the start. Pick a case below the board to load its position here.',
+              ),
+            )
+          } else {
+            const a = el('p')
+            a.append(el('strong', '', 'Case: '), c.text)
+            const b = el('p')
+            b.append(el('strong', '', 'Expected: '), c.expected)
+            caseBox.append(a, b)
+          }
+          document
+            .querySelectorAll('.case-btn')
+            .forEach((b) =>
+              b.setAttribute('aria-pressed', String(b.caseRef === c)),
+            )
+        }
+
+        function freshGame() {
+          activeCase = null
+          showCase(null)
+          readSetup()
+          load({ fen: START })
+        }
+
+        function loadCase(c) {
+          activeCase = c
+          focusV = 56
+          $('mode').value = c.mode || 'pvp'
+          $('side').value = c.side || 'w'
+          if (c.difficulty) $('difficulty').value = c.difficulty
+          readSetup()
+          showCase(c)
+          load(c)
+          caseBox.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        }
+
+        for (let v = 0; v < 64; v++) {
+          const btn = el('button', 'sq')
+          btn.type = 'button'
+          btn.addEventListener('click', () => onSquare(toSq(v)))
+          btn.addEventListener('focus', () => {
+            focusV = v
+            squares.forEach((b, i) => (b.tabIndex = i === v ? 0 : -1))
+          })
+          boardEl.append(btn)
+          squares.push(btn)
+        }
+
+        boardEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            sel = null
+            hint = ''
+            render()
+            return
+          }
+          const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 }[
+            e.key
+          ]
+          if (d === undefined) return
+          e.preventDefault()
+          const n = focusV + d
+          if (n < 0 || n > 63 || (Math.abs(d) === 1 && n >> 3 !== focusV >> 3))
+            return
+          squares[n].focus()
+        })
+
+        promoEl.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return
+          e.stopPropagation()
+          closePromo()
+          render()
+          squares[focusV].focus()
+        })
+        $('promo-cancel').addEventListener('click', () => {
+          closePromo()
+          render()
+          squares[focusV].focus()
+        })
+
+        // The test cases panel, one heading per Testing subsection.
+        const panel = $('cases')
+        panel.append(el('p', 'cases-title', 'Test cases'))
+        let list = null
+        let group = null
+        for (const c of CASES) {
+          if (c.group !== group) {
+            group = c.group
+            panel.append(el('h3', '', group))
+            list = el('ul')
+            panel.append(list)
+          }
+          const li = el('li')
+          if (c.app) {
+            const p = el('div', 'app-only')
+            p.append(el('strong', '', 'Check in the app: '), c.app)
+            li.append(p)
+          } else {
+            const b = el('button', 'case-btn', c.text)
+            b.type = 'button'
+            b.caseRef = c
+            b.setAttribute('aria-label', c.text)
+            b.setAttribute('aria-pressed', 'false')
+            b.addEventListener('click', () => loadCase(c))
+            li.append(b)
+          }
+          list.append(li)
+        }
+
+        ;['mode', 'difficulty', 'side'].forEach((id) =>
+          $(id).addEventListener('change', freshGame),
+        )
+        $('again').addEventListener('click', () => {
+          if (activeCase) loadCase(activeCase)
+          else freshGame()
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('side').value = 'w'
+          freshGame()
+          $('mode').focus()
+        })
+        freshGame()
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,2859 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Killer Sudoku — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --grid-thin: color-mix(in srgb, var(--game-grid) 35%, var(--game-bg));
+        --peer: color-mix(in srgb, var(--game-grid) 8%, var(--game-bg));
+        --cage-tint: color-mix(
+          in srgb,
+          var(--game-win-highlight) 18%,
+          var(--game-bg)
+        );
+        --same: color-mix(
+          in srgb,
+          var(--game-win-highlight) 38%,
+          var(--game-bg)
+        );
+        --selected: color-mix(
+          in srgb,
+          var(--game-win-highlight) 62%,
+          var(--game-bg)
+        );
+        --cage-line: color-mix(in srgb, var(--game-grid) 70%, var(--game-bg));
+        --entry-ink: var(--game-o);
+        --conflict: var(--game-x);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      /* --- Killer Sudoku board --- */
+      .board {
+        width: min(100%, 420px);
+        aspect-ratio: 1;
+        container-type: inline-size;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 3px;
+        padding: 3px;
+        background: var(--grid);
+        border-radius: 6px;
+      }
+
+      .box {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 1px;
+        background: var(--grid-thin);
+      }
+
+      .cell {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: var(--board-bg);
+        color: var(--entry-ink);
+        font-size: 5.6cqi;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.peer {
+        background: var(--peer);
+      }
+
+      .cell.in-cage {
+        background: var(--cage-tint);
+      }
+
+      .cell.same {
+        background: var(--same);
+      }
+
+      .cell.selected {
+        background: var(--selected);
+      }
+
+      /* The cage outline: dashed, inset from the cell edge, drawn only on
+         the sides where the neighbouring cell is in another cage. */
+      .edge {
+        position: absolute;
+        inset: 3px;
+        pointer-events: none;
+        border: 0 dashed var(--cage-line);
+      }
+
+      .edge.t {
+        border-top-width: 1.5px;
+      }
+
+      .edge.b {
+        border-bottom-width: 1.5px;
+      }
+
+      .edge.l {
+        border-left-width: 1.5px;
+      }
+
+      .edge.r {
+        border-right-width: 1.5px;
+      }
+
+      .edge.join-t {
+        top: -1px;
+      }
+
+      .edge.join-b {
+        bottom: -1px;
+      }
+
+      .edge.join-l {
+        left: -1px;
+      }
+
+      .edge.join-r {
+        right: -1px;
+      }
+
+      /* A cage that does not add up: the outline turns solid and heavier,
+         and the total is underlined, so it never rests on colour alone. */
+      .edge.bad {
+        border-style: solid;
+        border-color: var(--conflict);
+      }
+
+      .edge.bad.t {
+        border-top-width: 2.5px;
+      }
+
+      .edge.bad.b {
+        border-bottom-width: 2.5px;
+      }
+
+      .edge.bad.l {
+        border-left-width: 2.5px;
+      }
+
+      .edge.bad.r {
+        border-right-width: 2.5px;
+      }
+
+      .total {
+        position: absolute;
+        top: 1px;
+        left: 1px;
+        padding: 0 1px;
+        background: inherit;
+        color: var(--game-ink);
+        font-size: max(9px, 2.4cqi);
+        font-weight: 700;
+        line-height: 1.1;
+        pointer-events: none;
+      }
+
+      .total.bad {
+        color: var(--conflict);
+        text-decoration: underline wavy;
+        text-underline-offset: 0.15em;
+      }
+
+      .digit {
+        position: relative;
+        top: 0.08em;
+      }
+
+      /* Not colour alone: a clashing digit is also underlined. */
+      .cell.conflict .digit {
+        color: var(--conflict);
+        text-decoration: underline wavy;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 0.12em;
+      }
+
+      .cell:focus-visible {
+        outline-offset: -3px;
+      }
+
+      /* The pad and the end-of-puzzle buttons share one slot, so swapping one
+         for the other never moves the board. */
+      .slot {
+        width: min(100%, 420px);
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: auto;
+      }
+
+      .slot > * {
+        grid-area: 1 / 1;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .pad {
+        display: grid;
+        grid-template-columns: repeat(10, 1fr);
+        grid-template-rows: 44px;
+        gap: 4px;
+      }
+
+      .pad-key {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 20px;
+        cursor: pointer;
+      }
+
+      .pad-key:active {
+        background: var(--btn-active);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .pad-key:hover {
+          background: var(--btn-hover);
+        }
+      }
+
+      .endgame {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Killer Sudoku — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Killer Sudoku" menu button: a solo 9x9 number
+          puzzle in which the board starts completely empty. Instead of starting
+          digits, the board is divided into <strong>cages</strong> — groups of
+          neighbouring cells drawn with a dashed outline — and each cage shows
+          the total its digits must add up to. The usual Sudoku rule still
+          holds: every row, column and 3x3 box ends up with the digits 1 to 9
+          exactly once. On top of it, no digit may repeat inside a cage. It
+          plays with a mouse, a keyboard, or a finger on a touch screen. No
+          networking, no saved progress — each visit starts a fresh puzzle.
+        </p>
+        <p>
+          It is built as a close relative of the Sudoku game: the same board
+          size, screen, number pad, controls and difficulty names, so a player
+          who knows one is never surprised by the other. Everything that is
+          different is because of the cages, and each difference from the Sudoku
+          page is called out below. The biggest: there are no givens, and the
+          game checks one new kind of mistake the player can see for themselves
+          — a cage whose digits cannot add up to its total.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>Three puzzle difficulties — see "Difficulty" below.</li>
+          <li>
+            A freshly generated puzzle every time, with exactly one possible
+            solution.
+          </li>
+          <li>
+            A 9x9 board divided into nine 3x3 boxes, overlaid with cages. Every
+            cell belongs to exactly one cage, and each cage shows its total in
+            its first cell.
+          </li>
+          <li>
+            Selecting a cell, then placing a digit with an on-screen number pad
+            or the keyboard; erasing a digit.
+          </li>
+          <li>
+            Clashes — the same digit twice in a row, column, box or cage —
+            marked on the board as soon as they happen.
+          </li>
+          <li>
+            Cages that cannot add up — already over their total, or full and
+            adding up to anything else — marked as soon as they happen.
+          </li>
+          <li>
+            Highlighting of the selected cell, its row, column, box and cage,
+            and every other cell holding the same digit.
+          </li>
+          <li>
+            A status line counting the cells left, mentioning clashes and cages
+            that do not add up, and announcing the solve.
+          </li>
+          <li>
+            "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
+            puzzle is solved.
+          </li>
+          <li>
+            Automated tests for puzzle generation (above all, that every puzzle
+            has exactly one solution and that every cage is drawn correctly) and
+            for the rules about entries, clashes, cage totals and solving.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Pencil marks (small candidate digits).</li>
+          <li>
+            A cage combinations helper that lists the sets of digits able to
+            make a cage's total.
+          </li>
+          <li>Hints, or checking entries against the answer.</li>
+          <li>Undo and redo.</li>
+          <li>A timer, best times, or any score.</li>
+          <li>Saving a puzzle in progress, or a daily puzzle.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Like Sudoku and Mini Sudoku, Killer Sudoku does
+          <strong>not</strong> use the pre-game setup flow the two-player games
+          share (mode, then difficulty, then coin toss, then mark, then play).
+          It is a solo puzzle: there is nobody to toss against, no mark to
+          choose and no computer opponent. Clicking the "Killer Sudoku" button
+          starts this shorter sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard. This
+            screen has a "Back" button that returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — a new puzzle of that difficulty, ready to
+            solve. If building it takes a noticeable moment, the status line
+            says "Building a puzzle…" until it appears.
+          </li>
+        </ol>
+        <p>
+          The game screen's existing "Menu" button leaves at any time, as in
+          Sudoku: a puzzle has no opponent waiting on a move, and one the player
+          is stuck on must not trap them. Leaving abandons the puzzle — nothing
+          is saved — and starting Killer Sudoku again from the menu always
+          begins at the difficulty choice.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          As in Sudoku, difficulty describes the puzzle, not an opponent — there
+          is no computer player at all. The three names match Sudoku's, and
+          there is no "Very Easy", for the same reason: the easiest useful
+          puzzle is already Easy. In Sudoku the levels differ in how many cells
+          are given away; here nothing is given away, so the levels differ in
+          the size of the cages. Small cages allow few digit sets (a two-cell
+          cage totalling 3 can only be 1 and 2), so they give a lot away; large
+          cages allow many, so they give little.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — cages of two or three cells, with a handful
+            of single-cell cages (a single cell's total is simply its digit).
+            Every cell can be worked out without guessing, using the Sudoku
+            rules plus the digit sets that make each cage's total.
+          </li>
+          <li>
+            <strong>Medium</strong> — cages of two to four cells, and only
+            occasional single-cell cages. Still finishable without guessing, but
+            it needs the "45 rule": each row, column and box adds up to 45, so
+            the cages that nearly fill one reveal the cells that stick out.
+          </li>
+          <li>
+            <strong>Hard</strong> — cages of three to five cells, and
+            single-cell cages only where the puzzle needs one to have a single
+            answer. The only promise is the one every puzzle carries: exactly
+            one solution. Hard may need long chains of reasoning across several
+            cages.
+          </li>
+        </ul>
+        <p>
+          The cage sizes are starting points to be tuned by playing, not fixed
+          numbers. What is fixed is the order: each step up uses larger cages
+          and fewer single cells. Proving that an Easy or Medium puzzle needs no
+          guessing takes a solver that reasons the way a player does; if that
+          check fails, the puzzle is thrown away and another built. Hard puzzles
+          are not graded that way, which is why Hard promises only a single
+          answer.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The board is a 9x9 grid divided into nine 3x3 boxes. Box edges are
+            drawn heavier than the lines between cells.
+          </li>
+          <li>
+            The board is also divided into <strong>cages</strong>. A cage is a
+            group of one or more cells joined edge to edge (never only at a
+            corner). Every cell belongs to exactly one cage. A cage may cross
+            box edges. Its outline is a dashed line drawn just inside its cells,
+            so it never hides the solid cell and box lines.
+          </li>
+          <li>
+            Each cage shows its <strong>total</strong> once, as a small number
+            in the top-left corner of its first cell — the leftmost cell of its
+            top row.
+          </li>
+          <li>
+            The puzzle is solved when every row, every column and every box
+            holds each digit from 1 to 9 exactly once, the digits in every cage
+            add up to that cage's total, and no cage holds the same digit twice.
+            Because every row adds up to 45, the totals of all the cages always
+            add up to 405.
+          </li>
+          <li>
+            <strong>No digits are given.</strong> Every cell starts empty and
+            every cell can be changed by the player; the cage totals are the
+            only clues. This is the main difference from Sudoku, where givens
+            are fixed and drawn in bold. (A single-cell cage is the nearest
+            thing to a given: its total is its digit, but the player still
+            enters it.)
+          </li>
+          <li>
+            <strong>Every puzzle has exactly one solution.</strong> A puzzle
+            with two is broken — perfect reasoning would get the player nowhere
+            — so a puzzle that cannot be shown to have one answer is never
+            offered.
+          </li>
+          <li>
+            One cell is selected at a time, by clicking or tapping it, or by
+            moving with the arrow keys. No cell is selected when a puzzle
+            starts.
+          </li>
+          <li>
+            With a cell selected, pressing a digit on the number pad or typing
+            it places it, replacing any digit already there. Keys other than the
+            digits 1 to 9 do nothing. Erase on the number pad, Backspace or
+            Delete empties the selected cell.
+          </li>
+          <li>
+            <strong>Clashes are shown immediately.</strong> The moment the same
+            digit appears twice in a row, column, box <em>or cage</em>, every
+            cell involved is marked: a warning colour plus a wavy underline,
+            announced to screen readers. A cage clash counts even when the two
+            cells share no row, column or box, since a cage may bend across all
+            three. Marks disappear as soon as the clash is resolved. A clashing
+            digit can still be placed; the game points it out rather than
+            refusing it.
+          </li>
+          <li>
+            <strong
+              >Cage totals are checked as far as the player can see.</strong
+            >
+            A cage is marked as "does not add up" when the digits in it already
+            add up to more than its total (even if some of its cells are still
+            empty), or when every cell in it is filled and they add up to
+            anything other than its total. The mark is a solid, heavier outline
+            in place of the dashed one, in the warning colour, with the total
+            underlined, and the cage's cells announce it to screen readers. A
+            cage that is not yet full and still under its total is never marked,
+            even if the digits left could not possibly reach it — spotting that
+            is the player's job.
+          </li>
+          <li>
+            Entries are never checked against the answer. A wrong digit that
+            breaks none of the rules above stays unmarked, and a full cage that
+            reaches its total with the wrong digits (2 and 4 where the answer is
+            5 and 1, say) is not marked either. As in Sudoku, the game only
+            reports what the player could see for themselves.
+          </li>
+          <li>
+            The selected cell is highlighted; its row, column and box are
+            faintly tinted; the rest of its cage is tinted a little more; and
+            every other cell holding the same digit is highlighted more strongly
+            still. The cage tint is new in this game: cages bend, so seeing the
+            whole of one at a glance matters.
+          </li>
+          <li>
+            A status line shows how many cells are still empty ("1 cell left",
+            "2 cells left"), and adds "some numbers clash" and "a cage does not
+            add up" (or "some cages do not add up") while those are true. When
+            the grid is full but something is wrong, it says so instead of
+            counting zero cells left. It announces "Solved!" at the end.
+          </li>
+          <li>
+            The puzzle is solved the moment every cell is filled, nothing
+            clashes and every cage adds up. Because there is only one solution,
+            that grid is the solution. The board then stops accepting entries,
+            and the number pad gives way to "New Puzzle" (another puzzle at the
+            same difficulty) and "Back to Menu", in the same space.
+          </li>
+          <li>There is no score, timer, or way to lose.</li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The difficulty screen is shortened to
+            the control on the first row, and the page opens on the fixed
+            reference puzzle; "New puzzle" builds a fresh one the way the game
+            will — a full grid is filled in, carved into cages, and cages are
+            broken up wherever two answers remain — but difficulty is judged by
+            cage size alone, without the no-guessing check, so the mockup's
+            puzzles may hold more single-cell cages than the game would allow.
+            Building is capped at under half a second. The erase key is the last
+            key on the pad. Use the Test cases list under the board to load
+            fixed positions for each case in "Testing".
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <button class="btn" id="new" type="button">New puzzle</button>
+          </div>
+          <div class="play-area" id="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="board"
+              id="board"
+              role="group"
+              aria-label="Puzzle"
+            ></div>
+            <div class="slot">
+              <div
+                class="pad"
+                id="pad"
+                role="group"
+                aria-label="Number pad"
+              ></div>
+              <div class="endgame hidden" id="endgame" inert>
+                <button
+                  class="btn"
+                  id="again"
+                  type="button"
+                  aria-label="New Puzzle"
+                >
+                  New Puzzle
+                </button>
+                <button
+                  class="btn"
+                  id="menu"
+                  type="button"
+                  aria-label="Back to Menu"
+                >
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Killer Sudoku" gets its own button in the menu, among the logic
+          puzzles, beside Sudoku and Mini Sudoku. Until it is built it behaves
+          like every other placeholder: a grayed-out "Coming soon" label that
+          does nothing. Once built, it leads to the difficulty choice. Nothing
+          about the menu's look, its order, or the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other square board in
+          the app: square, centred, as large as the smallest of nine-tenths of
+          the window width, a little over half its height, or 420 pixels. It is
+          not made larger for the cage totals. In the default portrait window
+          (600 by 900) the board reaches the 420-pixel cap and each cell is
+          about 44 pixels; at the smallest supported window (400 by 600) the
+          height limit wins, the board is about 330 pixels and each cell about
+          35 — the same as Sudoku, and larger than the 29 pixels Advanced Tic
+          Tac Toe already proved clickable. The portrait window suits this board
+          as well as it suits the others; nothing here strains it.
+        </p>
+        <p>
+          <strong>The cage totals are the tightest fit.</strong> A total sits in
+          the top-left corner of its cell, sized with the board, but never below
+          about 9 pixels — roughly 10 pixels in the default window and 9 at the
+          minimum, small but legible, and clear of the cell's digit, which is
+          centred and slightly lower. No cage has more than five cells, so no
+          total is above 35, and two characters is the widest a total ever gets.
+          The total sits on the cell's own background, so the dashed cage
+          outline breaks around it rather than running through it.
+        </p>
+        <p>
+          Three kinds of line share the board and must stay distinct at the
+          smallest size: thin solid lines between cells, heavy solid lines
+          between boxes, and dashed cage outlines set just inside the cells. A
+          cage that does not add up swaps its dashes for a heavier solid line in
+          the warning colour, so the change reads by shape, not colour alone.
+        </p>
+        <p>
+          <strong>Number entry must not depend on a keyboard.</strong> As in
+          Sudoku, a single row of ten keys — the digits 1 to 9 and an erase key
+          — sits directly under the board at the same width: about 29 pixels
+          wide and a full 44 pixels tall at the minimum window. The erase key is
+          a symbol, labelled "Erase" for screen readers and in its tooltip. The
+          keyboard works as well — digits, Backspace or Delete, arrow keys — but
+          nothing requires it, and nothing requires hovering.
+        </p>
+        <p>
+          When the puzzle is solved, "New Puzzle" and "Back to Menu" take over
+          the number pad's space, which is reserved from the start, so the board
+          never moves. Everything the earlier boards learned applies at both
+          levels of the grid: every cell stays visible, equally sized and
+          non-overlapping at every supported size; no cell changes size when a
+          digit, total or mark appears in it; anything layered on a cell (the
+          total, the outline) never takes part in sizing it; and no signal
+          depends on colour alone. The game brings in no new colours — its tints
+          and outlines are mixed from the existing palette and must read the
+          same in light and dark.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Puzzle generation is the genuinely hard part: building cages that
+          leave exactly one answer, and proving it, is far more work than for
+          Sudoku, because there are no givens to lean on. It gets the most
+          automated coverage. The rules about entries, clashes, cage totals and
+          solving should be tested independently of the screen. Every case below
+          should be verified, whether by an automated test or by hand; the
+          mockup above loads a position for each one it can show.
+        </p>
+
+        <h3>Puzzle generation</h3>
+        <ul>
+          <li>
+            Every generated puzzle, at every difficulty, has exactly one
+            solution.
+          </li>
+          <li>
+            The reference puzzle — a fixed Medium puzzle known to have exactly
+            one solution — can be solved to the end.
+          </li>
+          <li>
+            In every generated puzzle, each cage's total is the sum of its
+            digits in the solution, and no cage repeats a digit in the solution.
+          </li>
+          <li>
+            Every cage is one piece, joined edge to edge, and every cell belongs
+            to exactly one cage; the totals of all the cages add up to 405.
+          </li>
+          <li>
+            Each difficulty keeps to its own cage sizes, with larger cages at
+            each step up from Easy to Hard.
+          </li>
+          <li>
+            Every Easy and Medium puzzle can be finished without guessing.
+          </li>
+          <li>
+            A new puzzle appears in well under a second at every difficulty, on
+            a slow device as well as a fast one.
+          </li>
+          <li>
+            Two puzzles in a row at the same difficulty are not the same puzzle.
+          </li>
+        </ul>
+
+        <h3>Cages</h3>
+        <ul>
+          <li>
+            A puzzle starts with every cell empty; the cage totals are the only
+            clues.
+          </li>
+          <li>
+            Each cage shows its total once, in its first cell: the leftmost cell
+            of its top row.
+          </li>
+          <li>
+            Cage outlines are dashed and sit just inside the cells, so they read
+            apart from the solid lines, and a cage may cross a box line.
+          </li>
+        </ul>
+
+        <h3>Entering and erasing</h3>
+        <ul>
+          <li>Typing a digit into a selected empty cell places it there.</li>
+          <li>
+            The number pad alone is enough to place a digit — no keyboard
+            needed.
+          </li>
+          <li>
+            Entering a digit into a cell that already holds one replaces it.
+          </li>
+          <li>Erase, Backspace and Delete all empty a cell.</li>
+          <li>Keys that are not digits from 1 to 9 do nothing.</li>
+        </ul>
+
+        <h3>Clashes</h3>
+        <ul>
+          <li>The same digit twice in a row marks both cells at once.</li>
+          <li>The same digit twice in a column marks both cells at once.</li>
+          <li>The same digit twice in a box marks both cells at once.</li>
+          <li>
+            The same digit twice in one cage marks both cells, even when they
+            share no row, column or box.
+          </li>
+          <li>
+            Removing one of two clashing digits clears the mark from both.
+          </li>
+          <li>
+            A wrong digit that breaks no rule is not marked — entries are never
+            checked against the answer.
+          </li>
+          <li>
+            A clash is marked by an underline as well as colour, and is
+            announced to screen readers.
+          </li>
+        </ul>
+
+        <h3>Cage totals</h3>
+        <ul>
+          <li>
+            A cage that is not full and adds up to no more than its total is not
+            marked.
+          </li>
+          <li>
+            A cage is marked as soon as its digits add up to more than its
+            total, even before it is full.
+          </li>
+          <li>
+            A full cage that adds up to less than its total is marked, and the
+            mark clears once it adds up.
+          </li>
+          <li>
+            A full cage that adds up to its total is not marked, even if its
+            digits aren't the ones in the answer.
+          </li>
+          <li>
+            A cage that does not add up is shown by a solid outline and an
+            underlined total as well as colour, and is announced to screen
+            readers.
+          </li>
+        </ul>
+
+        <h3>Solving</h3>
+        <ul>
+          <li>
+            Filling the last cell so that nothing clashes and every cage adds up
+            solves the puzzle.
+          </li>
+          <li>
+            A full grid with a clash is not solved, and becomes solved once the
+            clash is fixed.
+          </li>
+          <li>
+            A full grid with no clashes at all is still not solved while a cage
+            does not add up.
+          </li>
+          <li>Once solved, the board accepts no more input.</li>
+          <li>
+            After solving, New Puzzle starts a fresh puzzle at the same
+            difficulty.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            The count of cells left updates after every entry and erase, and
+            says “1 cell left”, not “1 cells left”.
+          </li>
+          <li>
+            The status line mentions a clash while one exists, and stops once it
+            is fixed.
+          </li>
+          <li>
+            The status line mentions a cage that does not add up while there is
+            one, and stops once it is fixed.
+          </li>
+        </ul>
+
+        <h3>Highlighting</h3>
+        <ul>
+          <li>
+            Selecting a cell tints its row, column and box, tints the rest of
+            its cage a little more, and highlights every other cell holding the
+            same digit.
+          </li>
+          <li>
+            Selecting an empty cell tints its row, column, box and cage but
+            highlights no digits.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each cell announces its row and column, its digit or that it is
+            empty, and its cage's size and total.
+          </li>
+          <li>
+            The arrow keys move the selection one cell at a time and stop at the
+            edges.
+          </li>
+          <li>
+            The board is a single stop in the keyboard order, landing on the
+            selected cell.
+          </li>
+          <li>
+            The end-of-puzzle buttons are out of the keyboard order until the
+            puzzle is solved, and the number pad leaves it once it is.
+          </li>
+        </ul>
+
+        <h3>Flow and difficulty</h3>
+        <ul>
+          <li>
+            Choosing a difficulty goes straight to a puzzle of that difficulty —
+            no mode, coin toss or mark screens.
+          </li>
+          <li>Back on the difficulty screen returns to the menu.</li>
+          <li>
+            Leaving for the menu mid-puzzle abandons it, and coming back starts
+            again from the difficulty choice.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 81 cells stay visible, equally sized and non-overlapping across
+            the range of window sizes the app supports.
+          </li>
+          <li>No cell changes size when a digit is placed in it or erased.</li>
+          <li>
+            The board does not move when the number pad gives way to the
+            end-of-puzzle buttons.
+          </li>
+          <li>
+            At the smallest supported window every cage total stays legible and
+            clear of the digit in its cell, the board stays square, and the
+            screen does not scroll sideways.
+          </li>
+          <li>
+            Dashed cage outlines, the solid “does not add up” outline and every
+            highlight read clearly in both the light and the dark palette.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each is
+          worked out in enough detail to build later, and keeps to the rules,
+          flow and layout above unless it says plainly what it changes and why.
+          Several want a control on the play screen, which is height-bound at
+          the minimum window, so they share one rule with Sudoku's plans: new
+          controls go into the row the status line already occupies, never into
+          a new row. Where Sudoku and Mini Sudoku gain the same feature, Killer
+          Sudoku gains it at the same time and in the same form.
+        </p>
+
+        <h3>Pencil marks (small candidate digits).</h3>
+        <h4>Summary</h4>
+        <p>
+          Pencil marks let the player jot the digits that might still go in a
+          cell, in small type, without committing to one. They matter even more
+          here than in Sudoku, because cage reasoning ("this two-cell cage is 1
+          and 2 in some order") is exactly the kind of half-knowledge notes are
+          for. They were left out to keep the first version the same as
+          Sudoku's, and because a cell already carrying a cage total has less
+          room for nine tiny digits.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Notes" switch puts digit input into notes mode: pressing a digit
+            toggles that small digit in the selected cell instead of placing an
+            entry. The switch stays on until turned off, and is off when a
+            puzzle starts.
+          </li>
+          <li>
+            Notes go only in empty cells. A cell holding a digit ignores digits
+            pressed in notes mode. Placing a digit hides the cell's notes;
+            erasing it does not bring them back.
+          </li>
+          <li>
+            Erase in notes mode clears every note in the selected cell; outside
+            notes mode it behaves as now and also clears notes from an empty
+            cell.
+          </li>
+          <li>
+            Notes never take part in clashes, cage totals or the cells-left
+            count, and are never checked against the answer. A note that cannot
+            fit a cage's total is allowed and stays unmarked.
+          </li>
+          <li>
+            Notes are not removed automatically when a digit is placed elsewhere
+            in the row, column, box or cage — that would be the game doing the
+            reasoning. Selecting a cell holding a digit highlights notes of that
+            digit elsewhere, as matching digits are.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Notes sit in a 3x3 arrangement inside the cell, each digit in a
+            fixed spot (1 top left, 9 bottom right). The top-left spot shares
+            its corner with the cage total, so in a cage's first cell the whole
+            arrangement shifts down by the height of the total; in every other
+            cell it uses the full cell.
+          </li>
+          <li>
+            At about 35 pixels per cell at the minimum window, each note is
+            roughly 8 pixels tall — the smallest legible size, and the reason
+            notes are drawn lighter than entries but never smaller.
+          </li>
+          <li>
+            The Notes switch goes at the right-hand end of the status line's
+            row, as a pencil symbol labelled "Notes" for screen readers, with a
+            pressed state that shows by an outline as well as colour. On the
+            keyboard, N toggles it.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing new outside this game, but it should land with the same
+          feature in Sudoku and Mini Sudoku so the three never differ. It
+          changes how a cell is drawn (a third layer under the total and the
+          outline) and the screen-reader label, which gains "notes 1, 2" for an
+          empty cell. The risk is clutter: the cage total, the dashed outline
+          and nine notes in 35 pixels must all stay readable.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With Notes on, pressing a digit in an empty cell adds a small note;
+            pressing it again removes it.
+          </li>
+          <li>
+            With Notes on, pressing a digit in a cell holding a digit does
+            nothing.
+          </li>
+          <li>
+            Placing a digit hides the cell's notes, and erasing it leaves the
+            cell empty with no notes.
+          </li>
+          <li>
+            Notes never cause a clash mark, a cage mark, or a change in the
+            cells-left count.
+          </li>
+          <li>
+            In a cage's first cell, notes and the cage total never overlap, at
+            every supported window size.
+          </li>
+          <li>
+            The Notes switch announces its state, works with N on the keyboard,
+            and adds no new row to the screen.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should placing a digit remove that digit from notes in the same row,
+            column, box and cage? Assumed <strong>no</strong>, as in Sudoku's
+            plan; an optional setting could come later.
+          </li>
+          <li>
+            Should notes be allowed in a single-cell cage? Assumed
+            <strong>yes</strong> — treating it differently would be a special
+            case the player has to learn.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are simple, but fitting notes beside the cage total
+          and keeping three games in step takes care.
+        </p>
+
+        <h3>
+          A cage combinations helper that lists the sets of digits able to make
+          a cage's total.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Seasoned players know by heart that a two-cell 17 is always 8 and 9;
+          newcomers do not. A helper shows, for the selected cell's cage, every
+          set of different digits that adds up to its total. It was left out
+          because it hands over part of the reasoning, and the first version
+          should be the plain puzzle.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            When a cell is selected and the helper is on, a line lists the digit
+            sets that make its cage's total with its number of cells — for a
+            three-cell cage totalling 7: "1 2 4"; for a two-cell cage totalling
+            10: "1 9, 2 8, 3 7, 4 6".
+          </li>
+          <li>
+            Sets that cannot fit the digits already in the cage are shown struck
+            through rather than hidden, so the list never changes length as the
+            player works and nothing jumps.
+          </li>
+          <li>
+            The helper uses only the cage itself: the digits in the cage and its
+            total. It never looks at rows, columns, boxes or the answer, so it
+            never tells the player more than the cage alone says.
+          </li>
+          <li>
+            The helper is off by default and remembered only for the current
+            puzzle. It is available at every difficulty; turning it on changes
+            nothing else.
+          </li>
+          <li>
+            A single-cell cage lists its one digit. A cage whose digits already
+            clash or exceed the total lists every set struck through.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Sets" switch in the status line's row, labelled for screen
+            readers and with a visible pressed state. While it is on, the status
+            line itself shows the sets in place of the cells-left count when a
+            cell is selected, and the count returns when nothing is selected or
+            the puzzle is solved. This uses no new row.
+          </li>
+          <li>
+            At the minimum window the status line holds about 40 characters; the
+            longest lists (a four-cell cage with up to 12 sets) are shortened to
+            the sets still possible, with "+ 5 more" for the rest.
+          </li>
+          <li>
+            The list is announced politely when the selection moves to a new
+            cage, not on every move within one cage.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing outside this game. It changes the status line's role while it
+          is on, which is the main risk: clash and cage warnings must not be
+          lost, so while any exist they are shown before the sets. There is no
+          licensing or content risk — the sets are plain arithmetic.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A two-cell cage totalling 17 lists only "8 9"; a three-cell cage
+            totalling 7 lists only "1 2 4".
+          </li>
+          <li>
+            A two-cell cage totalling 10 lists exactly four sets, and placing a
+            5 in it strikes all four through.
+          </li>
+          <li>
+            Placing a 3 in that cage leaves only "3 7" plain and the other three
+            struck through.
+          </li>
+          <li>
+            The list never mentions digits ruled out only by rows, columns or
+            boxes.
+          </li>
+          <li>
+            Clash and cage warnings still appear in the status line while the
+            helper is on.
+          </li>
+          <li>
+            At the smallest window the list never wraps onto a second line.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the helper be hidden on Hard? Assumed <strong>no</strong> —
+            it is the player's choice, and it never knows more than the cage.
+          </li>
+          <li>
+            Should it show in a tooltip on the cage total instead? Assumed
+            <strong>no</strong>: tooltips need hover, which a phone does not
+            have.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — listing digit sets is simple arithmetic; most of the work is
+          fitting it in the status line.
+        </p>
+
+        <h3>Hints, or checking entries against the answer.</h3>
+        <h4>Summary</h4>
+        <p>
+          A hint fills in or points at a cell the player can work out next; a
+          check marks every entry that disagrees with the answer. Both were left
+          out because the game's principle is to report only what the player can
+          see, and because a good hint must know which deduction is available,
+          which needs a solver that reasons like a person.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            "Hint" first looks for a mistake: if any entry disagrees with the
+            answer, it selects one such cell and says "This cell is wrong"
+            without saying what is right. Otherwise it finds a cell that can be
+            deduced next, selects it, and names the reason in one line ("This
+            cage of two cells totalling 3 can only be 1 and 2"), without placing
+            the digit.
+          </li>
+          <li>A second press of Hint on the same cell places the digit.</li>
+          <li>
+            "Check" marks every entry that disagrees with the answer with a
+            distinct cross mark (shape, not just colour) until the next entry or
+            erase anywhere. Correct entries are not marked.
+          </li>
+          <li>
+            Hints and checks are counted; when the puzzle is solved, the status
+            line says "Solved with 2 hints" so a clean solve stays meaningful.
+          </li>
+          <li>
+            Available at every difficulty. On Hard, if the reasoning solver
+            cannot find a next step, the hint says so and offers to place a
+            digit instead.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One "Help" button in the status line's row opens a small menu with
+            Hint and Check, so only one control is added. Both are reachable by
+            keyboard and labelled for screen readers.
+          </li>
+          <li>
+            The hint's reason replaces the status line text until the next
+            entry; it is announced politely.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <p>
+          A reasoning solver that knows the Sudoku deductions, cage digit sets
+          and the 45 rule — the same one the generator already needs to prove
+          Easy and Medium need no guessing, so it is shared, not new. It changes
+          the end-of-puzzle status. The risk is that hints which cannot explain
+          themselves feel like cheating; the place-a-digit fallback is the
+          honest answer.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With a wrong entry on the board, Hint selects a wrong cell and says
+            it is wrong without giving the digit.
+          </li>
+          <li>
+            With no wrong entries, Hint selects a cell that really can be
+            deduced, and its reason is true.
+          </li>
+          <li>A second Hint on the same cell places the correct digit.</li>
+          <li>
+            Check marks exactly the entries that disagree with the answer, and
+            the marks clear on the next entry.
+          </li>
+          <li>
+            A solve with help says how many hints were used; a solve without
+            says only "Solved!".
+          </li>
+          <li>
+            Help adds no new row to the screen and works from the keyboard.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Check be one-shot or a mode that stays on? Assumed
+            <strong>one-shot</strong>, so the game never becomes a running
+            answer key.
+          </li>
+          <li>
+            Should hints be limited per puzzle? Assumed <strong>no</strong>;
+            they are counted instead.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the reasoning solver is shared with generation, but turning
+          its steps into plain one-line reasons is real work.
+        </p>
+
+        <h3>Undo and redo.</h3>
+        <h4>Summary</h4>
+        <p>
+          Stepping back through entries and erasures, and forward again. Left
+          out to match Sudoku's first version; it becomes valuable once a player
+          tries a guess in a Hard cage and wants to unwind it.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every change to a cell — placing, replacing or erasing a digit — is
+            one step. Undo puts back what the cell held before and selects that
+            cell; Redo reapplies the step.
+          </li>
+          <li>
+            Selecting cells is not a step. A change after an undo throws away
+            the redo steps, as usual.
+          </li>
+          <li>
+            Clash and cage marks, the status line and the cells-left count
+            always reflect the board after the undo or redo, exactly as if the
+            player had made that change by hand.
+          </li>
+          <li>
+            Once the puzzle is solved, undo and redo do nothing; the board is
+            final. A new puzzle starts with no history.
+          </li>
+          <li>If notes are added later, each note change is a step too.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Two small arrow buttons, labelled "Undo" and "Redo" for screen
+            readers, at the left of the status line's row; each is disabled,
+            visibly and to screen readers, when there is nothing to undo or
+            redo.
+          </li>
+          <li>
+            Ctrl+Z and Ctrl+Y (Cmd on a Mac) do the same. On a phone the buttons
+            are the only way, so each is at least 44 pixels tall.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing outside this game. It should land with undo in Sudoku and Mini
+          Sudoku. The risk is crowding the status line's row, which may also
+          hold Notes, Sets and Help; if more than three of these land, that row
+          has to be redesigned for all of them together.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Placing, replacing and erasing a digit can each be undone and
+            redone, one step at a time.
+          </li>
+          <li>Undo selects the cell it changed.</li>
+          <li>
+            Undoing the entry that caused a clash or a cage mark clears the
+            mark.
+          </li>
+          <li>A new entry after an undo removes the redo steps.</li>
+          <li>
+            Undo and Redo are disabled with nothing to undo or redo, and do
+            nothing once solved.
+          </li>
+          <li>The keyboard shortcuts match the buttons.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should history be unlimited? Assumed <strong>yes</strong> — a puzzle
+            has at most a few hundred changes.
+          </li>
+          <li>
+            Should undo work after solving, to review? Assumed
+            <strong>no</strong>.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a list of cell changes and two buttons.</p>
+
+        <h3>A timer, best times, or any score.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running clock, and the best time kept for each difficulty. Left out
+          because the app keeps no saved data yet and because a puzzle should be
+          relaxing by default.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The clock starts when the puzzle appears and stops at "Solved!". It
+            pauses while the window is hidden or the app is in the background.
+          </li>
+          <li>
+            On solving, the time is compared with the best time for that
+            difficulty; a new best is announced ("New best for Medium: 14:32").
+          </li>
+          <li>
+            A solve that used hints or checks (if those land) is not eligible
+            for a best time, and says so.
+          </li>
+          <li>
+            Leaving mid-puzzle records nothing. There is no score beyond time,
+            and no losing.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The time shows at the right of the status line in a fixed-width
+            style, so it never pushes the text around. A setting can hide it;
+            best times are still kept.
+          </li>
+          <li>
+            Best times appear on the difficulty screen beside each level, which
+            has room to spare even at the minimum window.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <p>
+          Saved data on the device, which the app does not have yet; it should
+          be built once and shared by every puzzle game. The risk is the visible
+          clock adding pressure, which is why it can be hidden.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The clock starts with the puzzle, stops at the solve, and pauses
+            while the window is hidden.
+          </li>
+          <li>
+            A faster solve replaces the best time for its difficulty only.
+          </li>
+          <li>A solve with help does not set a best time.</li>
+          <li>Best times survive closing and reopening the app.</li>
+          <li>
+            Hiding the clock hides it on screen and from screen readers, but
+            best times are still kept.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Visible by default? Assumed <strong>no</strong> — opt in from the
+            setting.
+          </li>
+          <li>
+            One best time per difficulty, or a short list? Assumed
+            <strong>one</strong>.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Medium — the clock is small, but saved data is new to the app.</p>
+
+        <h3>Saving a puzzle in progress, or a daily puzzle.</h3>
+        <h4>Summary</h4>
+        <p>
+          Keeping an unfinished puzzle so leaving for the menu or closing the
+          app loses nothing, and offering one shared puzzle per day. Left out
+          because the app keeps no saved data yet. A Hard killer puzzle can take
+          the best part of an hour, so this matters more here than in Mini
+          Sudoku.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The current puzzle — cages, totals and the player's digits — is
+            saved after every change. Starting Killer Sudoku with a saved puzzle
+            offers "Continue" above the difficulty choices; picking a difficulty
+            instead replaces the saved puzzle after a confirmation.
+          </li>
+          <li>
+            A solved puzzle is not saved. Only one puzzle is kept at a time.
+          </li>
+          <li>
+            The daily puzzle is built from the date, so every device builds the
+            same one without any network: same date, same cages. It is Medium,
+            and has its own saved progress separate from the ordinary puzzle.
+          </li>
+          <li>
+            Saved data that cannot be read (from an older version, say) is
+            dropped quietly and the game starts at the difficulty choice.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            "Continue" and "Daily puzzle" are extra buttons on the difficulty
+            screen, which has room for them at the minimum window. The play
+            screen does not change.
+          </li>
+          <li>
+            The daily puzzle's status line names the date, and a solved daily
+            shows a tick on the difficulty screen until midnight.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <p>
+          Saved data on the device (shared with best times), and a generator
+          that gives the same puzzle from the same starting number on every
+          device and every version — so the daily depends on the generator never
+          changing in a way that alters old dates. That is the main risk, and
+          the daily puzzles may need to be built once and shipped as a list
+          instead.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-puzzle and coming back offers Continue, which restores
+            every digit.
+          </li>
+          <li>Closing and reopening the app also restores it.</li>
+          <li>
+            Choosing a difficulty with a saved puzzle asks before replacing it.
+          </li>
+          <li>A solved puzzle is not offered for Continue.</li>
+          <li>Two devices on the same date build the same daily puzzle.</li>
+          <li>Damaged saved data is ignored without an error.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the daily puzzle have a difficulty choice? Assumed
+            <strong>no</strong> — one Medium puzzle a day.
+          </li>
+          <li>
+            Should past days be playable? Assumed <strong>no</strong> in the
+            first version of this feature.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — saved data is new to the app, and a daily puzzle that is
+          stable across versions needs care.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should some puzzles start with a few given digits, as a few killer
+            variants do? Assumed <strong>no</strong> — the cages are the only
+            clues, and single-cell cages already play the part of a given when
+            the generator needs one.
+          </li>
+          <li>
+            Should a cage be marked when its remaining empty cells can no longer
+            reach its total (say, a three-cell 24 holding a 1)? Assumed
+            <strong>no</strong>: that is a deduction, not something visible, and
+            the game only reports what the player could see. Only a cage already
+            over its total, or full and wrong, is marked.
+          </li>
+          <li>
+            Should the cage outlines be tinted, one colour per cage, as some
+            printed puzzles do? Assumed <strong>no</strong> — dashed outlines
+            work without colour, and a colour per cage would fight the
+            highlights. The selected cage is tinted instead.
+          </li>
+          <li>
+            Should Hard promise a puzzle that never needs trial and error?
+            Assumed <strong>no</strong>, as in Sudoku — exactly one solution is
+            the only promise for Hard.
+          </li>
+          <li>
+            Should leaving mid-puzzle ask for confirmation? Assumed
+            <strong>no</strong>, matching Sudoku; a confirmation is the likely
+            first fix if losing progress becomes a complaint.
+          </li>
+          <li>
+            Should typing the same digit into a cell a second time clear it?
+            Assumed <strong>no</strong> — erasing is always an explicit action,
+            as in Sudoku.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        // --- Rules ---
+        // Cells are numbered across each row from the top left; 0 is empty.
+        // A cage is { cells: [...], total }.
+        const N = 9
+        const ALL = 0x3fe // bits 1..9
+        const CELLS = [...Array(81).keys()]
+        const rowOf = CELLS.map((i) => Math.floor(i / 9))
+        const colOf = CELLS.map((i) => i % 9)
+        const boxOf = CELLS.map(
+          (i) => Math.floor(rowOf[i] / 3) * 3 + Math.floor(colOf[i] / 3),
+        )
+        const PEERS = CELLS.map((i) =>
+          CELLS.filter(
+            (j) =>
+              j !== i &&
+              (rowOf[j] === rowOf[i] ||
+                colOf[j] === colOf[i] ||
+                boxOf[j] === boxOf[i]),
+          ),
+        )
+        const NEIGHBOURS = CELLS.map((i) => {
+          const out = []
+          if (rowOf[i] > 0) out.push(i - 9)
+          if (rowOf[i] < 8) out.push(i + 9)
+          if (colOf[i] > 0) out.push(i - 1)
+          if (colOf[i] < 8) out.push(i + 1)
+          return out
+        })
+        const popcount = (m) => {
+          let c = 0
+          for (; m; m &= m - 1) c++
+          return c
+        }
+
+        // Every set of k different digits adding up to t, as bit masks.
+        const COMBOS = {}
+        for (let m = 2; m <= ALL; m += 2) {
+          let sum = 0
+          for (let d = 1; d <= 9; d++) if (m & (1 << d)) sum += d
+          const key = popcount(m) + ':' + sum
+          ;(COMBOS[key] ||= []).push(m)
+        }
+        const combosFor = (k, t) => COMBOS[k + ':' + t] || []
+
+        function shuffle(xs, random) {
+          const a = xs.slice()
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(random() * (i + 1))
+            ;[a[i], a[j]] = [a[j], a[i]]
+          }
+          return a
+        }
+
+        // A deterministic random source, so presets and tests repeat exactly.
+        function seeded(seed) {
+          let s = seed >>> 0
+          return () => {
+            s = (s + 0x6d2b79f5) >>> 0
+            let t = s
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // Backtracking search over the cages, always filling the cell with
+        // the fewest candidates. A digit is a candidate only if it is free in
+        // the cell's row, column, box and cage, and some way of finishing the
+        // cage's total still uses it. found() is called with each solution
+        // and stops the search by returning true. Gives up after `budget`
+        // steps and returns 'gave-up', so it can never freeze the page.
+        function search(cages, found, budget, random) {
+          const cageOf = Array(81).fill(-1)
+          cages.forEach((c, k) => c.cells.forEach((i) => (cageOf[i] = k)))
+          const combos = cages.map((c) => combosFor(c.cells.length, c.total))
+          const g = Array(81).fill(0)
+          const rows = Array(9).fill(0)
+          const cols = Array(9).fill(0)
+          const boxes = Array(9).fill(0)
+          const used = Array(cages.length).fill(0)
+          let steps = 0
+          let gaveUp = false
+          const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+          function cageMask(k) {
+            const u = used[k]
+            let m = 0
+            for (const c of combos[k]) if ((c & u) === u) m |= c
+            return m & ~u
+          }
+          function step() {
+            if (++steps > budget) {
+              gaveUp = true
+              return true
+            }
+            let best = -1
+            let bestMask = 0
+            let bestCount = 10
+            const cageMasks = cages.map((_, k) => cageMask(k))
+            for (let i = 0; i < 81; i++) {
+              if (g[i]) continue
+              const mask =
+                ALL &
+                ~(rows[rowOf[i]] | cols[colOf[i]] | boxes[boxOf[i]]) &
+                cageMasks[cageOf[i]]
+              const count = popcount(mask)
+              if (count === 0) return false
+              if (count < bestCount) {
+                best = i
+                bestMask = mask
+                bestCount = count
+                if (count === 1) break
+              }
+            }
+            if (best < 0) return found(g.slice())
+            const order = random ? shuffle(digits, random) : digits
+            const k = cageOf[best]
+            for (const d of order) {
+              const bit = 1 << d
+              if (!(bestMask & bit)) continue
+              g[best] = d
+              rows[rowOf[best]] |= bit
+              cols[colOf[best]] |= bit
+              boxes[boxOf[best]] |= bit
+              used[k] |= bit
+              const stop = step()
+              g[best] = 0
+              rows[rowOf[best]] &= ~bit
+              cols[colOf[best]] &= ~bit
+              boxes[boxOf[best]] &= ~bit
+              used[k] &= ~bit
+              if (stop) return true
+            }
+            return false
+          }
+          step()
+          return gaveUp ? 'gave-up' : 'done'
+        }
+
+        // Up to two solutions, or null if the search ran out of budget.
+        function solutions(cages, budget) {
+          const out = []
+          const r = search(cages, (g) => out.push(g) >= 2, budget)
+          return r === 'gave-up' && out.length < 2 ? null : out
+        }
+
+        // A full, valid grid, filled at random.
+        function randomGrid(random) {
+          const g = Array(81).fill(0)
+          function fill(i) {
+            if (i === 81) return true
+            for (const d of shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9], random)) {
+              if (PEERS[i].some((j) => g[j] === d)) continue
+              g[i] = d
+              if (fill(i + 1)) return true
+              g[i] = 0
+            }
+            return false
+          }
+          fill(0)
+          return g
+        }
+
+        // Splits a set of cells into the pieces that are joined edge to edge.
+        function pieces(cells) {
+          const left = new Set(cells)
+          const out = []
+          while (left.size) {
+            const [first] = left
+            left.delete(first)
+            const piece = [first]
+            for (let p = 0; p < piece.length; p++)
+              for (const j of NEIGHBOURS[piece[p]])
+                if (left.has(j)) {
+                  left.delete(j)
+                  piece.push(j)
+                }
+            out.push(piece.sort((a, b) => a - b))
+          }
+          return out
+        }
+
+        const withTotals = (groups, grid) =>
+          groups.map((cells) => ({
+            cells: cells.slice().sort((a, b) => a - b),
+            total: cells.reduce((s, i) => s + grid[i], 0),
+          }))
+
+        // Cage sizes allowed at each difficulty.
+        const SIZES = { easy: [2, 3], medium: [2, 4], hard: [3, 5] }
+        // Single-cell cages a build is happy to stop at.
+        const SINGLES_WANTED = { easy: 4, medium: 2, hard: 0 }
+
+        // Carves the solved grid into joined cages of the difficulty's sizes,
+        // never with a repeated digit in one cage.
+        function carve(grid, level, random) {
+          const [lo, hi] = SIZES[level]
+          const owner = Array(81).fill(-1)
+          const groups = []
+          for (const start of shuffle(CELLS, random)) {
+            if (owner[start] >= 0) continue
+            const want = lo + Math.floor(random() * (hi - lo + 1))
+            const cage = [start]
+            owner[start] = groups.length
+            let seen = 1 << grid[start]
+            while (cage.length < want) {
+              const options = []
+              for (const i of cage)
+                for (const j of NEIGHBOURS[i])
+                  if (owner[j] < 0 && !(seen & (1 << grid[j]))) options.push(j)
+              if (!options.length) break
+              const j = options[Math.floor(random() * options.length)]
+              owner[j] = groups.length
+              seen |= 1 << grid[j]
+              cage.push(j)
+            }
+            groups.push(cage)
+          }
+          // A lone cell below the smallest size joins a neighbouring cage
+          // when that cage has room and no copy of its digit.
+          for (let k = 0; k < groups.length; k++) {
+            const cage = groups[k]
+            if (cage.length >= lo || cage.length !== 1) continue
+            const i = cage[0]
+            for (const j of shuffle(NEIGHBOURS[i], random)) {
+              const other = groups[owner[j]]
+              if (
+                other.length < hi &&
+                other.every((c) => grid[c] !== grid[i])
+              ) {
+                other.push(i)
+                owner[i] = owner[j]
+                groups[k] = []
+                break
+              }
+            }
+          }
+          return groups.filter((c) => c.length)
+        }
+
+        // Makes the cages give exactly one answer. Where they allow two, the
+        // cell where the answers differ is split off into a cage of its own
+        // (which pins it down), and the rest of its cage stays together, one
+        // cage per joined piece. If a search runs out of budget, the largest
+        // cage is split instead. Repeated until only one answer is left.
+        function settle(groups, grid, budget) {
+          groups = groups.map((c) => c.slice())
+          for (let round = 0; round < 81; round++) {
+            const cages = withTotals(groups, grid)
+            const found = solutions(cages, budget)
+            if (found && found.length === 1) return cages
+            let target = 0
+            let cell
+            if (found) {
+              cell = CELLS.find((i) => found[0][i] !== found[1][i])
+              target = groups.findIndex((c) => c.includes(cell))
+            } else {
+              groups.forEach((c, k) => {
+                if (c.length > groups[target].length) target = k
+              })
+              cell = groups[target][0]
+            }
+            const rest = groups[target].filter((x) => x !== cell)
+            groups.splice(target, 1, [cell], ...pieces(rest))
+          }
+          return withTotals(
+            CELLS.map((i) => [i]),
+            grid,
+          )
+        }
+
+        // Builds a puzzle with exactly one solution: carves a few different
+        // sets of cages over one solved grid and keeps the one that needed
+        // the fewest single-cell cages. Stops early once one is good enough,
+        // and never takes much more than `timeLimit` milliseconds.
+        function generate(level, random, timeLimit = 400, attempts = 8) {
+          const started = Date.now()
+          const grid = randomGrid(random)
+          let best = null
+          let bestSingles = Infinity
+          for (let a = 0; a < attempts; a++) {
+            const cages = settle(carve(grid, level, random), grid, 20000)
+            const singles = cages.filter((c) => c.cells.length === 1).length
+            if (singles < bestSingles) {
+              best = cages
+              bestSingles = singles
+            }
+            if (singles <= SINGLES_WANTED[level]) break
+            if (Date.now() - started > timeLimit) break
+          }
+          return { cages: best, solution: grid }
+        }
+
+        // What the player can see is wrong: cells whose digit repeats in a
+        // row, column, box or cage, and cages whose entries add up to more
+        // than the total, or are complete and add up to anything else.
+        function problems(values, cages) {
+          const clash = new Set()
+          for (const i of CELLS)
+            if (values[i] && PEERS[i].some((j) => values[j] === values[i]))
+              clash.add(i)
+          const badCages = new Set()
+          cages.forEach((c, k) => {
+            let sum = 0
+            let filled = 0
+            for (const i of c.cells) {
+              if (!values[i]) continue
+              sum += values[i]
+              filled++
+              if (c.cells.some((j) => j !== i && values[j] === values[i]))
+                clash.add(i)
+            }
+            if (sum > c.total || (filled === c.cells.length && sum !== c.total))
+              badCages.add(k)
+          })
+          return { clash, badCages }
+        }
+
+        function isSolved(values, cages) {
+          if (!values.every(Boolean)) return false
+          const p = problems(values, cages)
+          return p.clash.size === 0 && p.badCages.size === 0
+        }
+
+        // Cages written as 81 letters, one per cell; cells sharing a letter
+        // share a cage. Totals come from the solution.
+        const CAGE_LETTERS =
+          'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+        function parseCages(layout, solution) {
+          const groups = {}
+          ;[...layout].forEach((ch, i) => (groups[ch] ||= []).push(i))
+          return withTotals(Object.values(groups), solution).sort(
+            (a, b) => a.cells[0] - b.cells[0],
+          )
+        }
+        function writeCages(cages) {
+          const out = Array(81)
+          cages.forEach((c, k) =>
+            c.cells.forEach((i) => (out[i] = CAGE_LETTERS[k])),
+          )
+          return out.join('')
+        }
+        // --- End of rules ---
+
+        // --- Screen wiring ---
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const padEl = $('pad')
+        const endgameEl = $('endgame')
+        const cellEls = []
+        const edgeEls = []
+        const totalEls = []
+        const digitEls = []
+
+        // The reference puzzle: a fixed Medium puzzle with exactly one
+        // solution (checked by a harness). Letters give the cages; the
+        // totals are worked out from the solution.
+        const REF_SOLUTION =
+          '876951324325684791491237586534712869217869453689345172953428617142576938768193245'
+        const REF_CAGES =
+          'oxhhssncloxhwmmnclrrrwuunngqrpbbuttgqfpyvvtggAfpyyvvjjAApzyekjiBBdzaekkidddaaakii'
+
+        let cages, cageOf, values, solved, selected, building
+
+        const where = (i) => `row ${rowOf[i] + 1}, column ${colOf[i] + 1}`
+
+        function setPuzzle(newCages) {
+          cages = newCages
+          cageOf = Array(81).fill(-1)
+          cages.forEach((c, k) => c.cells.forEach((i) => (cageOf[i] = k)))
+          for (const i of CELLS) {
+            const same = (j) => j >= 0 && cageOf[j] === cageOf[i]
+            const up = rowOf[i] > 0 ? i - 9 : -1
+            const down = rowOf[i] < 8 ? i + 9 : -1
+            const left = colOf[i] > 0 ? i - 1 : -1
+            const right = colOf[i] < 8 ? i + 1 : -1
+            const e = edgeEls[i]
+            e.className = 'edge'
+            e.classList.toggle('t', !same(up))
+            e.classList.toggle('b', !same(down))
+            e.classList.toggle('l', !same(left))
+            e.classList.toggle('r', !same(right))
+            e.classList.toggle('join-t', same(up))
+            e.classList.toggle('join-b', same(down))
+            e.classList.toggle('join-l', same(left))
+            e.classList.toggle('join-r', same(right))
+            const head = cages[cageOf[i]].cells[0] === i
+            totalEls[i].textContent = head ? String(cages[cageOf[i]].total) : ''
+            totalEls[i].hidden = !head
+          }
+        }
+
+        function render() {
+          const { clash, badCages } = problems(values, cages)
+          const sel = selected
+          const selValue = sel >= 0 ? values[sel] : 0
+          for (const i of CELLS) {
+            const btn = cellEls[i]
+            const v = values[i]
+            const k = cageOf[i]
+            digitEls[i].textContent = v ? String(v) : ''
+            btn.classList.toggle('selected', i === sel)
+            btn.classList.toggle(
+              'peer',
+              sel >= 0 &&
+                i !== sel &&
+                (rowOf[i] === rowOf[sel] ||
+                  colOf[i] === colOf[sel] ||
+                  boxOf[i] === boxOf[sel]),
+            )
+            btn.classList.toggle(
+              'in-cage',
+              sel >= 0 && i !== sel && cageOf[sel] === k,
+            )
+            btn.classList.toggle(
+              'same',
+              i !== sel && selValue > 0 && v === selValue,
+            )
+            btn.classList.toggle('conflict', clash.has(i))
+            edgeEls[i].classList.toggle('bad', badCages.has(k))
+            totalEls[i].classList.toggle(
+              'bad',
+              badCages.has(k) && !totalEls[i].hidden,
+            )
+            const size = cages[k].cells.length
+            btn.setAttribute(
+              'aria-label',
+              `${where(i)}, ${v ? String(v) : 'empty'}` +
+                (clash.has(i) ? ', conflicts' : '') +
+                `, cage of ${size} ${size === 1 ? 'cell' : 'cells'} totalling ${cages[k].total}` +
+                (badCages.has(k) ? ', cage does not add up' : ''),
+            )
+            btn.tabIndex = i === (sel >= 0 ? sel : 0) ? 0 : -1
+          }
+          const left = values.filter((v) => !v).length
+          const issues = []
+          if (clash.size) issues.push('some numbers clash')
+          if (badCages.size === 1) issues.push('a cage does not add up')
+          if (badCages.size > 1) issues.push('some cages do not add up')
+          if (building) statusEl.textContent = 'Building a puzzle…'
+          else if (solved) statusEl.textContent = 'Solved!'
+          else if (left === 0)
+            statusEl.textContent = `The grid is full, but ${issues.join(' and ')}.`
+          else
+            statusEl.textContent =
+              `${left} ${left === 1 ? 'cell' : 'cells'} left` +
+              (issues.length ? ` — ${issues.join(' and ')}` : '')
+          padEl.classList.toggle('hidden', solved)
+          padEl.inert = solved
+          endgameEl.classList.toggle('hidden', !solved)
+          endgameEl.inert = !solved
+        }
+
+        function enter(d) {
+          if (building || solved || selected < 0) return
+          values[selected] = d
+          solved = isSolved(values, cages)
+          render()
+          if (solved) $('again').focus()
+        }
+
+        function start(newCages, entries, select) {
+          building = false
+          setPuzzle(newCages)
+          values = entries.slice()
+          solved = false
+          selected = select
+          render()
+        }
+
+        const parse = (s) => [...s].map((ch) => (ch === '.' ? 0 : Number(ch)))
+        const reference = () => parseCages(REF_CAGES, parse(REF_SOLUTION))
+
+        // A fresh puzzle at the chosen difficulty. The status line paints
+        // first; the build itself is capped at a few hundred milliseconds.
+        function newPuzzle() {
+          clearCase()
+          building = true
+          render()
+          const level = $('difficulty').value
+          setTimeout(() => {
+            const { cages: fresh } = generate(level, Math.random, 400, 8)
+            start(fresh, Array(81).fill(0), -1)
+          }, 30)
+        }
+
+        // Nested grids: the board holds the boxes, each box holds its cells.
+        const boxEls = []
+        for (let b = 0; b < 9; b++) {
+          const box = document.createElement('div')
+          box.className = 'box'
+          boardEl.append(box)
+          boxEls.push(box)
+        }
+        for (const i of CELLS) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'cell'
+          const edge = document.createElement('span')
+          edge.className = 'edge'
+          edge.setAttribute('aria-hidden', 'true')
+          const total = document.createElement('span')
+          total.className = 'total'
+          total.setAttribute('aria-hidden', 'true')
+          const digit = document.createElement('span')
+          digit.className = 'digit'
+          digit.setAttribute('aria-hidden', 'true')
+          btn.append(edge, total, digit)
+          btn.addEventListener('focus', () => {
+            selected = i
+            render()
+          })
+          btn.addEventListener('click', () => {
+            selected = i
+            render()
+          })
+          boxEls[boxOf[i]].append(btn)
+          cellEls.push(btn)
+          edgeEls.push(edge)
+          totalEls.push(total)
+          digitEls.push(digit)
+        }
+
+        for (let d = 1; d <= 9; d++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'pad-key'
+          btn.textContent = String(d)
+          btn.setAttribute('aria-label', `Enter ${d}`)
+          btn.addEventListener('click', () => enter(d))
+          padEl.append(btn)
+        }
+        const erase = document.createElement('button')
+        erase.type = 'button'
+        erase.className = 'pad-key'
+        erase.textContent = '⌫'
+        erase.setAttribute('aria-label', 'Erase')
+        erase.title = 'Erase'
+        erase.addEventListener('click', () => enter(0))
+        padEl.append(erase)
+
+        const MOVES = {
+          ArrowUp: [-1, 0],
+          ArrowDown: [1, 0],
+          ArrowLeft: [0, -1],
+          ArrowRight: [0, 1],
+        }
+        boardEl.addEventListener('keydown', (e) => {
+          if (!(e.key in MOVES) || selected < 0) return
+          e.preventDefault()
+          const [dr, dc] = MOVES[e.key]
+          const r = Math.min(8, Math.max(0, rowOf[selected] + dr))
+          const c = Math.min(8, Math.max(0, colOf[selected] + dc))
+          cellEls[r * 9 + c].focus()
+        })
+        $('play-area').addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return
+          const d = Number(e.key)
+          if (e.key.length === 1 && d >= 1 && d <= 9) enter(d)
+          else if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault()
+            enter(0)
+          }
+        })
+
+        $('new').addEventListener('click', newPuzzle)
+        $('difficulty').addEventListener('change', newPuzzle)
+        $('again').addEventListener('click', newPuzzle)
+        $('menu').addEventListener('click', () => {
+          $('difficulty').value = 'medium'
+          clearCase()
+          start(reference(), Array(81).fill(0), -1)
+          $('difficulty').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Every preset uses the reference puzzle. 'entries' is the player's
+        // digits, '.' for empty, across each row from the top left; 'select'
+        // is the selected cell, counted the same way from 0.
+        const EMPTY = '.'.repeat(81)
+        const put = (pairs) => {
+          const a = [...EMPTY]
+          for (const [i, d] of pairs) a[i] = String(d)
+          return a.join('')
+        }
+        const allBut = (holes, swaps = []) => {
+          const a = [...REF_SOLUTION]
+          for (const [i, d] of swaps) a[i] = String(d)
+          for (const i of holes) a[i] = '.'
+          return a.join('')
+        }
+        const ROW_CLASH = put([
+          [1, 3],
+          [3, 3],
+        ])
+        const ONE_LEFT = allBut([80])
+        const HIGHLIGHT = put([
+          [3, 9],
+          [16, 9],
+          [19, 9],
+        ])
+        const CAGE_OVER = put([[22, 9]])
+
+        const CASES = [
+          {
+            group: 'Puzzle generation',
+            items: [
+              {
+                text: 'Every generated puzzle, at every difficulty, has exactly one solution.',
+                manual: true,
+              },
+              {
+                id: 'reference',
+                text: 'The reference puzzle — a fixed Medium puzzle known to have exactly one solution — can be solved to the end.',
+                entries: EMPTY,
+                select: 0,
+                do: 'Solve it with the number pad or the keyboard. Nothing is filled in: every digit follows from the cage totals and the usual row, column and box rules. (A start: the cage of row 1, column 9 and row 2, column 9 totals 5, so it holds 1 and 4.)',
+                expect:
+                  'The status line starts at “81 cells left” and ends with “Solved!”. That it has only one solution is also checked by an automated test.',
+              },
+              {
+                text: "In every generated puzzle, each cage's total is the sum of its digits in the solution, and no cage repeats a digit in the solution.",
+                manual: true,
+              },
+              {
+                text: 'Every cage is one piece, joined edge to edge, and every cell belongs to exactly one cage; the totals of all the cages add up to 405.',
+                manual: true,
+              },
+              {
+                text: 'Each difficulty keeps to its own cage sizes, with larger cages at each step up from Easy to Hard.',
+                manual: true,
+              },
+              {
+                text: 'Every Easy and Medium puzzle can be finished without guessing.',
+                manual: true,
+              },
+              {
+                text: 'A new puzzle appears in well under a second at every difficulty, on a slow device as well as a fast one.',
+                manual: true,
+              },
+              {
+                text: 'Two puzzles in a row at the same difficulty are not the same puzzle.',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Cages',
+            items: [
+              {
+                id: 'no-givens',
+                text: 'A puzzle starts with every cell empty; the cage totals are the only clues.',
+                entries: EMPTY,
+                select: -1,
+                do: 'Look at the board and the status line.',
+                expect:
+                  'All 81 cells are empty, every cage shows a total, and the status line reads “81 cells left”.',
+              },
+              {
+                id: 'cage-total',
+                text: 'Each cage shows its total once, in its first cell: the leftmost cell of its top row.',
+                entries: EMPTY,
+                select: -1,
+                do: 'Find the cage made of row 1, columns 3 and 4, and row 2, column 3.',
+                expect:
+                  'Its total, 20, appears once, small, in the top-left corner of row 1, column 3. The other two cells show no total. Every cage works the same way.',
+              },
+              {
+                id: 'cage-lines',
+                text: 'Cage outlines are dashed and sit just inside the cells, so they read apart from the solid lines, and a cage may cross a box line.',
+                entries: EMPTY,
+                select: -1,
+                do: 'Look at the same cage, which runs from the top-left box into the top-middle box.',
+                expect:
+                  'A dashed outline wraps all three cells and carries on across the heavy box line between columns 3 and 4; the box line stays solid.',
+              },
+            ],
+          },
+          {
+            group: 'Entering and erasing',
+            items: [
+              {
+                id: 'enter',
+                text: 'Typing a digit into a selected empty cell places it there.',
+                entries: EMPTY,
+                select: 0,
+                do: 'Row 1, column 1 is selected. Type 8 on the keyboard.',
+                expect:
+                  '8 appears in row 1, column 1, and the status line drops from 81 to 80 cells left.',
+              },
+              {
+                id: 'pad',
+                text: 'The number pad alone is enough to place a digit — no keyboard needed.',
+                entries: EMPTY,
+                select: 0,
+                do: 'Row 1, column 1 is selected. Without touching the keyboard, click 8 on the number pad below the board.',
+                expect:
+                  '8 appears in row 1, column 1, and the status line drops from 81 to 80 cells left.',
+              },
+              {
+                id: 'replace',
+                text: 'Entering a digit into a cell that already holds one replaces it.',
+                entries: put([[0, 8]]),
+                select: 0,
+                do: 'Row 1, column 1 holds your 8 and is selected. Type 3.',
+                expect:
+                  'The 8 is replaced by 3, and the status line stays at 80 cells left.',
+              },
+              {
+                id: 'erase',
+                text: 'Erase, Backspace and Delete all empty a cell.',
+                entries: put([[0, 8]]),
+                select: 0,
+                do: 'Row 1, column 1 holds your 8 and is selected. Press Erase (the last key on the pad). Type 8 and press Backspace; type 8 again and press Delete.',
+                expect:
+                  'Each time the cell empties and the status line goes from 80 back to 81 cells left.',
+              },
+              {
+                id: 'ignored-keys',
+                text: 'Keys that are not digits from 1 to 9 do nothing.',
+                entries: EMPTY,
+                select: 0,
+                do: 'Row 1, column 1 is selected. Type 0, then a letter.',
+                expect:
+                  'Nothing changes: the cell stays empty and the status line stays at 81 cells left.',
+              },
+            ],
+          },
+          {
+            group: 'Clashes',
+            items: [
+              {
+                id: 'row-clash',
+                text: 'The same digit twice in a row marks both cells at once.',
+                entries: ROW_CLASH,
+                select: 1,
+                do: 'Your two 3s at row 1, column 2 and row 1, column 4 share a row.',
+                expect:
+                  'Both 3s are marked — in the warning colour and with a wavy underline — and no other cell is.',
+              },
+              {
+                id: 'col-clash',
+                text: 'The same digit twice in a column marks both cells at once.',
+                entries: put([
+                  [2, 2],
+                  [29, 2],
+                ]),
+                select: 2,
+                do: 'Your two 2s at row 1, column 3 and row 4, column 3 share a column.',
+                expect: 'Both 2s are marked, and no other cell is.',
+              },
+              {
+                id: 'box-clash',
+                text: 'The same digit twice in a box marks both cells at once.',
+                entries: put([
+                  [3, 3],
+                  [22, 3],
+                ]),
+                select: 3,
+                do: 'Your two 3s at row 1, column 4 and row 3, column 5 share the top-middle box.',
+                expect: 'Both 3s are marked, and no other cell is.',
+              },
+              {
+                id: 'cage-clash',
+                text: 'The same digit twice in one cage marks both cells, even when they share no row, column or box.',
+                entries: put([
+                  [3, 5],
+                  [11, 5],
+                ]),
+                select: 3,
+                do: 'Your two 5s at row 1, column 4 and row 2, column 3 are in different rows, columns and boxes, but in the same cage (total 20).',
+                expect:
+                  'Both 5s are marked as a clash. The cage itself is not marked as failing its total: 5 and 5 make 10, still under 20.',
+              },
+              {
+                id: 'clear-clash',
+                text: 'Removing one of two clashing digits clears the mark from both.',
+                entries: ROW_CLASH,
+                select: 1,
+                do: 'Your two 3s at row 1, column 2 and row 1, column 4 clash; row 1, column 2 is selected. Press Erase.',
+                expect:
+                  'The marks disappear from both cells at once, including the 3 you did not touch.',
+              },
+              {
+                id: 'not-checked',
+                text: 'A wrong digit that breaks no rule is not marked — entries are never checked against the answer.',
+                entries: put([[2, 2]]),
+                select: 2,
+                do: 'Row 1, column 3 holds your 2. The answer there is 6, but nothing visible rules a 2 out yet.',
+                expect:
+                  'The 2 is not marked, and the status line mentions no problem: just “80 cells left”.',
+              },
+              {
+                id: 'clash-look',
+                text: 'A clash is marked by an underline as well as colour, and is announced to screen readers.',
+                entries: ROW_CLASH,
+                select: 1,
+                do: 'Look at the two clashing 3s; with a screen reader on, move onto one of them.',
+                expect:
+                  'Each is underlined as well as coloured. Row 1, column 2 announces as “row 1, column 2, 3, conflicts, cage of 2 cells totalling 9”.',
+              },
+            ],
+          },
+          {
+            group: 'Cage totals',
+            items: [
+              {
+                id: 'cage-under',
+                text: 'A cage that is not full and adds up to no more than its total is not marked.',
+                entries: put([[18, 2]]),
+                select: 18,
+                do: 'Row 3, column 1 holds your 2. Its cage — row 3, columns 1 to 3, and row 4, column 2 — totals 17.',
+                expect:
+                  'The cage keeps its plain dashed outline and its total is not underlined; the status line reads “80 cells left”.',
+              },
+              {
+                id: 'cage-over',
+                text: 'A cage is marked as soon as its digits add up to more than its total, even before it is full.',
+                entries: CAGE_OVER,
+                select: 23,
+                do: 'The cage of row 3, columns 5 and 6, and row 4, column 6 totals 12 and holds your 9. Row 3, column 6 is selected: type 4. Then press Erase.',
+                expect:
+                  'After the 4, 9 + 4 = 13 is over 12: the outline turns solid and heavier, the 12 is underlined, and the status line reads “79 cells left — a cage does not add up”. After Erase it goes back to normal and “80 cells left”.',
+              },
+              {
+                id: 'cage-short',
+                text: 'A full cage that adds up to less than its total is marked, and the mark clears once it adds up.',
+                entries: put([[8, 1]]),
+                select: 17,
+                do: 'The cage of row 1, column 9 and row 2, column 9 totals 5 and holds your 1. Row 2, column 9 is selected: type 2, then type 4.',
+                expect:
+                  'After the 2 the cage is full but makes only 3, so it is marked. After the 4 it makes 5 and the mark clears.',
+              },
+              {
+                id: 'cage-alt',
+                text: "A full cage that adds up to its total is not marked, even if its digits aren't the ones in the answer.",
+                entries: put([[4, 2]]),
+                select: 5,
+                do: 'The cage of row 1, columns 5 and 6 totals 6 and holds your 2. Row 1, column 6 is selected: type 4.',
+                expect:
+                  'The cage now makes 6 and is not marked, even though the answer is 5 and 1. The status line reads “79 cells left”, with no problem.',
+              },
+              {
+                id: 'cage-look',
+                text: 'A cage that does not add up is shown by a solid outline and an underlined total as well as colour, and is announced to screen readers.',
+                entries: put([
+                  [22, 9],
+                  [23, 4],
+                ]),
+                select: 23,
+                do: 'The cage totalling 12 holds 9 and 4. Look at it; with a screen reader on, move onto row 3, column 6.',
+                expect:
+                  'The outline is solid and heavier rather than dashed, the 12 has a wavy underline, and the cell announces “row 3, column 6, 4, cage of 3 cells totalling 12, cage does not add up”.',
+              },
+            ],
+          },
+          {
+            group: 'Solving',
+            items: [
+              {
+                id: 'one-left',
+                text: 'Filling the last cell so that nothing clashes and every cage adds up solves the puzzle.',
+                entries: ONE_LEFT,
+                select: 80,
+                do: 'Only row 9, column 9 is empty, and it is selected. Type 5.',
+                expect:
+                  'The status line says “Solved!”, and the number pad gives way to New Puzzle and Back to Menu in the same space, without the board moving.',
+              },
+              {
+                id: 'full-clash',
+                text: 'A full grid with a clash is not solved, and becomes solved once the clash is fixed.',
+                entries: allBut(
+                  [80],
+                  [
+                    [1, 6],
+                    [2, 7],
+                  ],
+                ),
+                select: 80,
+                do: 'Your 6 at row 1, column 2 and 7 at row 1, column 3 are the wrong way round. Type 5 in row 9, column 9. Then put 7 in row 1, column 2 and 6 in row 1, column 3.',
+                expect:
+                  'After the 5 the grid is full, but the status line reads “The grid is full, but some numbers clash and some cages do not add up.” After the two fixes it says “Solved!”.',
+              },
+              {
+                id: 'full-cage',
+                text: 'A full grid with no clashes at all is still not solved while a cage does not add up.',
+                entries: allBut(
+                  [80],
+                  [
+                    [5, 4],
+                    [8, 1],
+                    [14, 1],
+                    [17, 4],
+                  ],
+                ),
+                select: 80,
+                do: 'Rows 1 and 2 have the 1s and 4s in columns 6 and 9 the wrong way round — a legal grid, but not the answer. Type 5 in row 9, column 9. Then set row 1, column 6 to 1; row 1, column 9 to 4; row 2, column 6 to 4; and row 2, column 9 to 1.',
+                expect:
+                  'After the 5 nothing clashes, but the cages totalling 6 and 12 are marked and the status line reads “The grid is full, but some cages do not add up.” Clashes come and go during the swap; after the last change it says “Solved!”.',
+              },
+              {
+                id: 'locked',
+                text: 'Once solved, the board accepts no more input.',
+                entries: ONE_LEFT,
+                select: 80,
+                do: 'Type 5 to solve the puzzle. Then click any cell and type a different digit, or press Backspace.',
+                expect:
+                  'Nothing changes after “Solved!”: cells can still be selected, but no digit can be entered or erased.',
+              },
+              {
+                id: 'new-after',
+                text: 'After solving, New Puzzle starts a fresh puzzle at the same difficulty.',
+                entries: ONE_LEFT,
+                select: 80,
+                do: 'Type 5 to solve the puzzle, then press New Puzzle.',
+                expect:
+                  'The status line briefly says “Building a puzzle…”, then a fresh, empty puzzle appears at the difficulty in the Difficulty control, the number pad returns, and the status line reads “81 cells left”.',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                id: 'countdown',
+                text: 'The count of cells left updates after every entry and erase, and says “1 cell left”, not “1 cells left”.',
+                entries: allBut([76, 80]),
+                select: 76,
+                do: 'Two cells are empty and row 9, column 5 is selected. Type 9, press Erase, type 9 again, then select row 9, column 9 and type 5.',
+                expect:
+                  'The status line reads “2 cells left”, then “1 cell left”, back to “2 cells left”, “1 cell left”, and finally “Solved!”.',
+              },
+              {
+                id: 'status-clash',
+                text: 'The status line mentions a clash while one exists, and stops once it is fixed.',
+                entries: ROW_CLASH,
+                select: 1,
+                do: 'Two 3s clash in row 1; row 1, column 2 is selected. Press Erase.',
+                expect:
+                  'Before: “79 cells left — some numbers clash”. After: “80 cells left”, with no mention of a clash.',
+              },
+              {
+                id: 'status-cage',
+                text: 'The status line mentions a cage that does not add up while there is one, and stops once it is fixed.',
+                entries: CAGE_OVER,
+                select: 23,
+                do: 'Row 3, column 6 is selected. Type 4, then press Erase.',
+                expect:
+                  'After the 4: “79 cells left — a cage does not add up”. After Erase: “80 cells left”.',
+              },
+            ],
+          },
+          {
+            group: 'Highlighting',
+            items: [
+              {
+                id: 'highlight',
+                text: 'Selecting a cell tints its row, column and box, tints the rest of its cage a little more, and highlights every other cell holding the same digit.',
+                entries: HIGHLIGHT,
+                select: 3,
+                do: 'Row 1, column 4 holds your 9 and is selected.',
+                expect:
+                  'All of row 1, all of column 4 and the top-middle box are faintly tinted; row 1, column 3 and row 2, column 3 — the rest of its cage — are tinted more; the 9s at row 2, column 8 and row 3, column 2 are highlighted more strongly still; the selected cell is strongest of all.',
+              },
+              {
+                id: 'highlight-empty',
+                text: 'Selecting an empty cell tints its row, column, box and cage but highlights no digits.',
+                entries: HIGHLIGHT,
+                select: 11,
+                do: 'The empty cell at row 2, column 3 is selected.',
+                expect:
+                  'Its row, column and box are tinted, as is its cage (row 1, columns 3 and 4), and no cell is highlighted as a matching digit.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                id: 'labels',
+                text: "Each cell announces its row and column, its digit or that it is empty, and its cage's size and total.",
+                entries: put([[3, 9]]),
+                select: 3,
+                do: 'With a screen reader on, move onto row 1, column 4, then onto row 1, column 1.',
+                expect:
+                  'They announce as “row 1, column 4, 9, cage of 3 cells totalling 20” and “row 1, column 1, empty, cage of 2 cells totalling 11”.',
+              },
+              {
+                id: 'arrows',
+                text: 'The arrow keys move the selection one cell at a time and stop at the edges.',
+                entries: EMPTY,
+                select: 0,
+                do: 'The top-left cell is selected. Press Up and Left, then Right twice, then Down.',
+                expect:
+                  'Up and Left do nothing at the edge; Right twice reaches row 1, column 3; Down reaches row 2, column 3, and the highlight follows.',
+              },
+              {
+                id: 'tab-stop',
+                text: 'The board is a single stop in the keyboard order, landing on the selected cell.',
+                entries: EMPTY,
+                select: 26,
+                do: 'Row 3, column 9 is selected. Press Shift+Tab, then Tab.',
+                expect:
+                  'Shift+Tab leaves the board for the controls above in one step; Tab comes back to row 3, column 9, not the top-left cell. One more Tab moves on to the number pad.',
+              },
+              {
+                id: 'focus-order',
+                text: 'The end-of-puzzle buttons are out of the keyboard order until the puzzle is solved, and the number pad leaves it once it is.',
+                entries: ONE_LEFT,
+                select: 80,
+                do: 'Before solving, Tab from the board: it reaches the number pad, and New Puzzle and Back to Menu cannot be reached. Then type 5 to solve, and Tab again.',
+                expect:
+                  'Once solved, focus moves to New Puzzle, and the number pad can no longer be reached with Tab.',
+              },
+            ],
+          },
+          {
+            group: 'Flow and difficulty',
+            items: [
+              {
+                text: 'Choosing a difficulty goes straight to a puzzle of that difficulty — no mode, coin toss or mark screens.',
+                manual: true,
+              },
+              {
+                text: 'Back on the difficulty screen returns to the menu.',
+                manual: true,
+              },
+              {
+                text: 'Leaving for the menu mid-puzzle abandons it, and coming back starts again from the difficulty choice.',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'All 81 cells stay visible, equally sized and non-overlapping across the range of window sizes the app supports.',
+                manual: true,
+              },
+              {
+                text: 'No cell changes size when a digit is placed in it or erased.',
+                manual: true,
+              },
+              {
+                text: 'The board does not move when the number pad gives way to the end-of-puzzle buttons.',
+                manual: true,
+              },
+              {
+                text: 'At the smallest supported window every cage total stays legible and clear of the digit in its cell, the board stays square, and the screen does not scroll sideways.',
+                manual: true,
+              },
+              {
+                text: 'Dashed cage outlines, the solid “does not add up” outline and every highlight read clearly in both the light and the dark palette.',
+                manual: true,
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          start(reference(), parse(item.entries), item.select)
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+          if (item.select >= 0)
+            cellEls[item.select].focus({ preventScroll: true })
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        start(reference(), Array(81).fill(0), -1)
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,2880 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Air Hockey — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --puck: var(--game-text);
+        --table-line: color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
+        --goal-mouth: color-mix(in srgb, var(--game-grid) 30%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      /* --- Air hockey table --- */
+      .play-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+      }
+
+      .play-row .btn {
+        min-width: 0;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .score {
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      .table {
+        display: block;
+        height: min(90vw, 55vh, 420px);
+        aspect-ratio: 2 / 3;
+        max-width: 100%;
+        margin-inline: auto;
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 12px;
+        touch-action: none;
+        cursor: crosshair;
+      }
+
+      .table:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .readout {
+        margin: 0;
+        min-height: 1.6em;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .keys {
+        font-size: 14px;
+        color: var(--text-muted);
+        margin: 0;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Air Hockey — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Air Hockey" menu button: a two-player table game
+          in which each side guards a goal at one end of a long table and tries
+          to knock a gliding puck into the other's goal with a round mallet. It
+          is played on one device, either hot-seat against another person or
+          against a computer opponent of a chosen difficulty. The first to the
+          agreed number of goals wins the match.
+        </p>
+        <p>
+          It is the app's first <strong>real-time</strong> game. Every other
+          design page in the collection describes a turn-based game, in which
+          nothing happens until a player acts. Here the puck keeps moving
+          whether anyone touches it or not, so this page adds things the others
+          never needed: a pause, a fixed rhythm of play, a speed limit for
+          mallets and puck, and a "seven-second" rule that stops a player
+          sitting on the puck. Where this page differs from the others for that
+          reason, it says so.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Player vs Player (both on one device, by touch or keyboard) or
+            Player vs Computer, chosen before each match.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss to decide the first serve, with the toss winner choosing
+            a mallet colour.
+          </li>
+          <li>
+            A choice of match length: first to 3, 5 or 7 goals (7, the usual
+            length, is the default).
+          </li>
+          <li>
+            A portrait table with a goal at each end, a centre line, one puck
+            and two mallets, with the puck bouncing off the rails and the
+            mallets.
+          </li>
+          <li>
+            Goals, serves after a goal, the seven-second rule and its foul, and
+            the end of the match.
+          </li>
+          <li>
+            Control by dragging (mouse, pen or finger) and by keyboard, with no
+            hover needed anywhere.
+          </li>
+          <li>
+            Pause and resume at any time, and an automatic pause when the app is
+            hidden or loses focus.
+          </li>
+          <li>
+            A score line, and a status line that announces serves, goals, fouls
+            and the result.
+          </li>
+          <li>
+            "Play Again" (same setup, score back to 0–0) and "Back to Menu" once
+            the match ends.
+          </li>
+          <li>
+            Respect for the system's reduced-motion setting (see "Layout
+            notes").
+          </li>
+          <li>
+            Automated tests for the table's rules — bounces, goals, the
+            seven-second rule, serving and winning — and for the computer's
+            behaviour at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Sound effects and the hum of the air table.</li>
+          <li>
+            Timed matches, where the higher score when the clock runs out wins.
+          </li>
+          <li>A best-of series of several games, as in league play.</li>
+          <li>Playing against someone on another device.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Air Hockey is a two-player game and reuses the app's shared setup
+          flow, with one small addition on the first screen:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player or Player vs
+            Computer. The same screen carries a "First to" choice of 3, 5 or 7
+            goals, defaulting to 7.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails; the flip
+            decides who serves first.
+          </li>
+          <li>
+            <strong>Choose a colour</strong> — the toss winner picks the rust or
+            the teal mallet, and takes the first serve. If the computer wins the
+            toss it picks its colour itself and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the match itself.</li>
+        </ol>
+        <p>
+          Ends are not chosen. Player 1 (or "You") always defends the
+          <em>bottom</em> goal, nearest the person holding the device, and
+          Player 2 (or the computer) defends the top. On a real table the toss
+          winner usually picks an end; on a symmetrical screen table the ends
+          are identical, so the colour is the only choice left that means
+          anything. This is the "side or mark" step of the shared flow, as the
+          X/O choice is in Tic Tac Toe.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button, exactly as in the other
+          two-player games; stepping back from the toss or the colour screen
+          undoes the toss. The match starts with a one-second "get ready" pause,
+          then play is live.
+        </p>
+        <p>
+          Unlike the turn-based games, the Play screen has a
+          <strong>Pause</strong> button. Pausing freezes the puck, both mallets
+          and the seven-second clock; Resume carries on from exactly the same
+          moment. Either player may pause or resume. The game also pauses itself
+          whenever the app is hidden or the window loses focus, because a
+          real-time game that keeps running while nobody is looking would simply
+          lose the player goals. As in every other game, there is no way back to
+          the menu mid-match in this scope (see Open questions); "Back to Menu"
+          appears with the result.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          The computer always plays the top end, with exactly the same table,
+          puck and rules as the player. It never sees anything the player
+          cannot: it reads where the puck is and how it is moving, a fraction of
+          a second late, and moves its mallet under a speed limit. The levels
+          differ in how fast it can move, how late its information is, how many
+          rail bounces it can read ahead, and how well it aims.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — moves at about a third of the player's
+            top dragging speed, and looks at the puck only a few times a second.
+            It hangs back near its goal, drifting roughly towards the puck, and
+            only goes forward to nudge a puck that is crawling in its half. It
+            never aims. It can be caught by the seven-second rule.
+          </li>
+          <li>
+            <strong>Easy</strong> — about half the player's top speed, and looks
+            a little more often. It guards its goal along the line the puck is
+            travelling, but cannot read a rail bounce: against a bank shot it
+            guards where the puck was pointing before the bounce. When the puck
+            is slow or moving away in its half, it lines up and shoots straight
+            at the middle of the player's goal, with a wide aim error.
+          </li>
+          <li>
+            <strong>Medium</strong> — about three-quarters of the player's top
+            speed, reacting in about a tenth of a second. It reads one rail
+            bounce ahead, so a single-bank shot no longer fools it, and aims at
+            the middle of the goal with a small error. It clears the puck from
+            its half before the seven-second clock gets close.
+          </li>
+          <li>
+            <strong>Hard</strong> — just under the player's top speed, reacting
+            in a few hundredths of a second, reading up to three rail bounces.
+            It attacks a slow incoming puck instead of only blocking it, and
+            aims for the side of the player's goal farthest from the player's
+            mallet, or banks the shot off a rail when that leaves a wider gap.
+            It shoots well inside the seven-second limit.
+          </li>
+        </ul>
+        <p>
+          <strong>Hard is strong but beatable.</strong> Air hockey cannot be
+          searched to the end the way Tic Tac Toe can: the puck can be anywhere,
+          moving any way, so there is no perfect play for the computer to find.
+          Its information is always slightly old, it cannot move faster than its
+          limit (which is a little below the player's), and it cannot predict
+          how the puck will come off the player's mallet. A fast shot, a shot
+          struck just after a change of direction, or a double bank will get
+          past it. This differs from Tic Tac Toe, whose Hard never loses; it
+          matches the honesty of Advanced Tic Tac Toe's page.
+        </p>
+        <p>
+          The computer is never given a speed boost, a longer reach or any
+          exception to the rules, at any level.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the usual rules of the table game, adapted only where a
+          screen makes a real-table rule impossible to break (noted at the end).
+        </p>
+        <h3>The table</h3>
+        <ul>
+          <li>
+            The table is a long rectangle, half again as long as it is wide,
+            with a raised rail all round. A dashed centre line divides it into
+            two halves; each player owns the half in front of their goal.
+          </li>
+          <li>
+            A goal mouth is cut into the middle of each end rail, a little over
+            a third of the table's width.
+          </li>
+          <li>
+            The puck is a disc about one twelfth of the table's width. Each
+            mallet is a larger disc, about one eighth of the width.
+          </li>
+        </ul>
+        <h3>Mallets</h3>
+        <ul>
+          <li>
+            Each player has one mallet and may move it anywhere in their own
+            half. The mallet's centre may reach the centre line but never cross
+            it, so a mallet can play a puck that is sitting on the line.
+          </li>
+          <li>
+            A mallet stays wholly on the table: it cannot pass the rails or
+            enter its own goal mouth.
+          </li>
+          <li>
+            The two mallets cannot overlap. If they meet at the centre line they
+            push against each other and both stop, rim to rim.
+          </li>
+          <li>
+            A mallet has a top speed. Dragging faster than that makes the mallet
+            trail behind the finger or pointer and catch up; it never jumps.
+            Keyboard movement is a steady speed, a little under two thirds of
+            the dragging top speed.
+          </li>
+        </ul>
+        <h3>The puck</h3>
+        <ul>
+          <li>
+            The puck glides in a straight line, losing a very little speed as it
+            goes, as on a real air table.
+          </li>
+          <li>
+            It bounces off the rails at the mirrored angle, losing about a tenth
+            of its speed at each bounce. The end rails either side of a goal
+            mouth are rails like any other.
+          </li>
+          <li>
+            It bounces off a mallet. A still mallet sends it back a little
+            slower than it came; a moving mallet adds its own movement, so a
+            fast swing strikes hard.
+          </li>
+          <li>
+            The puck has a top speed of a little over two table lengths a
+            second. No strike can make it go faster.
+          </li>
+          <li>
+            The corners of each goal mouth are posts. A puck can strike a post
+            and bounce back into play.
+          </li>
+        </ul>
+        <h3>Goals</h3>
+        <ul>
+          <li>
+            A goal is scored when the <em>whole</em> puck has passed the end
+            line inside a goal mouth. A puck that is only partly over the line
+            is still in play; one that hits a post and comes back out is not a
+            goal.
+          </li>
+          <li>
+            A goal always counts for the player who does not defend that goal,
+            whoever touched the puck last. An own goal counts for the opponent.
+          </li>
+          <li>
+            After a goal, the player who was scored on serves: the puck is
+            placed at rest in the middle of their half, both mallets return to
+            their home spots in front of their goals, and play waits one second
+            before going live.
+          </li>
+        </ul>
+        <h3>Serving and the seven-second rule</h3>
+        <ul>
+          <li>The first serve of a match goes to the toss winner.</li>
+          <li>
+            A serve is simply possession: the server may strike the puck
+            whenever they like once play is live, under the seven-second rule.
+          </li>
+          <li>
+            Whenever the puck's centre is in a player's half, a clock runs for
+            that player. If the puck stays in that half for seven seconds in a
+            row, it is a foul: no goal is scored, and the puck is served by the
+            other player from the middle of their half, with the same one-second
+            wait.
+          </li>
+          <li>
+            The clock restarts from zero every time the puck's centre crosses
+            the centre line. A puck sitting exactly on the line is in neither
+            half and runs no clock.
+          </li>
+          <li>
+            The clock does not run during the one-second wait before a serve,
+            while the game is paused, or after the match ends. From four seconds
+            on, the seconds remaining are shown on the table in that player's
+            half.
+          </li>
+        </ul>
+        <h3>Winning</h3>
+        <ul>
+          <li>
+            The first player to reach the match length (3, 5 or 7 goals) wins,
+            the instant the winning goal goes in. There is no time limit and no
+            draw.
+          </li>
+          <li>
+            When the match ends, the puck and mallets stop, the table ignores
+            all input, and the status line names the winner and the final score.
+            "Play Again" and "Back to Menu" then become available.
+          </li>
+          <li>
+            "Play Again" starts a new match at 0–0 with the same mode,
+            difficulty, colours and match length; the first serve goes to the
+            same player who served first last time (no new toss), just as Tic
+            Tac Toe keeps its starting mark.
+          </li>
+        </ul>
+        <h3>Real-table rules that cannot arise here</h3>
+        <p>
+          On a real table, touching the puck with a hand, covering it with the
+          mallet ("topping"), and knocking it off the table are fouls. On a
+          screen the puck can only be moved by a mallet, a mallet always stays
+          flat on the table, and the rails always hold the puck in, so none of
+          these can happen and none has a rule here.
+        </p>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the first row of controls, and the coin
+            toss is replaced by choosing the first server directly; changing a
+            control starts a fresh match, standing in for "Back to Menu". Pause,
+            Slow motion and Step one frame are here so the test cases can be
+            checked by eye; of the three, only Pause is in the game. The readout
+            under the table is a sketch aid too. Click or tap the table to give
+            it the keyboard: arrows move mallet 1, W A S D move mallet 2 (Player
+            vs Player only), Space pauses.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >First to
+              <select id="target">
+                <option value="3">3</option>
+                <option value="5">5</option>
+                <option value="7" selected>7</option>
+              </select>
+            </label>
+            <label
+              >Player 1 colour
+              <select id="colour">
+                <option value="rust">Rust</option>
+                <option value="teal">Teal</option>
+              </select>
+            </label>
+            <label
+              >First serve
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+            <label><input type="checkbox" id="reduce" /> Reduce motion</label>
+          </div>
+          <div class="play-area">
+            <div class="play-row">
+              <button
+                class="btn"
+                id="pause"
+                type="button"
+                aria-pressed="false"
+                aria-label="Pause or resume"
+              >
+                Pause
+              </button>
+              <button
+                class="btn"
+                id="slow"
+                type="button"
+                aria-pressed="false"
+                aria-label="Slow motion, quarter speed"
+              >
+                Slow motion
+              </button>
+              <button
+                class="btn"
+                id="step"
+                type="button"
+                aria-label="Step one frame (pauses first)"
+              >
+                Step one frame
+              </button>
+            </div>
+            <p class="score" id="score"></p>
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <canvas
+              class="table"
+              id="table"
+              tabindex="0"
+              role="application"
+              aria-label="Air hockey table. Drag in your half to move your mallet, or use the arrow keys; W A S D move mallet 2 in Player vs Player; Space pauses."
+            ></canvas>
+            <p class="readout" id="readout"></p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the table up at a
+              fixed moment with a fixed seed, so it replays the same way every
+              time. Most load paused: follow the instructions, using Step one
+              frame or Slow motion where it helps. Anything a case needs
+              "pressed" for you is rigged and replays identically. Cases marked
+              "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Air Hockey is an entry in the menu's "Tabletop &amp; sports" section.
+          Until it is built its button shows the grayed-out "Coming soon" label
+          like any other placeholder; once built, the button leads into the mode
+          screen instead. Nothing about the menu's look, its order or any other
+          entry changes. Because the game loads only when its button is pressed,
+          the real-time machinery adds nothing to the menu's own loading.
+        </p>
+
+        <h2>Layout notes</h2>
+        <h3>Size of the table</h3>
+        <p>
+          The table follows the same sizing rule as every board in the app,
+          applied to its <em>length</em>: it is as long as fits within
+          nine-tenths of the window's width and a little over half its height,
+          and never more than the same maximum, and its width is two-thirds of
+          its length. Using the length keeps one number to reason about across
+          the collection and gives the long axis — the one the puck mostly
+          travels along — the full allowance.
+        </p>
+        <ul>
+          <li>
+            At the default portrait window (600×900) the table is about 420
+            pixels long and 280 wide. The puck is about 22 pixels across, each
+            mallet about 36, and each goal mouth about 98.
+          </li>
+          <li>
+            At the 400×600 minimum it is about 330 long and 220 wide: a puck of
+            about 18 pixels, mallets of about 29 and goal mouths of about 77.
+          </li>
+        </ul>
+        <p>
+          A portrait window suits this game well: the table is long and narrow,
+          and the two goals sit at top and bottom exactly where the two players
+          are. What strains is not the shape but the
+          <strong>speed</strong>. At the minimum size the puck crosses the table
+          in under half a second at top speed, and a fingertip is wider than the
+          mallet under it, so on a small phone the player's own finger hides
+          their mallet. The mallet therefore moves towards the point being
+          touched rather than needing to be grabbed exactly, and the top speeds
+          are fixed in table lengths, not pixels, so the game plays at the same
+          pace at every size. Even so, below the default size the game is
+          noticeably harder, and this is the first game in the collection whose
+          difficulty depends on window size. Recorded as an open question.
+        </p>
+        <p>
+          The score line, the status line and the Pause button sit above the
+          table and the end-of-match row below it, all in one centred column.
+          The end-of-match row is always laid out and only hidden (and kept out
+          of the focus order) until the match ends, so the table never moves
+          when the result appears. Nothing here wraps onto a second line at 400
+          pixels wide: the score line shortens names to "P1"/"P2" or "You"/"CPU"
+          if it has to. The column fits in 600 pixels of height with the table
+          at its minimum.
+        </p>
+        <h3>Two players on one device</h3>
+        <p>
+          On a touch screen each player touches their own half, and both can
+          drag at once; a touch belongs to whichever half it started in and
+          keeps steering that mallet even if the finger strays over the line.
+          With a mouse only one pointer exists, so in Player vs Player the
+          second player uses the keyboard (W A S D) while the first drags or
+          uses the arrows. This is a real limitation on desktop, stated plainly
+          in the game's help text, not hidden. Against the computer, a touch
+          anywhere on the table steers the player's own mallet, which simply
+          stops at the centre line.
+        </p>
+        <h3>Drawing, colour and motion</h3>
+        <ul>
+          <li>
+            The table is drawn on a single canvas, sharp on high-density
+            screens, using only the game palette's roles, so both light and dark
+            palettes work and a re-theme needs no change here. The game brings
+            in no colours of its own.
+          </li>
+          <li>
+            Nothing depends on colour alone: each mallet carries its player's
+            number ("1", "2", or "C" for the computer), the score line names
+            each side with its number and colour word, and goals, fouls and the
+            result are spelled out on the status line.
+          </li>
+          <li>
+            The game runs on a fixed rhythm of 120 small steps a second,
+            whatever the screen's refresh rate, so a slow device shows fewer
+            pictures but never a different game. If a device falls far behind,
+            the game drops the lost time rather than racing to catch up.
+          </li>
+          <li>
+            <strong>Reduced motion.</strong> The puck has to move — that is the
+            game — so the reduced-motion setting cannot remove it. What it
+            removes is decorative motion: the fading trail behind the puck and
+            the flashing of the goal mouth after a goal, which becomes a steady
+            highlight instead. The pace of play is unchanged. Players who want a
+            gentler game choose Very Easy; a slower puck for everyone is an open
+            question.
+          </li>
+          <li>
+            Nothing relies on hover. Every control is a real button, the table
+            is reachable by Tab and playable from the keyboard, and the status
+            line is announced to screen readers only when something happens (a
+            serve, a goal, a foul, the result, pause) — never every frame. Air
+            hockey is a fast visual game and cannot be made fully playable
+            without sight; this page does not pretend otherwise.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          The table's rules — moving the puck, bounces, goals, the seven-second
+          rule, serving and winning — should be covered by automated tests
+          independent of the screen, driven step by step with fixed positions
+          and a fixed random seed, so a test always replays the same way. The
+          computer's behaviour is tested the same way, from fixed positions. The
+          cases below should all be verified, whether by an automated test or by
+          hand.
+        </p>
+
+        <h3>Puck and rails</h3>
+        <ul>
+          <li>
+            The puck bounces off a side rail at the mirrored angle, a little
+            slower.
+          </li>
+          <li>
+            The puck bounces off the end rail beside the goal mouth, with no
+            goal.
+          </li>
+          <li>A full-speed strike leaves at the top speed, never faster.</li>
+          <li>
+            The puck glides on but slowly loses speed, and never speeds up by
+            itself.
+          </li>
+        </ul>
+
+        <h3>Mallets</h3>
+        <ul>
+          <li>A mallet stops with its centre on the centre line.</li>
+          <li>A mallet cannot leave the table or enter its own goal.</li>
+          <li>
+            A still mallet deflects the puck back, a little slower than it came.
+          </li>
+          <li>A moving mallet strikes harder than a still one.</li>
+          <li>The two mallets meet at the centre line and never overlap.</li>
+        </ul>
+
+        <h3>Goals and serves</h3>
+        <ul>
+          <li>A puck partly over the goal line is not yet a goal.</li>
+          <li>
+            A puck wholly past the line in the goal mouth scores for the other
+            player.
+          </li>
+          <li>A puck that hits a goal post bounces back out, with no goal.</li>
+          <li>An own goal counts for the opponent.</li>
+          <li>
+            After a goal the scored-on player serves from their own half: puck
+            at rest in the middle of their half, mallets home, a one-second
+            wait.
+          </li>
+        </ul>
+
+        <h3>Seven-second rule</h3>
+        <ul>
+          <li>
+            A puck kept in one half for seven seconds is a foul: no score, and
+            the other player serves.
+          </li>
+          <li>The clock restarts whenever the puck crosses the centre line.</li>
+          <li>
+            The clock does not run during the one-second pause before a serve.
+          </li>
+        </ul>
+
+        <h3>Winning the match</h3>
+        <ul>
+          <li>The first to the target wins the moment the goal goes in.</li>
+          <li>Once the match is over the table ignores input.</li>
+          <li>
+            Play Again starts at 0–0 with the same setup and first server.
+          </li>
+          <li>
+            The end-of-match buttons are hidden and skipped by Tab during play.
+          </li>
+          <li>Back to Menu starts over from the first setup choice.</li>
+        </ul>
+
+        <h3>Controls, pause and timing</h3>
+        <ul>
+          <li>
+            Dragging moves your mallet, but never faster than its top speed.
+          </li>
+          <li>Arrow keys move the bottom mallet, W A S D the top one.</li>
+          <li>Against the computer, the top half takes no input.</li>
+          <li>
+            Two players can each drag a mallet at the same time on a touch
+            screen.
+          </li>
+          <li>Pause freezes everything, including the shot clock.</li>
+          <li>
+            Step one frame advances exactly one frame (mockup aid, and the same
+            single step the tests use).
+          </li>
+          <li>
+            Slow motion runs the same play at a quarter of the speed (mockup
+            aid).
+          </li>
+          <li>The game pauses itself when the page is hidden.</li>
+        </ul>
+
+        <h3>Status and score</h3>
+        <ul>
+          <li>
+            Goals, fouls, serves and the result are announced; ordinary play is
+            not.
+          </li>
+          <li>
+            The score names each side by name and number, not only by colour.
+          </li>
+        </ul>
+
+        <h3>Computer difficulty</h3>
+        <ul>
+          <li>Very Easy is slow and only nudges a slow puck.</li>
+          <li>Easy blocks a straight shot at its goal.</li>
+          <li>Easy misreads a shot banked off a rail.</li>
+          <li>Medium reads a shot banked off one rail.</li>
+          <li>
+            Hard strikes a served puck with an aimed shot within a few seconds.
+          </li>
+          <li>Hard is strong but beatable.</li>
+          <li>Every level stays in its own half and under its speed limit.</li>
+        </ul>
+
+        <h3>Layout, palettes and motion</h3>
+        <ul>
+          <li>
+            Reduce motion removes the puck trail and the goal flash, not the
+            play.
+          </li>
+          <li>
+            The table fits the default 600×900 window and the 400×600 minimum,
+            with nothing cut off, no sideways scroll and the table's shape
+            unchanged.
+          </li>
+          <li>
+            Puck, mallets, lines and goal mouths stay legible in both palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>Sound effects and the hum of the air table.</h3>
+        <h4>Summary</h4>
+        <p>
+          Short sounds for the puck striking a mallet, a rail and a post, a
+          goal, a foul and the final result, plus an optional quiet hum of the
+          air table while play is live. Sound matters more in this game than in
+          the turn-based ones, because the crack of a hard strike is part of its
+          feel. It was left out because the first version is about correct play,
+          and because sound brings assets, licensing and a saved setting that
+          the whole app should share rather than this game inventing alone.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Sounds never change play or timing. Each is triggered by an event
+            the rules already produce: a mallet strike, a rail or post bounce, a
+            goal, a foul, a serve going live, the end of the match.
+          </li>
+          <li>
+            Strike and bounce sounds get louder with the puck's speed, so a
+            gentle nudge is near silent and a full-speed strike is sharp. A puck
+            pinned against a rail and nudged repeatedly plays at most a few
+            sounds a second, not one per step.
+          </li>
+          <li>
+            The air hum plays only while play is live; it stops during the "get
+            ready" wait, on pause and at the end of the match.
+          </li>
+          <li>
+            Against the computer, a computer goal uses a softer cue than a
+            player goal. In Player vs Player both goals sound the same.
+          </li>
+          <li>
+            Sound is off until turned on, the choice is remembered on that
+            device, and nothing plays before the player has interacted with the
+            page. Pausing silences everything immediately; Slow motion in any
+            test tool plays nothing.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off button beside the theme switch in the game header,
+            shared with every other game, labelled by state ("Sound on" / "Sound
+            off") and reachable by keyboard.
+          </li>
+          <li>
+            A separate "Table hum" switch appears in the pause screen only, so
+            it adds nothing to the crowded play column at 400×600.
+          </li>
+          <li>No change to the setup screens.</li>
+        </ul>
+        <ul>
+          <li>
+            Touch: the sound button is at least 44 pixels square, like the other
+            header buttons.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Original or public-domain sound files whose licence allows a free
+            web, desktop and mobile app.
+          </li>
+          <li>
+            The app-wide sound setting planned in the Tic Tac Toe page's sound
+            plan; this game should not ship its own.
+          </li>
+          <li>
+            Risks: audio can lag in some webviews, which would make strikes
+            sound late; sounds must load with the game, not the menu.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Sound is off on first launch; turning it on plays strike, rail, goal
+            and result sounds.
+          </li>
+          <li>A gentle nudge is quieter than a full-speed strike.</li>
+          <li>
+            Pinning the puck against a rail does not produce a continuous buzz.
+          </li>
+          <li>
+            The hum stops on pause, during the get-ready wait and at match end.
+          </li>
+          <li>Pausing silences any sound already playing.</li>
+          <li>The setting survives a reload and an app restart.</li>
+          <li>Play is identical with sound on and off.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the hum be on by default once sound is on? Assumed: no, it is
+            opt-in.
+          </li>
+          <li>
+            Should phones vibrate on a strike? Assumed: not in this plan;
+            vibration needs its own setting.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the triggers already exist, but assets, licensing, volume by
+          speed and the shared setting are real work.
+        </p>
+
+        <h3>
+          Timed matches, where the higher score when the clock runs out wins.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A second match format: play for a fixed time instead of to a fixed
+          number of goals. Many coin-operated tables work this way. Left out
+          because it needs a visible match clock, a draw rule and a tiebreak,
+          none of which the first-to format needs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>Lengths of 2, 3 or 5 minutes, chosen instead of "First to".</li>
+          <li>
+            The match clock runs only while play is live: it stops during the
+            one-second wait after a goal or foul, and while paused.
+          </li>
+          <li>
+            When the clock reaches zero, play stops at once. A puck already more
+            than half over a goal line but not wholly past it does not count;
+            the whole-puck rule is unchanged.
+          </li>
+          <li>
+            If the scores are level at zero, the match goes to a "next goal
+            wins" period with no time limit, served by the player who did not
+            serve first. There is still no draw.
+          </li>
+          <li>
+            The seven-second rule and all other rules are unchanged. The
+            computer plays the same at every difficulty, except that Medium and
+            Hard, when ahead in the last ten seconds, keep the puck in their
+            half up to the seven-second limit rather than shooting.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The "First to" choice on the mode screen becomes "Match: First to 3
+            / 5 / 7, or 2 / 3 / 5 minutes".
+          </li>
+          <li>
+            The clock sits at the end of the score line as minutes and seconds,
+            in a fixed-width space so the line does not shift. It must still fit
+            on one line at 400 pixels wide.
+          </li>
+          <li>
+            Screen readers hear the clock at one minute, thirty seconds and ten
+            seconds left, not every second.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The match-length choice is a set of large buttons reachable by Tab
+            and arrow keys, as the "First to" choice is now; play controls are
+            unchanged for touch and keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Only the first version's rules and pause.</li>
+          <li>
+            Changes "Play Again" to keep the chosen format as well as the
+            length.
+          </li>
+          <li>
+            Risk: the stalling tactic for the computer could feel unfair; it
+            stays within the rules but should be watched in play-testing.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The clock counts down only while play is live.</li>
+          <li>
+            Pause stops the match clock and the seven-second clock together.
+          </li>
+          <li>The higher score at zero wins.</li>
+          <li>
+            A level score at zero goes to next goal wins, served by the right
+            player.
+          </li>
+          <li>A puck partly over the line at zero does not count.</li>
+          <li>The clock is announced at the stated moments only.</li>
+          <li>The score line with the clock fits on one line at 400×600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the computer really stall when ahead? Assumed: Medium and
+            Hard only, within the seven-second rule.
+          </li>
+          <li>Should "next goal wins" have its own time limit? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — one clock, one end condition and a tiebreak.</p>
+
+        <h3>A best-of series of several games, as in league play.</h3>
+        <h4>Summary</h4>
+        <p>
+          In league play a match is several games, for example best of seven
+          games, each to 7 goals. Left out because a single game to 7 is already
+          a full sitting on a phone, and a series adds state between games that
+          the first version does not need.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Choices of best of 3, 5 or 7 games, each to the chosen number of
+            goals.
+          </li>
+          <li>
+            The first serve of each new game goes to the loser of the previous
+            game, as in league play. Colours and ends stay the same.
+          </li>
+          <li>
+            A game ends as in the first version; the series ends when one side
+            has won more than half the games. "Play Again" then starts a new
+            series.
+          </li>
+          <li>
+            Between games there is a short summary ("Game 3 to Player 2, 7–5.
+            Player 1 leads 2–1.") and a "Next game" button. Leaving to the menu
+            between games abandons the series.
+          </li>
+          <li>The computer plays each game exactly as in a single game.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The mode screen gains a "Series" choice: single game, best of 3, 5
+            or 7.
+          </li>
+          <li>
+            The score line shows games won as well as goals, shortened to fit
+            one line at 400 pixels.
+          </li>
+          <li>
+            The between-games summary reuses the end-of-match row's reserved
+            space, so nothing moves.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The series choice is part of the mode screen's existing focus order
+            and uses buttons at least 44 pixels tall; between games, "Next game"
+            is a normal button that takes focus, so Enter continues by keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version's match end and Play Again.</li>
+          <li>
+            It interacts with timed matches; the two should not be combined at
+            first.
+          </li>
+          <li>
+            Risk: long series need a way to stop mid-way, which feeds the open
+            question on leaving mid-match.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The series ends as soon as one side has won a majority.</li>
+          <li>Each new game is served by the previous game's loser.</li>
+          <li>The game count and goal count both show and stay on one line.</li>
+          <li>Back to Menu between games abandons the series.</li>
+          <li>
+            Play Again after a series starts a new series at 0–0 in games.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a series be resumable after closing the app? Assumed: no.
+          </li>
+          <li>
+            Should players swap colours between games? Assumed: no, ends and
+            colours are fixed.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a counter of games and a between-games screen.</p>
+
+        <h3>Playing against someone on another device.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two people each on their own device, each seeing the table from their
+          own end. Left out because the app has no networking at all, and a
+          real-time game is the hardest kind to play over a network: a puck at
+          top speed crosses the table in under half a second, so a small delay
+          is the difference between a save and a goal.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are unchanged. One device hosts the match and is the only
+            judge of goals, fouls and the score; the other sends its mallet
+            movements and shows what the host reports.
+          </li>
+          <li>
+            Each player sees their own goal at the bottom. Player 2's view is
+            simply the table turned end over end.
+          </li>
+          <li>
+            If the connection stalls for more than half a second, play pauses
+            for both with "Waiting for the other player"; if it is lost for
+            thirty seconds, the match is abandoned and not counted.
+          </li>
+          <li>
+            Pause pauses both devices. Either player may resume, after a
+            three-second countdown shown on both.
+          </li>
+          <li>There is no computer opponent in this mode.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The mode screen gains "Play online", leading to host or join with a
+            short code; the coin toss is done by the host and shown to both.
+          </li>
+          <li>
+            The table and column are unchanged, so the portrait and minimum-size
+            notes still apply.
+          </li>
+          <li>
+            A small connection indicator with a text label, not colour alone,
+            sits on the score line.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            Each device controls only its own mallet; on touch the whole table
+            is the touch area for that mallet, since the other half is someone
+            else's screen. Keyboard control is unchanged.
+          </li>
+          <li>
+            At 400 by 600 nothing is added to the column: the connection word
+            shares the score line.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A way for two devices to find and talk to each other, which the app
+            does not have; it would serve every two-player game, so it should be
+            designed for the whole app.
+          </li>
+          <li>
+            Risks: delay and jitter (the main risk), privacy of codes, running a
+            server, and the desktop app's strict content rules, which would need
+            to allow the connection.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Both devices show the same score and the same goals.</li>
+          <li>Each player sees their own goal at the bottom.</li>
+          <li>A stall pauses both; a long loss abandons the match on both.</li>
+          <li>Pause and the resume countdown work from either side.</li>
+          <li>
+            Play stays fair with a deliberately added delay of a tenth of a
+            second.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should online play come to turn-based games first? Assumed: yes;
+            they tolerate delay far better.
+          </li>
+          <li>
+            Is an internet server acceptable, or only the same local network?
+            Assumed: local network first.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — networking from nothing, plus the hardest timing problem in
+          the collection.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should a player be able to leave mid-match? Assumed: no, as in every
+            other game, but Pause makes this game the strongest case for it; it
+            should be decided once for all games.
+          </li>
+          <li>
+            Should the game offer a slower puck for everyone, not just weaker
+            computers? Assumed: not in the first version; Very Easy covers
+            beginners against the computer.
+          </li>
+          <li>
+            Should a small window slow the puck in pixel terms to make up for
+            small mallets? Assumed: no; the game plays at the same pace in table
+            lengths at every size, and this is stated rather than hidden.
+          </li>
+          <li>
+            Should "First to 7" be the default? Assumed: yes, it is the usual
+            game length on real tables.
+          </li>
+          <li>
+            Should the toss winner choose an end instead of a colour? Assumed:
+            no; on a screen the ends are identical and Player 1 sits at the
+            bottom.
+          </li>
+          <li>
+            Should the second player in Player vs Player be offered on-screen
+            arrow buttons on a desktop with only a mouse? Assumed: no; the
+            keyboard covers it and on-screen buttons would crowd the table.
+          </li>
+          <li>
+            Is Hard really beatable, and do equal computers ever finish? In
+            simulated matches, two computers of the same level from Medium up
+            rarely reached 7 goals within fifteen minutes of play, and a
+            random-input player lost to Hard 0–7. Assumed: Hard stays as
+            described, but its speed limit and aim are tuned in a playtest with
+            real players before release; a computer-only match is not a
+            supported way to play, so it needs no time limit.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ENGINE START
+        // Table units: 200 wide, 300 long. Player 1 / You defend the bottom
+        // end (side 0); Player 2 / the computer defend the top end (side 1).
+        const W = 200
+        const H = 300
+        const CY = 150
+        const PR = 8
+        const MR = 13
+        const GL = 65
+        const GR = 135
+        const DT = 1 / 120
+        const PUCK_MAX = 700
+        const DRAG_MAX = 500
+        const KEY_SPEED = 320
+        const WALL_E = 0.9
+        const MALLET_E = 0.9
+        const FRICTION = 0.9996
+        const HOLD_FRAMES = 7 * 120
+        const FREEZE_FRAMES = 120
+        const SERVE_Y = [225, 75]
+        const HOME_Y = [270, 30]
+        const LEVELS = {
+          'very-easy': { speed: 160, react: 0.4, bounces: 0, jitter: 50 },
+          easy: { speed: 260, react: 0.25, bounces: 0, jitter: 30 },
+          medium: { speed: 380, react: 0.12, bounces: 1, jitter: 12 },
+          hard: { speed: 480, react: 0.06, bounces: 3, jitter: 4 },
+        }
+
+        function rngFrom(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        const freshInput = () => ({ tx: null, ty: null, kx: 0, ky: 0 })
+
+        function makeState(o) {
+          const s = {
+            ctrl: ['human', o.mode === 'pvc' ? o.difficulty : 'human'],
+            target: o.target,
+            firstServer: o.first,
+            score: [0, 0],
+            puck: { x: 100, y: 150, vx: 0, vy: 0 },
+            mallets: [
+              { x: 100, y: HOME_Y[0], vx: 0, vy: 0 },
+              { x: 100, y: HOME_Y[1], vx: 0, vy: 0 },
+            ],
+            inputs: [freshInput(), freshInput()],
+            ai: [
+              { frames: 0, snap: null, jitter: 0 },
+              { frames: 0, snap: null, jitter: 0 },
+            ],
+            hold: { side: null, frames: 0 },
+            freeze: 0,
+            over: false,
+            winner: null,
+            lastTouch: null,
+            lastGoal: null,
+            frame: 0,
+            fouls: [0, 0],
+            auto: [],
+            rng: rngFrom(o.seed),
+            events: [],
+          }
+          serve(s, o.first)
+          return s
+        }
+
+        function serve(s, side) {
+          s.server = side
+          s.puck = { x: 100, y: SERVE_Y[side], vx: 0, vy: 0 }
+          s.mallets.forEach((m, i) => {
+            m.x = 100
+            m.y = HOME_Y[i]
+            m.vx = m.vy = 0
+          })
+          s.inputs.forEach((inp) => {
+            inp.tx = inp.ty = null
+          })
+          s.ai.forEach((a) => (a.snap = null))
+          s.hold = { side, frames: 0 }
+          s.freeze = FREEZE_FRAMES
+          s.events.push({ type: 'serve', side })
+        }
+
+        function clampMallet(m, side) {
+          m.x = Math.min(W - MR, Math.max(MR, m.x))
+          if (side === 0) m.y = Math.min(H - MR, Math.max(CY, m.y))
+          else m.y = Math.min(CY, Math.max(MR, m.y))
+        }
+
+        function moveToward(m, side, tx, ty, max) {
+          const ox = m.x
+          const oy = m.y
+          let dx = tx - m.x
+          let dy = ty - m.y
+          const d = Math.hypot(dx, dy)
+          const lim = max * DT
+          if (d > lim) {
+            dx *= lim / d
+            dy *= lim / d
+          }
+          m.x += dx
+          m.y += dy
+          clampMallet(m, side)
+          m.vx = (m.x - ox) / DT
+          m.vy = (m.y - oy) / DT
+        }
+
+        // Folds a straight path back inside the side rails.
+        function fold(x) {
+          const w = W - 2 * PR
+          let u = (x - PR) % (2 * w)
+          if (u < 0) u += 2 * w
+          return PR + (u > w ? 2 * w - u : u)
+        }
+        const bounceCount = (x) =>
+          x < PR
+            ? Math.floor((PR - x) / (W - 2 * PR)) + 1
+            : Math.floor((x - PR) / (W - 2 * PR))
+
+        // The computer works in its own frame: its goal at the bottom.
+        const own = (side, o) =>
+          side === 0
+            ? { x: o.x, y: o.y, vx: o.vx, vy: o.vy }
+            : { x: o.x, y: H - o.y, vx: o.vx, vy: -o.vy }
+
+        function strike(p, m, aim) {
+          const ax = aim.x - p.x
+          const ay = aim.y - p.y
+          const al = Math.hypot(ax, ay) || 1
+          const dx = ax / al
+          const dy = ay / al
+          if (m.y < p.y - 2) {
+            let sx = m.x < p.x ? -1 : 1
+            if (
+              p.x + sx * (PR + MR + 6) < MR ||
+              p.x + sx * (PR + MR + 6) > W - MR
+            )
+              sx = -sx
+            return { x: p.x + sx * (PR + MR + 6), y: p.y + PR + MR + 4 }
+          }
+          const tx = p.x - m.x
+          const ty = p.y - m.y
+          const tl = Math.hypot(tx, ty) || 1
+          if ((tx * dx + ty * dy) / tl > 0.85 && tl < 50)
+            return { x: p.x + dx * 30, y: p.y + dy * 30 }
+          return { x: p.x - dx * (PR + MR + 4), y: p.y - dy * (PR + MR + 4) }
+        }
+
+        function hardAim(p, o) {
+          const goals = [GL + 14, GR - 14]
+          const options = []
+          for (const gx of goals) {
+            options.push(gx, 2 * PR - gx, 2 * (W - PR) - gx)
+          }
+          let best = options[0]
+          let bestGap = -1
+          for (const ax of options) {
+            const t = (p.y - o.y) / Math.max(1, p.y)
+            const cross = fold(p.x + (ax - p.x) * t)
+            const gap = Math.abs(cross - o.x)
+            if (bounceCount(ax) <= 1 && gap > bestGap) {
+              bestGap = gap
+              best = ax
+            }
+          }
+          return { x: best, y: 0 }
+        }
+
+        function aiTarget(s, side) {
+          const level = s.ctrl[side]
+          const L = LEVELS[level]
+          const st = s.ai[side]
+          if (st.snap === null || ++st.frames >= Math.round(L.react / DT)) {
+            st.frames = 0
+            st.snap = own(side, s.puck)
+            st.jitter = (s.rng() * 2 - 1) * L.jitter
+          }
+          const p = st.snap
+          const m = own(side, s.mallets[side])
+          const o = own(side, s.mallets[1 - side])
+          const inHalf = p.y > CY
+          const speed = Math.hypot(p.vx, p.vy)
+          const held = s.hold.side === side ? s.hold.frames : 0
+          const defendY = H - 35
+          let t
+          if (level === 'very-easy') {
+            if (inHalf && speed < 60) t = { x: p.x, y: p.y }
+            else t = { x: 100 + (p.x - 100) * 0.5 + st.jitter * 0.3, y: H - 40 }
+          } else {
+            const coming = p.vy > 40
+            const urgent = held > HOLD_FRAMES * (level === 'hard' ? 0.4 : 0.6)
+            const attack =
+              inHalf && (!coming || urgent || (level === 'hard' && p.vy < 250))
+            if (attack) {
+              const aim =
+                level === 'hard' ? hardAim(p, o) : { x: 100 + st.jitter, y: 0 }
+              t = strike(p, m, aim)
+            } else {
+              let x = p.x
+              if (p.vy > 0) {
+                const raw = p.x + (p.vx * (defendY - p.y)) / p.vy
+                // Beyond the rails it can read, it guesses the straight line.
+                x = bounceCount(raw) <= L.bounces ? fold(raw) : raw
+              }
+              t = { x: Math.min(GR + 20, Math.max(GL - 20, x)), y: defendY }
+            }
+          }
+          return side === 0 ? t : { x: t.x, y: H - t.y }
+        }
+
+        function hitMallet(s, side) {
+          const p = s.puck
+          const m = s.mallets[side]
+          let dx = p.x - m.x
+          let dy = p.y - m.y
+          let d = Math.hypot(dx, dy)
+          if (d >= PR + MR) return
+          if (d === 0) {
+            dx = 0
+            dy = side === 0 ? -1 : 1
+            d = 1
+          }
+          const nx = dx / d
+          const ny = dy / d
+          const rvx = p.vx - m.vx
+          const rvy = p.vy - m.vy
+          const vn = rvx * nx + rvy * ny
+          if (vn < 0) {
+            p.vx = m.vx + rvx - (1 + MALLET_E) * vn * nx
+            p.vy = m.vy + rvy - (1 + MALLET_E) * vn * ny
+          }
+          p.x = m.x + nx * (PR + MR)
+          p.y = m.y + ny * (PR + MR)
+          s.lastTouch = side
+        }
+
+        function rails(p) {
+          if (p.x < PR) {
+            p.x = PR
+            if (p.vx < 0) p.vx = -p.vx * WALL_E
+          }
+          if (p.x > W - PR) {
+            p.x = W - PR
+            if (p.vx > 0) p.vx = -p.vx * WALL_E
+          }
+          for (const [lineY, dir] of [
+            [0, -1],
+            [H, 1],
+          ]) {
+            const reach = dir === -1 ? p.y - PR < 0 : p.y + PR > H
+            if (!reach) continue
+            if (p.x <= GL || p.x >= GR) {
+              p.y = dir === -1 ? PR : H - PR
+              if (p.vy * dir > 0) p.vy = -p.vy * WALL_E
+              continue
+            }
+            for (const px of [GL, GR]) {
+              const dx = p.x - px
+              const dy = p.y - lineY
+              const d = Math.hypot(dx, dy)
+              if (d < PR && d > 0) {
+                const nx = dx / d
+                const ny = dy / d
+                const vn = p.vx * nx + p.vy * ny
+                if (vn < 0) {
+                  p.vx -= (1 + WALL_E) * vn * nx
+                  p.vy -= (1 + WALL_E) * vn * ny
+                }
+                p.x = px + nx * PR
+                p.y = lineY + ny * PR
+              }
+            }
+            if (dir * (p.y - lineY) > 0) {
+              if (p.x < GL + PR) {
+                p.x = GL + PR
+                if (p.vx < 0) p.vx = -p.vx * WALL_E
+              }
+              if (p.x > GR - PR) {
+                p.x = GR - PR
+                if (p.vx > 0) p.vx = -p.vx * WALL_E
+              }
+            }
+          }
+        }
+
+        function goal(s, scorer) {
+          s.score[scorer]++
+          s.lastGoal = { into: 1 - scorer, frame: s.frame }
+          s.events.push({ type: 'goal', scorer })
+          if (s.score[scorer] >= s.target) {
+            s.over = true
+            s.winner = scorer
+            s.puck.vx = s.puck.vy = 0
+            s.mallets.forEach((m) => (m.vx = m.vy = 0))
+            s.events.push({ type: 'win', side: scorer })
+          } else serve(s, 1 - scorer)
+        }
+
+        function step(s) {
+          if (s.over) return
+          s.frame++
+          if (s.freeze > 0) {
+            s.freeze--
+            if (s.freeze === 0) s.events.push({ type: 'live' })
+            return
+          }
+          for (const a of s.auto) {
+            if (a.frames <= 0) continue
+            const inp = s.inputs[a.side]
+            if (a.tx !== undefined) {
+              inp.tx = a.tx
+              inp.ty = a.ty
+            } else {
+              inp.kx = a.kx
+              inp.ky = a.ky
+            }
+            if (--a.frames === 0) {
+              inp.kx = inp.ky = 0
+              if (a.tx !== undefined) inp.tx = inp.ty = null
+            }
+          }
+          const old = s.mallets.map((m) => ({ x: m.x, y: m.y }))
+          for (const side of [0, 1]) {
+            const m = s.mallets[side]
+            if (s.ctrl[side] === 'human') {
+              const inp = s.inputs[side]
+              if (inp.kx || inp.ky) {
+                const l = Math.hypot(inp.kx, inp.ky)
+                const step = KEY_SPEED * DT
+                inp.tx = inp.ty = null
+                moveToward(
+                  m,
+                  side,
+                  m.x + (inp.kx / l) * step,
+                  m.y + (inp.ky / l) * step,
+                  KEY_SPEED,
+                )
+              } else if (inp.tx !== null) {
+                moveToward(m, side, inp.tx, inp.ty, DRAG_MAX)
+              } else moveToward(m, side, m.x, m.y, 0)
+            } else {
+              const t = aiTarget(s, side)
+              moveToward(m, side, t.x, t.y, LEVELS[s.ctrl[side]].speed)
+            }
+          }
+          const [a, b] = s.mallets
+          const d = Math.hypot(a.x - b.x, a.y - b.y)
+          if (d < 2 * MR) {
+            const nx = d > 0 ? (a.x - b.x) / d : 0
+            const ny = d > 0 ? (a.y - b.y) / d : 1
+            const push = (2 * MR - d) / 2
+            a.x += nx * push
+            a.y += ny * push
+            b.x -= nx * push
+            b.y -= ny * push
+            clampMallet(a, 0)
+            clampMallet(b, 1)
+            s.mallets.forEach((m, i) => {
+              m.vx = (m.x - old[i].x) / DT
+              m.vy = (m.y - old[i].y) / DT
+            })
+          }
+
+          const p = s.puck
+          p.x += p.vx * DT
+          p.y += p.vy * DT
+          p.vx *= FRICTION
+          p.vy *= FRICTION
+          hitMallet(s, 0)
+          hitMallet(s, 1)
+          rails(p)
+          const sp = Math.hypot(p.vx, p.vy)
+          if (sp > PUCK_MAX) {
+            p.vx *= PUCK_MAX / sp
+            p.vy *= PUCK_MAX / sp
+          }
+          if (p.y < -PR && p.x > GL && p.x < GR) return goal(s, 0)
+          if (p.y > H + PR && p.x > GL && p.x < GR) return goal(s, 1)
+
+          const half = p.y > CY ? 0 : p.y < CY ? 1 : null
+          if (half !== s.hold.side) {
+            s.hold = { side: half, frames: 0 }
+          } else if (half !== null && ++s.hold.frames >= HOLD_FRAMES) {
+            s.fouls[half]++
+            s.events.push({ type: 'foul', side: half })
+            serve(s, 1 - half)
+          }
+        }
+
+        // Test-case presets. Each is a fixed position with a fixed seed;
+        // anything the case needs "pressed" is rigged as timed input.
+        const PRESETS = {
+          'side-rail': { puck: [40, 120, -200, -100] },
+          'end-rail': { puck: [30, 60, 0, -250] },
+          'speed-cap': {
+            puck: [100, 225, 0, 0],
+            auto: [{ side: 0, tx: 100, ty: 150, frames: 30 }],
+          },
+          glide: { puck: [100, 150, 300, 0] },
+          'mallet-line': { puck: [30, 150, 0, 0], paused: false },
+          'mallet-corner': { puck: [30, 150, 0, 0], paused: false },
+          'still-mallet': { puck: [100, 180, 0, 250] },
+          'moving-mallet': {
+            puck: [100, 225, 0, 0],
+            auto: [{ side: 0, kx: 0, ky: -1, frames: 36 }],
+          },
+          'mallets-meet': {
+            puck: [30, 150, 0, 0],
+            m0: [100, 200],
+            m1: [100, 100],
+            auto: [
+              { side: 0, kx: 0, ky: -1, frames: 240 },
+              { side: 1, kx: 0, ky: 1, frames: 240 },
+            ],
+          },
+          'goal-line': {
+            puck: [100, 14, 0, -240],
+            m1: [40, 30],
+            score: [2, 1],
+          },
+          post: { puck: [68, 60, 0, -300], m1: [150, 30] },
+          'own-goal': {
+            puck: [100, 230, 0, 0],
+            m0: [100, 195],
+            auto: [{ side: 0, kx: 0, ky: 1, frames: 48 }],
+          },
+          'hold-foul': { puck: [100, 225, 0, 0], hold: [0, 5.5] },
+          'hold-reset': { puck: [100, 170, 0, -60], hold: [0, 6] },
+          'serve-pause': { serve: 0 },
+          'match-point': {
+            puck: [100, 14, 0, -300],
+            m1: [40, 30],
+            score: [6, 6],
+          },
+          'match-point-p2': {
+            opts: { first: 1 },
+            puck: [100, 14, 0, -300],
+            m1: [40, 30],
+            score: [6, 6],
+          },
+          midmatch: { puck: [60, 200, 150, -200], score: [3, 2] },
+          'drag-cap': {
+            opts: { mode: 'pvc', difficulty: 'very-easy' },
+            puck: [30, 150, 0, 0],
+            paused: false,
+          },
+          'keys-pvp': { serve: 0, paused: false },
+          'keys-pvc': {
+            opts: { mode: 'pvc', difficulty: 'very-easy' },
+            puck: [30, 150, 0, 0],
+            paused: false,
+          },
+          rally: { puck: [60, 200, 150, -200], score: [1, 1], paused: false },
+          'rally-paused': { puck: [60, 200, 150, -200], score: [1, 1] },
+          'ai-very-easy': {
+            opts: { mode: 'pvc', difficulty: 'very-easy' },
+            puck: [100, 140, 20, -60],
+          },
+          'ai-easy': {
+            opts: { mode: 'pvc', difficulty: 'easy' },
+            puck: [100, 140, 0, -300],
+            m1: [60, 35],
+          },
+          'ai-medium': {
+            opts: { mode: 'pvc', difficulty: 'medium' },
+            puck: [60, 175, -450, -460],
+            m1: [70, 30],
+          },
+          'ai-easy-bank': {
+            opts: { mode: 'pvc', difficulty: 'easy' },
+            puck: [60, 175, -450, -460],
+            m1: [70, 30],
+          },
+          'ai-hard-serve': {
+            opts: { mode: 'pvc', difficulty: 'hard', first: 1 },
+            serve: 1,
+          },
+          'ai-hard-match': {
+            opts: { mode: 'pvc', difficulty: 'hard' },
+            serve: 0,
+            paused: false,
+          },
+          'ai-hard-rally': {
+            opts: { mode: 'pvc', difficulty: 'hard' },
+            puck: [60, 200, 150, -200],
+            paused: false,
+            slow: true,
+          },
+          'reduce-goal': {
+            puck: [100, 14, 0, -240],
+            m1: [40, 30],
+            score: [2, 1],
+            reduce: true,
+          },
+        }
+
+        const DEFAULT_OPTS = {
+          mode: 'pvp',
+          difficulty: 'medium',
+          target: 7,
+          colour: 'rust',
+          first: 0,
+          seed: 7,
+        }
+
+        function buildPreset(id) {
+          const p = PRESETS[id]
+          const opts = { ...DEFAULT_OPTS, ...(p.opts || {}) }
+          const s = makeState(opts)
+          s.events = []
+          if (p.serve !== undefined) serve(s, p.serve)
+          else {
+            const [x, y, vx, vy] = p.puck
+            s.puck = { x, y, vx, vy }
+            s.freeze = 0
+            const half = y > CY ? 0 : y < CY ? 1 : null
+            s.hold = { side: half, frames: 0 }
+          }
+          if (p.m0) [s.mallets[0].x, s.mallets[0].y] = p.m0
+          if (p.m1) [s.mallets[1].x, s.mallets[1].y] = p.m1
+          if (p.score) s.score = p.score.slice()
+          if (p.hold)
+            s.hold = { side: p.hold[0], frames: Math.round(p.hold[1] * 120) }
+          s.auto = (p.auto || []).map((a) => ({ ...a }))
+          s.events = []
+          return {
+            state: s,
+            opts,
+            paused: p.paused !== false,
+            reduce: Boolean(p.reduce),
+            slow: Boolean(p.slow),
+          }
+        }
+        // ENGINE END
+
+        // --- Page wiring --------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const canvas = $('table')
+        const ctx = canvas.getContext('2d')
+        const statusEl = $('status')
+        const scoreEl = $('score')
+        const readoutEl = $('readout')
+        const endgameEl = $('endgame')
+        const pauseBtn = $('pause')
+        const slowBtn = $('slow')
+
+        let s
+        let opts
+        let paused = false
+        let slow = false
+        let reduce = false
+        let acc = 0
+        let last = 0
+        let trail = []
+        const pointers = new Map()
+        const keys = new Set()
+
+        try {
+          reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        } catch {
+          reduce = false
+        }
+        $('reduce').checked = reduce
+
+        function name(side) {
+          if (opts.mode === 'pvp') return side === 0 ? 'Player 1' : 'Player 2'
+          return side === 0 ? 'You' : 'The computer'
+        }
+        const colourOf = (side) =>
+          (side === 0) === (opts.colour === 'rust') ? 'rust' : 'teal'
+        const label = (side) =>
+          opts.mode === 'pvc' && side === 1 ? 'C' : String(side + 1)
+
+        function readOpts() {
+          return {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            target: Number($('target').value),
+            colour: $('colour').value,
+            first: $('first').value === 'p1' ? 0 : 1,
+            seed: Date.now() % 100000,
+          }
+        }
+
+        function setStatus(text) {
+          statusEl.textContent = text
+        }
+
+        function scoreText() {
+          return `${name(0)} [${label(0)}, ${colourOf(0)}] ${s.score[0]} – ${s.score[1]} ${name(1)} [${label(1)}, ${colourOf(1)}] · first to ${s.target}`
+        }
+
+        function handleEvents() {
+          for (const e of s.events) {
+            const explained = s.events.some(
+              (x) => x.type === 'goal' || x.type === 'foul',
+            )
+            if (e.type === 'serve' && !s.over && !explained)
+              setStatus(
+                `${name(e.side)} ${e.side === 0 && opts.mode === 'pvc' ? 'serve' : 'serves'} — get ready.`,
+              )
+            else if (e.type === 'live') setStatus('Play!')
+            else if (e.type === 'goal') {
+              const msg = `Goal! ${name(e.scorer)} ${e.scorer === 0 && opts.mode === 'pvc' ? 'score' : 'scores'}. ${s.score[0]}–${s.score[1]}.`
+              setStatus(s.over ? msg : `${msg} ${name(1 - e.scorer)} to serve.`)
+            } else if (e.type === 'foul')
+              setStatus(
+                `Seven-second foul: ${name(e.side)} held the puck too long. ${name(1 - e.side)} to serve.`,
+              )
+            else if (e.type === 'win') {
+              const a = s.score[e.side]
+              const b = s.score[1 - e.side]
+              setStatus(
+                opts.mode === 'pvc' && e.side === 0
+                  ? `You win ${a}–${b}!`
+                  : `${name(e.side)} wins ${a}–${b}!`,
+              )
+            }
+          }
+          s.events = []
+          scoreEl.textContent = scoreText()
+          endgameEl.classList.toggle('hidden', !s.over)
+          endgameEl.inert = !s.over
+        }
+
+        function readout() {
+          const p = s.puck
+          const sp = Math.round(Math.hypot(p.vx, p.vy))
+          const h = s.hold
+          const clock =
+            h.side === null
+              ? 'on the centre line'
+              : `${(h.frames / 120).toFixed(1)} s in ${name(h.side)}'s half`
+          readoutEl.textContent = `Frame ${s.frame} · puck speed ${sp} (top ${PUCK_MAX}) · clock ${clock}${s.freeze ? ' · get ready' : ''}`
+        }
+
+        function css(cs, n) {
+          return cs.getPropertyValue(n).trim()
+        }
+
+        function circle(x, y, r) {
+          ctx.beginPath()
+          ctx.arc(x, y, r, 0, Math.PI * 2)
+        }
+
+        function draw() {
+          const rect = canvas.getBoundingClientRect()
+          const cw = rect.width || W
+          const ch = rect.height || H
+          const dpr = window.devicePixelRatio || 1
+          const pw = Math.max(1, Math.round(cw * dpr))
+          const ph = Math.max(1, Math.round(ch * dpr))
+          if (canvas.width !== pw || canvas.height !== ph) {
+            canvas.width = pw
+            canvas.height = ph
+          }
+          ctx.setTransform(pw / W, 0, 0, ph / H, 0, 0)
+          const cs = getComputedStyle(canvas)
+          const bg = css(cs, '--board-bg')
+          const line = css(cs, '--table-line')
+          const ink = css(cs, '--game-ink')
+          const mouth = css(cs, '--goal-mouth')
+          const win = css(cs, '--win')
+          const markX = css(cs, '--mark-x')
+          const markO = css(cs, '--mark-o')
+
+          ctx.fillStyle = bg
+          ctx.fillRect(0, 0, W, H)
+          ctx.strokeStyle = line
+          ctx.lineWidth = 2
+          ctx.setLineDash([6, 5])
+          ctx.beginPath()
+          ctx.moveTo(0, CY)
+          ctx.lineTo(W, CY)
+          ctx.stroke()
+          ctx.setLineDash([])
+          circle(100, CY, 24)
+          ctx.stroke()
+
+          // Goal mouths, highlighted after a goal.
+          for (const side of [0, 1]) {
+            const y = side === 0 ? H - 5 : 0
+            let fill = mouth
+            const g = s.lastGoal
+            if (g && g.into === side && (s.freeze > 0 || s.over)) {
+              fill = win
+              if (!reduce && Math.floor(s.frame / 15) % 2 === 1) fill = mouth
+            }
+            ctx.fillStyle = fill
+            ctx.fillRect(GL, y, GR - GL, 5)
+            ctx.strokeStyle = ink
+            ctx.lineWidth = 3
+            ctx.beginPath()
+            const ey = side === 0 ? H - 1.5 : 1.5
+            ctx.moveTo(0, ey)
+            ctx.lineTo(GL, ey)
+            ctx.moveTo(GR, ey)
+            ctx.lineTo(W, ey)
+            ctx.stroke()
+          }
+
+          // Shot clock, shown from 4 seconds on.
+          const h = s.hold
+          if (h.side !== null && h.frames >= 4 * 120 && !s.over) {
+            ctx.fillStyle = ink
+            ctx.font = 'bold 14px system-ui, sans-serif'
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            const left = Math.ceil((HOLD_FRAMES - h.frames) / 120)
+            ctx.fillText(`${left} s`, 170, h.side === 0 ? CY + 14 : CY - 14)
+          }
+
+          if (!reduce) {
+            trail.forEach((t, i) => {
+              ctx.globalAlpha = (i + 1) / (trail.length + 4)
+              ctx.fillStyle = line
+              circle(t.x, t.y, PR * 0.7)
+              ctx.fill()
+            })
+            ctx.globalAlpha = 1
+          }
+
+          s.mallets.forEach((m, side) => {
+            ctx.fillStyle = colourOf(side) === 'rust' ? markX : markO
+            circle(m.x, m.y, MR)
+            ctx.fill()
+            ctx.strokeStyle = ink
+            ctx.lineWidth = 2
+            ctx.stroke()
+            ctx.fillStyle = bg
+            ctx.font = 'bold 13px system-ui, sans-serif'
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.fillText(label(side), m.x, m.y + 1)
+          })
+
+          ctx.fillStyle = css(cs, '--puck')
+          circle(s.puck.x, s.puck.y, PR)
+          ctx.fill()
+          ctx.strokeStyle = bg
+          ctx.lineWidth = 1.5
+          circle(s.puck.x, s.puck.y, PR * 0.5)
+          ctx.stroke()
+        }
+
+        function applyKeys() {
+          const dir = (up, down, left, right) => ({
+            kx: (keys.has(right) ? 1 : 0) - (keys.has(left) ? 1 : 0),
+            ky: (keys.has(down) ? 1 : 0) - (keys.has(up) ? 1 : 0),
+          })
+          const a = dir('ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight')
+          s.inputs[0].kx = a.kx
+          s.inputs[0].ky = a.ky
+          if (opts.mode === 'pvp') {
+            const b = dir('w', 's', 'a', 'd')
+            s.inputs[1].kx = b.kx
+            s.inputs[1].ky = b.ky
+          }
+        }
+
+        function tick() {
+          if (!s.over) step(s)
+          trail.push({ x: s.puck.x, y: s.puck.y })
+          if (trail.length > 8) trail.shift()
+          if (s.freeze) trail = []
+        }
+
+        function frame(now) {
+          const dt = last ? Math.min(0.1, (now - last) / 1000) : 0
+          last = now
+          if (!paused && !s.over) {
+            acc += dt * (slow ? 0.25 : 1)
+            let n = 0
+            while (acc >= DT && n < 24) {
+              tick()
+              acc -= DT
+              n++
+            }
+            if (n === 24) acc = 0
+          }
+          handleEvents()
+          readout()
+          draw()
+          requestAnimationFrame(frame)
+        }
+
+        function setPaused(v, quiet) {
+          paused = v
+          pauseBtn.textContent = v ? 'Resume' : 'Pause'
+          pauseBtn.setAttribute('aria-pressed', String(v))
+          if (!quiet && !s.over) setStatus(v ? 'Paused.' : 'Play on.')
+          acc = 0
+        }
+
+        function setSlow(v) {
+          slow = v
+          slowBtn.setAttribute('aria-pressed', String(v))
+        }
+
+        function startMatch(o, quiet) {
+          opts = o
+          s = makeState(o)
+          trail = []
+          keys.clear()
+          pointers.clear()
+          $('difficulty').disabled = o.mode === 'pvp'
+          handleEvents()
+          setPaused(false, true)
+          if (!quiet) clearCase()
+          readout()
+          draw()
+        }
+
+        function restart() {
+          startMatch(readOpts())
+        }
+
+        // Pointer: drag anywhere in your half. Against the computer, every
+        // touch steers the bottom mallet.
+        function toTable(e) {
+          const r = canvas.getBoundingClientRect()
+          return {
+            x: ((e.clientX - r.left) / (r.width || W)) * W,
+            y: ((e.clientY - r.top) / (r.height || H)) * H,
+          }
+        }
+        canvas.addEventListener('pointerdown', (e) => {
+          canvas.focus()
+          const t = toTable(e)
+          const side = opts.mode === 'pvc' ? 0 : t.y > CY ? 0 : 1
+          pointers.set(e.pointerId, side)
+          if (canvas.setPointerCapture) {
+            try {
+              canvas.setPointerCapture(e.pointerId)
+            } catch {
+              /* not supported */
+            }
+          }
+          s.inputs[side].tx = t.x
+          s.inputs[side].ty = t.y
+          e.preventDefault()
+        })
+        canvas.addEventListener('pointermove', (e) => {
+          if (!pointers.has(e.pointerId)) return
+          const t = toTable(e)
+          const side = pointers.get(e.pointerId)
+          s.inputs[side].tx = t.x
+          s.inputs[side].ty = t.y
+        })
+        const release = (e) => pointers.delete(e.pointerId)
+        canvas.addEventListener('pointerup', release)
+        canvas.addEventListener('pointercancel', release)
+
+        const KEYS = [
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'w',
+          'a',
+          's',
+          'd',
+        ]
+        canvas.addEventListener('keydown', (e) => {
+          const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
+          if (KEYS.includes(k)) {
+            keys.add(k)
+            applyKeys()
+            e.preventDefault()
+          } else if (k === ' ' || k === 'p') {
+            setPaused(!paused)
+            e.preventDefault()
+          }
+        })
+        canvas.addEventListener('keyup', (e) => {
+          const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
+          keys.delete(k)
+          applyKeys()
+        })
+        canvas.addEventListener('blur', () => {
+          keys.clear()
+          applyKeys()
+        })
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden && !paused && !s.over) setPaused(true)
+        })
+        window.addEventListener('blur', () => {
+          if (!paused && !s.over) setPaused(true)
+        })
+
+        pauseBtn.addEventListener('click', () => setPaused(!paused))
+        slowBtn.addEventListener('click', () => setSlow(!slow))
+        $('step').addEventListener('click', () => {
+          if (!paused) setPaused(true)
+          if (!s.over) tick()
+          handleEvents()
+          readout()
+          draw()
+        })
+        $('reduce').addEventListener('change', () => {
+          reduce = $('reduce').checked
+        })
+        ;['mode', 'difficulty', 'target', 'colour', 'first'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', () => {
+          startMatch({ ...opts, seed: opts.seed + 1 }, true)
+          canvas.focus()
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('target').value = '7'
+          $('colour').value = 'rust'
+          $('first').value = 'p1'
+          setSlow(false)
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        const STEP = 'Press Step one frame repeatedly, or Resume'
+        const CASES = [
+          {
+            group: 'Puck and rails',
+            items: [
+              {
+                text: 'The puck bounces off a side rail at the mirrored angle, a little slower',
+                preset: 'side-rail',
+                do: `${STEP}. The puck is heading up and left into the left rail.`,
+                expect:
+                  'It leaves the rail heading up and right at the mirrored angle; the speed in the readout drops by about a tenth at the bounce.',
+              },
+              {
+                text: 'The puck bounces off the end rail beside the goal mouth, with no goal',
+                preset: 'end-rail',
+                do: 'Press Resume. The puck heads straight up, left of the top goal mouth.',
+                expect:
+                  'It bounces back down off the end rail. The score stays 0–0 and nothing is announced.',
+              },
+              {
+                text: 'A full-speed strike leaves at the top speed, never faster',
+                preset: 'speed-cap',
+                do: 'Press Resume. The sketch drags Player 1’s mallet up through the resting puck at full speed for you.',
+                expect:
+                  'The readout jumps to a puck speed of exactly 700, the top speed, and never shows more.',
+              },
+              {
+                text: 'The puck glides on but slowly loses speed',
+                preset: 'glide',
+                do: 'Press Resume and watch the speed in the readout for ten seconds. The puck runs along the centre line between the rails.',
+                expect:
+                  'The speed falls a little at every rail and a little between them, and never rises on its own.',
+              },
+            ],
+          },
+          {
+            group: 'Mallets',
+            items: [
+              {
+                text: 'A mallet stops with its centre on the centre line',
+                preset: 'mallet-line',
+                do: 'Click the table, then hold the Up arrow (or drag mallet 1 to the top of the table).',
+                expect:
+                  'Mallet 1 stops with its centre exactly on the dashed centre line, half over it, and goes no further.',
+              },
+              {
+                text: 'A mallet cannot leave the table or enter its own goal',
+                preset: 'mallet-corner',
+                do: 'Click the table, then hold Down, then Left (or drag below and beside the table).',
+                expect:
+                  'Mallet 1 stops against the bottom rail with its whole circle on the table, never inside the goal mouth, then slides into the corner.',
+              },
+              {
+                text: 'A still mallet deflects the puck back',
+                preset: 'still-mallet',
+                do: `${STEP}. The puck runs straight down into mallet 1, which nobody moves.`,
+                expect:
+                  'The puck bounces straight back up at a little under its arrival speed (about 225 from 250).',
+              },
+              {
+                text: 'A moving mallet strikes harder than a still one',
+                preset: 'moving-mallet',
+                do: 'Press Resume. The sketch holds Up for Player 1, whose mallet runs into the resting puck at keyboard speed.',
+                expect:
+                  'The puck leaves at about 600, close to twice the mallet’s speed of 320.',
+              },
+              {
+                text: 'The two mallets meet at the centre line and never overlap',
+                preset: 'mallets-meet',
+                do: 'Press Resume. The sketch drives both mallets at each other for two seconds.',
+                expect:
+                  'They meet at the centre line and stop touching, rim to rim. Neither crosses the line and they never overlap.',
+              },
+            ],
+          },
+          {
+            group: 'Goals and serves',
+            items: [
+              {
+                text: 'A puck partly over the goal line is not yet a goal',
+                preset: 'goal-line',
+                do: 'Press Step one frame about ten times, one at a time.',
+                expect:
+                  'While any part of the puck is still on the table side of the top goal line, the score stays 2–1 and no goal is announced.',
+              },
+              {
+                text: 'A puck wholly past the line in the goal mouth scores for the other player',
+                preset: 'goal-line',
+                do: 'Press Resume.',
+                expect:
+                  'Once the whole puck is past the line: Goal! Player 1 scores. 3–1. The top goal mouth is highlighted.',
+              },
+              {
+                text: 'A puck that hits a goal post bounces back out, with no goal',
+                preset: 'post',
+                do: `${STEP}. The puck runs just inside the left post of the top goal.`,
+                expect:
+                  'It clips the post and comes back out into the top half. The score stays 0–0.',
+              },
+              {
+                text: 'An own goal counts for the opponent',
+                preset: 'own-goal',
+                do: 'Press Resume. The sketch holds Down for Player 1, knocking the puck into their own goal.',
+                expect: 'Goal! Player 2 scores. 0–1. Player 1 to serve.',
+              },
+              {
+                text: 'After a goal the scored-on player serves from their own half',
+                preset: 'goal-line',
+                do: 'Press Resume and watch after the goal.',
+                expect:
+                  'Player 2 was scored on, so the puck sits still in the middle of the top half, both mallets go back to their goals, play waits one second ("get ready"), then the status says Play!',
+              },
+            ],
+          },
+          {
+            group: 'Seven-second rule',
+            items: [
+              {
+                text: 'A puck kept in one half for seven seconds is a foul',
+                preset: 'hold-foul',
+                do: 'The puck has already sat in Player 1’s half for 5.5 seconds. Press Resume and do nothing.',
+                expect:
+                  'About 1.5 seconds later: seven-second foul on Player 1, Player 2 to serve. The puck moves to the top half. The score stays 0–0.',
+              },
+              {
+                text: 'The clock restarts whenever the puck crosses the centre line',
+                preset: 'hold-reset',
+                do: 'The puck has been in Player 1’s half for 6 seconds and is drifting up. Press Resume.',
+                expect:
+                  'It crosses the line before 7 seconds; no foul. The readout clock restarts at 0.0 in Player 2’s half.',
+              },
+              {
+                text: 'The clock does not run during the one-second pause before a serve',
+                preset: 'serve-pause',
+                do: 'Press Resume, do nothing, and watch the readout clock.',
+                expect:
+                  'It stays at 0.0 during "get ready", then counts; the foul comes 7 seconds after Play!, 8 seconds after you pressed Resume.',
+              },
+            ],
+          },
+          {
+            group: 'Winning the match',
+            items: [
+              {
+                text: 'The first to the target wins the moment the goal goes in',
+                preset: 'match-point',
+                do: 'It is 6–6 in a match to 7. Press Resume.',
+                expect:
+                  'Player 1 wins 7–6! The puck stops and Play Again and Back to Menu appear below the table.',
+              },
+              {
+                text: 'Once the match is over the table ignores input',
+                preset: 'match-point',
+                do: 'Press Resume, then click the table and hold the arrow keys or drag.',
+                expect:
+                  'Nothing moves and the result stays on the status line.',
+              },
+              {
+                text: 'Play Again starts at 0–0 with the same setup and first server',
+                preset: 'match-point-p2',
+                do: 'Player 2 served first in this match. Press Resume, then Play Again.',
+                expect:
+                  'The score is 0–0 and Player 2 serves again: the puck sits in the top half. Mode and match length are unchanged.',
+              },
+              {
+                text: 'The end-of-match buttons are hidden and skipped by Tab during play',
+                preset: 'midmatch',
+                do: 'Look below the table, then press Tab through the mockup.',
+                expect:
+                  'Their space is reserved but empty, and Tab never lands on them.',
+              },
+              {
+                text: 'Back to Menu starts over from the first setup choice',
+                preset: 'match-point',
+                do: 'Press Resume, then Back to Menu.',
+                expect:
+                  'Every setup choice returns to its default, focus moves to Mode, and a fresh match starts at 0–0.',
+              },
+            ],
+          },
+          {
+            group: 'Controls, pause and timing',
+            items: [
+              {
+                text: 'Dragging moves your mallet, but never faster than its top speed',
+                preset: 'drag-cap',
+                do: 'Press on the bottom half of the table and flick quickly from one side to the other.',
+                expect:
+                  'Mallet 1 follows, but trails behind a fast flick and catches up, rather than jumping.',
+              },
+              {
+                text: 'Arrow keys move the bottom mallet, W A S D the top one',
+                preset: 'keys-pvp',
+                do: 'Click the table, then use the arrow keys and W A S D, together if you like.',
+                expect:
+                  'Arrows move mallet 1, W A S D move mallet 2, each at the same steady speed and only in its own half.',
+              },
+              {
+                text: 'Against the computer, the top half takes no input',
+                preset: 'keys-pvc',
+                do: 'Click the table, press W A S D, then press and drag in the top half.',
+                expect:
+                  'W A S D do nothing. A drag in the top half steers your mallet 1, which stops at the centre line.',
+              },
+              {
+                text: 'Two players can each drag a mallet at the same time on a touch screen',
+                manual:
+                  'needs two fingers on a real touch screen — check in the app.',
+              },
+              {
+                text: 'Pause freezes everything, including the shot clock',
+                preset: 'rally',
+                do: 'Press Pause (or Space with the table focused), wait, then Resume.',
+                expect:
+                  'Puck, mallets, frame count and clock all stop while paused, and carry on exactly where they were.',
+              },
+              {
+                text: 'Step one frame advances exactly one frame',
+                preset: 'rally-paused',
+                do: 'Press Step one frame three times.',
+                expect:
+                  'The frame count in the readout goes up by exactly one each press and the puck moves a small, equal distance.',
+              },
+              {
+                text: 'Slow motion runs the same play at a quarter of the speed',
+                preset: 'rally',
+                do: 'Press Slow motion, watch, then press it again.',
+                expect:
+                  'Everything moves at a quarter of the speed with the same bounces; pressing it again returns to full speed.',
+              },
+              {
+                text: 'The game pauses itself when the page is hidden',
+                preset: 'rally',
+                do: 'Switch to another tab or window, then come back.',
+                expect: 'The mockup is paused and the status says Paused.',
+              },
+            ],
+          },
+          {
+            group: 'Status and score',
+            items: [
+              {
+                text: 'Goals, fouls, serves and the result are announced; ordinary play is not',
+                preset: 'goal-line',
+                do: 'Press Resume and watch the status line.',
+                expect:
+                  'It changes only at the goal (Goal! …), at the serve (Play!) and never during the rally itself.',
+              },
+              {
+                text: 'The score names each side by name and number, not only by colour',
+                preset: 'midmatch',
+                do: 'Read the score line and look at the mallets.',
+                expect:
+                  'The score reads Player 1 [1, rust] 3 – 2 Player 2 [2, teal], and each mallet carries its number.',
+              },
+            ],
+          },
+          {
+            group: 'Computer difficulty',
+            items: [
+              {
+                text: 'Very Easy is slow and only nudges a slow puck',
+                preset: 'ai-very-easy',
+                do: 'Press Resume. A slow puck drifts into the computer’s half.',
+                expect:
+                  'Mallet C ambles over at about a third of your top speed and pushes the puck without aiming.',
+              },
+              {
+                text: 'Easy blocks a straight shot at its goal',
+                preset: 'ai-easy',
+                do: 'Press Resume. A straight shot is heading for the middle of the top goal; mallet C stands to one side.',
+                expect:
+                  'Mallet C slides across and blocks it. You do not score.',
+              },
+              {
+                text: 'Easy misreads a shot banked off a rail',
+                preset: 'ai-easy-bank',
+                do: 'Press Resume. The puck will bounce off the left rail and then head for the top goal.',
+                expect:
+                  'Mallet C guards where the puck was heading before the bounce, and the bank shot scores: Goal! You score.',
+              },
+              {
+                text: 'Medium reads a shot banked off one rail',
+                preset: 'ai-medium',
+                do: 'Press Resume. The same bank shot, against Medium.',
+                expect:
+                  'Mallet C moves to where the puck will come off the rail and blocks it. You do not score.',
+              },
+              {
+                text: 'Hard strikes a served puck with an aimed shot within a few seconds',
+                preset: 'ai-hard-serve',
+                do: 'Press Resume and leave your mallet where it is.',
+                expect:
+                  'After "get ready", mallet C lines up behind the puck and shoots for the side of your goal away from your mallet, or banks it off a rail, well inside seven seconds.',
+              },
+              {
+                text: 'Hard is strong but beatable',
+                preset: 'ai-hard-match',
+                do: 'Play a full match. Try fast shots and bank shots.',
+                expect:
+                  'It defends and attacks well, but fast and banked shots do get past it. Either side can win.',
+              },
+              {
+                text: 'Every level stays in its own half and under its speed limit',
+                preset: 'ai-hard-rally',
+                do: 'Slow motion is on. Watch mallet C, and try other difficulties from the controls.',
+                expect:
+                  'Mallet C never crosses the centre line, never enters its goal, and never moves faster than its level allows.',
+              },
+            ],
+          },
+          {
+            group: 'Layout, palettes and motion',
+            items: [
+              {
+                text: 'Reduce motion removes the puck trail and the goal flash, not the play',
+                preset: 'reduce-goal',
+                do: 'Reduce motion is ticked. Press Resume.',
+                expect:
+                  'The puck moves without a trail, and after the goal the top goal mouth is highlighted steadily instead of flashing. Play is otherwise identical.',
+              },
+              {
+                text: 'The table fits the default 600×900 window and the 400×600 minimum, with nothing cut off',
+                manual: 'needs the real window sizes — check in the app.',
+              },
+              {
+                text: 'Puck, mallets, lines and goal mouths stay legible in both palettes',
+                manual:
+                  'switch the system or app theme and compare — check in the app.',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const built = buildPreset(item.preset)
+          const o = built.opts
+          $('mode').value = o.mode
+          $('difficulty').value = o.difficulty
+          $('target').value = String(o.target)
+          $('colour').value = o.colour
+          $('first').value = o.first === 0 ? 'p1' : 'p2'
+          opts = o
+          $('difficulty').disabled = o.mode === 'pvp'
+          s = built.state
+          trail = []
+          keys.clear()
+          pointers.clear()
+          reduce = built.reduce || $('reduce').checked
+          if (built.reduce) $('reduce').checked = true
+          setSlow(built.slow)
+          setPaused(built.paused, true)
+          setStatus(
+            built.paused
+              ? 'Paused at the test position.'
+              : s.freeze
+                ? `${name(s.server)} to serve — get ready.`
+                : 'Play!',
+          )
+          handleEvents()
+          readout()
+          draw()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+        requestAnimationFrame(frame)
+      })()
+    </script>
+  </body>
+</html>

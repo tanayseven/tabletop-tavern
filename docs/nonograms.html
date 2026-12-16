@@ -1,0 +1,2479 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nonograms — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --cell-filled: color-mix(
+          in srgb,
+          var(--game-grid) 92%,
+          var(--game-text)
+        );
+        --clue-done: color-mix(in srgb, var(--game-text) 45%, var(--game-bg));
+        --clue-warn: color-mix(in srgb, var(--game-x) 90%, var(--game-text));
+        --line-tint: color-mix(
+          in srgb,
+          var(--game-win-highlight) 22%,
+          var(--game-bg)
+        );
+        --cross-ink: color-mix(in srgb, var(--game-text) 70%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Nonograms --- */
+      .puzzle {
+        width: min(80vw, 360px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: 3fr 7fr;
+        grid-template-rows: 3fr 7fr;
+        gap: 2px;
+      }
+
+      .puzzle > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .col-clues,
+      .row-clues,
+      .cells {
+        display: grid;
+      }
+
+      .col-clues {
+        grid-template-columns: repeat(var(--n), 1fr);
+        grid-template-rows: 1fr;
+        gap: 1px;
+        padding-inline: 1px;
+      }
+
+      .row-clues {
+        grid-template-columns: 1fr;
+        grid-template-rows: repeat(var(--n), 1fr);
+        gap: 1px;
+        padding-block: 1px;
+      }
+
+      .cells {
+        grid-template-columns: repeat(var(--n), 1fr);
+        grid-template-rows: repeat(var(--n), 1fr);
+        gap: 1px;
+        padding: 1px;
+        background: var(--grid);
+        border-radius: 4px;
+      }
+
+      .clue {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        gap: 2px 4px;
+        color: var(--game-ink);
+        font-size: clamp(10px, 2.6vw, 15px);
+        font-weight: 600;
+        line-height: 1.05;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+
+      .col-clues .clue {
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        padding-bottom: 2px;
+      }
+
+      .row-clues .clue {
+        flex-direction: row;
+        justify-content: flex-end;
+        align-items: center;
+        padding-right: 4px;
+      }
+
+      .clue.tinted {
+        background: var(--line-tint);
+      }
+
+      .clue.done {
+        color: var(--clue-done);
+        text-decoration: line-through;
+      }
+
+      .clue.over {
+        color: var(--clue-warn);
+        text-decoration: underline wavy;
+      }
+
+      .clue .warn {
+        font-weight: 800;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        background: var(--board-bg);
+        color: var(--cross-ink);
+        font-size: clamp(10px, 3vw, 22px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.tinted {
+        background: var(--line-tint);
+      }
+
+      .cell.filled {
+        background: var(--cell-filled);
+      }
+
+      .cell.guide-r {
+        border-right: 2px solid var(--grid);
+      }
+
+      .cell.guide-b {
+        border-bottom: 2px solid var(--grid);
+      }
+
+      .cell.sel {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -3px;
+      }
+
+      .solved .cell {
+        cursor: default;
+      }
+
+      .slot {
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr;
+      }
+
+      .slot > * {
+        grid-area: 1 / 1;
+        min-width: 0;
+        min-height: 0;
+        justify-self: center;
+      }
+
+      .tools {
+        display: flex;
+        gap: 8px;
+      }
+
+      .tools.hidden {
+        visibility: hidden;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+        font-weight: 700;
+      }
+
+      input[type='number'] {
+        width: 7ch;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      input:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Nonograms — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A new "Nonograms" entry in the menu's Logic puzzles section: the
+          classic grid-shading puzzle, solved alone, at a chosen difficulty.
+          Every row and every column carries a clue — a list of numbers giving
+          the lengths of the runs of shaded cells in that line, in order. The
+          player works out from the clues alone which cells are shaded, until
+          every line agrees with its clue. It plays with a mouse, a keyboard, or
+          a finger on a touch screen. No networking, no saved progress — each
+          visit starts with a fresh puzzle.
+        </p>
+        <p>
+          It sits beside Sudoku and Minesweeper as a solo puzzle, and borrows
+          their habits where it can: a difficulty screen instead of the
+          two-player setup, a status line that counts progress, and New Puzzle
+          and Back to Menu buttons in a space reserved from the start. Where it
+          behaves differently from those pages, the difference is called out
+          below.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Three difficulties, each a fixed grid size: Easy (5 by 5), Medium (8
+            by 8) and Hard (10 by 10) — see "Difficulty" below.
+          </li>
+          <li>
+            A freshly generated puzzle every time, with exactly one solution,
+            which can always be reached by reasoning about one row or column at
+            a time — never by guessing.
+          </li>
+          <li>
+            Row clues to the left of the grid, read left to right; column clues
+            above it, read top to bottom.
+          </li>
+          <li>
+            Three states per cell: blank, shaded, and crossed (the player's own
+            note that a cell is empty).
+          </li>
+          <li>
+            A Shade / Cross tool switch under the grid, so a single tap or click
+            does either job without a long press or a right-click.
+          </li>
+          <li>
+            Keyboard play: arrow keys to move, keys to shade, cross and clear.
+          </li>
+          <li>
+            Clue feedback: a clue its line already satisfies is struck through;
+            a line holding more shaded cells than its clue allows is flagged.
+          </li>
+          <li>
+            A status line that counts how many rows and columns match their
+            clues, warns about over-full lines, and announces "Solved!".
+          </li>
+          <li>
+            "New Puzzle" and "Back to Menu" once the puzzle is solved, in the
+            space the tool switch occupied.
+          </li>
+          <li>
+            Automated tests for clue calculation, the solved check, puzzle
+            generation and the one-solution promise.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Larger puzzles, 15 by 15 and up.</li>
+          <li>Dragging across cells to shade or cross several at once.</li>
+          <li>A library of hand-made picture puzzles.</li>
+          <li>Hints, or checking marks against the answer.</li>
+          <li>Undo and redo.</li>
+          <li>Saving a puzzle in progress, or a daily puzzle.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Nonograms is a solo puzzle, so it <strong>skips</strong> the pre-game
+          setup flow the two-player games share (mode, difficulty, coin toss,
+          mark). There is nobody to toss against and no side to pick. Clicking
+          the "Nonograms" button starts this shorter sequence, the same one
+          Sudoku uses:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard, each
+            showing its grid size. A "Back" button returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — a new puzzle of that size, every cell blank,
+            the Shade tool chosen.
+          </li>
+        </ol>
+        <p>
+          The game screen's "Menu" button leaves at any time. Leaving abandons
+          the puzzle — nothing is saved — and starting Nonograms again from the
+          menu always begins at the difficulty choice.
+        </p>
+        <p>
+          There are no computer players: this game has nobody to play against,
+          so the "Difficulty" section below describes the puzzle, not an
+          opponent.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          As in Sudoku and Minesweeper, difficulty here describes the puzzle.
+          Each level is a grid size, because in this game size is what most
+          changes how long a puzzle takes and how much has to be held in mind at
+          once. There are three levels, not the four the two-player games use: a
+          "Very Easy" smaller than 5 by 5 would have clues so short that most of
+          the grid is given away, and there would be nothing to solve.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — 5 by 5. Each clue holds at most three
+            numbers. Most lines can be settled on the first pass, so it is a
+            good place to learn the rules.
+          </li>
+          <li>
+            <strong>Medium</strong> — 8 by 8. Clues hold up to four numbers.
+            Most puzzles need several passes back and forth between rows and
+            columns.
+          </li>
+          <li>
+            <strong>Hard</strong> — 10 by 10. Clues hold up to five numbers, and
+            progress often depends on a single cell learned from one line
+            unlocking a crossing line.
+          </li>
+        </ul>
+        <p>
+          At every level the puzzle is chosen so that it can be finished by
+          looking at one line at a time: for any row or column, comparing its
+          clue with the cells already known always reveals at least one more
+          cell, until the grid is complete. That is also what guarantees there
+          is exactly one solution. Shaded cells make up a little over half of
+          each generated grid. Hard is harder because it is larger and its lines
+          interact more, not because it asks for guessing; a puzzle that would
+          need a guess is thrown away and another generated.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The grid is square: 5, 8 or 10 cells a side. Each cell of the hidden
+            solution is either shaded or empty.
+          </li>
+          <li>
+            Each row has a clue to its left and each column has a clue above it.
+            A clue lists the lengths of the runs of consecutive shaded cells in
+            that line, in order — left to right for rows, top to bottom for
+            columns. Runs are separated by at least one empty cell; the clue
+            says nothing about how many. Empty cells may also come before the
+            first run and after the last.
+          </li>
+          <li>
+            For example, a clue of "3 1" on a five-cell line means a run of
+            three shaded cells, then at least one empty cell, then a single
+            shaded cell. On five cells that fits only one way.
+          </li>
+          <li>
+            A line with no shaded cells at all has the clue "0". It is the only
+            clue that ever contains a 0.
+          </li>
+          <li>
+            Every cell starts blank. The player can shade it (a solid block),
+            cross it (an "×", meaning "I've decided this is empty"), or return
+            it to blank. Crosses are only notes: for every rule, a crossed cell
+            counts exactly as a blank one does.
+          </li>
+          <li>
+            With the <strong>Shade</strong> tool, tapping a blank or crossed
+            cell shades it; tapping a shaded cell makes it blank again. With the
+            <strong>Cross</strong> tool, tapping a blank or shaded cell crosses
+            it; tapping a crossed cell makes it blank again.
+          </li>
+          <li>
+            With a keyboard, the arrow keys move the selection; S shades the
+            selected cell, X crosses it (each pressed again returns it to blank,
+            like a second tap with that tool); Space or Enter applies the
+            current tool; Backspace or Delete makes the cell blank. Other keys
+            do nothing.
+          </li>
+          <li>
+            A clue whose line currently matches it exactly — the shaded cells
+            form exactly those runs, in that order — is struck through and
+            faded. This compares the line with its clue only, never with the
+            hidden solution: a line can match its clue with its runs in the
+            wrong places, and its clue is still struck through. Undoing the
+            match restores the clue.
+          </li>
+          <li>
+            A line holding more shaded cells than its clue's numbers add up to
+            cannot be right whatever happens next. Its clue gets a "!" in front
+            and a wavy underline, and the status line says a line has too many
+            shaded cells. Nothing else is checked: a wrong cell that breaks no
+            count is not pointed out, so the puzzle stays a puzzle. The game
+            never refuses a mark.
+          </li>
+          <li>
+            The puzzle is solved the moment every row and every column matches
+            its clue. Crosses are not needed: blank cells left over are simply
+            empty. Because the puzzle has only one solution, a grid that matches
+            every clue is the solution.
+          </li>
+          <li>
+            When solved, the status line says "Solved!", the grid stops
+            accepting marks, and the tool switch gives way to "New Puzzle"
+            (another puzzle at the same difficulty) and "Back to Menu".
+          </li>
+          <li>
+            There is no score, no timer and no limit on mistakes. Some versions
+            of this puzzle count wrong marks against the player; this one does
+            not, because it never compares marks with the answer.
+          </li>
+          <li>
+            Selecting a cell faintly tints its row and column, and their clues,
+            so the player can see which two clues govern it.
+          </li>
+          <li>
+            The status line reads, for example, "3 of 5 rows and 1 of 5 columns
+            match their clues." If any line has too many shaded cells, it adds
+            "A line has too many shaded cells." When the puzzle is solved it
+            reads "Solved!" alone.
+          </li>
+        </ul>
+        <p>
+          This differs from Sudoku in one deliberate way. Sudoku marks a clash
+          between two digits; Nonograms marks clues that are already satisfied,
+          and flags only a line that is over-full. Both report only what the
+          player could see for themselves.
+        </p>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The difficulty screen is shortened to
+            the control on the first row; "New puzzle" stands in for leaving and
+            coming back. Puzzles are generated the way the game will generate
+            them — a random grid, kept only if it can be solved one line at a
+            time — and the "Puzzle number" control fixes the random choices so a
+            puzzle can be loaded again. "Back to Menu" here just starts a new
+            puzzle. The Test cases list under the grid loads fixed positions for
+            each case in "Testing".
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy" selected>Easy (5 by 5)</option>
+                <option value="medium">Medium (8 by 8)</option>
+                <option value="hard">Hard (10 by 10)</option>
+              </select>
+            </label>
+            <label
+              >Puzzle number
+              <input id="seed" type="number" min="1" max="99999" value="1" />
+            </label>
+            <button class="btn" id="new" type="button">New puzzle</button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="puzzle" id="puzzle">
+              <div aria-hidden="true"></div>
+              <div
+                class="col-clues"
+                id="col-clues"
+                role="group"
+                aria-label="Column clues"
+              ></div>
+              <div
+                class="row-clues"
+                id="row-clues"
+                role="group"
+                aria-label="Row clues"
+              ></div>
+              <div
+                class="cells"
+                id="cells"
+                role="group"
+                aria-label="Puzzle grid"
+              ></div>
+            </div>
+            <div class="slot">
+              <div class="tools" id="tools" role="group" aria-label="Tool">
+                <button
+                  class="btn"
+                  id="tool-fill"
+                  type="button"
+                  aria-pressed="true"
+                  aria-label="Shade tool"
+                >
+                  Shade ■
+                </button>
+                <button
+                  class="btn"
+                  id="tool-cross"
+                  type="button"
+                  aria-pressed="false"
+                  aria-label="Cross tool"
+                >
+                  Cross ×
+                </button>
+              </div>
+              <div class="endgame hidden" id="endgame" inert>
+                <button class="btn" id="again" type="button">New Puzzle</button>
+                <button class="btn" id="menu" type="button">
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the grid up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Nonograms is a new entry in the menu's Logic puzzles section,
+          alongside the other solo puzzles. Its button leads to the difficulty
+          screen. Nothing about the menu's look, the order of the existing
+          entries, or the remaining placeholders changes, and the menu search
+          finds it by its name like any other entry.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The whole puzzle — clues included — fits the same square every other
+          board in the app uses: as large as the smallest of nine-tenths of the
+          window's width, a little over half its height, or 420 pixels. That
+          square is 420 pixels in the default 600 by 900 window and about 330 at
+          the smallest supported window, 400 by 600. Keeping one sizing rule
+          across every game is still worth more than a few pixels per cell.
+        </p>
+        <p>
+          Unlike the other boards, not all of that square is cells. The clues
+          need a band along the top and down the left, and the band takes
+          three-tenths of each side at every difficulty, so the grid itself gets
+          seven-tenths. That makes the cells:
+        </p>
+        <ul>
+          <li>
+            <strong>Easy (5 by 5)</strong> — about 59 pixels in the default
+            window, about 46 at the minimum. Comfortable everywhere.
+          </li>
+          <li>
+            <strong>Medium (8 by 8)</strong> — about 37 pixels in the default
+            window, about 29 at the minimum: the same size Advanced Tic Tac Toe
+            already proved clickable.
+          </li>
+          <li>
+            <strong>Hard (10 by 10)</strong> — about 29 pixels in the default
+            window and <strong>about 22 at the minimum</strong>. This strains
+            the portrait window. It is smaller than any target in Advanced Tic
+            Tac Toe and close to Intermediate Minesweeper's smallest cells. It
+            works with a mouse and is fiddly with a finger at the minimum size;
+            the Shade / Cross switch helps, because no long press or second
+            finger is needed. The clue band is the other pinch point: a row clue
+            of five numbers must fit about 99 pixels, so clue digits come out at
+            about 12 pixels — legible, but no smaller is acceptable.
+          </li>
+        </ul>
+        <p>
+          A 15 by 15 grid would leave cells of about 15 pixels at the minimum
+          size, which is why larger puzzles are out of scope for now; see their
+          plan below. Unlike Solitaire, this game does not want a wider window:
+          the grid is square, and portrait suits it.
+        </p>
+        <p>
+          Every five cells (every four on the 8 by 8 grid) a heavier line helps
+          the eye count along long lines. The cells, the row clues and the
+          column clues are each a grid with both axes set, so every cell stays
+          visible, equally sized, square and non-overlapping, and no cell or
+          clue changes size when a mark appears. The clue band does not grow
+          with long clues; the numbers are sized to fit the longest possible
+          clue for that grid size.
+        </p>
+        <p>
+          The Shade / Cross switch sits under the grid, and "New Puzzle" and
+          "Back to Menu" take over its space when the puzzle is solved. That
+          space is reserved from the start, so the grid never moves at the
+          moment the player is looking at it. Nothing depends on hovering, and
+          nothing on colour alone: shaded cells are solid blocks, crossed cells
+          carry an "×", satisfied clues are struck through as well as faded, and
+          an over-full line's clue carries a "!" as well as a warning colour.
+          The game brings in no new colours; its tints are mixed from the
+          existing palette and must read the same in light and dark.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Clue calculation, the solved check and puzzle generation are plain
+          rules and should be tested without drawing anything. The promise most
+          likely to break quietly is "exactly one solution, reachable without
+          guessing", so generation gets the most automated coverage. Every case
+          below should be verified, by an automated test or by hand; the mockup
+          above loads a position for each one it can show.
+        </p>
+
+        <h3>Puzzle generation</h3>
+        <ul>
+          <li>
+            Every generated puzzle, at every difficulty, has exactly one
+            solution and can be finished one line at a time without guessing.
+          </li>
+          <li>
+            The reference puzzle — a fixed 5 by 5 puzzle known to have one
+            solution — can be finished by reasoning alone.
+          </li>
+          <li>
+            Easy, Medium and Hard give grids of 5 by 5, 8 by 8 and 10 by 10.
+          </li>
+          <li>
+            A new puzzle appears in well under a second at every difficulty, on
+            a slow device as well as a fast one.
+          </li>
+          <li>
+            Two puzzles in a row at the same difficulty are not the same puzzle.
+          </li>
+        </ul>
+
+        <h3>Clues</h3>
+        <ul>
+          <li>
+            Row clues read left to right and column clues top to bottom, one
+            number per run of shaded cells.
+          </li>
+          <li>
+            A line with no shaded cells shows the clue 0, which is matched from
+            the start.
+          </li>
+        </ul>
+
+        <h3>Marking cells</h3>
+        <ul>
+          <li>
+            With the Shade tool, tapping a blank cell shades it and tapping it
+            again makes it blank.
+          </li>
+          <li>
+            With the Cross tool, tapping a blank cell crosses it and tapping it
+            again makes it blank.
+          </li>
+          <li>
+            Shading a crossed cell replaces the cross, and crossing a shaded
+            cell replaces the shade.
+          </li>
+          <li>
+            With a keyboard, S shades, X crosses, Backspace clears and the arrow
+            keys move.
+          </li>
+          <li>
+            Keys other than the arrows, S, X, Space, Enter, Backspace and Delete
+            do nothing.
+          </li>
+          <li>
+            A crossed cell counts as empty: crosses never complete a line.
+          </li>
+        </ul>
+
+        <h3>Clue feedback</h3>
+        <ul>
+          <li>
+            A clue whose line matches it is struck through, and returns when the
+            line stops matching.
+          </li>
+          <li>
+            A line matching its clue in the wrong place is still struck through
+            — clues are never compared with the answer.
+          </li>
+          <li>
+            A line with more shaded cells than its clue allows gets a "!" and a
+            wavy underline on its clue.
+          </li>
+          <li>A wrong cell that breaks no count is not pointed out.</li>
+        </ul>
+
+        <h3>Solving</h3>
+        <ul>
+          <li>
+            Shading the last needed cell solves the puzzle, with no crosses
+            required.
+          </li>
+          <li>Once solved, the grid accepts no more marks.</li>
+          <li>
+            After solving, New Puzzle starts a fresh puzzle at the same
+            difficulty.
+          </li>
+          <li>
+            Any grid that matches every clue is accepted as solved, without
+            being compared with the stored answer.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>The status counts matched rows and columns after every mark.</li>
+          <li>
+            The over-full warning appears while a line has too many shaded
+            cells, and goes once it is fixed.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each cell announces its row, column and state (blank, shaded or
+            crossed).
+          </li>
+          <li>
+            Each clue announces its numbers and whether it is matched or
+            over-full.
+          </li>
+          <li>
+            The arrow keys move the selection one cell at a time and stop at the
+            edges.
+          </li>
+          <li>
+            The grid is a single stop in the keyboard order, landing on the
+            selected cell.
+          </li>
+          <li>
+            New Puzzle and Back to Menu are out of the keyboard order until the
+            puzzle is solved, and the tool switch leaves it once it is.
+          </li>
+        </ul>
+
+        <h3>Flow and difficulty</h3>
+        <ul>
+          <li>
+            Choosing a difficulty goes straight to a puzzle of that size — no
+            mode, coin toss or mark screens.
+          </li>
+          <li>Back on the difficulty screen returns to the menu.</li>
+          <li>
+            Leaving for the menu mid-puzzle abandons it, and coming back starts
+            again from the difficulty choice.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            Every cell and clue stays visible, equally sized and non-overlapping
+            at every difficulty across the window sizes the app supports.
+          </li>
+          <li>
+            No cell or clue changes size when a cell is shaded, crossed or
+            cleared.
+          </li>
+          <li>
+            The grid does not move when the tool switch gives way to the
+            end-of-puzzle buttons.
+          </li>
+          <li>
+            At 400 by 600 a Hard grid stays square, its cells are at least 22
+            pixels, its longest clue fits without clipping, and the screen does
+            not scroll sideways.
+          </li>
+          <li>
+            Satisfied clues, over-full clues, shaded and crossed cells all read
+            the same in the light and dark palettes and in greyscale.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each is
+          written so it can be picked up on its own, and none changes the rules
+          above unless it says so.
+        </p>
+
+        <h3>Larger puzzles, 15 by 15 and up.</h3>
+        <h4>Summary</h4>
+        <p>
+          A fourth size, "Expert", at 15 by 15, and possibly 20 by 20 later.
+          Larger grids are where this puzzle is at its best, but they do not fit
+          the app's sizing rule: at the smallest window a 15 by 15 grid inside
+          the shared square would leave cells of about 15 pixels, too small to
+          tap. It was left out so the first version could ship on sizes that
+          fit.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are unchanged. Clues can hold up to eight numbers on a
+            15-cell line.
+          </li>
+          <li>
+            Generation keeps the same promise — one solution, reachable one line
+            at a time. Checking every possible arrangement of a 15-cell line is
+            too slow, so the line-by-line reasoning must place runs directly
+            (working from the left-most and right-most possible positions of
+            each run) rather than listing all arrangements.
+          </li>
+          <li>
+            Expert is offered only when the window is large enough for cells of
+            at least 22 pixels; below that it is shown disabled, with a reason.
+            If the window shrinks mid-puzzle, the grid scrolls inside its own
+            area rather than shrinking past that floor, and the clues stay
+            pinned to their edges while it scrolls.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A fourth button on the difficulty screen, "Expert (15 by 15)", with
+            a note when it is unavailable.
+          </li>
+          <li>
+            In the default 600 by 900 window the square is 420 pixels; with a
+            clue band of about a third, cells come out at about 19 pixels —
+            below the floor. So Expert breaks the one-sizing-rule habit: its
+            grid may use the full width of the window (about 540 pixels in the
+            default window, giving cells of about 24 pixels). This needs to be
+            agreed before building; see the open questions.
+          </li>
+          <li>
+            At 400 by 600 Expert is unavailable. Touch and keyboard work as in
+            the first version; the arrow keys scroll the grid to keep the
+            selected cell in view.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A faster line-reasoning method (see above); the first version's
+            approach is fine for 10 cells but not 15.
+          </li>
+          <li>
+            A decision to let one game break the shared board-size rule, which
+            Minesweeper's plan for its own Expert level also needs. The two
+            should be decided together.
+          </li>
+          <li>
+            Risk: generation time. A 15 by 15 random grid is rejected more often
+            than a 10 by 10 one; it must still appear in under a second.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Every Expert puzzle has exactly one solution and can be finished one
+            line at a time.
+          </li>
+          <li>An Expert puzzle appears in under a second on a slow device.</li>
+          <li>
+            Expert is disabled, with its reason shown, when the window is too
+            small, and enabled once it is large enough.
+          </li>
+          <li>
+            Cells never drop below 22 pixels; the grid scrolls instead, with
+            clues staying beside their lines.
+          </li>
+          <li>
+            The arrow keys keep the selected cell in view while the grid
+            scrolls.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            May Expert's grid be wider than the shared square? Assumed: yes,
+            decided together with Minesweeper's Expert.
+          </li>
+          <li>
+            Is 20 by 20 ever offered? Assumed: no, not on a portrait window.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — a new reasoning method, a scrolling grid with pinned clues,
+          and a layout exception all arrive together.
+        </p>
+
+        <h3>Dragging across cells to shade or cross several at once.</h3>
+        <h4>Summary</h4>
+        <p>
+          Pressing on a cell and sliding along a row or column to mark a whole
+          run in one stroke. It saves a great deal of tapping on larger grids,
+          but on a touch screen it competes with page scrolling, and getting it
+          right on small cells takes care. The first version keeps to one tap
+          per cell.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The first cell pressed decides what the stroke does, using the
+            current tool exactly as a tap would: if that cell becomes shaded,
+            every cell the stroke passes over becomes shaded; if it becomes
+            blank, every cell passed over becomes blank; likewise for crosses.
+          </li>
+          <li>
+            A stroke is locked to the row or column it first moves along, so a
+            wobbly finger cannot spill into the next line.
+          </li>
+          <li>
+            Cells already in the target state are left alone. A shading stroke
+            turns crossed cells it passes over into shaded ones, just as a tap
+            would.
+          </li>
+          <li>
+            The clue feedback and solved check run after every cell in the
+            stroke, so a stroke that completes the puzzle ends it immediately;
+            cells after that point are not marked.
+          </li>
+          <li>
+            On the keyboard, holding Shift while pressing an arrow key extends
+            the current action to the next cell, giving the same result.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            No new controls. While a stroke is in progress the cells it will
+            change are outlined, and a small count ("4 cells") shows beside the
+            status line.
+          </li>
+          <li>
+            Touching the grid no longer scrolls the page; the grid fits without
+            scrolling at every supported size, so nothing is lost.
+          </li>
+          <li>
+            Works the same at 400 by 600; strokes help most on Hard there.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new in the rules. It changes only how marks are entered.
+          </li>
+          <li>
+            Risk: a press that moves a few pixels must still count as a tap, not
+            a one-cell stroke that behaves differently. Taps and strokes must
+            therefore give identical results on a single cell.
+          </li>
+          <li>
+            Risk: some desktop webviews start text selection on drag; that must
+            be suppressed on the grid.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Dragging along a row with Shade from a blank cell shades every cell
+            passed over.
+          </li>
+          <li>
+            Dragging from a shaded cell makes every cell passed over blank.
+          </li>
+          <li>
+            A stroke that drifts diagonally stays on the row or column it
+            started along.
+          </li>
+          <li>A stroke that completes the puzzle ends it at once.</li>
+          <li>A press with a tiny movement behaves exactly like a tap.</li>
+          <li>Shift plus arrow keys extends the action cell by cell.</li>
+          <li>
+            The page does not scroll while drawing on the grid with a finger.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Can a stroke turn a corner? Assumed: no, one line per stroke.</li>
+          <li>
+            Should a stroke overwrite cells in the other mark? Assumed: yes, as
+            a tap would.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rule is simple, but pointer handling across mouse, touch
+          and keyboard needs careful testing.
+        </p>
+
+        <h3>A library of hand-made picture puzzles.</h3>
+        <h4>Summary</h4>
+        <p>
+          Puzzles that, once solved, reveal a small picture — a teapot, a
+          tankard, a cat. Pictures are much of this puzzle's charm, but every
+          one must be drawn, checked for a single solution and checked for
+          originality, which is content work rather than game work. Generated
+          patterns let the first version ship without it.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are unchanged. Each picture is a fixed grid at one of the
+            existing sizes, plus a title shown only after solving ("A teapot").
+          </li>
+          <li>
+            Every picture must pass the same test generated puzzles pass: one
+            solution, reachable one line at a time. Pictures that fail are
+            redrawn, never shipped with a guess.
+          </li>
+          <li>
+            The difficulty screen gains a choice between "Random" (as now) and
+            "Pictures". Pictures are offered in a fixed order per size; the next
+            unsolved one is chosen, and once all are solved the order repeats.
+          </li>
+          <li>
+            Without saved data the "next unsolved" picture resets each visit;
+            with the saving plan below it persists.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A Random / Pictures switch on the difficulty screen, above the
+            sizes.
+          </li>
+          <li>
+            On solving a picture, its title appears in the status line ("Solved!
+            A teapot.") and the grid is redrawn without grid lines for a moment
+            so the picture reads clearly. Nothing changes size.
+          </li>
+          <li>Fits the existing layout at every size, including 400 by 600.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Original artwork only. Every picture is drawn for this app; none is
+            copied or traced from any published puzzle book, game or app, and
+            each carries a note of who drew it.
+          </li>
+          <li>
+            A checking tool, used when adding pictures, that runs the
+            one-solution test.
+          </li>
+          <li>
+            Risk: a picture that is lovely but not uniquely solvable must be
+            changed, which can spoil it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Every shipped picture has exactly one solution and can be finished
+            one line at a time.
+          </li>
+          <li>
+            Pictures mode offers the next picture in order, and repeats after
+            the last.
+          </li>
+          <li>Solving a picture shows its title in the status line.</li>
+          <li>Random mode behaves exactly as in the first version.</li>
+          <li>
+            Each picture's title is announced to screen readers on solving.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            How many pictures at launch? Assumed: ten per size, thirty in all.
+          </li>
+          <li>
+            Should the title be hidden until solved? Assumed: yes, it would give
+            the answer away.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — little code, but drawing and checking thirty original
+          pictures is real work.
+        </p>
+
+        <h3>Hints, or checking marks against the answer.</h3>
+        <h4>Summary</h4>
+        <p>
+          Ways for a stuck player to get help: reveal one cell, or point out
+          marks that disagree with the answer. The first version deliberately
+          never compares marks with the answer, as Sudoku does not; hints are a
+          separate, opt-in feature.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Hint</strong>: finds a line where reasoning about that line
+            alone settles a cell the player has not marked correctly, then tints
+            that line and says, for example, "Row 4 can tell you more." A second
+            press on the same hint sets the cell itself.
+          </li>
+          <li>
+            <strong>Check</strong>: marks every shaded cell that should be empty
+            and every crossed cell that should be shaded, with a "!" in the cell
+            as well as a colour. Marks stay until the cell is changed.
+          </li>
+          <li>
+            Neither changes how solving works. A puzzle finished with hints says
+            "Solved with 2 hints." instead of "Solved!".
+          </li>
+          <li>
+            If the player's marks already contradict the answer, Hint offers
+            Check first.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Hint and Check buttons join the Shade / Cross row. Four buttons must
+            fit 330 pixels at the minimum window, so the tool buttons shrink to
+            their symbols with spoken names.
+          </li>
+          <li>Both are reachable by keyboard and take no hover.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The line reasoning from generation, reused to find a hint.</li>
+          <li>
+            Risk: Check makes the puzzle trivial if pressed often; it might be
+            limited.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Hint points to a line that really does settle a new cell by itself.
+          </li>
+          <li>A second Hint press sets that cell correctly.</li>
+          <li>
+            Check marks every wrong shaded and crossed cell, and only those.
+          </li>
+          <li>A puzzle solved with hints reports how many were used.</li>
+          <li>
+            Hint never reveals a cell when the marks contradict the answer; it
+            offers Check.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Check be limited per puzzle? Assumed: no limit, but counted
+            with hints.
+          </li>
+          <li>
+            Does a blank cell that should be shaded count as wrong for Check?
+            Assumed: no, only marks are checked.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — finding a good hint is real logic, though it reuses the
+          generator's reasoning.
+        </p>
+
+        <h3>Undo and redo.</h3>
+        <h4>Summary</h4>
+        <p>
+          Stepping back through marks. With only three cell states and every
+          mark reversible by another tap, the first version manages without it,
+          but a mistaken streak of marks is tedious to unpick by hand.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every mark (one cell changing state) is one step. Undo reverts the
+            last step; Redo reapplies it.
+          </li>
+          <li>Making a new mark after undoing clears the redo steps.</li>
+          <li>If dragging lands, one stroke is one step.</li>
+          <li>
+            Undo is unavailable once the puzzle is solved, and history is
+            cleared by a new puzzle.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Undo and Redo buttons in the tool row, as symbols with spoken names;
+            disabled when there is nothing to undo or redo.
+          </li>
+          <li>
+            Keyboard: Ctrl or Command with Z to undo, with Shift as well to
+            redo.
+          </li>
+          <li>The row must still fit 330 pixels at the minimum window.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new; it records changes the first version already makes.
+          </li>
+          <li>
+            Risk: the tool row gets crowded if Hints also lands; the two should
+            share one layout decision.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undo after shading a cell makes it blank again; Redo shades it
+            again.
+          </li>
+          <li>Undo restores a cross that was replaced by a shade.</li>
+          <li>A new mark after an undo clears the redo history.</li>
+          <li>
+            Undo and Redo are disabled when there is nothing to step through.
+          </li>
+          <li>The keyboard shortcuts match the buttons.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Is history limited? Assumed: no; a 10 by 10 puzzle cannot produce
+            enough steps to matter.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a list of past changes and two buttons.</p>
+
+        <h3>Saving a puzzle in progress, or a daily puzzle.</h3>
+        <h4>Summary</h4>
+        <p>
+          Keeping an unfinished puzzle across visits, and offering one shared
+          puzzle per day. Both need stored data, which no game in the app has
+          yet; the first version abandons a puzzle on leaving.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One saved puzzle per difficulty, kept on the device only: its clues,
+            the player's marks and the current tool. Leaving saves it; choosing
+            that difficulty again offers "Continue" or "New puzzle".
+          </li>
+          <li>Solving a puzzle deletes its save.</li>
+          <li>
+            The daily puzzle is chosen from the date, so every player gets the
+            same one on the same day without any network. It is Medium-sized and
+            follows the same one-solution rule.
+          </li>
+          <li>
+            A daily puzzle already solved today says so and offers it again only
+            for practice.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains a "Daily puzzle" button above the sizes,
+            and a "Continue" choice where a save exists.
+          </li>
+          <li>No change to the game screen. Fits every window size.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            An app-wide decision on stored data, shared with Sudoku's and
+            Minesweeper's equivalent plans.
+          </li>
+          <li>
+            Risk: a stored puzzle from an older version may not load; it must be
+            discarded quietly, never crash.
+          </li>
+          <li>
+            Risk: the date changes at midnight local time, so two players in
+            different places may briefly see different daily puzzles. That is
+            acceptable.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-puzzle and returning offers Continue, which restores
+            every mark and the tool.
+          </li>
+          <li>Solving deletes the save.</li>
+          <li>The same date always gives the same daily puzzle.</li>
+          <li>A damaged or outdated save is discarded without an error.</li>
+          <li>
+            The daily puzzle shows as solved for the rest of the day once
+            solved.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            One save per difficulty, or one overall? Assumed: one per
+            difficulty.
+          </li>
+          <li>
+            Should the daily puzzle be a picture once the library exists?
+            Assumed: yes.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — little game logic, but the first stored data in the app
+          brings its own care.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A soft tap when a cell is marked, a short flourish when a line matches
+          its clue, and a small celebration on solving, with matching sounds.
+          Pleasant but not needed to play. It was left out of the first version
+          because the app has no sound anywhere yet, and a sound setting belongs
+          to the whole app rather than to one game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            No rule changes. Effects follow events the game already reports: a
+            cell shaded, crossed or cleared; a clue becoming matched or losing
+            its match; a line becoming over-full; the puzzle being solved.
+          </li>
+          <li>
+            Shading, crossing and clearing each have their own short, quiet
+            sound, so a player can hear which tool they used without looking.
+          </li>
+          <li>
+            When one mark matches a row and a column at once, the flourish plays
+            once, not twice. When one mark solves the puzzle, only the
+            celebration plays.
+          </li>
+          <li>
+            A line becoming over-full gets a low, short sound; it never repeats
+            while the line stays over-full.
+          </li>
+          <li>
+            Effects never delay input: a mark made while an animation is playing
+            takes effect at once, and the earlier animation is cut short rather
+            than queued.
+          </li>
+          <li>
+            Motion is skipped when the system asks for reduced motion; the board
+            simply shows the end state. Sound is off until the player turns it
+            on, and the choice is remembered for the whole app.
+          </li>
+          <li>Difficulty and puzzle size change nothing about the effects.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off switch in the game-host header, next to the theme
+            switch, reachable by Tab and labelled for screen readers with its
+            current state.
+          </li>
+          <li>
+            Animations stay inside each cell or clue and never change its size
+            or the grid's position; at 400 by 600 on Hard, where cells are about
+            23 pixels, the effect is a brief change of shade rather than
+            anything that grows past the cell.
+          </li>
+          <li>
+            The solving celebration plays over the board without covering the
+            "New Puzzle" and "Back to Menu" buttons, and they work at once.
+          </li>
+          <li>Nothing about the setup flow changes.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            An app-wide sound setting, shared with every other game, which does
+            not exist yet.
+          </li>
+          <li>
+            Original sounds only, made for the app or under a licence that
+            allows it; no sounds taken from other puzzle games.
+          </li>
+          <li>
+            Risk: some desktop webviews and phone browsers block audio until the
+            first interaction, so the first sound may be lost.
+          </li>
+          <li>
+            Risk: rapid marking (a player clicking quickly along a row) could
+            stack sounds into noise; each sound must cut off the one before.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>No sound plays until sound is switched on.</li>
+          <li>
+            The sound setting survives leaving the game and reloading the app.
+          </li>
+          <li>Shade, cross and clear each make their own sound.</li>
+          <li>
+            A mark that matches a row and a column together plays the flourish
+            once.
+          </li>
+          <li>The mark that solves the puzzle plays only the celebration.</li>
+          <li>
+            An over-full line sounds once, and not again while it stays
+            over-full.
+          </li>
+          <li>With reduced motion requested, no animation plays.</li>
+          <li>Marking cells rapidly never drops or delays a mark.</li>
+          <li>
+            No cell or clue changes size during any animation, at every
+            difficulty and at 400 by 600.
+          </li>
+          <li>
+            "New Puzzle" and "Back to Menu" work while the celebration is still
+            playing.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should every mark make a sound? Assumed: yes, very quiet, and only
+            when sound is on.
+          </li>
+          <li>
+            Should a clue losing its match have its own sound? Assumed: no;
+            silence is enough, and a "wrong" sound would feel like the game
+            checking the answer.
+          </li>
+          <li>
+            Should the sound switch live in the header or in a settings screen?
+            Assumed: the header, next to the theme switch, for the same reason
+            the theme switch is there.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — once the app has a sound setting, the game only triggers
+          effects on events it already reports.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Are three sizes enough, or is a 15 by 15 level needed at launch?
+            Assumed: three is enough; larger grids are planned above.
+          </li>
+          <li>
+            Should satisfied clues be struck through even when the line's runs
+            are in the wrong place? Assumed: yes — the clue is satisfied, and
+            saying otherwise would compare marks with the answer.
+          </li>
+          <li>
+            Should lines with the clue "0" start struck through? Assumed: yes,
+            they are already satisfied; it is a free hint, as in most versions
+            of this puzzle.
+          </li>
+          <li>
+            Should the S and X keys, rather than the tool switch, be the
+            keyboard's main way to mark? Assumed: both work; Space and Enter
+            follow the switch so a player can use one key throughout.
+          </li>
+          <li>
+            Should generated grids avoid entirely empty rows and columns?
+            Assumed: no; they are legal and rare at the chosen density.
+          </li>
+          <li>
+            Is 23-pixel Hard cells at the minimum window acceptable? Assumed:
+            yes, as with Intermediate Minesweeper; if testing on phones says
+            otherwise, Hard is hidden below a minimum size rather than the
+            window shape changing.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+        const SIZES = { easy: 5, medium: 8, hard: 10 }
+        const FIXED = {
+          house: ['..#..', '.###.', '#####', '.#.#.', '.###.'],
+          gaps: ['##.##', '.....', '#.#.#', '.....', '#####'],
+        }
+
+        // --- Rules ---
+        function clueOf(line) {
+          const runs = []
+          let run = 0
+          for (const v of line) {
+            if (v) run++
+            else if (run) {
+              runs.push(run)
+              run = 0
+            }
+          }
+          if (run) runs.push(run)
+          return runs.length ? runs : [0]
+        }
+
+        const patternCache = {}
+        function patternsFor(n) {
+          if (patternCache[n]) return patternCache[n]
+          const map = new Map()
+          for (let m = 0; m < 1 << n; m++) {
+            const line = []
+            for (let i = 0; i < n; i++) line.push((m >> i) & 1)
+            const key = clueOf(line).join(' ')
+            if (!map.has(key)) map.set(key, [])
+            map.get(key).push(line)
+          }
+          return (patternCache[n] = map)
+        }
+
+        // Settle cells one line at a time. Returns the grid (1 shaded,
+        // 0 empty, -1 unknown) or null on a contradiction.
+        function lineSolve(n, rowClues, colClues) {
+          const grid = new Array(n * n).fill(-1)
+          const pats = patternsFor(n)
+          const lines = []
+          for (let r = 0; r < n; r++)
+            lines.push({
+              idx: Array.from({ length: n }, (_, c) => r * n + c),
+              cands: pats.get(rowClues[r].join(' ')) || [],
+            })
+          for (let c = 0; c < n; c++)
+            lines.push({
+              idx: Array.from({ length: n }, (_, r) => r * n + c),
+              cands: pats.get(colClues[c].join(' ')) || [],
+            })
+          let changed = true
+          let passes = 0
+          while (changed && passes < 200) {
+            changed = false
+            passes++
+            for (const line of lines) {
+              const known = line.idx.map((i) => grid[i])
+              line.cands = line.cands.filter((p) =>
+                p.every((v, i) => known[i] < 0 || known[i] === v),
+              )
+              if (!line.cands.length) return null
+              for (let i = 0; i < n; i++) {
+                if (known[i] >= 0) continue
+                const v = line.cands[0][i]
+                if (line.cands.every((p) => p[i] === v)) {
+                  grid[line.idx[i]] = v
+                  changed = true
+                }
+              }
+            }
+          }
+          return grid
+        }
+
+        function makePuzzle(n, sol) {
+          const rows = []
+          const cols = []
+          for (let r = 0; r < n; r++)
+            rows.push(clueOf(sol.slice(r * n, r * n + n)))
+          for (let c = 0; c < n; c++)
+            cols.push(clueOf(sol.filter((_, i) => i % n === c)))
+          return { n, sol, rows, cols }
+        }
+
+        function fromRows(rows) {
+          const sol = []
+          for (const row of rows)
+            for (const ch of row) sol.push(ch === '#' ? 1 : 0)
+          return makePuzzle(rows.length, sol)
+        }
+
+        function rng(seed) {
+          let a = seed >>> 0 || 1
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // A random grid, kept only if line-by-line reasoning settles every
+        // cell (which also proves it has one solution). Bounded attempts.
+        function generate(n, seed) {
+          const rand = rng(seed * 7919 + n)
+          for (let attempt = 0; attempt < 400; attempt++) {
+            const sol = Array.from({ length: n * n }, () =>
+              rand() < 0.58 ? 1 : 0,
+            )
+            const p = makePuzzle(n, sol)
+            const g = lineSolve(n, p.rows, p.cols)
+            if (g && g.every((v) => v >= 0)) return p
+          }
+          return makePuzzle(n, new Array(n * n).fill(1))
+        }
+
+        const shadedLine = (marks, idx) =>
+          idx.map((i) => (marks[i] === 1 ? 1 : 0))
+        const rowIdx = (n, r) => Array.from({ length: n }, (_, c) => r * n + c)
+        const colIdx = (n, c) => Array.from({ length: n }, (_, r) => r * n + c)
+        const sum = (a) => a.reduce((x, y) => x + y, 0)
+
+        function lineState(clue, line) {
+          if (sum(line) > sum(clue)) return 'over'
+          return clueOf(line).join(' ') === clue.join(' ') ? 'done' : ''
+        }
+
+        function evaluate(p, marks) {
+          const rows = p.rows.map((cl, r) =>
+            lineState(cl, shadedLine(marks, rowIdx(p.n, r))),
+          )
+          const cols = p.cols.map((cl, c) =>
+            lineState(cl, shadedLine(marks, colIdx(p.n, c))),
+          )
+          const rowsDone = rows.filter((s) => s === 'done').length
+          const colsDone = cols.filter((s) => s === 'done').length
+          return {
+            rows,
+            cols,
+            rowsDone,
+            colsDone,
+            over: rows.includes('over') || cols.includes('over'),
+            solved: rowsDone === p.n && colsDone === p.n,
+          }
+        }
+
+        function statusText(p, ev) {
+          if (ev.solved) return 'Solved!'
+          let s = `${ev.rowsDone} of ${p.n} rows and ${ev.colsDone} of ${p.n} columns match their clues.`
+          if (ev.over) s += ' A line has too many shaded cells.'
+          return s
+        }
+
+        // tool: 'fill' | 'cross' | 'clear'
+        function applyMark(marks, i, tool) {
+          if (tool === 'fill') marks[i] = marks[i] === 1 ? 0 : 1
+          else if (tool === 'cross') marks[i] = marks[i] === 2 ? 0 : 2
+          else marks[i] = 0
+        }
+
+        // --- Screen ---
+        let puz = null
+        let marks = []
+        let tool = 'fill'
+        let sel = 0
+        let solved = false
+        let seedUsed = 1
+        const STATE_NAMES = ['blank', 'shaded', 'crossed']
+
+        function setPuzzle(p) {
+          puz = p
+          marks = new Array(p.n * p.n).fill(0)
+          sel = 0
+          solved = false
+          tool = 'fill'
+        }
+
+        function newPuzzle(seed) {
+          const n = SIZES[$('difficulty').value]
+          seedUsed = seed
+          $('seed').value = String(seed)
+          setPuzzle(generate(n, seed))
+          render()
+        }
+
+        function guide(n, i) {
+          const step = n === 8 ? 4 : 5
+          return n > 5 && (i + 1) % step === 0 && i + 1 < n
+        }
+
+        function render(focusCell) {
+          const n = puz.n
+          const ev = evaluate(puz, marks)
+          solved = ev.solved
+          const selR = Math.floor(sel / n)
+          const selC = sel % n
+          $('puzzle').style.setProperty('--n', n)
+          $('puzzle').classList.toggle('solved', solved)
+
+          const colBox = $('col-clues')
+          colBox.textContent = ''
+          puz.cols.forEach((cl, c) => {
+            const d = document.createElement('div')
+            d.className = 'clue'
+            if (ev.cols[c]) d.classList.add(ev.cols[c])
+            if (c === selC && !solved) d.classList.add('tinted')
+            d.setAttribute('role', 'img')
+            d.setAttribute(
+              'aria-label',
+              `Column ${c + 1} clue: ${cl.join(' ')}${ev.cols[c] === 'done' ? ', matched' : ev.cols[c] === 'over' ? ', too many shaded' : ''}`,
+            )
+            if (ev.cols[c] === 'over') {
+              const w = document.createElement('span')
+              w.className = 'warn'
+              w.textContent = '!'
+              d.append(w)
+            }
+            for (const num of cl) {
+              const s = document.createElement('span')
+              s.textContent = num
+              d.append(s)
+            }
+            colBox.append(d)
+          })
+
+          const rowBox = $('row-clues')
+          rowBox.textContent = ''
+          puz.rows.forEach((cl, r) => {
+            const d = document.createElement('div')
+            d.className = 'clue'
+            if (ev.rows[r]) d.classList.add(ev.rows[r])
+            if (r === selR && !solved) d.classList.add('tinted')
+            d.setAttribute('role', 'img')
+            d.setAttribute(
+              'aria-label',
+              `Row ${r + 1} clue: ${cl.join(' ')}${ev.rows[r] === 'done' ? ', matched' : ev.rows[r] === 'over' ? ', too many shaded' : ''}`,
+            )
+            if (ev.rows[r] === 'over') {
+              const w = document.createElement('span')
+              w.className = 'warn'
+              w.textContent = '!'
+              d.append(w)
+            }
+            for (const num of cl) {
+              const s = document.createElement('span')
+              s.textContent = num
+              d.append(s)
+            }
+            rowBox.append(d)
+          })
+
+          const cells = $('cells')
+          cells.textContent = ''
+          for (let i = 0; i < n * n; i++) {
+            const r = Math.floor(i / n)
+            const c = i % n
+            const b = document.createElement('button')
+            b.type = 'button'
+            b.className = 'cell'
+            if (marks[i] === 1) b.classList.add('filled')
+            if (marks[i] === 2) b.textContent = '×'
+            if (!solved && marks[i] !== 1 && (r === selR || c === selC))
+              b.classList.add('tinted')
+            if (i === sel && !solved) b.classList.add('sel')
+            if (guide(n, c)) b.classList.add('guide-r')
+            if (guide(n, r)) b.classList.add('guide-b')
+            b.tabIndex = i === sel ? 0 : -1
+            b.dataset.i = String(i)
+            b.setAttribute(
+              'aria-label',
+              `Row ${r + 1}, column ${c + 1}, ${STATE_NAMES[marks[i]]}`,
+            )
+            if (solved) b.setAttribute('aria-disabled', 'true')
+            cells.append(b)
+          }
+
+          $('status').textContent = statusText(puz, ev)
+          $('tool-fill').setAttribute('aria-pressed', String(tool === 'fill'))
+          $('tool-cross').setAttribute('aria-pressed', String(tool === 'cross'))
+          $('tools').classList.toggle('hidden', solved)
+          $('tools').inert = solved
+          $('endgame').classList.toggle('hidden', !solved)
+          $('endgame').inert = !solved
+          if (focusCell) cells.children[sel].focus()
+        }
+
+        function act(i, t) {
+          if (solved) return
+          sel = i
+          applyMark(marks, i, t)
+          render(true)
+        }
+
+        $('cells').addEventListener('click', (e) => {
+          const b = e.target.closest('.cell')
+          if (!b || solved) return
+          act(Number(b.dataset.i), tool)
+        })
+
+        $('cells').addEventListener('keydown', (e) => {
+          if (solved) return
+          const n = puz.n
+          const r = Math.floor(sel / n)
+          const c = sel % n
+          const moves = {
+            ArrowUp: [r - 1, c],
+            ArrowDown: [r + 1, c],
+            ArrowLeft: [r, c - 1],
+            ArrowRight: [r, c + 1],
+          }
+          if (moves[e.key]) {
+            e.preventDefault()
+            const [nr, nc] = moves[e.key]
+            if (nr >= 0 && nr < n && nc >= 0 && nc < n) sel = nr * n + nc
+            render(true)
+          } else if (e.key === 's' || e.key === 'S') act(sel, 'fill')
+          else if (e.key === 'x' || e.key === 'X') act(sel, 'cross')
+          else if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault()
+            act(sel, 'clear')
+          }
+          // Space and Enter reach the cell as a click, which applies the tool.
+        })
+
+        $('tool-fill').addEventListener('click', () => {
+          tool = 'fill'
+          render()
+        })
+        $('tool-cross').addEventListener('click', () => {
+          tool = 'cross'
+          render()
+        })
+        const randomSeed = () => 1 + Math.floor(Math.random() * 99999)
+        $('new').addEventListener('click', () => {
+          clearCase()
+          newPuzzle(randomSeed())
+        })
+        $('again').addEventListener('click', () => newPuzzle(randomSeed()))
+        $('menu').addEventListener('click', () => {
+          clearCase()
+          newPuzzle(randomSeed())
+        })
+        $('difficulty').addEventListener('change', () => newPuzzle(seedUsed))
+        $('seed').addEventListener('change', () => {
+          const v = Math.max(
+            1,
+            Math.min(99999, Math.floor(Number($('seed').value)) || 1),
+          )
+          clearCase()
+          newPuzzle(v)
+        })
+
+        const HOUSE = ['..#..', '.###.', '#####', '.#.#.', '.###.']
+        const GAPS = ['##.##', '.....', '#.#.#', '.....', '#####']
+        const BLANK5 = ['.....', '.....', '.....', '.....', '.....']
+        const house = (marks, extra) => ({
+          puzzle: 'house',
+          marks: marks || BLANK5,
+          ...extra,
+        })
+
+        const CASES = [
+          {
+            group: 'Puzzle generation',
+            items: [
+              {
+                text: 'Every generated puzzle, at every difficulty, has exactly one solution and can be finished one line at a time without guessing.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The reference puzzle — a fixed 5 by 5 puzzle known to have one solution — can be finished by reasoning alone.',
+                setup: house(),
+                do: 'Solve it from the clues. Hint: the middle row (5) is all shaded, and the middle column (3 1) fits only one way.',
+                expect:
+                  'Every cell is settled by reasoning about single lines. When the last row matches, the status says "Solved!" and New Puzzle and Back to Menu appear under the grid.',
+              },
+              {
+                text: 'Easy, Medium and Hard give grids of 5 by 5, 8 by 8 and 10 by 10.',
+                setup: { puzzle: 'generate', difficulty: 'hard', seed: 3 },
+                do: 'Count the grid, then switch the Difficulty control to Easy and to Medium.',
+                expect:
+                  'Hard shows a 10 by 10 grid; Easy a 5 by 5; Medium an 8 by 8. Each comes with a clue for every row and every column.',
+              },
+              {
+                text: 'A new puzzle appears in well under a second at every difficulty, on a slow device as well as a fast one.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Two puzzles in a row at the same difficulty are not the same puzzle.',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Clues',
+            items: [
+              {
+                text: 'Row clues read left to right and column clues top to bottom, one number per run of shaded cells.',
+                setup: house(),
+                do: 'Read the clue for row 4 and the clue for column 3.',
+                expect:
+                  'Row 4 reads "1 1" (two single shaded cells with a gap) and column 3 reads "3" over "1" (a run of three, a gap, then one).',
+              },
+              {
+                text: 'A line with no shaded cells shows the clue 0, which is matched from the start.',
+                setup: { puzzle: 'gaps', marks: BLANK5 },
+                do: 'Look at the clues for rows 2 and 4 before marking anything.',
+                expect:
+                  'Rows 2 and 4 both read "0" and are already struck through. The status says "2 of 5 rows and 0 of 5 columns match their clues."',
+              },
+            ],
+          },
+          {
+            group: 'Marking cells',
+            items: [
+              {
+                text: 'With the Shade tool, tapping a blank cell shades it and tapping it again makes it blank.',
+                setup: house(),
+                do: 'With Shade chosen, click the cell at row 2, column 2 twice.',
+                expect:
+                  'The first click fills it with a solid block; the second empties it again.',
+              },
+              {
+                text: 'With the Cross tool, tapping a blank cell crosses it and tapping it again makes it blank.',
+                setup: house(BLANK5, { tool: 'cross' }),
+                do: 'With Cross chosen, click the cell at row 1, column 1 twice.',
+                expect:
+                  'The first click puts an "×" in it; the second empties it again.',
+              },
+              {
+                text: 'Shading a crossed cell replaces the cross, and crossing a shaded cell replaces the shade.',
+                setup: house(['.....', '.x...', '.....', '.....', '.....']),
+                do: 'With Shade chosen, click row 2, column 2. Then choose Cross and click it again.',
+                expect:
+                  'The "×" becomes a solid block, then the block becomes an "×" — never blank in between.',
+              },
+              {
+                text: 'With a keyboard, S shades, X crosses, Backspace clears and the arrow keys move.',
+                setup: house(BLANK5, { focus: true }),
+                do: 'The top-left cell is selected. Press S, then Right arrow, then X, then Left arrow, then Backspace.',
+                expect:
+                  'Row 1 column 1 is shaded, then row 1 column 2 gets an "×", then row 1 column 1 is blank again. The selection outline follows each arrow press.',
+              },
+              {
+                text: 'Keys other than the arrows, S, X, Space, Enter, Backspace and Delete do nothing.',
+                setup: house(BLANK5, { focus: true }),
+                do: 'The top-left cell is selected. Press A, 7 and Q.',
+                expect: 'No cell changes and the selection stays where it is.',
+              },
+              {
+                text: 'A crossed cell counts as empty: crosses never complete a line.',
+                setup: house(['..#..', '.###.', 'x####', '.#.#.', '.###.']),
+                do: 'Look at row 3, whose first cell is crossed instead of shaded.',
+                expect:
+                  'Row 3\'s clue "5" is not struck through and the puzzle is not solved. Shade that cell and the puzzle is solved.',
+              },
+            ],
+          },
+          {
+            group: 'Clue feedback',
+            items: [
+              {
+                text: 'A clue whose line matches it is struck through, and returns when the line stops matching.',
+                setup: house(['.....', '.....', '####.', '.....', '.....']),
+                do: 'Shade row 3, column 5. Then click it again to make it blank.',
+                expect:
+                  'Row 3\'s clue "5" is struck through and faded once the row is full, and returns to normal when the cell is blank again.',
+              },
+              {
+                text: 'A line matching its clue in the wrong place is still struck through — clues are never compared with the answer.',
+                setup: house(['.....', '.....', '.....', '.....', '##...']),
+                do: 'Shade row 5, column 3.',
+                expect:
+                  'Row 5 now holds a run of three at the left edge. Its clue "3" is struck through even though the answer has that run one cell further right. Nothing says the run is misplaced.',
+              },
+              {
+                text: 'A line with more shaded cells than its clue allows gets a "!" and a wavy underline on its clue.',
+                setup: house(['..#..', '.....', '.....', '.....', '.....']),
+                do: 'Shade row 1, column 1.',
+                expect:
+                  'Row 1 now has two shaded cells against a clue of "1": its clue shows "!" and a wavy underline, and the status adds "A line has too many shaded cells."',
+              },
+              {
+                text: 'A wrong cell that breaks no count is not pointed out.',
+                setup: house(),
+                do: 'Shade row 1, column 1 (the answer has it empty).',
+                expect:
+                  'No clue gets a "!", and the status only counts matched lines: "1 of 5 rows and 1 of 5 columns match their clues."',
+              },
+            ],
+          },
+          {
+            group: 'Solving',
+            items: [
+              {
+                text: 'Shading the last needed cell solves the puzzle, with no crosses required.',
+                setup: house(['..#..', '.###.', '#####', '.#.#.', '.##..']),
+                do: 'Shade row 5, column 4.',
+                expect:
+                  'The status says "Solved!", every clue is struck through, the blank cells stay blank, and New Puzzle and Back to Menu replace the Shade / Cross switch.',
+              },
+              {
+                text: 'Once solved, the grid accepts no more marks.',
+                setup: house(HOUSE),
+                do: 'Click any cell, then try S, X and Backspace on the grid.',
+                expect: 'Nothing changes and the status still says "Solved!".',
+              },
+              {
+                text: 'After solving, New Puzzle starts a fresh puzzle at the same difficulty.',
+                setup: house(HOUSE),
+                do: 'Click New Puzzle.',
+                expect:
+                  'A new, blank 5 by 5 puzzle with different clues appears, and the Shade / Cross switch returns.',
+              },
+              {
+                text: 'Any grid that matches every clue is accepted as solved, without being compared with the stored answer.',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'The status counts matched rows and columns after every mark.',
+                setup: house(['.....', '.....', '####.', '.....', '.....']),
+                do: 'Read the status, then shade row 3, column 5.',
+                expect:
+                  'First "0 of 5 rows and 1 of 5 columns match their clues." (column 1 is already complete); after the mark "1 of 5 rows and 2 of 5 columns match their clues." (row 3 and column 5 are now complete too).',
+              },
+              {
+                text: 'The over-full warning appears while a line has too many shaded cells, and goes once it is fixed.',
+                setup: house(['#.#..', '.....', '.....', '.....', '.....']),
+                do: 'Read the status, then click row 1, column 1 to make it blank.',
+                expect:
+                  'First the status ends with "A line has too many shaded cells."; afterwards that sentence is gone and row 1\'s clue is struck through.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Each cell announces its row, column and state (blank, shaded or crossed).',
+                setup: house(['#x...', '.....', '.....', '.....', '.....']),
+                do: 'Inspect the first three cells of row 1 with a screen reader or the accessibility tree.',
+                expect:
+                  'They read "Row 1, column 1, shaded", "Row 1, column 2, crossed" and "Row 1, column 3, blank".',
+              },
+              {
+                text: 'Each clue announces its numbers and whether it is matched or over-full.',
+                setup: house(['#.#..', '.....', '#####', '.....', '.....']),
+                do: 'Inspect the row clues with a screen reader or the accessibility tree.',
+                expect:
+                  'Row 1 reads "Row 1 clue: 1, too many shaded"; row 3 reads "Row 3 clue: 5, matched"; row 4 reads "Row 4 clue: 1 1".',
+              },
+              {
+                text: 'The arrow keys move the selection one cell at a time and stop at the edges.',
+                setup: house(BLANK5, { focus: true }),
+                do: 'The top-left cell is selected. Press Up, then Left, then Down twice and Right twice.',
+                expect:
+                  'Up and Left do nothing at the edge; the selection then ends on row 3, column 3, and its row and column are tinted.',
+              },
+              {
+                text: 'The grid is a single stop in the keyboard order, landing on the selected cell.',
+                setup: house(BLANK5, { sel: 12 }),
+                do: 'Click the Difficulty control, then press Tab until focus reaches the grid, then Tab once more.',
+                expect:
+                  'Focus lands on row 3, column 3 (the selected cell), and the next Tab leaves the grid for the Shade button rather than visiting other cells.',
+              },
+              {
+                text: 'New Puzzle and Back to Menu are out of the keyboard order until the puzzle is solved, and the tool switch leaves it once it is.',
+                setup: house(['..#..', '.###.', '#####', '.#.#.', '.##..'], {
+                  sel: 23,
+                  focus: true,
+                }),
+                do: 'Press Tab: it reaches Shade, not New Puzzle. Press Shift+Tab to return, then S to solve, then Tab again.',
+                expect:
+                  'Before solving, Tab skips the hidden buttons. After "Solved!", Tab from the grid reaches New Puzzle, and the Shade / Cross buttons are skipped.',
+              },
+            ],
+          },
+          {
+            group: 'Flow and difficulty',
+            items: [
+              {
+                text: 'Choosing a difficulty goes straight to a puzzle of that size — no mode, coin toss or mark screens.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Back on the difficulty screen returns to the menu.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Leaving for the menu mid-puzzle abandons it, and coming back starts again from the difficulty choice.',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Every cell and clue stays visible, equally sized and non-overlapping at every difficulty across the window sizes the app supports.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'No cell or clue changes size when a cell is shaded, crossed or cleared.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The grid does not move when the tool switch gives way to the end-of-puzzle buttons.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'At 400 by 600 a Hard grid stays square, its cells are at least 22 pixels, its longest clue fits without clipping, and the screen does not scroll sideways.',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Satisfied clues, over-full clues, shaded and crossed cells all read the same in the light and dark palettes and in greyscale.',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          if (s.puzzle === 'generate') {
+            $('difficulty').value = s.difficulty
+            newPuzzle(s.seed)
+          } else {
+            $('difficulty').value = 'easy'
+            setPuzzle(fromRows(FIXED[s.puzzle]))
+            // Replay the position through the same marking rules.
+            s.marks.forEach((row, r) =>
+              [...row].forEach((ch, c) => {
+                if (ch === '#') applyMark(marks, r * 5 + c, 'fill')
+                if (ch === 'x') applyMark(marks, r * 5 + c, 'cross')
+              }),
+            )
+            tool = s.tool || 'fill'
+            sel = s.sel ?? 0
+            render(Boolean(s.focus))
+          }
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        newPuzzle(1)
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,2442 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Farkle — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --die-bg: color-mix(in srgb, var(--game-bg) 80%, var(--tavern-surface));
+        --die-chosen: color-mix(
+          in srgb,
+          var(--game-win-highlight) 40%,
+          var(--game-bg)
+        );
+        --die-aside: color-mix(in srgb, var(--game-bg) 78%, var(--game-grid));
+        --seat-live: color-mix(
+          in srgb,
+          var(--game-win-highlight) 22%,
+          var(--game-bg)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+      .table {
+        width: min(90vw, 420px);
+        margin-inline: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .scoreboard {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: 1fr;
+        gap: 8px;
+      }
+
+      .seat {
+        min-width: 0;
+        min-height: 0;
+        padding: 6px 10px;
+        border: 2px solid var(--border);
+        border-radius: 8px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: 15px;
+      }
+
+      .seat.live {
+        border-color: var(--win);
+        background: var(--seat-live);
+      }
+
+      .seat-name {
+        display: block;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .seat-score {
+        display: block;
+        font-size: 22px;
+        font-weight: 700;
+      }
+
+      .seat-tag {
+        display: block;
+        min-height: 1.4em;
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .turn-line {
+        margin: 0;
+        min-height: 1.6em;
+        font-size: 15px;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      .tray {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-rows: 1fr;
+        gap: 8px;
+        padding: 8px;
+        background: var(--grid);
+        border-radius: 10px;
+      }
+
+      .die {
+        min-width: 0;
+        min-height: 0;
+        aspect-ratio: 1;
+        position: relative;
+        padding: 0;
+        border: 3px solid var(--board-bg);
+        border-radius: 10px;
+        background: var(--die-bg);
+        color: var(--game-ink);
+        font-size: clamp(20px, 7vw, 32px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .die:disabled {
+        cursor: default;
+      }
+
+      .die.chosen {
+        background: var(--die-chosen);
+        border-color: var(--win);
+      }
+
+      .die.aside {
+        background: var(--die-aside);
+        border-style: dashed;
+      }
+
+      .die-tag {
+        position: absolute;
+        inset: auto 0 2px;
+        font-size: clamp(8px, 2.4vw, 11px);
+        font-weight: 600;
+        line-height: 1;
+      }
+
+      .actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: 1fr;
+        gap: 8px;
+      }
+
+      .actions .btn {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .btn:disabled {
+        cursor: default;
+        opacity: 1;
+        color: var(--text-muted);
+        background: var(--bg-page);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Farkle — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A new "Farkle" entry in the menu's Dice &amp; race section leads to a
+          game of Farkle: the push-your-luck dice game where each turn you roll
+          six dice, set aside the ones that score, and decide whether to bank
+          what you have or risk it all on another roll. Two players share one
+          screen, or one person plays against the computer at a chosen
+          difficulty. The first player to bank 10,000 points sets the target the
+          other must beat with one final turn. No networking, no real money or
+          wagering of any kind (points only), and no score kept between games.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Two players: Player vs Player (local hot-seat) or Player vs
+            Computer, chosen before each game.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            The app's usual coin toss, whose winner chooses to roll first or
+            second.
+          </li>
+          <li>
+            Six dice, rolled with a Roll button; tapping a die chooses it to set
+            aside, and tapping it again puts it back.
+          </li>
+          <li>
+            The full scoring table below, including straights, three pairs, four
+            of a kind with a pair, and two triplets.
+          </li>
+          <li>Rolling on with the dice left, banking, farkles and hot dice.</li>
+          <li>
+            A target of 10,000 points, with one final turn for the other player
+            once it is reached.
+          </li>
+          <li>
+            A score panel for both players, the running turn total, and a status
+            line that always says what just happened and whose turn it is.
+          </li>
+          <li>
+            "Play Again" (new game, same setup) and "Back to Menu" once the game
+            ends.
+          </li>
+          <li>
+            Automated tests for scoring, the turn rules, the ending, and every
+            computer level.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Three to six players at one table.</li>
+          <li>
+            House-rule options: an opening minimum, a three-farkle penalty and a
+            different target score.
+          </li>
+          <li>
+            Score tracking across games, and saving a game part-way through.
+          </li>
+          <li>Animated rolling dice and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Farkle is a two-player game, so it reuses the app's shared setup flow
+          exactly as Tic Tac Toe and Advanced Tic Tac Toe do. The only change is
+          the last screen: there is no mark to pick, so the toss winner picks a
+          turn order instead.
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails; the
+            caller wins the toss if they called it right, otherwise the other
+            side does.
+          </li>
+          <li>
+            <strong>Choose to roll first or second</strong> — the toss winner
+            decides. If the computer wins the toss it always chooses to roll
+            first, and this screen is skipped. (Rolling first is a small
+            advantage, but the player who rolls second gets the last word, since
+            the game always ends with a final turn.)
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          Each setup screen has its own "Back" button, as in the other games.
+          The play screen shows both scores, the dice tray, and two buttons:
+          Roll and Bank. In Player vs Player both players use the same screen;
+          there is nothing hidden, so no "pass the device" screen is needed.
+        </p>
+        <p>
+          Unlike Ludo, which seats two to four players and has its own setup,
+          Farkle stays at two players in its first version; larger tables are
+          planned below.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          The dice decide a great deal in Farkle, so no level can promise a win.
+          The levels differ in which dice they set aside and when they stop.
+          Every level always rolls its turn's first roll, only ever sets aside a
+          scoring set, and never takes longer than a moment to decide. On a
+          normal turn every level except Very Easy banks straight away once
+          banking would take it to 10,000 or more.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — sets aside a random scoring set (often
+            a poor one, such as a lone 5 when a 1 was there too), then decides
+            to roll on or bank on a coin flip. It pays no attention to the
+            scores.
+          </li>
+          <li>
+            <strong>Easy</strong> — always sets aside every scoring die, and
+            banks as soon as its turn total is 300 or more, or when fewer than
+            three dice would be left to roll. Predictable and cautious — and it
+            plays its final turn the same way, so it may bank a total that
+            leaves it behind and lose.
+          </li>
+          <li>
+            <strong>Medium</strong> — sets aside every scoring die except single
+            5s (any 5 that is not part of three or more 5s or of a six-dice
+            combination), which it leaves to roll again whenever it is also
+            keeping something else. It banks at a turn total that depends on how
+            many dice it would roll next: never with six, 2,000 with five, 1,000
+            with four, 400 with three, 300 with one or two. On its final turn it
+            keeps rolling until it has passed the leader.
+          </li>
+          <li>
+            <strong>Hard</strong> — weighs every scoring set it could keep, and
+            for each one compares banking now with the expected result of
+            rolling the dice that would be left: the chance of farkling with
+            that many dice against the points such a roll usually adds. It takes
+            whichever choice is worth most, which usually means keeping only a
+            single 1 from a weak roll to roll more dice. On its final turn it
+            never banks until it is ahead. Hard is strong but beatable: it looks
+            only one roll ahead rather than following a fully worked-out best
+            strategy, and in a dice game even the best strategy loses often.
+            This is the same honesty the Advanced Tic Tac Toe document shows,
+            and unlike Tic Tac Toe, whose Hard level never loses.
+          </li>
+        </ul>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the standard Farkle rules with the widely used extended
+          scoring table (straights, three pairs and fixed scores for four, five
+          and six of a kind), a 10,000-point target, and no opening minimum.
+        </p>
+        <h3>Turns</h3>
+        <ul>
+          <li>Players take turns. A turn starts by rolling all six dice.</li>
+          <li>
+            After every roll that scores, the player must set aside at least one
+            scoring die, and every die they set aside must be part of a scoring
+            combination (see the table). Their points go into the
+            <strong>turn total</strong>, which is not yet safe.
+          </li>
+          <li>
+            The player then either <strong>rolls on</strong> with the dice that
+            are left, or <strong>banks</strong>: the turn total is added to
+            their score and the turn passes. Banking needs a scoring set chosen
+            from the latest roll, so a player can never bank without having just
+            set something aside.
+          </li>
+          <li>
+            Dice are chosen by tapping them; a chosen die can be tapped again to
+            put it back, right up until Roll or Bank is pressed. After that the
+            choice is final. There is no undo: a roll is never taken back.
+          </li>
+          <li>
+            Dice set aside earlier in the turn stay aside and cannot be chosen
+            again or rolled again in that turn.
+          </li>
+          <li>
+            <strong>Farkle:</strong> if a roll contains no scoring dice at all,
+            the player loses the whole turn total and the turn passes. Their
+            banked score is untouched.
+          </li>
+          <li>
+            <strong>Hot dice:</strong> if the player sets aside every die they
+            rolled (so all six are now aside), they may roll all six again,
+            keeping the turn total. They may also bank instead. A farkle after
+            hot dice still loses the whole turn total.
+          </li>
+          <li>
+            There is no opening minimum: any turn total of 50 or more may be
+            banked, from the first turn of the game.
+          </li>
+        </ul>
+        <h3>Scoring</h3>
+        <p>
+          Combinations count only among dice from <strong>the same roll</strong>
+          — two 1s set aside from one roll and a third 1 from the next are three
+          single 1s (300), not three of a kind.
+        </p>
+        <ul>
+          <li>Each single 1: 100. Each single 5: 50.</li>
+          <li>
+            Three of a kind: 100 times the face (three 2s are 200, three 6s are
+            600), except three 1s, which are 1,000.
+          </li>
+          <li>
+            Four of a kind: 1,000. Five of a kind: 2,000. Six of a kind: 3,000.
+          </li>
+          <li>A straight, 1 to 6 in one roll of six dice: 1,500.</li>
+          <li>Three pairs in one roll of six dice: 1,500.</li>
+          <li>Four of a kind with a pair, in one roll of six dice: 1,500.</li>
+          <li>Two triplets in one roll of six dice: 2,500.</li>
+          <li>2s, 3s, 4s and 6s score only as part of a combination.</li>
+          <li>
+            The dice a player chooses are scored in whichever way gives the most
+            points. Four 1s, for example, score 1,100 (three 1s plus a single 1)
+            rather than 1,000; four 5s score 1,000 rather than 550; and three 1s
+            with three 5s score 2,500 as two triplets.
+          </li>
+          <li>
+            A choice that includes any die that cannot be part of a combination
+            (a lone 2, say) is not a scoring set: Roll and Bank stay unavailable
+            until it is fixed.
+          </li>
+        </ul>
+        <h3>End of the game</h3>
+        <ul>
+          <li>
+            When a player banks and their score reaches 10,000 or more, the
+            other player gets <strong>one final turn</strong>.
+          </li>
+          <li>
+            After that final turn (whether it ends in a bank or a farkle), the
+            higher score wins. Equal scores are a draw.
+          </li>
+          <li>
+            During the final turn the player may still bank a total that leaves
+            them behind; the game simply ends and they lose.
+          </li>
+          <li>
+            Once the game ends, Roll and Bank stop working and the end-of-game
+            buttons appear: "Play Again" starts a new game with the same setup
+            (scores back to zero, and the same player rolls first), and "Back to
+            Menu" returns to the menu.
+          </li>
+        </ul>
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            The status line always names whose turn it is and what just
+            happened: the roll, a farkle and how much was lost, hot dice, or how
+            much was banked. On the final turn it says so, and how much the
+            player needs to pass the leader. At the end it names the winner or
+            the draw.
+          </li>
+          <li>
+            Below it, a turn line shows the turn total, the value of the dice
+            currently chosen (or that the choice is not a scoring set), and how
+            many dice the next roll would use.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The setup screens are shortened to the
+            first row of controls (the coin toss is replaced by choosing who
+            rolls first), and changing any of them starts a new game. "Dice" is
+            for testing only: "fixed seed" makes every game roll the same
+            sequence. Test cases below load a prepared position and script the
+            next few rolls; once the script runs out, the dice are seeded.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Rolls first
+              <select id="first">
+                <option value="0">Player 1</option>
+                <option value="1">Player 2 / Computer</option>
+              </select>
+            </label>
+            <label
+              >Dice
+              <select id="dice-mode">
+                <option value="random">random</option>
+                <option value="seed">fixed seed</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <div class="table">
+              <div class="scoreboard" id="scoreboard"></div>
+              <p class="game-status" id="status" aria-live="polite"></p>
+              <p class="turn-line" id="turn-line"></p>
+              <div class="tray" id="tray" role="group" aria-label="Dice"></div>
+              <div class="actions">
+                <button class="btn" id="roll" type="button">Roll</button>
+                <button class="btn" id="bank" type="button">Bank</button>
+              </div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the game up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Farkle is not in the menu today. It joins the Dice &amp; race section
+          beside Ludo and Snakes and Ladders, and the menu's search finds it by
+          its name like any other game. It shows the usual "Coming soon" label
+          until it is built, then leads into the setup screens above. Nothing
+          about the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          Farkle has no board, so it fits the portrait window comfortably. The
+          play area uses the same width as both Tic Tac Toe boards — the
+          smallest of 90% of the window's width, 55% of its height, and 420
+          pixels — and stacks the two score panels, the status line, the turn
+          line, the tray of six dice, and the Roll and Bank buttons in one
+          centred column. At the default 600 by 900 window it reaches the full
+          420 pixels and each die is about 60 pixels across. At the 400 by 600
+          minimum the column is limited by height to about 330 pixels, and a die
+          is about 45 pixels — still a comfortable thing to tap. Nothing here
+          strains the portrait window; the stack is shorter than the Tic Tac Toe
+          board screen.
+        </p>
+        <p>
+          The tray is one row of six equal slots with both its rows and columns
+          fixed, so a die never resizes when it is chosen or set aside, and an
+          empty slot (before the first roll) is the same size as a full one. The
+          end-of-game buttons are always present below and kept invisible until
+          the game ends, so nothing jumps when the game is over.
+        </p>
+        <p>
+          A chosen die is never shown by colour alone: it carries the word
+          "kept" and a stronger border, and a die set aside from an earlier roll
+          carries the word "aside" and a dashed border. The player whose turn it
+          is has a highlighted panel that also reads "to roll". None of this
+          depends on hovering. Check both palettes.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Scoring and the turn rules are the real logic here, and should be
+          covered by automated tests that do not need the screen, with a way to
+          fix the dice to chosen values (the mockup's test cases script the
+          rolls to stand in for that). The cases below should all be verified,
+          by an automated test or by hand.
+        </p>
+
+        <h3>Scoring combinations</h3>
+        <ul>
+          <li>A single 1 scores 100 and a single 5 scores 50.</li>
+          <li>Three of a kind scores 100 times the face.</li>
+          <li>Three 1s score 1,000.</li>
+          <li>Four of a kind scores 1,000.</li>
+          <li>Five of a kind scores 2,000.</li>
+          <li>Six of a kind scores 3,000.</li>
+          <li>A straight from 1 to 6 scores 1,500.</li>
+          <li>Three pairs score 1,500.</li>
+          <li>Four of a kind with a pair scores 1,500.</li>
+          <li>Two triplets score 2,500.</li>
+          <li>Single 1s and 5s beside a triple add their own value.</li>
+          <li>
+            Four 1s score 1,100, the better of the two ways to count them.
+          </li>
+          <li>A choice with a non-scoring die in it is not a scoring set.</li>
+          <li>Dice from different rolls never combine.</li>
+        </ul>
+
+        <h3>Choosing dice</h3>
+        <ul>
+          <li>
+            After a roll, Roll and Bank are unavailable until a scoring set is
+            chosen.
+          </li>
+          <li>Tapping a chosen die again puts it back.</li>
+          <li>Dice set aside from an earlier roll cannot be chosen again.</li>
+        </ul>
+
+        <h3>Rolling on, hot dice and farkles</h3>
+        <ul>
+          <li>Rolling on rolls only the dice that are left.</li>
+          <li>
+            A roll with no scoring dice is a farkle: the turn total is lost and
+            the turn passes.
+          </li>
+          <li>
+            A farkle on the very first roll of a turn passes the turn with
+            nothing lost from the score.
+          </li>
+          <li>
+            Setting aside all six dice gives hot dice: all six roll again and
+            the turn total is kept.
+          </li>
+          <li>A farkle after hot dice still loses the whole turn total.</li>
+        </ul>
+
+        <h3>Banking and turn order</h3>
+        <ul>
+          <li>
+            Banking adds the turn total and the current choice to the score, and
+            passes the turn.
+          </li>
+          <li>There is no opening minimum: 50 points can be banked.</li>
+          <li>The player chosen to roll first rolls first.</li>
+        </ul>
+
+        <h3>Ending the game</h3>
+        <ul>
+          <li>
+            Banking to 10,000 or more gives the other player one final turn
+            rather than ending the game.
+          </li>
+          <li>The final turn can overtake the leader and win.</li>
+          <li>A final turn that banks short of the leader loses.</li>
+          <li>A final turn that farkles loses.</li>
+          <li>Equal scores after the final turn are a draw.</li>
+          <li>
+            Once the game ends, Roll and Bank stop working, the end-of-game
+            buttons appear, and "Play Again" keeps the setup and resets the
+            scores.
+          </li>
+        </ul>
+
+        <h3>The computer players</h3>
+        <ul>
+          <li>
+            Very Easy only ever sets aside scoring sets, and plays its turns on
+            its own.
+          </li>
+          <li>Easy keeps every scoring die and rolls on below 300.</li>
+          <li>Easy banks as soon as its turn total is 300 or more.</li>
+          <li>Medium leaves a lone 5 behind to roll more dice.</li>
+          <li>Hard keeps only the 1 from a weak roll and rolls on.</li>
+          <li>Hard keeps rolling on its final turn until it is ahead.</li>
+          <li>
+            A game between two computer players, at any mix of levels, always
+            finishes. Run it many times: this is what catches a rule that could
+            leave the game stuck.
+          </li>
+          <li>Hard beats Very Easy in a clear majority of games.</li>
+        </ul>
+
+        <h3>Status line and screen reader</h3>
+        <ul>
+          <li>
+            The status line names whose turn it is and what just happened,
+            including a farkle and how much it lost.
+          </li>
+          <li>
+            Each die announces its face and whether it is chosen or set aside.
+          </li>
+          <li>
+            A chosen die is marked with a word and a border, not by colour
+            alone.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            The six dice stay square and equal, and none changes size when it is
+            chosen, set aside or rolled.
+          </li>
+          <li>
+            At 400 by 600 the whole play screen fits with no sideways scroll.
+          </li>
+          <li>
+            Chosen and set-aside dice are distinguishable in both palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each is
+          one item from the "Out of scope" list, worked out far enough to pick
+          up later without reopening the decisions above.
+        </p>
+
+        <h3>Three to six players at one table.</h3>
+        <h4>Summary</h4>
+        <p>
+          Farkle is often played by a whole table. The first version keeps to
+          two players so it can reuse the shared two-player setup flow
+          unchanged; more seats need their own setup, as Ludo has.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Two to six seats, each a person or a computer player with its own
+            difficulty. At least one seat must be a person.
+          </li>
+          <li>
+            Turn order: every seat rolls one die; the highest goes first, and
+            only those tied for highest roll again. Play then goes in seat
+            order.
+          </li>
+          <li>
+            When a player banks to 10,000 or more, <strong>every</strong> other
+            player gets one final turn, in order. If another player passes the
+            leader during these turns, the rest still play theirs and must beat
+            the new highest score.
+          </li>
+          <li>
+            The highest score after all final turns wins. If two or more share
+            the highest score, they share the win; the status line names all of
+            them.
+          </li>
+          <li>
+            Medium and Hard computer players aim their final turn at the highest
+            score on the table, not just the leader who triggered the end.
+          </li>
+          <li>The scoring table and turn rules are unchanged.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A setup screen replaces mode, toss and order: a seat count, then a
+            row per seat with Person/Computer and a difficulty, and a Start
+            button. The order roll-off is shown on the play screen before the
+            first turn.
+          </li>
+          <li>
+            The two score panels become a list of up to six compact rows (name,
+            score, "to roll", "final turn done"). In a 3 by 2 grid it costs
+            about two extra rows of height, which still fits at 400 by 600
+            because the dice tray is short.
+          </li>
+          <li>
+            Seats are named (Player 1 to Player 6, or Computer 1 and so on), so
+            no seat colours are needed.
+          </li>
+          <li>
+            Every setup choice is a real button reachable by Tab and pressed by
+            tap, click, Enter or Space. The play screen keeps its dice tray,
+            Roll and Bank exactly as in the first version.
+          </li>
+          <li>
+            Two seats remain allowed, and then the game plays exactly as the
+            first version does.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A per-game setup screen like Ludo's, which the shared two-player
+            flow does not provide.
+          </li>
+          <li>
+            Changes the end-of-game rule from "the other player" to "every other
+            player", which the two-player version must still match exactly.
+          </li>
+          <li>
+            Risk: long all-computer stretches; computer turns must stay quick.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Seat counts from 2 to 6 start correctly; at least one person is
+            required.
+          </li>
+          <li>
+            The order roll-off picks the highest, and re-rolls only tied seats.
+          </li>
+          <li>
+            Reaching 10,000 gives every other seat exactly one final turn.
+          </li>
+          <li>
+            A final turn that passes the leader raises the bar for the seats
+            after it.
+          </li>
+          <li>A shared highest score is reported as a shared win.</li>
+          <li>Two-player games behave exactly as in the first version.</li>
+          <li>Six seats fit at 400 by 600 with no sideways scroll.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Does a seat that has already had its final turn get another if
+            someone later passes it? Assumed: no, each seat gets one.
+          </li>
+          <li>
+            Can every seat be a computer, as a demonstration? Assumed: no, at
+            least one person.
+          </li>
+          <li>
+            Does every computer seat share one difficulty, as in the first
+            version? Assumed: no, each seat picks its own, since a larger table
+            often mixes levels.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules barely change, but it needs its own setup screen
+          and a reworked score panel.
+        </p>
+
+        <h3>
+          House-rule options: an opening minimum, a three-farkle penalty and a
+          different target score.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Farkle has many popular house rules. The first version plays one fixed
+          set so its tests and computer players have one target; these three are
+          the most asked-for options.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Opening minimum</strong> (off, 350, 500 or 1,000): a player
+            with a score of zero cannot bank until the turn total, including the
+            current choice, reaches the minimum. Bank stays unavailable below it
+            and the turn line says why. Once a player has banked, it no longer
+            applies to them.
+          </li>
+          <li>
+            <strong>Three-farkle penalty</strong> (on or off): a player who
+            farkles on three turns in a row loses 1,000 points from their score,
+            and their count starts again. A banked turn resets the count. A
+            score may go below zero.
+          </li>
+          <li>
+            <strong>Target score</strong> (5,000, 10,000 or 20,000): replaces
+            10,000 everywhere, including the final-turn rule.
+          </li>
+          <li>
+            Computer players respect every option: a computer under an opening
+            minimum keeps rolling until it can bank; Medium and Hard scale their
+            stopping totals, and Hard takes the penalty into account when it has
+            two farkles in a row.
+          </li>
+          <li>The chosen options are kept by "Play Again".</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Options" step after the difficulty, with three short choices and
+            the defaults selected, so a player who skips it gets the first
+            version's rules.
+          </li>
+          <li>
+            The play screen shows the active non-default options in one short
+            line under the scores, and each player's farkle count when the
+            penalty is on. Both fit within the 400 by 600 minimum.
+          </li>
+          <li>
+            Each option is a row of real buttons, reachable by Tab and pressed
+            by tap, click, Enter or Space; the selected choice is marked with a
+            word or outline as well as colour. When Bank is unavailable under an
+            opening minimum, the turn line says how many more points are needed.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            An extra step in the shared setup flow, used only by this game.
+          </li>
+          <li>
+            Risk: every option multiplies the computer behaviours to test.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Under a 500 minimum, Bank is unavailable at 450 and available at 500
+            for a player with no score.
+          </li>
+          <li>
+            After a first bank the minimum no longer applies to that player.
+          </li>
+          <li>
+            A third farkle in a row costs 1,000; a bank in between resets the
+            count.
+          </li>
+          <li>A 5,000 target triggers the final turn at 5,000.</li>
+          <li>
+            Every computer level finishes games under every combination of
+            options.
+          </li>
+          <li>Defaults give exactly the first version's rules.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Can the penalty push a score below zero? Assumed: yes.</li>
+          <li>
+            Should options be remembered between visits? Assumed: no, they reset
+            with the setup flow.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — each rule is simple, but the computer players and tests have
+          to cover every combination.
+        </p>
+
+        <h3>
+          Score tracking across games, and saving a game part-way through.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A Farkle game can run long, and players may want a running tally of
+          wins. The first version starts fresh every time, like the other games,
+          because the app keeps no saved data yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A games-won tally for each side in the current sitting, shown on the
+            end-of-game screen and kept across "Play Again". It resets on "Back
+            to Menu".
+          </li>
+          <li>
+            Saving: leaving mid-game (or closing the app) keeps the game between
+            turns — both scores, whose turn, final-turn state, setup and
+            difficulty. A turn in progress is not saved; the game resumes at the
+            start of that player's turn with the turn total lost, so leaving can
+            never be used to dodge a farkle.
+          </li>
+          <li>
+            Starting Farkle with a saved game offers "Continue" or "New game"; a
+            new game discards the save. A finished game clears it.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The tally sits as one short line ("Wins so far — Player 1: 2,
+            Computer: 1") just above the end-of-game buttons, inside the space
+            already reserved for them, so nothing moves when the game ends and
+            the 400 by 600 layout is unchanged.
+          </li>
+          <li>
+            "Continue" is a button on the first setup screen, above the mode
+            choice, and is the first thing Tab reaches there. "New game" asks
+            for confirmation before discarding the save.
+          </li>
+          <li>The play screen itself does not change.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Somewhere for the app to keep data, which does not exist yet and
+            needs its own design across web and desktop.
+          </li>
+          <li>
+            Risk: a save from an older version must be ignored, not crash the
+            game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The tally counts wins for each side and draws for neither, and
+            survives "Play Again".
+          </li>
+          <li>
+            Leaving mid-turn and continuing restarts that player's turn with the
+            turn total lost.
+          </li>
+          <li>The final-turn state survives a save.</li>
+          <li>"New game" discards the save; a finished game leaves none.</li>
+          <li>A damaged or outdated save is ignored.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the tally survive closing the app? Assumed: no, only the game
+            in progress does.
+          </li>
+          <li>
+            Should more than one saved game be kept? Assumed: no, one; starting
+            a new game replaces it.
+          </li>
+          <li>
+            Should a computer's turn in progress be saved? Assumed: no; like a
+            person's, it restarts from the beginning of that turn.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — small for this game, but the first saved data in the app
+          needs shared groundwork.
+        </p>
+
+        <h3>Animated rolling dice and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A tumble of the dice and a rattle would make rolls feel better. The
+          first version shows the result at once, which keeps the rules and
+          tests simple.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Rolling dice tumble for about half a second before showing their
+            faces; dice set aside stay still. Roll, Bank and the dice cannot be
+            used during the tumble.
+          </li>
+          <li>
+            The result is decided before the animation starts; the animation
+            never changes it.
+          </li>
+          <li>
+            Short sounds for a roll, a farkle, hot dice and a bank, off by
+            default, with a mute switch. The status line still announces
+            everything, so nothing is sound-only.
+          </li>
+          <li>
+            Players who ask their system for reduced motion get no tumble, only
+            the result.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The tumble stays inside each die's slot, so the tray never changes
+            size and the 400 by 600 layout is unchanged.
+          </li>
+          <li>
+            A sound switch in the game header beside the theme switch: a real
+            button with a word label ("Sound: off"), reachable by Tab and usable
+            by touch.
+          </li>
+          <li>
+            The status line announces the roll once, after the dice land, so a
+            screen reader hears no half-finished result.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Original sound effects; none may be copied from another product.
+          </li>
+          <li>
+            Risk: computer turns get slower; they should shorten or skip the
+            tumble.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Input is ignored during the tumble.</li>
+          <li>
+            The faces shown match the result announced in the status line.
+          </li>
+          <li>With reduced motion, no tumble plays.</li>
+          <li>Sound is off by default and the mute switch works.</li>
+          <li>No die changes size during the animation.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should computer rolls animate? Assumed: yes, but shorter.</li>
+          <li>
+            Should a farkle get its own visual signal beyond the status line?
+            Assumed: no; the status line and an optional sound are enough.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the rules don't change; it is presentation and a few sound
+          files.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Which scoring table? Assumed: the extended table above, with fixed
+            scores for four, five and six of a kind rather than doubling.
+          </li>
+          <li>
+            Should there be an opening minimum? Assumed: no; it is planned as an
+            option.
+          </li>
+          <li>
+            Must a player who rolls hot dice roll again? Assumed: no, they may
+            bank instead.
+          </li>
+          <li>
+            Should a choice be scored the best way automatically, or should
+            players say how to count it? Assumed: automatically, the best way.
+          </li>
+          <li>
+            Is a tie after the final turn a draw? Assumed: yes, there is no
+            tie-break.
+          </li>
+          <li>
+            Should the app suggest the best dice to keep? Assumed: no, choosing
+            is the game.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- Rules ---
+        // Plain rules with no page access, so they can be tried on their own.
+        const TARGET = 10000
+        // Chance that n dice score nothing, and the average best score of a
+        // roll of n dice that does score; worked out by listing every roll.
+        const P_FARKLE = [1, 0.6667, 0.4444, 0.2778, 0.1574, 0.0772, 0.0231]
+        const EXPECT = [0, 75, 90, 120, 170, 245, 435]
+
+        function counts(dice) {
+          const c = [0, 0, 0, 0, 0, 0, 0]
+          for (const d of dice) c[d]++
+          return c
+        }
+
+        function kindScore(face, n) {
+          if (n === 3) return face === 1 ? 1000 : face * 100
+          return n === 4 ? 1000 : n === 5 ? 2000 : 3000
+        }
+
+        function shape(c) {
+          return c
+            .slice(1)
+            .filter((x) => x > 0)
+            .sort()
+            .join(',')
+        }
+
+        // The best score using every die given, or 0 if any die can't score.
+        function scoreDice(dice) {
+          if (dice.length === 0) return 0
+          const c = counts(dice)
+          let sum = 0
+          let ok = true
+          for (let f = 1; f <= 6 && ok; f++) {
+            const k = c[f]
+            if (!k) continue
+            const single = f === 1 ? 100 : f === 5 ? 50 : 0
+            let v = single ? k * single : -1
+            for (let m = 3; m <= k; m++)
+              if (single || m === k)
+                v = Math.max(v, kindScore(f, m) + (k - m) * single)
+            if (v < 0) ok = false
+            else sum += v
+          }
+          let best = ok ? sum : 0
+          if (dice.length === 6) {
+            const s = shape(c)
+            if (s === '1,1,1,1,1,1' || s === '2,2,2' || s === '2,4')
+              best = Math.max(best, 1500)
+            if (s === '3,3') best = Math.max(best, 2500)
+          }
+          return best
+        }
+
+        function hasScore(dice) {
+          const c = counts(dice)
+          if (c[1] || c[5]) return true
+          for (let f = 2; f <= 6; f++) if (c[f] >= 3) return true
+          if (dice.length === 6) {
+            const s = shape(c)
+            if (s === '1,1,1,1,1,1' || s === '2,2,2' || s === '2,4') return true
+          }
+          return false
+        }
+
+        // Every distinct scoring set that could be kept from a roll.
+        function options(tray) {
+          const out = []
+          const seen = new Set()
+          const n = tray.length
+          for (let mask = 1; mask < 1 << n; mask++) {
+            const idx = []
+            for (let i = 0; i < n; i++) if ((mask >> i) & 1) idx.push(i)
+            const faces = idx.map((i) => tray[i])
+            const score = scoreDice(faces)
+            if (!score) continue
+            const key = faces
+              .slice()
+              .sort((a, b) => a - b)
+              .join('')
+            if (seen.has(key)) continue
+            seen.add(key)
+            out.push({ idx, faces, score, left: n - idx.length || 6 })
+          }
+          return out
+        }
+
+        function newGame(first) {
+          return {
+            scores: [0, 0],
+            turn: first,
+            turnTotal: 0,
+            tray: [],
+            chosen: [],
+            aside: [],
+            phase: 'start',
+            finalFor: null,
+            winner: null,
+          }
+        }
+
+        const chosenFaces = (s) => s.tray.filter((_, i) => s.chosen[i])
+        const choiceScore = (s) =>
+          s.phase === 'choose' ? scoreDice(chosenFaces(s)) : 0
+        const canAct = (s) => s.phase === 'choose' && choiceScore(s) > 0
+        function nextRollSize(s) {
+          if (s.phase !== 'choose') return 6
+          return s.tray.length - chosenFaces(s).length || 6
+        }
+        const needToPass = (s) => s.scores[1 - s.turn] - s.scores[s.turn] + 50
+
+        function endTurn(s) {
+          s.turnTotal = 0
+          const me = s.turn
+          if (s.finalFor === me) {
+            const [a, b] = s.scores
+            s.phase = 'over'
+            s.winner = a === b ? 'draw' : a > b ? 0 : 1
+            return
+          }
+          if (s.finalFor === null && s.scores[me] >= TARGET) s.finalFor = 1 - me
+          s.turn = 1 - me
+          s.phase = 'start'
+        }
+
+        // rollN(n) gives n dice. Returns what happened, or null if not allowed.
+        function roll(s, rollN) {
+          let hot = false
+          if (s.phase === 'start') {
+            s.turnTotal = 0
+            s.aside = []
+          } else if (canAct(s)) {
+            s.turnTotal += choiceScore(s)
+            s.aside.push(...chosenFaces(s))
+            if (s.aside.length === 6) {
+              hot = true
+              s.aside = []
+            }
+          } else return null
+          const who = s.turn
+          s.tray = rollN(6 - s.aside.length)
+          s.chosen = s.tray.map(() => false)
+          if (!hasScore(s.tray)) {
+            const lost = s.turnTotal
+            endTurn(s)
+            return { type: 'farkle', who, lost, hot, dice: s.tray.slice() }
+          }
+          s.phase = 'choose'
+          return { type: hot ? 'hot' : 'rolled', who, dice: s.tray.slice() }
+        }
+
+        function bank(s) {
+          if (!canAct(s)) return null
+          const who = s.turn
+          const gained = s.turnTotal + choiceScore(s)
+          s.scores[who] += gained
+          endTurn(s)
+          return { type: 'bank', who, gained }
+        }
+
+        // The computer's choice after a scoring roll: which set to keep, and
+        // whether to bank (otherwise it rolls on).
+        function aiChoice(s, level, rnd) {
+          const opts = options(s.tray)
+          const own = s.scores[s.turn]
+          const final = s.finalFor === s.turn
+          const need = needToPass(s)
+          const T = (o) => s.turnTotal + o.score
+          if (level === 'very-easy')
+            return {
+              o: opts[Math.floor(rnd() * opts.length)],
+              bank: rnd() < 0.5,
+            }
+          const best = opts.reduce((a, b) =>
+            b.score > a.score || (b.score === a.score && b.left > a.left)
+              ? b
+              : a,
+          )
+          if (!final && own + T(best) >= TARGET) return { o: best, bank: true }
+          if (level === 'easy')
+            return { o: best, bank: T(best) >= 300 || best.left < 3 }
+          if (level === 'medium') {
+            let o = best
+            const c = counts(s.tray)
+            if (c[5] < 3 && best.faces.some((f) => f !== 5)) {
+              const key = best.faces
+                .filter((f) => f !== 5)
+                .sort((a, b) => a - b)
+                .join('')
+              const alt = opts.find(
+                (x) =>
+                  x.faces
+                    .slice()
+                    .sort((a, b) => a - b)
+                    .join('') === key,
+              )
+              if (alt) o = alt
+            }
+            const limit = [0, 300, 300, 400, 1000, 2000, Infinity][o.left]
+            return { o, bank: final ? T(o) >= need : T(o) >= limit }
+          }
+          // Hard
+          const value = (o) => (1 - P_FARKLE[o.left]) * (T(o) + EXPECT[o.left])
+          if (final) {
+            if (T(best) >= need) return { o: best, bank: true }
+            return {
+              o: opts.reduce((a, b) => (value(b) > value(a) ? b : a)),
+              bank: false,
+            }
+          }
+          let pick = null
+          for (const o of opts)
+            for (const b of [true, false]) {
+              const v = b ? T(o) : value(o)
+              if (
+                !pick ||
+                v > pick.v ||
+                (v === pick.v && b && !pick.bank) ||
+                (v === pick.v && b === pick.bank && o.left > pick.o.left)
+              )
+                pick = { o, bank: b, v }
+            }
+          return { o: pick.o, bank: pick.bank }
+        }
+
+        function seeded(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+        // --- End rules ---
+
+        const $ = (id) => document.getElementById(id)
+        const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+        const LEVEL_NAMES = {
+          'very-easy': 'Very Easy',
+          easy: 'Easy',
+          medium: 'Medium',
+          hard: 'Hard',
+        }
+
+        let setup = { mode: 'pvc', difficulty: 'medium', first: 0 }
+        let state = newGame(0)
+        let rnd = Math.random
+        let queue = []
+        let message = ''
+        let gen = 0
+        let delay = 600
+
+        const isComputer = (seat) => setup.mode === 'pvc' && seat === 1
+        const nameOf = (seat) =>
+          seat === 0
+            ? 'Player 1'
+            : setup.mode === 'pvc'
+              ? 'Computer'
+              : 'Player 2'
+
+        function rollN(n) {
+          const scripted = queue.shift()
+          if (scripted) {
+            if (scripted.length !== n)
+              throw new Error(
+                `scripted roll of ${scripted.length}, needed ${n}`,
+              )
+            return scripted.slice()
+          }
+          return Array.from({ length: n }, () => 1 + Math.floor(rnd() * 6))
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            first: Number($('first').value),
+          }
+          $('difficulty').disabled = setup.mode !== 'pvc'
+        }
+
+        function whatNext() {
+          const s = state
+          if (s.phase === 'over') {
+            if (s.winner === 'draw')
+              return `It's a draw at ${fmt(s.scores[0])} each.`
+            return `${nameOf(s.winner)} wins, ${fmt(s.scores[s.winner])} to ${fmt(
+              s.scores[1 - s.winner],
+            )}.`
+          }
+          if (s.finalFor === s.turn)
+            return `${nameOf(s.turn)} has a final turn and needs ${fmt(
+              needToPass(s),
+            )} to pass.`
+          return `${nameOf(s.turn)} to roll.`
+        }
+
+        function describe(ev) {
+          if (!ev) return message
+          const who = nameOf(ev.who)
+          const dice = ev.dice ? ev.dice.join(' ') : ''
+          if (ev.type === 'rolled')
+            return `${who} rolled ${dice}. Choose dice to keep.`
+          if (ev.type === 'hot')
+            return `Hot dice! ${who} rolled all six again: ${dice}. Choose dice to keep.`
+          if (ev.type === 'farkle')
+            return `Farkle! ${who} rolled ${dice} with nothing to score and lost ${fmt(
+              ev.lost,
+            )}. ${whatNext()}`
+          let text = `${who} banked ${fmt(ev.gained)}, now ${fmt(state.scores[ev.who])}. `
+          if (state.finalFor === 1 - ev.who && state.phase !== 'over')
+            text = `${who} banked ${fmt(ev.gained)} and reached ${fmt(
+              state.scores[ev.who],
+            )}! `
+          return text + whatNext()
+        }
+
+        function render() {
+          const s = state
+          const live = s.phase !== 'over'
+          const humanTurn = live && !isComputer(s.turn)
+
+          const board = $('scoreboard')
+          board.replaceChildren()
+          for (const seat of [0, 1]) {
+            const panel = document.createElement('div')
+            panel.className = 'seat' + (live && s.turn === seat ? ' live' : '')
+            const name = document.createElement('span')
+            name.className = 'seat-name'
+            name.textContent =
+              nameOf(seat) +
+              (isComputer(seat) ? ` (${LEVEL_NAMES[setup.difficulty]})` : '')
+            const score = document.createElement('span')
+            score.className = 'seat-score'
+            score.textContent = fmt(s.scores[seat])
+            const tag = document.createElement('span')
+            tag.className = 'seat-tag'
+            tag.textContent =
+              live && s.turn === seat
+                ? s.finalFor === seat
+                  ? 'to roll: final turn'
+                  : 'to roll'
+                : s.winner === seat
+                  ? 'winner'
+                  : ''
+            panel.setAttribute(
+              'aria-label',
+              `${nameOf(seat)}: ${fmt(s.scores[seat])} points${
+                tag.textContent ? ', ' + tag.textContent : ''
+              }`,
+            )
+            panel.append(name, score, tag)
+            board.append(panel)
+          }
+
+          $('status').textContent = message
+          if (s.phase === 'choose') {
+            const kept = chosenFaces(s)
+            const value = choiceScore(s)
+            const keptText = !kept.length
+              ? 'nothing yet'
+              : value
+                ? fmt(value)
+                : 'not a scoring set'
+            const n = nextRollSize(s)
+            $('turn-line').textContent = `Turn total: ${fmt(
+              s.turnTotal,
+            )} · Kept: ${keptText} · Next roll: ${n} ${n === 1 ? 'die' : 'dice'}${
+              kept.length && n === 6 ? ' (hot dice)' : ''
+            }`
+          } else $('turn-line').textContent = `Turn total: 0`
+
+          const tray = $('tray')
+          tray.replaceChildren()
+          const shown = [
+            ...s.aside.map((f) => ({ f, aside: true })),
+            ...s.tray.map((f, i) => ({ f, i, chosen: s.chosen[i] })),
+          ]
+          for (let slot = 0; slot < 6; slot++) {
+            const d = shown[slot]
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'die'
+            if (!d) {
+              btn.disabled = true
+              btn.textContent = '–'
+              btn.setAttribute('aria-label', `Die ${slot + 1}: not rolled yet`)
+              tray.append(btn)
+              continue
+            }
+            btn.textContent = d.f
+            const tag = document.createElement('span')
+            tag.className = 'die-tag'
+            if (d.aside) {
+              btn.classList.add('aside')
+              tag.textContent = 'aside'
+              btn.disabled = true
+              btn.setAttribute(
+                'aria-label',
+                `Die ${slot + 1}: ${d.f}, set aside earlier`,
+              )
+            } else {
+              if (d.chosen) {
+                btn.classList.add('chosen')
+                tag.textContent = 'kept'
+              }
+              btn.setAttribute(
+                'aria-label',
+                `Die ${slot + 1}: ${d.f}${d.chosen ? ', kept' : ''}`,
+              )
+              btn.setAttribute('aria-pressed', d.chosen ? 'true' : 'false')
+              btn.disabled = !(humanTurn && s.phase === 'choose')
+              btn.addEventListener('click', () => {
+                if (!(state.phase === 'choose' && !isComputer(state.turn)))
+                  return
+                state.chosen[d.i] = !state.chosen[d.i]
+                render()
+              })
+            }
+            btn.append(tag)
+            tray.append(btn)
+          }
+
+          const rollBtn = $('roll')
+          const bankBtn = $('bank')
+          const n = nextRollSize(s)
+          const rollOk = humanTurn && (s.phase === 'start' || canAct(s))
+          rollBtn.disabled = !rollOk
+          rollBtn.textContent =
+            s.phase === 'choose' && canAct(s) && n === 6
+              ? 'Roll all 6 (hot dice)'
+              : rollOk
+                ? `Roll ${n} ${n === 1 ? 'die' : 'dice'}`
+                : 'Roll'
+          rollBtn.setAttribute('aria-label', rollBtn.textContent)
+          const bankOk = humanTurn && canAct(s)
+          bankBtn.disabled = !bankOk
+          bankBtn.textContent = bankOk
+            ? `Bank ${fmt(s.turnTotal + choiceScore(s))}`
+            : 'Bank'
+          bankBtn.setAttribute('aria-label', bankBtn.textContent)
+
+          const end = $('endgame')
+          end.classList.toggle('hidden', live)
+          end.inert = live
+        }
+
+        function play(ev) {
+          message = describe(ev)
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (state.phase === 'over' || !isComputer(state.turn)) return
+          const g = gen
+          setTimeout(() => {
+            if (g !== gen) return
+            if (state.phase === 'start') return play(roll(state, rollN))
+            const { o, bank: banks } = aiChoice(state, setup.difficulty, rnd)
+            state.chosen = state.tray.map((_, i) => o.idx.includes(i))
+            message = `${nameOf(state.turn)} keeps ${o.faces.join(' ')} (${fmt(
+              o.score,
+            )}) and ${banks ? 'banks' : 'rolls on'}.`
+            render()
+            setTimeout(() => {
+              if (g !== gen) return
+              play(banks ? bank(state) : roll(state, rollN))
+            }, delay)
+          }, delay)
+        }
+
+        function restart() {
+          gen++
+          readSetup()
+          state = newGame(setup.first)
+          queue = []
+          rnd = $('dice-mode').value === 'seed' ? seeded(7) : Math.random
+          delay = 600
+          message = whatNext()
+          clearCase()
+          render()
+          maybeComputer()
+        }
+
+        for (const id of ['mode', 'difficulty', 'first', 'dice-mode'])
+          $(id).addEventListener('change', restart)
+        $('roll').addEventListener('click', () => {
+          if (isComputer(state.turn)) return
+          const ev = roll(state, rollN)
+          if (ev) play(ev)
+        })
+        $('bank').addEventListener('click', () => {
+          if (isComputer(state.turn)) return
+          const ev = bank(state)
+          if (ev) play(ev)
+        })
+        $('again').addEventListener('click', restart)
+        $('menu').addEventListener('click', () => {
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset starts a game from fixed scores (every multiple of 50 is
+        // reachable), scripts the next rolls, and replays its steps through the
+        // same rules as a real game: "roll", "keep" with faces, or "bank".
+
+        const pvp = { mode: 'pvp', first: 0, scores: [0, 0], steps: [] }
+        const one = (dice, more) => ({ ...pvp, queue: [dice], ...more })
+        const vs = (difficulty, more) => ({
+          ...pvp,
+          mode: 'pvc',
+          difficulty,
+          first: 1,
+          delay: 700,
+          ...more,
+        })
+        const FINAL_P1 = ['roll', 'keep 1 1 1', 'bank']
+
+        const CASES = [
+          {
+            group: 'Scoring combinations',
+            items: [
+              {
+                text: 'A single 1 scores 100 and a single 5 scores 50.',
+                setup: one([1, 5, 2, 3, 3, 6]),
+                do: 'Click Roll 6 dice. Tap the 1 and read the turn line, then tap the 5 as well.',
+                expect:
+                  'With only the 1 kept the turn line says Kept: 100; with the 5 too it says Kept: 150, and the Bank button reads Bank 150.',
+              },
+              {
+                text: 'Three of a kind scores 100 times the face.',
+                setup: one([4, 4, 4, 2, 3, 6]),
+                do: 'Click Roll 6 dice, then tap the three 4s.',
+                expect: 'Kept: 400.',
+              },
+              {
+                text: 'Three 1s score 1,000.',
+                setup: one([1, 1, 1, 2, 3, 6]),
+                do: 'Click Roll 6 dice, then tap the three 1s.',
+                expect: 'Kept: 1,000 (not 300).',
+              },
+              {
+                text: 'Four of a kind scores 1,000.',
+                setup: one([3, 3, 3, 3, 2, 6]),
+                do: 'Click Roll 6 dice, then tap the four 3s.',
+                expect: 'Kept: 1,000.',
+              },
+              {
+                text: 'Five of a kind scores 2,000.',
+                setup: one([6, 6, 6, 6, 6, 2]),
+                do: 'Click Roll 6 dice, then tap the five 6s.',
+                expect: 'Kept: 2,000.',
+              },
+              {
+                text: 'Six of a kind scores 3,000.',
+                setup: one([4, 4, 4, 4, 4, 4]),
+                do: 'Click Roll 6 dice, then tap all six 4s.',
+                expect:
+                  'Kept: 3,000, and the Roll button reads Roll all 6 (hot dice).',
+              },
+              {
+                text: 'A straight from 1 to 6 scores 1,500.',
+                setup: one([3, 1, 4, 6, 2, 5]),
+                do: 'Click Roll 6 dice, then tap all six dice.',
+                expect: 'Kept: 1,500.',
+              },
+              {
+                text: 'Three pairs score 1,500.',
+                setup: one([2, 2, 3, 3, 6, 6]),
+                do: 'Click Roll 6 dice, then tap all six dice.',
+                expect:
+                  'Kept: 1,500. Any smaller choice from this roll says "not a scoring set".',
+              },
+              {
+                text: 'Four of a kind with a pair scores 1,500.',
+                setup: one([3, 3, 3, 3, 6, 6]),
+                do: 'Click Roll 6 dice. Tap the four 3s, then the two 6s.',
+                expect:
+                  'Kept: 1,000 with the 3s alone, and 1,500 with the 6s too.',
+              },
+              {
+                text: 'Two triplets score 2,500.',
+                setup: one([2, 2, 2, 6, 6, 6]),
+                do: 'Click Roll 6 dice, then tap all six dice.',
+                expect: 'Kept: 2,500 (not 800).',
+              },
+              {
+                text: 'Single 1s and 5s beside a triple add their own value.',
+                setup: one([4, 4, 4, 1, 5, 2]),
+                do: 'Click Roll 6 dice, then tap the three 4s, the 1 and the 5.',
+                expect: 'Kept: 550, and the Roll button reads Roll 1 die.',
+              },
+              {
+                text: 'Four 1s score 1,100, the better of the two ways to count them.',
+                setup: one([1, 1, 1, 1, 2, 3]),
+                do: 'Click Roll 6 dice, then tap the four 1s.',
+                expect: 'Kept: 1,100.',
+              },
+              {
+                text: 'A choice with a non-scoring die in it is not a scoring set.',
+                setup: one([1, 2, 3, 3, 4, 6]),
+                do: 'Click Roll 6 dice. Tap the 1 and the 2, then tap the 2 again.',
+                expect:
+                  'With the 2 kept the turn line says "not a scoring set" and Roll and Bank are unavailable; without it, Kept: 100 and both work again.',
+              },
+              {
+                text: 'Dice from different rolls never combine.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 2, 3, 4, 6],
+                    [1, 2, 3, 4],
+                  ],
+                  steps: ['roll', 'keep 1 1'],
+                },
+                do: 'Two 1s are kept. Click Roll 4 dice, then tap the new 1.',
+                expect:
+                  'Turn total: 200 and Kept: 100, so Bank reads Bank 300 — the third 1 does not make three of a kind.',
+              },
+            ],
+          },
+          {
+            group: 'Choosing dice',
+            items: [
+              {
+                text: 'After a roll, Roll and Bank are unavailable until a scoring set is chosen.',
+                setup: one([1, 5, 2, 3, 3, 6], { steps: ['roll'] }),
+                do: 'Try Roll and Bank, then tap the 1 and try again.',
+                expect:
+                  'Both are unavailable at first. With the 1 kept they read Roll 5 dice and Bank 100.',
+              },
+              {
+                text: 'Tapping a chosen die again puts it back.',
+                setup: one([1, 5, 2, 3, 3, 6], { steps: ['roll', 'keep 1'] }),
+                do: 'Tap the kept 1.',
+                expect:
+                  'It loses its "kept" label, the turn line says Kept: nothing yet, and Roll and Bank become unavailable.',
+              },
+              {
+                text: 'Dice set aside from an earlier roll cannot be chosen again.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 2, 3, 4, 6],
+                    [5, 2, 3, 4],
+                  ],
+                  steps: ['roll', 'keep 1 1', 'roll'],
+                },
+                do: 'Try tapping the two dice marked "aside".',
+                expect:
+                  'Nothing happens: they cannot be pressed. Only the four new dice can be tapped.',
+              },
+            ],
+          },
+          {
+            group: 'Rolling on, hot dice and farkles',
+            items: [
+              {
+                text: 'Rolling on rolls only the dice that are left.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 5, 2, 3, 4, 4],
+                    [5, 2, 3, 4, 6],
+                  ],
+                  steps: ['roll', 'keep 1'],
+                },
+                do: 'The 1 is kept. Click Roll 5 dice.',
+                expect:
+                  'The 1 moves to the first slot marked "aside", five new dice appear (5 2 3 4 6), and Turn total: 100.',
+              },
+              {
+                text: 'A roll with no scoring dice is a farkle: the turn total is lost and the turn passes.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 2, 3, 4, 6],
+                    [2, 3, 4, 6],
+                  ],
+                  steps: ['roll', 'keep 1 1'],
+                },
+                do: 'Two 1s are kept (200). Click Roll 4 dice.',
+                expect:
+                  'Farkle! Player 1 lost 200, still has 0, and Player 2 is to roll.',
+              },
+              {
+                text: 'A farkle on the very first roll of a turn passes the turn with nothing lost from the score.',
+                setup: one([2, 2, 3, 3, 4, 6], { scores: [1500, 0] }),
+                do: 'Click Roll 6 dice.',
+                expect:
+                  'Farkle! Player 1 lost 0, still has 1,500, and Player 2 is to roll.',
+              },
+              {
+                text: 'Setting aside all six dice gives hot dice: all six roll again and the turn total is kept.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 1, 5, 2, 3],
+                    [5, 1],
+                    [1, 2, 3, 4, 6, 6],
+                  ],
+                  steps: ['roll', 'keep 1 1 1 5', 'roll'],
+                },
+                do: 'Four dice are aside (1,050). Tap both new dice, then click Roll all 6 (hot dice).',
+                expect:
+                  'The status says Hot dice!, six new dice appear with none aside, and Turn total: 1,200.',
+              },
+              {
+                text: 'A farkle after hot dice still loses the whole turn total.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 1, 5, 2, 3],
+                    [5, 1],
+                    [2, 3, 4, 6, 6, 3],
+                  ],
+                  steps: ['roll', 'keep 1 1 1 5', 'roll', 'keep 5 1'],
+                },
+                do: 'All six dice are aside. Click Roll all 6 (hot dice).',
+                expect:
+                  'Farkle! Player 1 lost 1,200, still has 0, and Player 2 is to roll.',
+              },
+            ],
+          },
+          {
+            group: 'Banking and turn order',
+            items: [
+              {
+                text: 'Banking adds the turn total and the current choice to the score, and passes the turn.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 2, 3, 3, 6],
+                    [1, 5, 2, 4],
+                  ],
+                  steps: ['roll', 'keep 1 1', 'roll', 'keep 1 5'],
+                },
+                do: 'Turn total 200, 150 kept. Click Bank 350.',
+                expect: 'Player 1 has 350 and Player 2 is to roll.',
+              },
+              {
+                text: 'There is no opening minimum: 50 points can be banked.',
+                setup: one([5, 2, 3, 4, 6, 6], { steps: ['roll', 'keep 5'] }),
+                do: 'Click Bank 50.',
+                expect: 'Player 1 has 50 and Player 2 is to roll.',
+              },
+              {
+                text: 'The player chosen to roll first rolls first.',
+                setup: { ...pvp, first: 1, queue: [] },
+                do: 'Read the status and the score panels.',
+                expect:
+                  'Player 2 to roll; the Player 2 panel is highlighted and reads "to roll".',
+              },
+            ],
+          },
+          {
+            group: 'Ending the game',
+            items: [
+              {
+                text: 'Banking to 10,000 or more gives the other player one final turn rather than ending the game.',
+                setup: one([1, 1, 1, 2, 3, 4], {
+                  scores: [9800, 3000],
+                  steps: ['roll', 'keep 1 1 1'],
+                }),
+                do: 'Click Bank 1,000.',
+                expect:
+                  'Player 1 reaches 10,800. The status says Player 2 has a final turn and needs 7,850 to pass; the end-of-game buttons stay hidden.',
+              },
+              {
+                text: 'The final turn can overtake the leader and win.',
+                setup: {
+                  ...pvp,
+                  scores: [9800, 9500],
+                  queue: [
+                    [1, 1, 1, 2, 3, 4],
+                    [1, 1, 1, 1, 1, 2],
+                  ],
+                  steps: FINAL_P1,
+                },
+                do: 'Player 2 needs 1,350. Click Roll 6 dice, tap the five 1s, then click Bank 2,000.',
+                expect: 'Player 2 wins, 11,500 to 10,800.',
+              },
+              {
+                text: 'A final turn that banks short of the leader loses.',
+                setup: {
+                  ...pvp,
+                  scores: [9800, 9500],
+                  queue: [
+                    [1, 1, 1, 2, 3, 4],
+                    [5, 2, 3, 4, 6, 6],
+                  ],
+                  steps: FINAL_P1,
+                },
+                do: 'Click Roll 6 dice, tap the 5, then click Bank 50.',
+                expect: 'Player 1 wins, 10,800 to 9,550.',
+              },
+              {
+                text: 'A final turn that farkles loses.',
+                setup: {
+                  ...pvp,
+                  scores: [9800, 9500],
+                  queue: [
+                    [1, 1, 1, 2, 3, 4],
+                    [2, 2, 3, 3, 4, 6],
+                  ],
+                  steps: FINAL_P1,
+                },
+                do: 'Click Roll 6 dice.',
+                expect: 'Farkle! Then: Player 1 wins, 10,800 to 9,500.',
+              },
+              {
+                text: 'Equal scores after the final turn are a draw.',
+                setup: {
+                  ...pvp,
+                  scores: [9900, 9500],
+                  queue: [
+                    [5, 5, 2, 3, 4, 6],
+                    [5, 5, 5, 2, 3, 6],
+                  ],
+                  steps: ['roll', 'keep 5 5', 'bank'],
+                },
+                do: 'Player 1 has 10,000. Click Roll 6 dice, tap the three 5s, then click Bank 500.',
+                expect: "It's a draw at 10,000 each.",
+              },
+              {
+                text: 'Once the game ends, Roll and Bank stop working, the end-of-game buttons appear, and "Play Again" keeps the setup and resets the scores.',
+                setup: {
+                  ...pvp,
+                  scores: [9800, 9500],
+                  queue: [
+                    [1, 1, 1, 2, 3, 4],
+                    [5, 2, 3, 4, 6, 6],
+                  ],
+                  steps: [...FINAL_P1, 'roll', 'keep 5', 'bank'],
+                },
+                do: 'Try Roll and Bank, then click Play Again.',
+                expect:
+                  'Roll and Bank are unavailable and Play Again / Back to Menu are showing. After Play Again both scores are 0, it is still Player vs Player, and Player 1 is to roll.',
+              },
+            ],
+          },
+          {
+            group: 'The computer players',
+            items: [
+              {
+                text: 'Very Easy only ever sets aside scoring sets, and plays its turns on its own.',
+                setup: vs('very-easy', { queue: [] }),
+                do: 'Watch the computer play, and take a few turns of your own.',
+                expect:
+                  'Every set it keeps is a scoring set, it rolls and banks without any clicks, and the turn comes back to you each time.',
+              },
+              {
+                text: 'Easy keeps every scoring die and rolls on below 300.',
+                setup: vs('easy', {
+                  queue: [
+                    [1, 5, 2, 3, 6, 6],
+                    [2, 3, 4, 6],
+                  ],
+                }),
+                do: 'Watch the computer.',
+                expect:
+                  'It keeps 1 5 (150) and rolls on, farkles with 2 3 4 6, and it is Player 1 to roll.',
+              },
+              {
+                text: 'Easy banks as soon as its turn total is 300 or more.',
+                setup: vs('easy', { queue: [[3, 3, 3, 2, 4, 6]] }),
+                do: 'Watch the computer.',
+                expect: 'It keeps 3 3 3 (300) and banks: Computer has 300.',
+              },
+              {
+                text: 'Medium leaves a lone 5 behind to roll more dice.',
+                setup: vs('medium', {
+                  queue: [
+                    [1, 5, 2, 3, 6, 6],
+                    [2, 3, 4, 6, 6],
+                  ],
+                }),
+                do: 'Watch the computer.',
+                expect:
+                  'It keeps only the 1 (100) and rolls on with five dice, then farkles with 2 3 4 6 6.',
+              },
+              {
+                text: 'Hard keeps only the 1 from a weak roll and rolls on.',
+                setup: vs('hard', {
+                  queue: [
+                    [1, 5, 2, 3, 4, 4],
+                    [2, 3, 4, 6, 6],
+                  ],
+                }),
+                do: 'Watch the computer.',
+                expect:
+                  'It keeps only the 1 (100), not 1 and 5, and rolls on with five dice, then farkles with 2 3 4 6 6.',
+              },
+              {
+                text: 'Hard keeps rolling on its final turn until it is ahead.',
+                setup: vs('hard', {
+                  first: 0,
+                  scores: [9800, 8000],
+                  queue: [
+                    [1, 1, 1, 2, 3, 4],
+                    [1, 1, 1, 1, 1, 2],
+                    [5, 5, 5],
+                    [1, 1, 1, 5, 5, 5],
+                  ],
+                  steps: FINAL_P1,
+                }),
+                do: 'Player 1 has banked to 10,800; the computer needs 2,850. Watch it.',
+                expect:
+                  'It keeps 1 1 1 and rolls on, keeps 5 5 5 for hot dice and rolls all six, then keeps all six (2,500) and banks 4,000: Computer wins, 12,000 to 10,800.',
+              },
+              {
+                text: 'A game between two computer players, at any mix of levels, always finishes',
+                manual:
+                  'The sketch has no computer-only mode. Run many such games in the automated tests — check in the app',
+              },
+              {
+                text: 'Hard beats Very Easy in a clear majority of games',
+                manual: 'Needs hundreds of games — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Status line and screen reader',
+            items: [
+              {
+                text: 'The status line names whose turn it is and what just happened, including a farkle and how much it lost.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 2, 3, 4, 6],
+                    [2, 3, 4, 6],
+                  ],
+                  steps: ['roll', 'keep 1 1'],
+                },
+                do: 'Read the status, then click Roll 4 dice and read it again.',
+                expect:
+                  'First it says Player 1 rolled 1 1 2 3 4 6. Then: Farkle! Player 1 rolled 2 3 4 6 with nothing to score and lost 200. Player 2 to roll.',
+              },
+              {
+                text: 'Each die announces its face and whether it is chosen or set aside.',
+                setup: {
+                  ...pvp,
+                  queue: [
+                    [1, 1, 2, 3, 4, 6],
+                    [5, 2, 3, 4],
+                  ],
+                  steps: ['roll', 'keep 1 1', 'roll'],
+                },
+                do: 'Tap the 5, then inspect the dice with a screen reader or the accessibility panel.',
+                expect:
+                  'They read "Die 1: 1, set aside earlier", "Die 2: 1, set aside earlier", "Die 3: 5, kept", "Die 4: 2", and so on.',
+              },
+              {
+                text: 'A chosen die is marked with a word and a border, not by colour alone.',
+                setup: one([1, 5, 2, 3, 3, 6], { steps: ['roll', 'keep 1'] }),
+                do: 'Look at the kept 1, ideally with the screen in greyscale.',
+                expect:
+                  'It reads "kept" under its face and has a stronger border than the others.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'The six dice stay square and equal, and none changes size when it is chosen, set aside or rolled',
+                manual: 'check in the app',
+              },
+              {
+                text: 'At 400 by 600 the whole play screen fits with no sideways scroll',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Chosen and set-aside dice are distinguishable in both palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function keepFaces(faces) {
+          state.chosen = state.tray.map(() => false)
+          for (const f of faces) {
+            const i = state.tray.findIndex(
+              (x, j) => x === f && !state.chosen[j],
+            )
+            if (i < 0) throw new Error(`no ${f} to keep`)
+            state.chosen[i] = true
+          }
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('first').value = String(s.first)
+          $('dice-mode').value = 'seed'
+          readSetup()
+          gen++
+          state = newGame(setup.first)
+          state.scores = s.scores.slice()
+          queue = (s.queue ?? []).map((r) => r.slice())
+          rnd = seeded(7)
+          delay = s.delay ?? 600
+          let ev = null
+          for (const step of s.steps) {
+            const [verb, ...faces] = step.split(' ')
+            if (verb === 'keep') {
+              keepFaces(faces.map(Number))
+              continue
+            }
+            ev = verb === 'roll' ? roll(state, rollN) : bank(state)
+            if (!ev) throw new Error(`step "${step}" was not allowed`)
+          }
+          message = ev ? describe(ev) : whatNext()
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

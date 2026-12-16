@@ -1,0 +1,2491 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Minesweeper — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      /* Roles for this page only, built from the palette above. */
+      :root {
+        --cell-hidden: color-mix(
+          in srgb,
+          var(--tavern-primary) 30%,
+          var(--game-bg)
+        );
+        --cell-hidden-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 50%,
+          var(--game-bg)
+        );
+        --cell-edge: color-mix(in srgb, var(--game-grid) 40%, var(--game-bg));
+        --cell-open: var(--game-bg);
+        --mine-hit: color-mix(in srgb, var(--game-x) 45%, var(--game-bg));
+        --flag: var(--game-x);
+        --num-1: var(--game-o);
+        --num-2: color-mix(in srgb, var(--game-o) 50%, var(--game-text));
+        --num-3: var(--game-x);
+        --num-4: color-mix(in srgb, var(--game-x) 50%, var(--game-text));
+        --num-more: var(--game-text);
+        --case-bg: color-mix(
+          in srgb,
+          var(--game-win-highlight) 22%,
+          var(--tavern-bg)
+        );
+        --case-border: var(--game-win-highlight);
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .bar {
+        width: min(100%, 55vh, 420px);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .readout {
+        min-width: 7.5em;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      #time {
+        text-align: right;
+      }
+
+      .bar .btn {
+        min-width: 0;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .board {
+        --cols: 9;
+        --rows: 9;
+        width: min(100%, 55vh, 420px);
+        aspect-ratio: var(--cols) / var(--rows);
+        display: grid;
+        grid-template-columns: repeat(var(--cols), 1fr);
+        grid-template-rows: repeat(var(--rows), 1fr);
+        gap: 2px;
+        padding: 2px;
+        background: var(--grid);
+        border-radius: 6px;
+        container-type: inline-size;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 2px;
+        background: var(--cell-open);
+        color: var(--game-ink);
+        font-size: calc(55cqi / var(--cols));
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.hidden {
+        background: var(--cell-hidden);
+        box-shadow: inset -2px -2px 0 var(--cell-edge);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .cell.hidden:hover {
+          background: var(--cell-hidden-hover);
+        }
+      }
+
+      .board .cell:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -3px;
+      }
+
+      .cell.planned {
+        outline: 2px dashed var(--flag);
+        outline-offset: -4px;
+      }
+
+      .cell.flag,
+      .cell.wrong {
+        color: var(--flag);
+      }
+
+      .cell.hit {
+        background: var(--mine-hit);
+      }
+
+      .cell.n1 {
+        color: var(--num-1);
+      }
+
+      .cell.n2 {
+        color: var(--num-2);
+      }
+
+      .cell.n3 {
+        color: var(--num-3);
+      }
+
+      .cell.n4 {
+        color: var(--num-4);
+      }
+
+      .cell.n5,
+      .cell.n6,
+      .cell.n7,
+      .cell.n8 {
+        color: var(--num-more);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases panel --- */
+      .case-box {
+        margin: 0 0 12px;
+        padding: 8px 12px;
+        min-height: 4.8em;
+        background: var(--case-bg);
+        border: 2px solid var(--case-border);
+        border-radius: 8px;
+        font-size: 15px;
+      }
+
+      .case-box p {
+        margin: 0;
+      }
+
+      .case-box p + p {
+        margin-top: 4px;
+      }
+
+      .cases {
+        margin-top: 20px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h3 {
+        font-size: 16px;
+        margin: 16px 0 6px;
+      }
+
+      .cases ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .cases li + li {
+        margin-top: 4px;
+      }
+
+      .case-btn {
+        width: 100%;
+        padding: 6px 10px;
+        text-align: left;
+        font-size: 15px;
+        line-height: 1.4;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .case-btn:active {
+        background: var(--btn-active);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .case-btn:hover {
+          background: var(--btn-hover);
+        }
+      }
+
+      .manual {
+        padding: 4px 10px;
+        font-size: 15px;
+        color: var(--text-muted);
+        border: 1px dashed var(--border);
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Minesweeper — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Minesweeper" menu button: a single player clears
+          a grid of hidden cells without uncovering any of the mines buried in
+          it, using the numbers that revealed cells show as clues. It is played
+          with a mouse or a finger, on two board sizes. No networking, no
+          persistent best times — each game starts from a fresh board.
+        </p>
+        <p>
+          It is also the first game in the collection with no opponent at all,
+          and the first whose board is not three-by-three in any sense. Both of
+          those break assumptions the two Tic Tac Toe games could rely on, and
+          this document says so wherever it happens.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Two difficulties, each a fixed board size and mine count — see
+            "Difficulty" below.
+          </li>
+          <li>
+            A first reveal that is always safe, and always opens an area rather
+            than a single number.
+          </li>
+          <li>
+            Revealing cells, the automatic opening of empty areas, flagging
+            suspected mines, and "chording" (clearing round a number whose mines
+            are all flagged).
+          </li>
+          <li>
+            A way to flag that works on a touch screen: a Reveal/Flag mode
+            button, as well as right-click and long-press.
+          </li>
+          <li>A mines-remaining counter and a timer.</li>
+          <li>
+            A Restart button, available throughout, for a fresh board on the
+            same difficulty.
+          </li>
+          <li>
+            Win and loss detection, with a status line announcing the result,
+            and "Play Again" and "Back to Menu" buttons once the game ends.
+          </li>
+          <li>Playing entirely from the keyboard.</li>
+          <li>
+            Automated tests for mine placement, revealing, chording and the win
+            and loss rules.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            The large "Expert" board (30 wide by 16 tall, 99 mines) — see
+            "Layout notes" and "Open questions".
+          </li>
+          <li>Custom board sizes and mine counts.</li>
+          <li>The "question mark" third state some versions cycle through.</li>
+          <li>Best times kept between sessions, or any leaderboard.</li>
+          <li>
+            Guaranteeing a board can be solved without guessing. Some boards
+            will come down to a coin flip; that is accepted.
+          </li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          This game does <strong>not</strong> use the pre-game flow the two Tic
+          Tac Toe games share. There is no mode to pick, no opponent, no coin
+          toss and no mark to choose — none of those questions mean anything for
+          a game played alone. Clicking the "Minesweeper" button starts a
+          two-step sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Beginner or Intermediate.
+            This screen has a "Back" button to the menu.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          "Play Again" deals a fresh board on the same difficulty. "Back to
+          Menu" returns to the menu, and starting Minesweeper again always
+          begins from the difficulty screen. The difficulty screen sits where
+          the Tic Tac Toe games' difficulty screen does and looks like it, so
+          the two feel related, but it offers board sizes rather than computer
+          opponents.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          Difficulty here is the board, not an opponent, so this game does not
+          reuse the four computer levels (Very Easy to Hard) from Tic Tac Toe.
+          It has its own two, named the way players of this game expect:
+        </p>
+        <ul>
+          <li>
+            <strong>Beginner</strong> — 9 by 9 cells, 10 mines. About one cell
+            in eight is a mine.
+          </li>
+          <li>
+            <strong>Intermediate</strong> — 16 by 16 cells, 40 mines. About one
+            cell in six is a mine, on a board three times the size.
+          </li>
+        </ul>
+        <p>
+          The traditional third level, Expert, is 30 cells wide and 16 tall with
+          99 mines. It is left out deliberately: it is wide, and this app's
+          window is tall. See "Layout notes".
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The board:</p>
+        <ul>
+          <li>
+            A rectangular grid of cells, every one hidden at the start. Some
+            cells contain mines; the rest are safe.
+          </li>
+          <li>
+            Every cell has up to eight neighbours: the cells touching it
+            sideways, up, down and diagonally. Cells on the edge have fewer.
+          </li>
+          <li>
+            Each safe cell has a number: how many of its neighbours are mines,
+            from 0 to 8. A safe cell with 0 is shown as empty, not as "0".
+          </li>
+        </ul>
+        <p>The first reveal:</p>
+        <ul>
+          <li>
+            The mines are not placed until the player reveals their first cell.
+            They are then scattered at random over every cell except that one
+            and its neighbours.
+          </li>
+          <li>
+            So the first reveal is never a mine, and is always an empty cell,
+            which opens an area (see below) rather than a lone number. A game
+            should never end, or stall on a guess, on its first click.
+          </li>
+          <li>
+            Flags may be placed before the first reveal. They do not affect
+            where the mines go, and do not start the timer.
+          </li>
+        </ul>
+        <p>Revealing:</p>
+        <ul>
+          <li>
+            Revealing a hidden, unflagged cell uncovers it. If it is a mine, the
+            game is lost. Otherwise it shows its number.
+          </li>
+          <li>
+            If the revealed cell is empty, every neighbour is revealed too, and
+            the same happens again for each of those that is also empty. The
+            result is that a whole connected area of empty cells opens at once,
+            edged by the numbered cells around it. The opening stops at numbers
+            and never reveals a mine.
+          </li>
+          <li>
+            The opening passes around flagged cells: a flag is never removed or
+            revealed by it, even if the cell under it is safe. The player has to
+            remove a wrong flag themselves.
+          </li>
+          <li>
+            Revealing a flagged cell does nothing. A flag is a safety catch.
+          </li>
+        </ul>
+        <p>Flagging:</p>
+        <ul>
+          <li>
+            Flagging a hidden cell marks it as a suspected mine; flagging it
+            again removes the flag. Revealed cells cannot be flagged.
+          </li>
+          <li>
+            A flag is only the player's guess. The game never says whether it is
+            right until the game ends.
+          </li>
+          <li>
+            Flagging must not depend on right-clicking, because a touch screen
+            has no right button. There are three ways to flag, all equal:
+            <ul>
+              <li>
+                A <strong>Reveal/Flag mode button</strong> beside the board. In
+                Reveal mode a tap or click reveals; in Flag mode it flags or
+                unflags instead. The button shows which mode is on, and the
+                status line says it in words.
+              </li>
+              <li>
+                <strong>Right-click</strong> a cell, with a mouse, in either
+                mode. This never brings up the browser's own menu.
+              </li>
+              <li>
+                <strong>Long-press</strong> a cell, on a touch screen, for about
+                half a second, in either mode. Lifting the finger afterwards
+                does not also reveal the cell, and the long-press must not
+                select text or bring up the system's own menu.
+              </li>
+            </ul>
+          </li>
+        </ul>
+        <p>Chording:</p>
+        <ul>
+          <li>
+            Clicking or tapping a revealed number whose neighbours already carry
+            exactly that many flags reveals all of its other hidden neighbours
+            at once. This works in either mode.
+          </li>
+          <li>
+            If the flags are wrong, this reveals a mine and the game is lost —
+            the player vouched for those flags.
+          </li>
+          <li>
+            If the number of flags round it doesn't match the number, clicking
+            it does nothing. So does clicking an empty revealed cell.
+          </li>
+        </ul>
+        <p>Winning and losing:</p>
+        <ul>
+          <li>
+            The game is won the moment every safe cell has been revealed.
+            Flagging every mine is not required. On a win, every remaining mine
+            is flagged automatically, so the board reads as complete.
+          </li>
+          <li>
+            The game is lost the moment a mine is revealed. Every mine is then
+            shown, the one that was hit is marked out from the others, and any
+            flag that was on a safe cell is shown as a mistake. Correct flags
+            stay as they are.
+          </li>
+          <li>
+            Once the game is won or lost the board accepts no further reveals,
+            flags or chords.
+          </li>
+        </ul>
+        <p>What the screen always shows:</p>
+        <ul>
+          <li>
+            A <strong>mines-remaining counter</strong>: the number of mines
+            minus the number of flags placed. It goes below zero if the player
+            places more flags than there are mines, rather than stopping at zero
+            and implying the flags are right.
+          </li>
+          <li>
+            A <strong>timer</strong> in whole seconds. It starts with the first
+            reveal, stops when the game ends, and stops counting at 999.
+          </li>
+          <li>
+            A status line: before the first reveal, a prompt that the first one
+            is safe; during play, which mode a tap is in; at the end, the
+            result, with a win and a loss worded distinctly.
+          </li>
+          <li>
+            A Restart button, at all times, that deals a fresh board on the same
+            difficulty — empty counter, timer back at zero. Abandoning a
+            hopeless board is normal in this game, so unlike Tic Tac Toe there
+            is a way to start over mid-game.
+          </li>
+          <li>
+            Once the game ends, "Play Again" (a fresh board, same difficulty)
+            and "Back to Menu".
+          </li>
+        </ul>
+        <p>From the keyboard:</p>
+        <ul>
+          <li>
+            The board is a single stop in the Tab order. Arrow keys move between
+            cells, Enter or Space acts as a click (reveal, flag or chord,
+            depending on the cell and the mode), and F flags or unflags the
+            focused cell in either mode.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The difficulty screen is shortened to
+            the select below; changing it deals a fresh board, standing in for
+            "Back to Menu". Use the test cases under the board to load a known
+            position for each case in "Testing".
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="level">
+                <option value="beginner">Beginner — 9 × 9, 10 mines</option>
+                <option value="intermediate">
+                  Intermediate — 16 × 16, 40 mines
+                </option>
+              </select>
+            </label>
+          </div>
+          <div class="case-box" id="case-box" aria-live="polite">
+            <p>Pick a test case below the board to load it here.</p>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="bar">
+              <span class="readout" id="mines-left"></span>
+              <button
+                class="btn"
+                id="flag-mode"
+                type="button"
+                aria-pressed="false"
+                aria-label="Flag mode"
+              >
+                ⚑ Flag mode
+              </button>
+              <button
+                class="btn"
+                id="restart"
+                type="button"
+                aria-label="Restart with a fresh board"
+              >
+                Restart
+              </button>
+              <span class="readout" id="time"></span>
+            </div>
+            <div
+              class="board"
+              id="board"
+              role="group"
+              aria-label="Minefield. Arrow keys move, Enter reveals, F flags."
+            ></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button
+                class="btn"
+                id="again"
+                type="button"
+                aria-label="Play again"
+              >
+                Play Again
+              </button>
+              <button
+                class="btn"
+                id="menu"
+                type="button"
+                aria-label="Back to menu"
+              >
+                Back to Menu
+              </button>
+            </div>
+          </div>
+          <div class="cases" id="cases" aria-label="Test cases"></div>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Minesweeper" is currently a placeholder, like seven of the other nine
+          entries: its button shows a grayed-out "Coming soon" label and does
+          nothing. It becomes the third playable game, leading into the
+          difficulty screen instead of that label. Nothing about the menu's
+          overall look or the remaining placeholders changes, and the menu keeps
+          ten entries in the same order.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as both Tic Tac Toe games: as
+          large as fits within nine-tenths of the window's width and a little
+          over half its height, and never more than the same maximum. Keeping
+          one rule across every game is still worth more than a few pixels per
+          cell.
+        </p>
+        <p>
+          That rule is comfortable for Beginner — cells of about 46 pixels at
+          the maximum, about 36 at the smallest window the app supports. It is
+          tight for Intermediate: about 26 pixels at the maximum and about 21 at
+          the smallest window. That is smaller than Advanced Tic Tac Toe's
+          smallest cells (about 29 pixels), so Intermediate Minesweeper now
+          replaces it as the board that pins the app's minimum window size. It
+          is still clickable with a mouse; on a phone it is fiddly, and the
+          Reveal/Flag mode button matters more there than anywhere, because a
+          mistaken long-press on a small cell is easy.
+        </p>
+        <p>
+          Expert does not fit. Thirty columns in a window built to be tall and
+          narrow would leave cells of 14 to 18 pixels, below anything sensible
+          to tap. Turning the board on its side (16 wide, 30 tall) helps the
+          width but runs straight into the height limit instead. This is the
+          case the window shape was always expected to strain, and rather than
+          reshape the app for it, Expert is left out for now.
+        </p>
+        <p>
+          Everything the earlier boards learned about resizing applies: every
+          cell stays visible, equally sized, square and non-overlapping across
+          the whole range of supported window sizes, at both difficulties. No
+          cell changes size when a number or flag appears in it, and the board
+          does not move when the end-of-game buttons appear. The counter, mode
+          button, Restart and timer sit in one row above the board and must not
+          wrap onto a second line at the smallest window.
+        </p>
+        <p>
+          Nothing in this game may depend on hovering: hidden and revealed cells
+          look different without a pointer over them, and the hover tint on
+          hidden cells is only a bonus for mouse users. Nothing may depend on
+          colour alone either: the numbers are coloured to help scanning, but
+          the digit is what carries the meaning, so they read the same in
+          greyscale. Flags, mines, the mine that was hit and wrong flags each
+          have their own symbol, not just a tint. Everything stays legible in
+          both the light and dark palettes, and the game brings in no new
+          colours of its own.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Mine placement, revealing (including the opening of empty areas),
+          chording and the win and loss rules are the real logic here, and
+          should be covered by automated tests independent of the on-screen
+          game. The input handling — three ways to flag, one of them a
+          long-press — is easy to get wrong in ways a rules test cannot see, so
+          it needs checking on a real touch screen as well. The cases below
+          should all be verified, whether by an automated test or by hand. The
+          mockup above can load most of them.
+        </p>
+
+        <h3>First reveal</h3>
+        <ul>
+          <li>
+            The first reveal is never a mine and never touches one, so it always
+            opens an area — even where mines would otherwise have landed.
+          </li>
+          <li>
+            The timer does not start until the first reveal; flags placed before
+            it don't start it.
+          </li>
+          <li>
+            Intermediate is a 16 by 16 board with 40 mines, and its first reveal
+            is safe too.
+          </li>
+          <li>
+            The right number of mines is always placed, and never two in one
+            cell.
+          </li>
+        </ul>
+
+        <h3>Revealing</h3>
+        <ul>
+          <li>
+            Revealing a cell next to a mine shows only that cell, with its
+            number.
+          </li>
+          <li>
+            Revealing an empty cell opens every connected empty cell plus the
+            numbers bordering them, and stops there.
+          </li>
+          <li>
+            The opening skips flagged cells: they stay flagged and hidden.
+          </li>
+          <li>Revealing a flagged cell does nothing.</li>
+          <li>
+            Every number shown equals the count of mines among that cell's
+            neighbours, including on edges and corners.
+          </li>
+        </ul>
+
+        <h3>Flagging</h3>
+        <ul>
+          <li>
+            In Flag mode, tapping a hidden cell flags it and tapping again
+            removes the flag; the counter follows.
+          </li>
+          <li>Right-clicking flags a cell without changing mode.</li>
+          <li>
+            Long-pressing flags a cell on a touch screen, and doesn't also
+            reveal it.
+          </li>
+          <li>
+            Flags can outnumber mines: the counter goes below zero instead of
+            stopping.
+          </li>
+          <li>A revealed cell can't be flagged.</li>
+        </ul>
+
+        <h3>Chording</h3>
+        <ul>
+          <li>
+            Clicking a number whose flags match it reveals the rest of its
+            neighbours.
+          </li>
+          <li>
+            Clicking a number whose flags are wrong reveals the mine and loses
+            the game.
+          </li>
+          <li>
+            Clicking a number with fewer flags than it shows does nothing.
+          </li>
+        </ul>
+
+        <h3>Winning and losing</h3>
+        <ul>
+          <li>
+            Revealing the last safe cell wins: remaining mines are flagged, the
+            counter reads 0 and the timer stops.
+          </li>
+          <li>
+            Revealing a mine loses: every mine is shown, the one hit is marked,
+            wrong flags are shown as mistakes, and the timer stops.
+          </li>
+          <li>Once the game is over, clicks on the board do nothing.</li>
+          <li>
+            Restart deals a fresh board on the same difficulty at any time.
+          </li>
+          <li>
+            "Play Again" keeps the difficulty; the end-of-game buttons appear
+            only once the game ends.
+          </li>
+        </ul>
+
+        <h3>Counter, timer and status</h3>
+        <ul>
+          <li>The timer stops at 999 rather than overflowing.</li>
+          <li>
+            The status line names the current tap mode and changes when the mode
+            does.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each cell announces its row, column and what is known about it.
+          </li>
+          <li>
+            The board can be played from the keyboard: arrow keys move, Enter
+            reveals, F flags, and the board is a single Tab stop.
+          </li>
+          <li>
+            The end-of-game buttons are out of the keyboard order while the game
+            is in progress.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All cells stay visible, equally sized, square and non-overlapping at
+            every supported window size, on both difficulties.
+          </li>
+          <li>
+            At the smallest window (400 by 600) the Intermediate board stays
+            square without scrolling sideways, and the row above it doesn't
+            wrap.
+          </li>
+          <li>
+            No cell changes size when a number or flag appears, and the board
+            doesn't move when the end-of-game buttons appear.
+          </li>
+          <li>
+            On a phone, a long-press doesn't select text or open the system
+            menu.
+          </li>
+          <li>
+            Numbers, flags and mines stay legible in both palettes and in
+            greyscale.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each item
+          from the "Out of scope" list is worked out here in enough detail to
+          build later, and each plan keeps to the rules, flow and layout
+          decisions above unless it says plainly what it changes and why.
+        </p>
+
+        <h3>The large "Expert" board (30 wide by 16 tall, 99 mines)</h3>
+        <h4>Summary</h4>
+        <p>
+          The traditional third difficulty: 480 cells, 99 mines, about one cell
+          in five a mine. It was left out because it is wide and this app's
+          window is tall: under the one sizing rule every game shares, its cells
+          would be 14 to 18 pixels, below anything sensible to tap (see "Layout
+          notes" and the first open question).
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every rule in "Game rules" applies unchanged: the safe first reveal
+            that opens an area, revealing, the opening of empty areas, the three
+            ways to flag, chording, winning and losing.
+          </li>
+          <li>
+            The board is offered turned on its side — 16 cells wide and 30 tall
+            — so it suits the tall window. Turned or not, it is the same game:
+            the same number of cells, mines and neighbours.
+          </li>
+          <li>
+            The mines-remaining counter starts at 99 and can still go below
+            zero.
+          </li>
+          <li>
+            The timer still stops counting at 999. Expert games can run past
+            that; the display then stays at 999 until the game ends, and the
+            game goes on as normal.
+          </li>
+          <li>
+            Restart and "Play Again" deal a fresh Expert board, as they do on
+            the other difficulties.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains a third choice, "Expert — 16 × 30, 99
+            mines", below Intermediate. Nothing else in the flow changes.
+          </li>
+          <li>
+            The board's width follows the shared sizing rule, so its cells are
+            the same size as Intermediate's (about 26 pixels at the largest
+            window, about 21 at 400 by 600). Its height does not fit, so the
+            board alone scrolls up and down inside its own area. The row with
+            the counter, mode button, Restart and timer stays fixed above it,
+            and the status line stays visible, so the player never scrolls away
+            from the state of the game.
+          </li>
+          <li>
+            The scrolling area must start at the top of the board and be able to
+            reach every row: no row may be cut off above the first one the
+            player can scroll to. This is the trap this app has already fallen
+            into once with the menu.
+          </li>
+          <li>
+            On a touch screen, a finger that moves before lifting is a scroll,
+            not a tap: it neither reveals nor flags, and it cancels any
+            long-press in progress. Only a finger that stays still counts.
+          </li>
+          <li>
+            From the keyboard, moving the focus with the arrow keys scrolls the
+            board just enough to keep the focused cell in view.
+          </li>
+          <li>
+            On a loss, the board scrolls to bring the mine that was hit into
+            view, so the cause is never off-screen.
+          </li>
+          <li>
+            Everything in "Layout notes" still holds for the cells themselves:
+            equal, square, non-overlapping, and no change in size when a number
+            or flag lands.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A decision to let one board scroll. Today no game board scrolls;
+            this would be the first, and it is a departure from "every cell
+            stays visible" for this one difficulty only.
+          </li>
+          <li>
+            It changes the difficulty screen (a third entry) and the touch
+            handling (telling a scroll from a tap and a long-press). It does not
+            change the sizing rule shared with the other games.
+          </li>
+          <li>
+            Risk: accidental reveals while scrolling on a phone. If that proves
+            common on real devices, the alternative is to reconsider the window
+            shape itself, which Solitaire may force anyway.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Expert is a 16 by 30 board with exactly 99 mines, never two in one
+            cell, and its first reveal opens an area.
+          </li>
+          <li>
+            The counter starts at 99; the timer holds at 999 if the game runs
+            past it.
+          </li>
+          <li>
+            Every row can be scrolled to at 400 by 600 and at the default
+            window; the first row is never cut off.
+          </li>
+          <li>
+            The counter, mode button, Restart, timer and status line stay
+            visible while the board scrolls.
+          </li>
+          <li>
+            Dragging a finger across the board scrolls it without revealing or
+            flagging anything.
+          </li>
+          <li>A long-press that turns into a drag does not flag.</li>
+          <li>
+            Arrow keys past the visible edge scroll the focused cell into view.
+          </li>
+          <li>On a loss, the mine that was hit is scrolled into view.</li>
+          <li>
+            Cells are the same size as Intermediate's at every supported window
+            size, and square.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Turned on its side, or 30 wide with sideways scrolling? Assumed
+            <strong>on its side</strong>: scrolling up and down is what a tall
+            window and a phone both expect.
+          </li>
+          <li>
+            Should the timer's 999 limit be raised for Expert? Assumed
+            <strong>no</strong>: one limit for every difficulty, and the game
+            still ends normally.
+          </li>
+          <li>
+            Should Expert wait until the window shape is reconsidered instead?
+            Assumed <strong>no</strong>: a scrolling board works within today's
+            window, and can be replaced if the window changes.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the rules need nothing new, but a scrolling
+          board with reliable tap, long-press and scroll on touch screens is
+          real work to get right and test.
+        </p>
+
+        <h3>Custom board sizes and mine counts.</h3>
+        <h4>Summary</h4>
+        <p>
+          Letting the player choose the board's width, height and mine count
+          instead of picking a fixed difficulty. It was left out because the two
+          fixed boards cover most play, and every custom choice multiplies the
+          layout cases the first version would have to get right.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Width and height are each chosen from 5 to 16 cells. 16 is the
+            largest that keeps cells no smaller than Intermediate's; anything
+            bigger runs into the same trouble as Expert. Boards need not be
+            square.
+          </li>
+          <li>
+            The mine count is from 1 up to the number of cells minus 9. That
+            always leaves room for the safe area around the first reveal, so the
+            first-reveal rule holds on every custom board.
+          </li>
+          <li>
+            If the width or height is lowered so that the chosen mine count no
+            longer fits, the mine count drops to the new maximum, and the screen
+            says so.
+          </li>
+          <li>
+            A board with very few safe cells can be won on the first reveal.
+            That counts as a normal win, with the timer at 0 or 1.
+          </li>
+          <li>
+            All other rules are unchanged. Restart and "Play Again" deal a fresh
+            board with the same custom settings.
+          </li>
+          <li>
+            The last custom settings are remembered until the app is closed, and
+            are not saved between sessions — no game keeps anything between
+            sessions yet.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains a "Custom" choice below the fixed ones.
+            It leads to a short form: width, height and mines, each with a
+            number and minus/plus buttons, a line showing the resulting mine
+            density, and Start and Back buttons. Back returns to the difficulty
+            screen.
+          </li>
+          <li>
+            The form is a single column that fits at 400 by 600 without
+            scrolling. The minus/plus buttons are large enough to tap, and
+            holding one repeats.
+          </li>
+          <li>
+            From the keyboard, Tab moves between the fields and the arrow keys
+            or typed digits change them; out-of-range typed values are pulled
+            back into range when the field is left.
+          </li>
+          <li>
+            A board that is not square keeps square cells. Its longer side
+            follows the shared sizing rule, and its shorter side is centred, so
+            a tall custom board looks like a narrow column rather than being
+            stretched.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new to exist first. It changes the difficulty screen (an
+            extra entry and an extra step) and the board's sizing, which until
+            now only had to handle square boards.
+          </li>
+          <li>
+            If best times are ever kept, custom boards are excluded from them:
+            two custom games are rarely the same game.
+          </li>
+          <li>
+            Risk: non-square boards are a new layout case, and every resizing
+            guarantee in "Layout notes" has to be re-checked for them.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A custom board has exactly the chosen width, height and number of
+            mines.
+          </li>
+          <li>
+            The smallest (5 by 5, 1 mine) and largest (16 by 16, 247 mines)
+            settings both start and play.
+          </li>
+          <li>
+            The mine count can't exceed cells minus 9, and is lowered (with a
+            notice) when the board shrinks under it.
+          </li>
+          <li>
+            The first reveal opens an area on every custom board, including the
+            most crowded.
+          </li>
+          <li>A board won on the first reveal ends as a normal win.</li>
+          <li>
+            Restart and "Play Again" keep the custom settings; leaving to the
+            menu and coming back still offers them until the app is closed.
+          </li>
+          <li>
+            A 5 by 16 board keeps square cells, centred, at 400 by 600 and the
+            default window.
+          </li>
+          <li>
+            The form fits at 400 by 600 and can be filled in entirely from the
+            keyboard.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sizes above 16 be allowed? Assumed <strong>no</strong>, for
+            the same reason Expert is out; revisit together with Expert.
+          </li>
+          <li>
+            Should custom settings be saved between sessions? Assumed
+            <strong>no</strong>, until the app decides how anything is saved.
+          </li>
+          <li>
+            Should there be a minimum mine density? Assumed <strong>no</strong>:
+            a board with one mine is dull but harmless.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the rules generalise easily, but the form
+          and non-square layouts are new screens and new layout cases.
+        </p>
+
+        <h3>The "question mark" third state some versions cycle through.</h3>
+        <h4>Summary</h4>
+        <p>
+          A third mark for a hidden cell, "?", meaning "unsure", reached by
+          flagging a flagged cell again. It was left out because it makes every
+          flag removal cost an extra tap, which is clumsy on a touch screen with
+          a long-press, and most experienced players switch it off anyway.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            It is an option, off by default. With it off, the game behaves
+            exactly as described in "Game rules".
+          </li>
+          <li>
+            With it on, flagging a hidden cell cycles: hidden → flag → question
+            mark → hidden. Every way to flag (Flag mode, right-click,
+            long-press, the F key) moves one step along that cycle.
+          </li>
+          <li>
+            A question mark is a note, not a safety catch. Revealing a
+            question-marked cell reveals it, and the opening of an empty area
+            reveals question-marked cells like any other hidden cell.
+          </li>
+          <li>
+            A question mark is not a flag: it does not change the
+            mines-remaining counter, and does not count towards chording.
+            Chording reveals question-marked neighbours along with the other
+            hidden ones.
+          </li>
+          <li>
+            On a win, any question marks on mines become flags, like the other
+            remaining mines. On a loss, question marks are simply replaced by
+            what is underneath; they are never shown as mistakes.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains an "Allow question marks" switch, which
+            applies to whichever difficulty is chosen and lasts until the app is
+            closed.
+          </li>
+          <li>
+            The question mark has its own symbol, distinct from the flag in
+            shape and not just in colour, legible in both palettes at
+            Intermediate's smallest cell size.
+          </li>
+          <li>
+            Screen readers announce such a cell as "question mark". In Flag mode
+            with the option on, the status line says that tapping cycles through
+            flag and question mark.
+          </li>
+          <li>
+            Nothing else on the Play screen changes, so the 400 by 600 layout is
+            unaffected.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new to exist first. It changes flagging, the counter's
+            definition of "a flag", chording and the win and loss displays, each
+            in a small way.
+          </li>
+          <li>
+            Risk: on a phone, removing a wrong flag now takes two long-presses,
+            and a player who forgets the option is on may think the flag is
+            stuck. Keeping it off by default limits that.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the option off, flagging toggles between hidden and flag only.
+          </li>
+          <li>
+            With it on, each way to flag cycles hidden → flag → question mark →
+            hidden.
+          </li>
+          <li>The counter only changes for flags, not question marks.</li>
+          <li>
+            Revealing a question-marked cell reveals it; the opening of an empty
+            area reveals question-marked cells.
+          </li>
+          <li>
+            A number with question marks round it doesn't chord on them, and
+            chording reveals them.
+          </li>
+          <li>
+            On a win, question marks on mines become flags; on a loss, none is
+            shown as a mistake.
+          </li>
+          <li>
+            The question mark is distinguishable from a flag in greyscale and in
+            both palettes, and is announced by screen readers.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the option be remembered between sessions? Assumed
+            <strong>no</strong>, like every other setting today.
+          </li>
+          <li>
+            Should there be a separate key or gesture that goes straight to a
+            question mark? Assumed <strong>no</strong>: one cycle, reachable the
+            same way from every input, is easier to learn.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — one extra cell state and one switch, with
+          small, well-defined effects on existing rules.
+        </p>
+
+        <h3>Best times kept between sessions, or any leaderboard.</h3>
+        <h4>Summary</h4>
+        <p>
+          Remembering the player's fastest wins per difficulty after the app is
+          closed, and possibly comparing them with other players. It was left
+          out because no game in the app keeps anything between sessions yet,
+          and Minesweeper shouldn't become the first by accident (see the fifth
+          open question). A leaderboard also needs networking, which the app has
+          none of.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The plan comes in two stages. Stage one is local best times, on this
+            device only. Stage two, an online leaderboard, is a separate
+            decision that may never be taken.
+          </li>
+          <li>
+            Stage one keeps the five fastest wins for each fixed difficulty,
+            with the date of each. Only wins count. Custom boards, if they
+            exist, are not recorded.
+          </li>
+          <li>
+            The recorded time is the timer's value at the win. A win after the
+            timer has stopped at 999 is recorded as 999. Equal times keep the
+            earlier one first.
+          </li>
+          <li>
+            If saving is impossible (for example a private browsing window that
+            refuses storage), the game plays normally and simply shows no
+            records. It never fails or warns mid-game.
+          </li>
+          <li>The player can clear their best times, after a confirmation.</li>
+          <li>
+            Stage two would send wins to a shared online table. That raises
+            questions stage one avoids: who the player is, how to stop
+            impossible times being submitted, and what happens offline. It is
+            only planned in outline here.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            On the difficulty screen, each difficulty shows the best time under
+            its name ("Best: 42s"), or nothing if there is none yet.
+          </li>
+          <li>
+            On a win that makes the top five, the status line adds "New best
+            time!" or the place reached. The space for this is reserved so the
+            board does not move.
+          </li>
+          <li>
+            A "Best times" button on the difficulty screen opens a short list
+            per difficulty, with a "Clear" button. The list fits at 400 by 600
+            and is fully usable from the keyboard and by screen readers.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            An app-wide decision on how games save data, made once for every
+            game rather than inside this one: where it lives on web and desktop,
+            and how a future version reads data saved by an older one.
+          </li>
+          <li>
+            Risks: browser storage can be cleared by the player or the browser
+            at any time, so records are best-effort; the web and desktop
+            versions keep separate records. For stage two: a server to run,
+            player identity, cheating, moderation of names, and privacy.
+          </li>
+          <li>
+            It changes the difficulty screen and the win message. It does not
+            change any rule.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A win is recorded with its time and date under its difficulty; a
+            loss is not.
+          </li>
+          <li>
+            Only the five fastest are kept; a slower win doesn't displace them.
+          </li>
+          <li>Records survive closing and reopening the app.</li>
+          <li>A win after the timer has stopped at 999 is recorded as 999.</li>
+          <li>Equal times keep the earlier one first.</li>
+          <li>
+            With storage unavailable, the game plays normally and shows no
+            records.
+          </li>
+          <li>"Clear" asks for confirmation, then empties the list.</li>
+          <li>The "New best time!" message doesn't move the board.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should records be kept to tenths of a second, to break ties? Assumed
+            <strong>no</strong>: the timer shows whole seconds and the records
+            should match what the player saw.
+          </li>
+          <li>
+            Should stage two ever be built? Assumed <strong>no</strong> for now;
+            it is a different kind of project from the rest of the app.
+          </li>
+          <li>
+            Should web and desktop share records? Assumed <strong>no</strong>:
+            that needs the same networking as a leaderboard.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> for local best times, mostly because the
+          app-wide saving decision comes with it; <strong>Large</strong> for an
+          online leaderboard, which needs a server and accounts.
+        </p>
+
+        <h3>
+          Guaranteeing a board can be solved without guessing. Some boards will
+          come down to a coin flip; that is accepted.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Dealing only boards that can be cleared by reasoning alone from the
+          first reveal. It was left out because building such boards is far
+          harder than scattering mines at random, and the classic game accepts
+          the occasional coin flip.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            It is an option, "No guessing", off by default. With it off, mines
+            are placed exactly as in "Game rules".
+          </li>
+          <li>
+            With it on, the mines are still placed only after the first reveal
+            and still keep clear of that cell and its neighbours. The game then
+            checks that a player could clear the board from that opening using
+            only what the numbers prove — including, near the end, the total
+            number of mines left. If not, it places the mines again, and keeps
+            trying.
+          </li>
+          <li>
+            The check must not be cleverer than a careful player: if it relies
+            on reasoning few people would find, the promise is technically kept
+            but feels broken. It uses the deductions a strong player would use
+            and nothing more.
+          </li>
+          <li>
+            If no such board is found within about a second, the game uses the
+            last attempt anyway, and the status line says honestly that this
+            board may need a guess. That should be rare at both difficulties.
+          </li>
+          <li>
+            Revealing, flagging, chording, winning, losing, Restart and "Play
+            Again" are unchanged.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains a "No guessing" switch that applies to
+            either difficulty and lasts until the app is closed.
+          </li>
+          <li>
+            The first reveal may take a noticeable moment while the board is
+            checked. The cell shows as pressed straight away, and nothing else
+            on the board can be clicked until the board is ready.
+          </li>
+          <li>
+            The status line during play mentions "No guessing" so the player
+            knows which kind of board they are on. Nothing else on the Play
+            screen changes.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A solver that reasons like a player, built and tested on its own
+            before the option is offered.
+          </li>
+          <li>
+            It changes only how mines are placed after the first reveal. The
+            first-reveal guarantee in "Game rules" is kept.
+          </li>
+          <li>
+            Risks: slow phones may take visibly longer; if best times are kept,
+            boards with and without the option are not comparable and should be
+            recorded separately. Expert or crowded custom boards would make the
+            search much slower and may need the fallback often.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>With the option off, placement is unchanged.</li>
+          <li>
+            With it on, a large sample of boards at each difficulty can each be
+            cleared by the solver from the first reveal.
+          </li>
+          <li>The first reveal still opens an area and is never a mine.</li>
+          <li>
+            The fallback triggers when no board is found in time, and the status
+            line says so.
+          </li>
+          <li>
+            The first reveal never takes more than about a second on a slow
+            phone.
+          </li>
+          <li>
+            Clicks during the check are ignored, and the cell shows as pressed
+            straight away.
+          </li>
+          <li>
+            The solver never uses the hidden mine positions — only what is
+            visible.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should "No guessing" be the default? Assumed <strong>no</strong>:
+            the classic game has guesses, and the first version accepted them.
+          </li>
+          <li>
+            Should the fallback deal a random board, or keep searching
+            indefinitely? Assumed <strong>random board with a notice</strong>: a
+            game that hangs is worse than one coin flip.
+          </li>
+          <li>
+            Should best times be kept separately for "No guessing" boards?
+            Assumed <strong>yes</strong>, if best times exist.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Large</strong> — a player-like solver and a search that is
+          fast enough on phones are the hardest pieces of this game.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Movement and sound to make play feel alive: cells popping open, an
+          area spreading outwards, flags dropping in, a blast on a loss and a
+          flourish on a win. It was left out because no game in the app has
+          either yet, and getting the rules and input right comes first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations are cosmetic only. The board's state changes the instant
+            the player acts; an animation shows that change catching up. A tap
+            made while an animation is running acts on the true state.
+          </li>
+          <li>
+            An opening spreads outwards from the revealed cell over at most
+            about a third of a second, however large the area.
+          </li>
+          <li>
+            On a loss, the hit mine shows first, then the rest appear in a quick
+            sweep; the status line and end-of-game buttons appear at once, not
+            after the sweep. On a win, a short flourish plays over the completed
+            board.
+          </li>
+          <li>
+            Sounds: a soft click for a reveal, a tap for a flag, a blast for a
+            loss and a short tune for a win. A large opening plays one sound,
+            not one per cell.
+          </li>
+          <li>
+            If the player's system asks for reduced motion, animations are
+            replaced by instant changes. Sound is off by default and turned on
+            by the player.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off button sits beside the theme switch, wherever that
+            appears, so it can be changed mid-game.
+          </li>
+          <li>
+            No animation changes a cell's size or moves the board: cells only
+            change their own look within their own square. The 400 by 600 layout
+            is unaffected.
+          </li>
+          <li>
+            Animations must read in both palettes, and must not rely on fading
+            into the background, which looks different in each.
+          </li>
+          <li>Screen reader announcements are not delayed by animations.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            An app-wide decision on motion and sound, so Minesweeper's style
+            matches the other games when they gain theirs; the sound button
+            belongs to the app, not to this game.
+          </li>
+          <li>
+            Sound files with a licence that allows use in every place the app is
+            released, small enough not to slow the game's loading.
+          </li>
+          <li>
+            Risks: browsers only allow sound after the player has interacted
+            with the page, which is always true by the first reveal; long
+            animations on a large opening could make the game feel slow.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A tap during an animation acts on the board's true state.</li>
+          <li>
+            An opening's animation finishes within about a third of a second, on
+            Intermediate too.
+          </li>
+          <li>With reduced motion requested, changes are instant.</li>
+          <li>
+            Sound is off by default; the toggle switches it and works mid-game.
+          </li>
+          <li>A large opening plays one sound, not many.</li>
+          <li>
+            No cell changes size and the board doesn't move during any
+            animation.
+          </li>
+          <li>
+            The end-of-game buttons and status appear immediately on a loss.
+          </li>
+          <li>Animations read correctly in both palettes.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sound be on by default? Assumed <strong>no</strong>: an app
+            that makes noise unasked is worse than one that is quiet.
+          </li>
+          <li>
+            Should the sound setting be remembered between sessions? Assumed
+            <strong>yes</strong>, if and when the app decides how to save
+            settings; until then it lasts until the app is closed.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — each effect is small, but the app-wide sound
+          switch, finding licensed sounds and keeping animations off the layout
+          add up.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should Expert be offered at all? Assumed <strong>no</strong> for
+            now. The options when it comes back are a board that scrolls inside
+            the window (cells stay a usable size, but the player loses sight of
+            part of the board), or a board turned on its side to suit the tall
+            window, which still leaves cells too small. Worth revisiting if the
+            window shape is ever reconsidered — Solitaire would raise the same
+            question.
+          </li>
+          <li>
+            Should Intermediate get a bigger board than the shared maximum, to
+            make its cells more comfortable? Assumed <strong>no</strong>: one
+            sizing rule across every game, as with Advanced Tic Tac Toe. Its
+            cells are the smallest in the app, though, so this is the first game
+            where the trade-off might go the other way. Revisit after trying it
+            on a phone.
+          </li>
+          <li>
+            Should "Back to Menu" be available mid-game, as Restart is? Assumed
+            <strong>no</strong>, matching the other games — the only way to the
+            menu is after a game ends. Restart covers the common wish to give up
+            on a board without leaving.
+          </li>
+          <li>
+            Should the first click open an area (no mine in it or its
+            neighbours) or merely be safe (no mine in that one cell)? Assumed
+            <strong>open an area</strong>: a first click that shows a lone
+            number gives the player nothing to work with but another guess.
+          </li>
+          <li>
+            Should best times be kept per difficulty? Assumed
+            <strong>no</strong> for now; no game in the app keeps anything
+            between sessions yet, and this shouldn't be the first by accident.
+          </li>
+          <li>
+            How long should a long-press be? Assumed
+            <strong>about half a second</strong>. Too short and ordinary taps
+            turn into flags; too long and flagging feels sluggish. Revisit on
+            real devices.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        const LEVELS = {
+          beginner: { cols: 9, rows: 9, mines: 10 },
+          intermediate: { cols: 16, rows: 16, mines: 40 },
+        }
+        // The fixed Beginner layout the test cases use: [row, column], from 0.
+        const FIXED = [
+          [0, 7],
+          [1, 5],
+          [2, 7],
+          [3, 8],
+          [4, 4],
+          [5, 1],
+          [6, 6],
+          [7, 2],
+          [8, 5],
+          [8, 8],
+        ]
+        const LONG_PRESS_MS = 450
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const levelEl = $('level')
+        const modeBtn = $('flag-mode')
+        const caseBox = $('case-box')
+
+        let g
+        let flagMode = false
+        let tick = null
+        let focusIdx = 0
+        let cellEls = []
+        let lastLongPress = 0
+        let touching = false
+
+        const idx = (r, c) => r * g.cols + c
+
+        function neighbours(i) {
+          const r = Math.floor(i / g.cols)
+          const c = i % g.cols
+          const out = []
+          for (let dr = -1; dr <= 1; dr++)
+            for (let dc = -1; dc <= 1; dc++) {
+              const rr = r + dr
+              const cc = c + dc
+              if (
+                (dr || dc) &&
+                rr >= 0 &&
+                rr < g.rows &&
+                cc >= 0 &&
+                cc < g.cols
+              )
+                out.push(rr * g.cols + cc)
+            }
+          return out
+        }
+
+        function stopTimer() {
+          clearInterval(tick)
+          tick = null
+        }
+
+        function startTimer() {
+          stopTimer()
+          const start = Date.now() - g.elapsed * 1000
+          g.started = true
+          tick = setInterval(() => {
+            g.elapsed = Math.min(999, Math.floor((Date.now() - start) / 1000))
+            renderReadouts()
+          }, 200)
+        }
+
+        function newGame() {
+          const L = LEVELS[levelEl.value]
+          stopTimer()
+          const total = L.cols * L.rows
+          g = {
+            cols: L.cols,
+            rows: L.rows,
+            total,
+            mineCount: L.mines,
+            mine: Array(total).fill(false),
+            adj: Array(total).fill(0),
+            revealed: Array(total).fill(false),
+            flagged: Array(total).fill(false),
+            placed: false,
+            planned: null,
+            started: false,
+            over: false,
+            won: false,
+            hit: -1,
+            elapsed: 0,
+          }
+          focusIdx = 0
+          buildBoard()
+          render()
+        }
+
+        function setMines(list) {
+          g.mine.fill(false)
+          list.forEach((i) => (g.mine[i] = true))
+          for (let i = 0; i < g.total; i++)
+            g.adj[i] = neighbours(i).filter((n) => g.mine[n]).length
+          g.placed = true
+          g.planned = null
+        }
+
+        // Mines go anywhere except the first cell and its neighbours. Cells in
+        // `planned` (test cases only) are tried first, so a case can show
+        // mines being kept away from the first click.
+        function placeMines(first) {
+          const safe = new Set([first, ...neighbours(first)])
+          const chosen = (g.planned || []).filter((i) => !safe.has(i))
+          const pool = []
+          for (let i = 0; i < g.total; i++)
+            if (!safe.has(i) && !chosen.includes(i)) pool.push(i)
+          while (chosen.length < g.mineCount) {
+            const k = Math.floor(Math.random() * pool.length)
+            chosen.push(pool.splice(k, 1)[0])
+          }
+          setMines(chosen.slice(0, g.mineCount))
+        }
+
+        function open(i) {
+          const stack = [i]
+          while (stack.length) {
+            const j = stack.pop()
+            if (g.revealed[j] || g.flagged[j] || g.mine[j]) continue
+            g.revealed[j] = true
+            if (g.adj[j] === 0) stack.push(...neighbours(j))
+          }
+        }
+
+        function lose(i) {
+          g.over = true
+          g.hit = i
+          stopTimer()
+        }
+
+        function checkWin() {
+          if (g.over) return
+          const shown = g.revealed.filter(Boolean).length
+          if (shown !== g.total - g.mineCount) return
+          g.over = true
+          g.won = true
+          g.mine.forEach((m, i) => (g.flagged[i] = m))
+          stopTimer()
+        }
+
+        function reveal(i) {
+          if (g.over || g.flagged[i] || g.revealed[i]) return
+          if (!g.placed) placeMines(i)
+          if (!tick) startTimer()
+          if (g.mine[i]) return lose(i)
+          open(i)
+          checkWin()
+        }
+
+        function chord(i) {
+          if (g.over || !g.revealed[i] || g.adj[i] === 0) return
+          const around = neighbours(i)
+          if (around.filter((n) => g.flagged[n]).length !== g.adj[i]) return
+          let hit = -1
+          for (const n of around) {
+            if (g.revealed[n] || g.flagged[n]) continue
+            if (g.mine[n]) hit = n
+            else open(n)
+          }
+          if (hit >= 0) lose(hit)
+          else checkWin()
+        }
+
+        function toggleFlag(i) {
+          if (g.over || g.revealed[i]) return
+          g.flagged[i] = !g.flagged[i]
+        }
+
+        function activate(i) {
+          if (g.revealed[i]) chord(i)
+          else if (flagMode) toggleFlag(i)
+          else reveal(i)
+          render()
+        }
+
+        function buildBoard() {
+          boardEl.replaceChildren()
+          boardEl.style.setProperty('--cols', g.cols)
+          boardEl.style.setProperty('--rows', g.rows)
+          cellEls = []
+          for (let i = 0; i < g.total; i++) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'cell'
+            let pressTimer = null
+            const cancel = () => clearTimeout(pressTimer)
+            btn.addEventListener('click', () => {
+              if (Date.now() - lastLongPress < 800) return
+              activate(i)
+            })
+            const longPress = () => {
+              cancel()
+              if (Date.now() - lastLongPress < 800) return
+              lastLongPress = Date.now()
+              toggleFlag(i)
+              render()
+            }
+            btn.addEventListener('contextmenu', (e) => {
+              e.preventDefault()
+              // Some phones raise their own long-press as a context menu.
+              if (touching) return longPress()
+              toggleFlag(i)
+              render()
+            })
+            btn.addEventListener('pointerdown', (e) => {
+              if (e.pointerType === 'mouse') return
+              touching = true
+              cancel()
+              pressTimer = setTimeout(longPress, LONG_PRESS_MS)
+            })
+            ;['pointerup', 'pointerleave', 'pointercancel'].forEach((t) =>
+              btn.addEventListener(t, () => {
+                touching = false
+                cancel()
+              }),
+            )
+            btn.addEventListener('focus', () => {
+              focusIdx = i
+              cellEls.forEach((el, k) => (el.tabIndex = k === i ? 0 : -1))
+            })
+            cellEls.push(btn)
+            boardEl.append(btn)
+          }
+        }
+
+        function describe(i) {
+          const where = `Row ${Math.floor(i / g.cols) + 1}, column ${(i % g.cols) + 1}`
+          let what
+          if (g.over && !g.won && g.mine[i])
+            what =
+              i === g.hit
+                ? 'mine, the one that went off'
+                : g.flagged[i]
+                  ? 'flagged mine'
+                  : 'mine'
+          else if (g.over && !g.won && g.flagged[i])
+            what = 'flagged, but no mine'
+          else if (g.flagged[i]) what = 'flagged'
+          else if (!g.revealed[i]) what = 'hidden'
+          else if (g.adj[i] === 0) what = 'empty'
+          else what = `${g.adj[i]} ${g.adj[i] === 1 ? 'mine' : 'mines'} nearby`
+          return `${where}: ${what}`
+        }
+
+        function renderReadouts() {
+          const flags = g.flagged.filter(Boolean).length
+          $('mines-left').textContent = `Mines: ${g.mineCount - flags}`
+          $('time').textContent = `Time: ${g.elapsed}`
+        }
+
+        function render() {
+          const lost = g.over && !g.won
+          cellEls.forEach((btn, i) => {
+            let text = ''
+            const cls = ['cell']
+            if (lost && g.mine[i] && !g.flagged[i]) {
+              text = '✱'
+              if (i === g.hit) cls.push('hit')
+            } else if (lost && g.flagged[i] && !g.mine[i]) {
+              text = '✕'
+              cls.push('hidden', 'wrong')
+            } else if (g.flagged[i]) {
+              text = '⚑'
+              cls.push('hidden', 'flag')
+            } else if (!g.revealed[i]) {
+              cls.push('hidden')
+              if (g.planned && g.planned.includes(i)) cls.push('planned')
+            } else if (g.adj[i]) {
+              text = String(g.adj[i])
+              cls.push('n' + g.adj[i])
+            }
+            btn.textContent = text
+            btn.className = cls.join(' ')
+            btn.tabIndex = i === focusIdx ? 0 : -1
+            btn.setAttribute('aria-label', describe(i))
+          })
+          renderReadouts()
+          modeBtn.setAttribute('aria-pressed', String(flagMode))
+          if (g.won)
+            statusEl.textContent = `Cleared in ${g.elapsed} seconds — you win!`
+          else if (lost) statusEl.textContent = 'A mine went off. Game over.'
+          else if (!g.started)
+            statusEl.textContent = flagMode
+              ? 'Flag mode: tapping a cell flags it. Your first reveal is safe.'
+              : 'Reveal any cell to start — the first one is always safe.'
+          else
+            statusEl.textContent = flagMode
+              ? 'Flag mode: tapping a hidden cell flags it.'
+              : 'Reveal mode: tapping a hidden cell reveals it.'
+          endgameEl.classList.toggle('hidden', !g.over)
+          endgameEl.inert = !g.over
+        }
+
+        boardEl.addEventListener('keydown', (e) => {
+          const r = Math.floor(focusIdx / g.cols)
+          const c = focusIdx % g.cols
+          const moves = {
+            ArrowUp: [r - 1, c],
+            ArrowDown: [r + 1, c],
+            ArrowLeft: [r, c - 1],
+            ArrowRight: [r, c + 1],
+          }
+          if (moves[e.key]) {
+            e.preventDefault()
+            const [rr, cc] = moves[e.key]
+            if (rr >= 0 && rr < g.rows && cc >= 0 && cc < g.cols)
+              cellEls[idx(rr, cc)].focus()
+          } else if (e.key === 'f' || e.key === 'F') {
+            toggleFlag(focusIdx)
+            render()
+          }
+        })
+
+        modeBtn.addEventListener('click', () => {
+          flagMode = !flagMode
+          render()
+        })
+        levelEl.addEventListener('change', newGame)
+        $('restart').addEventListener('click', newGame)
+        $('again').addEventListener('click', newGame)
+        $('menu').addEventListener('click', () => {
+          levelEl.value = 'beginner'
+          flagMode = false
+          showCase(null)
+          newGame()
+          levelEl.focus()
+        })
+
+        // --- Test cases ---
+        const fixed = () => setMines(FIXED.map(([r, c]) => idx(r, c)))
+        const flag = (r, c) => (g.flagged[idx(r, c)] = true)
+        const CHECK = 'check in the app'
+        const CASES = [
+          {
+            group: 'First reveal',
+            text: 'The first reveal is never a mine and never touches one, so it always opens an area — even where mines would otherwise have landed.',
+            expected:
+              'Dashed outlines mark nine cells round the centre that are lined up to be mines. Click the centre cell (row 5, column 5). It opens an area with numbers round its edge — no mine. The mines went elsewhere; the counter still says 10.',
+            setup() {
+              const centre = idx(4, 4)
+              g.planned = [centre, ...neighbours(centre), idx(0, 0)]
+            },
+          },
+          {
+            group: 'First reveal',
+            text: "The timer does not start until the first reveal; flags placed before it don't start it.",
+            expected:
+              'Right-click (or long-press) any cell to flag it: the timer stays at 0. Then click a different cell: the timer starts counting.',
+          },
+          {
+            group: 'First reveal',
+            text: 'Intermediate is a 16 by 16 board with 40 mines, and its first reveal is safe too.',
+            expected:
+              'The counter says 40 and the board is 16 cells square. Click any cell: it opens an area.',
+            level: 'intermediate',
+          },
+          {
+            group: 'First reveal',
+            text: 'The right number of mines is always placed, and never two in one cell.',
+            manual: true,
+          },
+          {
+            group: 'Revealing',
+            text: 'Revealing a cell next to a mine shows only that cell, with its number.',
+            expected: 'Click row 1, column 5. Only that cell opens, showing 1.',
+            setup: fixed,
+          },
+          {
+            group: 'Revealing',
+            text: 'Revealing an empty cell opens every connected empty cell plus the numbers bordering them, and stops there.',
+            expected:
+              'Click the top-left cell (row 1, column 1). An area of empty cells opens, edged by numbers. Nothing beyond those numbers opens, and no mine shows.',
+            setup: fixed,
+          },
+          {
+            group: 'Revealing',
+            text: 'The opening skips flagged cells: they stay flagged and hidden.',
+            expected:
+              'A flag sits on row 2, column 2, which is really safe. Click row 1, column 1. The area opens round the flag; the flag stays and the cell under it stays hidden.',
+            setup() {
+              fixed()
+              flag(1, 1)
+            },
+          },
+          {
+            group: 'Revealing',
+            text: 'Revealing a flagged cell does nothing.',
+            expected:
+              'Click the flagged cell at row 5, column 5 (in Reveal mode). Nothing happens: the flag stays and the timer does not start.',
+            setup() {
+              fixed()
+              flag(4, 4)
+            },
+          },
+          {
+            group: 'Revealing',
+            text: "Every number shown equals the count of mines among that cell's neighbours, including on edges and corners.",
+            manual: true,
+          },
+          {
+            group: 'Flagging',
+            text: 'In Flag mode, tapping a hidden cell flags it and tapping again removes the flag; the counter follows.',
+            expected:
+              'Press "Flag mode" (it shows as pressed and the status line changes). Click a hidden cell: a flag appears and the counter drops to 9. Click it again: the flag goes and the counter is back at 10. No cell is ever revealed in this mode.',
+          },
+          {
+            group: 'Flagging',
+            text: 'Right-clicking flags a cell without changing mode.',
+            expected:
+              'Right-click a hidden cell. It is flagged, no browser menu appears, and the mode button stays unpressed.',
+          },
+          {
+            group: 'Flagging',
+            text: "Long-pressing flags a cell on a touch screen, and doesn't also reveal it.",
+            expected:
+              'On a phone or tablet, hold a finger on a hidden cell for about half a second. A flag appears, and lifting the finger does not reveal the cell. A quick tap still reveals.',
+          },
+          {
+            group: 'Flagging',
+            text: 'Flags can outnumber mines: the counter goes below zero instead of stopping.',
+            expected:
+              'Ten flags are already down and the counter says 0. Flag one more cell: the counter says −1.',
+            setup() {
+              for (let c = 0; c < 9; c++) flag(8, c)
+              flag(7, 8)
+            },
+          },
+          {
+            group: 'Flagging',
+            text: "A revealed cell can't be flagged.",
+            expected:
+              'Right-click (or use Flag mode on) any revealed number or empty cell. Nothing happens and the counter does not change.',
+            setup() {
+              fixed()
+              open(0)
+              startTimer()
+            },
+          },
+          {
+            group: 'Chording',
+            text: 'Clicking a number whose flags match it reveals the rest of its neighbours.',
+            expected:
+              'Row 5, column 6 shows 1, and its mine (row 5, column 5) is flagged. Click the 1. Its seven other neighbours open at once (and any empty area beyond them). This works in Flag mode too.',
+            setup() {
+              fixed()
+              open(idx(4, 5))
+              flag(4, 4)
+              startTimer()
+            },
+          },
+          {
+            group: 'Chording',
+            text: 'Clicking a number whose flags are wrong reveals the mine and loses the game.',
+            expected:
+              'Row 5, column 6 shows 1, but its flag is on row 4, column 6, which is safe. Click the 1. The real mine at row 5, column 5 goes off, the game is lost, and the wrong flag shows as ✕.',
+            setup() {
+              fixed()
+              open(idx(4, 5))
+              flag(3, 5)
+              startTimer()
+            },
+          },
+          {
+            group: 'Chording',
+            text: 'Clicking a number with fewer flags than it shows does nothing.',
+            expected:
+              'Row 2, column 7 shows 3 with only one flag beside it. Click the 3. Nothing opens.',
+            setup() {
+              fixed()
+              open(idx(1, 6))
+              flag(0, 7)
+              startTimer()
+            },
+          },
+          {
+            group: 'Winning and losing',
+            text: 'Revealing the last safe cell wins: remaining mines are flagged, the counter reads 0 and the timer stops.',
+            expected:
+              'Every safe cell but the bottom-left one is open, and two mines are flagged. Click row 9, column 1. You win: every mine gets a flag, the counter says 0, the timer stops, and Play Again and Back to Menu appear.',
+            setup() {
+              fixed()
+              const last = idx(8, 0)
+              for (let i = 0; i < g.total; i++)
+                if (!g.mine[i] && i !== last) g.revealed[i] = true
+              flag(0, 7)
+              flag(4, 4)
+              g.elapsed = 42
+              startTimer()
+            },
+          },
+          {
+            group: 'Winning and losing',
+            text: 'Revealing a mine loses: every mine is shown, the one hit is marked, wrong flags are shown as mistakes, and the timer stops.',
+            expected:
+              'Click row 5, column 5 — it is a mine. Every mine appears as ✱, the one you hit is shaded, the wrong flag at row 9, column 8 shows ✕, the correct flag at row 1, column 8 stays a flag, and the timer stops.',
+            setup() {
+              fixed()
+              flag(8, 7)
+              flag(0, 7)
+              open(0)
+              startTimer()
+            },
+          },
+          {
+            group: 'Winning and losing',
+            text: 'Once the game is over, clicks on the board do nothing.',
+            expected:
+              'This game is already lost. Click, right-click, chord or press F on any cell: nothing changes.',
+            setup() {
+              fixed()
+              open(0)
+              lose(idx(4, 4))
+            },
+          },
+          {
+            group: 'Winning and losing',
+            text: 'Restart deals a fresh board on the same difficulty at any time.',
+            expected:
+              'A game is in progress, with the timer running. Press Restart. Every cell is hidden again, the counter says 10, and the timer says 0 and waits for your first reveal.',
+            setup() {
+              fixed()
+              flag(0, 7)
+              open(0)
+              g.elapsed = 15
+              startTimer()
+            },
+          },
+          {
+            group: 'Winning and losing',
+            text: '"Play Again" keeps the difficulty; the end-of-game buttons appear only once the game ends.',
+            expected:
+              'An Intermediate game has just been lost, so Play Again and Back to Menu are showing. Press Play Again: a fresh 16 by 16 board with 40 mines, and the two buttons disappear. Back to Menu instead returns the select to Beginner.',
+            level: 'intermediate',
+            setup() {
+              placeMines(0)
+              open(0)
+              lose(g.mine.indexOf(true))
+            },
+          },
+          {
+            group: 'Counter, timer and status',
+            text: 'The timer stops at 999 rather than overflowing.',
+            expected:
+              'The timer is at 996. Wait about four seconds: it reaches 999 and stays there, and the game carries on.',
+            setup() {
+              fixed()
+              open(0)
+              g.elapsed = 996
+              startTimer()
+            },
+          },
+          {
+            group: 'Counter, timer and status',
+            text: 'The status line names the current tap mode and changes when the mode does.',
+            expected:
+              'The status line says Reveal mode. Press "Flag mode": it changes to say Flag mode. Press it again: back to Reveal.',
+            setup() {
+              fixed()
+              open(0)
+              startTimer()
+            },
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'Each cell announces its row, column and what is known about it.',
+            expected:
+              'With a screen reader, move through the board. Hidden cells say "hidden", the flag at row 5, column 5 says "flagged", numbers say how many mines are nearby, and empty cells say "empty" — each with its row and column.',
+            setup() {
+              fixed()
+              flag(4, 4)
+              open(0)
+              startTimer()
+            },
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'The board can be played from the keyboard: arrow keys move, Enter reveals, F flags, and the board is a single Tab stop.',
+            expected:
+              'Tab to the board: one cell takes focus. Arrow keys move the focus, F flags and unflags, Enter reveals. One more Tab leaves the board entirely rather than stepping through 81 cells.',
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'The end-of-game buttons are out of the keyboard order while the game is in progress.',
+            expected:
+              'Tab from the board: focus skips the hidden Play Again and Back to Menu buttons and goes straight to the test cases.',
+          },
+          {
+            group: 'Layout/resizing',
+            text: 'All cells stay visible, equally sized, square and non-overlapping at every supported window size, on both difficulties.',
+            manual: true,
+          },
+          {
+            group: 'Layout/resizing',
+            text: "At the smallest window (400 by 600) the Intermediate board stays square without scrolling sideways, and the row above it doesn't wrap.",
+            manual: true,
+          },
+          {
+            group: 'Layout/resizing',
+            text: "No cell changes size when a number or flag appears, and the board doesn't move when the end-of-game buttons appear.",
+            manual: true,
+          },
+          {
+            group: 'Layout/resizing',
+            text: "On a phone, a long-press doesn't select text or open the system menu.",
+            manual: true,
+          },
+          {
+            group: 'Layout/resizing',
+            text: 'Numbers, flags and mines stay legible in both palettes and in greyscale.',
+            manual: true,
+          },
+        ]
+
+        function showCase(c) {
+          caseBox.replaceChildren()
+          const add = (label, text) => {
+            const p = document.createElement('p')
+            if (label) {
+              const s = document.createElement('strong')
+              s.textContent = label + ' '
+              p.append(s)
+            }
+            p.append(text)
+            caseBox.append(p)
+          }
+          if (!c)
+            return add('', 'Pick a test case below the board to load it here.')
+          add('Case:', c.text)
+          add('Expected:', c.expected)
+        }
+
+        function loadCase(c) {
+          levelEl.value = c.level || 'beginner'
+          flagMode = false
+          newGame()
+          if (c.setup) c.setup()
+          render()
+          showCase(c)
+          caseBox.scrollIntoView?.({ block: 'nearest' })
+        }
+
+        const casesEl = $('cases')
+        let list
+        let current
+        CASES.forEach((c) => {
+          if (c.group !== current) {
+            current = c.group
+            const h = document.createElement('h3')
+            h.textContent = c.group
+            list = document.createElement('ul')
+            casesEl.append(h, list)
+          }
+          const li = document.createElement('li')
+          if (c.manual) {
+            li.className = 'manual'
+            li.textContent = `${c.text} — ${CHECK}.`
+          } else {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = c.text
+            btn.setAttribute('aria-label', c.text)
+            btn.addEventListener('click', () => loadCase(c))
+            li.append(btn)
+          }
+          list.append(li)
+        })
+
+        showCase(null)
+        newGame()
+      })()
+    </script>
+  </body>
+</html>

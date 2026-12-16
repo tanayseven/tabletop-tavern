@@ -1,0 +1,2487 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Word Search — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --found-cell: color-mix(in srgb, var(--game-o) 28%, var(--game-bg));
+        --start-ring: color-mix(in srgb, var(--game-x) 85%, var(--game-text));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Word Search --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .controls input[type='number'] {
+        width: 5.5em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .ws-board {
+        width: min(86vw, 380px);
+        aspect-ratio: 1;
+        display: grid;
+        gap: 2px;
+        padding: 2px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .ws-cell {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 2px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: clamp(11px, 3.4vw, 20px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .ws-cell.found {
+        background: var(--found-cell);
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+      }
+
+      .ws-cell.start {
+        outline: 3px solid var(--start-ring);
+        outline-offset: -3px;
+      }
+
+      .ws-cell.start::after {
+        content: '•';
+      }
+
+      .ws-words {
+        width: min(86vw, 380px);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 2px 8px;
+        font-size: 15px;
+        color: var(--game-ink);
+      }
+
+      .ws-words li {
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ws-words li.found {
+        text-decoration: line-through;
+        color: var(--text-muted);
+      }
+
+      .ws-theme {
+        margin: 0;
+        font-size: 15px;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Word Search — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Word Search" menu button: a square grid of
+          letters with a list of themed words hidden in it, solved alone. Each
+          word lies in a straight line — across, down or diagonally, and on the
+          hardest level backwards too. The player finds a word by marking its
+          first and last letters; the puzzle is solved when every word on the
+          list has been found. It plays with a mouse, a keyboard, or a finger on
+          a touch screen. No networking, no saved progress and no score — each
+          visit starts with a fresh puzzle.
+        </p>
+        <p>
+          Every word list and theme is written for the app; no puzzle, list or
+          grid is copied from any published puzzle book or product.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Three difficulties — Easy, Medium and Hard — that set the grid size,
+            the number of words and the directions words may run in.
+          </li>
+          <li>
+            A choice of theme (eleven themes, or "Surprise me") before each
+            puzzle.
+          </li>
+          <li>
+            A fresh puzzle made by the app every time, with every listed word
+            hidden exactly once.
+          </li>
+          <li>
+            Finding a word by tapping or clicking its first letter and then its
+            last, in either order, or by dragging from one end to the other.
+          </li>
+          <li>
+            Found words stay marked in the grid and are crossed off and ticked
+            in the word list.
+          </li>
+          <li>
+            A status line that says what is happening: how many words are left,
+            where a selection started, and whether the last attempt found a
+            word.
+          </li>
+          <li>
+            "New Puzzle" (same difficulty and theme) and "Back to Menu" once the
+            puzzle is solved; the game screen's Menu button leaves at any time.
+          </li>
+          <li>
+            Full keyboard play: arrow keys move between letters, Enter or Space
+            marks one, Escape cancels.
+          </li>
+          <li>
+            Automated tests for the puzzle maker, the selection rules and the
+            solved check.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Hints that reveal part of a word.</li>
+          <li>A timer, best times, or any score.</li>
+          <li>Saving a puzzle in progress, or a daily puzzle.</li>
+          <li>Word lists typed in by the player.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Word Search is a solo puzzle, so it does <strong>not</strong> use the
+          pre-game setup flow the two-player games share (mode, then difficulty,
+          then coin toss, then mark, then play). There is nobody to toss
+          against, no side to pick and no computer opponent. Clicking the "Word
+          Search" button starts this shorter sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard. This
+            screen has a "Back" button that returns to the menu.
+          </li>
+          <li>
+            <strong>Choose a theme</strong> — one of the eleven themes listed
+            under "Game rules", or "Surprise me", which picks one at random. Its
+            "Back" button returns to the difficulty choice.
+          </li>
+          <li>
+            <strong>Play</strong> — a new puzzle of that difficulty and theme.
+          </li>
+        </ol>
+        <p>
+          As in Sudoku and Mini Sudoku, the game screen's "Menu" button leaves
+          at any time; this differs from the Tic Tac Toe docs, where a round
+          must finish first. A puzzle has no opponent waiting, and one the
+          player is stuck on must not trap them. Leaving abandons the puzzle —
+          nothing is saved — and starting Word Search again from the menu always
+          begins at the difficulty choice.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There is no computer opponent, so difficulty describes the puzzle, not
+          a player. There are three levels and no "Very Easy": Easy is already a
+          small grid with words only reading the ordinary way, and there is
+          nothing simpler that is still a search.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — an 8 by 8 grid hiding 6 words of 3 to 6
+            letters. Words run only left to right or top to bottom. The filler
+            letters are drawn from the whole alphabet.
+          </li>
+          <li>
+            <strong>Medium</strong> — a 10 by 10 grid hiding 8 words of 4 to 8
+            letters. Words run left to right, top to bottom, or diagonally
+            down-and-right or up-and-right — always reading from left to right
+            when they are not vertical. Filler is drawn from the whole alphabet.
+          </li>
+          <li>
+            <strong>Hard</strong> — an 11 by 11 grid hiding 10 words of 4 to 9
+            letters, in any of the eight directions, so a word may read
+            backwards, upwards, or diagonally in any direction. Filler letters
+            are drawn only from the letters of the hidden words themselves, so
+            the grid is full of near-misses instead of easy-to-skip odd letters
+            like Q or Z.
+          </li>
+        </ul>
+        <p>
+          The sizes are fixed by the window, not by taste: 11 by 11 is the
+          largest grid whose letters stay as large as the smallest cells already
+          shipped in the app (see "Layout notes"). A 12 by 12 Hard was
+          considered and rejected for that reason.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The puzzle</h3>
+        <ul>
+          <li>
+            The grid is square (8, 10 or 11 letters a side, by difficulty) and
+            every cell holds one capital letter. There are no blanks.
+          </li>
+          <li>
+            Beside the grid is the word list: the words hidden in this puzzle,
+            in alphabetical order so the order gives nothing away, under the
+            theme's name.
+          </li>
+          <li>
+            Each listed word lies in one straight line of neighbouring cells, in
+            one of the directions its difficulty allows.
+          </li>
+          <li>
+            Two words may cross at a single shared letter, but only where both
+            need the same letter there. Two words never run along the same line
+            on top of each other.
+          </li>
+          <li>
+            <strong>Every listed word appears exactly once</strong> in the grid,
+            reading in any of the eight directions. If the filler letters happen
+            to spell a second copy of a listed word anywhere, in any direction,
+            the puzzle is thrown away and made again before the player sees it.
+            This is what makes every find unambiguous.
+          </li>
+          <li>
+            No word on a list sits inside another word on the same list,
+            forwards or backwards (a list never holds both a word and a longer
+            word containing it), and no listed word reads the same backwards, so
+            one line of letters can only ever be one word.
+          </li>
+          <li>
+            Words are made of letters only — no spaces, hyphens or accents.
+          </li>
+          <li>
+            The filler letters may, by chance, spell other everyday words that
+            are not on the list. These do not count and are not mistakes; only
+            listed words can be found.
+          </li>
+          <li>
+            The themes are: In the kitchen, Weather, In the garden, At the
+            tavern, At sea, Forest animals, Music, In the workshop, Fruit,
+            Clothing and Birds. Each holds roughly twenty words; a puzzle uses a
+            random selection of those that fit its difficulty's word lengths.
+          </li>
+        </ul>
+        <h3>Finding a word</h3>
+        <ul>
+          <li>
+            Tap (or click) any letter to start a selection. That letter is
+            marked as the start — it gets a heavy outline and a dot, and the
+            status line names its row, column and letter.
+          </li>
+          <li>
+            Tap the same letter again to cancel the selection. Nothing else
+            changes.
+          </li>
+          <li>
+            Tap a different letter to finish the selection. The two letters and
+            every letter between them form the selection, which must be a
+            straight line: the same row, the same column, or an exact diagonal
+            (as many rows as columns apart). Anything else is rejected with a
+            message, and the selection is cleared.
+          </li>
+          <li>
+            If the letters of a straight selection spell a listed word that has
+            not been found yet, reading from either end, the word is found. The
+            order the ends were tapped does not matter: tapping the last letter
+            first works just as well, on every difficulty.
+          </li>
+          <li>
+            The selection must cover exactly the word: part of a word, or a word
+            plus extra letters, is not a find.
+          </li>
+          <li>
+            A straight selection that spells no listed word is rejected with a
+            message saying no listed word runs between those two letters. It is
+            not a penalty — there is no score and no limit on attempts.
+          </li>
+          <li>
+            Selecting a word that has already been found again changes nothing,
+            and the status line says it is already found.
+          </li>
+          <li>
+            Dragging works as well: press on one end, slide to the other, and
+            release. Releasing on the same letter that was pressed counts as a
+            tap, so it starts (or cancels) a selection in the usual way.
+            Releasing anywhere outside the grid cancels the drag.
+          </li>
+          <li>
+            Letters that belong to found words can still be tapped, as the start
+            or end of another selection; this is how crossing words are found.
+          </li>
+          <li>
+            A found word's letters stay marked for the rest of the puzzle:
+            shaded, and underlined, so the mark does not rely on colour. In the
+            word list the word is struck through and gets a tick.
+          </li>
+        </ul>
+        <h3>Finishing</h3>
+        <ul>
+          <li>
+            The puzzle is solved the moment the last listed word is found. The
+            status line says so, and "New Puzzle" and "Back to Menu" become
+            available.
+          </li>
+          <li>Once solved, the grid stops accepting taps.</li>
+          <li>
+            "New Puzzle" makes a fresh puzzle with the same difficulty and theme
+            ("Surprise me" picks a theme again). "Back to Menu" returns to the
+            menu.
+          </li>
+          <li>
+            There is no losing, no timer and no score: the puzzle is either in
+            progress or solved.
+          </li>
+        </ul>
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            At the start: how many words there are to find, and a reminder to
+            tap a word's first and last letters.
+          </li>
+          <li>
+            After a start letter is chosen: that letter's row, column and
+            letter, and a reminder to tap the last letter or the same one again
+            to cancel.
+          </li>
+          <li>
+            After a selection: the word found and how many of the total have
+            been found; or that it is already found; or that no listed word runs
+            there; or that words only run in straight lines.
+          </li>
+          <li>When solved: that all the words have been found.</li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The two
+            setup screens are shortened to the controls on the first row, and
+            changing any of them starts a fresh puzzle. Words are found by
+            tapping both ends; dragging is not sketched. The puzzle number is a
+            test aid only — the same number, difficulty and theme always make
+            the same puzzle here, so a case can be replayed. The real game has
+            larger theme lists and does not show a number.
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="level">
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Theme
+              <select id="theme"></select>
+            </label>
+            <label
+              >Puzzle number
+              <input id="seed" type="number" min="1" max="99999" value="1" />
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="ws-board"
+              id="board"
+              role="group"
+              aria-label="Letter grid"
+            ></div>
+            <p class="ws-theme" id="theme-name"></p>
+            <ul class="ws-words" id="words" aria-label="Words to find"></ul>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">New Puzzle</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the puzzle up,
+              then follow its instructions. Rows and columns are counted from
+              the top left, starting at 1. Cases marked "check in the app" can't
+              be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Word Search" is a new entry in the menu's Word games group. Until it
+          is built its button shows the usual grayed-out "Coming soon" label and
+          does nothing; once built, it leads to the difficulty choice. Nothing
+          about the menu's look, its order, or the other entries changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The grid follows the same sizing rule as every other square board in
+          the app: square, centred, as large as the smallest of nine-tenths of
+          the window width, a little over half its height, or 420 pixels. It is
+          not made larger for the bigger grids. In the default portrait window
+          (600 by 900) that gives letters of about 52 pixels on Easy, 41 on
+          Medium and 37 on Hard. At the smallest supported window (400 by 600)
+          the grid is about 330 pixels, so letters come to about 40 pixels on
+          Easy, 32 on Medium and <strong>about 29 on Hard</strong> — the same as
+          the cells Advanced Tic Tac Toe already proved clickable at that size,
+          and the reason Hard stops at 11 by 11.
+        </p>
+        <p>
+          <strong>Hard at the minimum window strains the height.</strong> Below
+          the grid sit the theme name and the word list, and the end-of-puzzle
+          buttons. Ten words in four columns take three short rows; with the
+          header, the status line, the grid and the reserved button row, the
+          screen needs roughly 570 of the 600 pixels. That fits, but with little
+          to spare: the word list must use four columns, not three, at the
+          minimum width, and must never wrap a word onto a second line (a word
+          too long for its column is shortened with an ellipsis, and read in
+          full by screen readers). The portrait window shape suits this game —
+          it is a square board plus a list underneath — but it is one of the
+          tightest screens in the app at the minimum size, and a fourth row of
+          words would not fit.
+        </p>
+        <p>
+          The "New Puzzle" and "Back to Menu" row is always present and hidden
+          until the puzzle is solved, so the grid never moves at the moment the
+          last word is found. Every letter cell stays square and the same size
+          whether it is empty of marks, started or found; the letter is sized
+          with the cell rather than the window; and found or started letters are
+          shown by shape (underline, outline, dot) as well as colour, mixed from
+          the existing palette so they read the same in light and dark. Nothing
+          depends on hover: the start letter is marked by a tap, which works the
+          same on a phone. On a touch screen a drag must not scroll the page
+          while it is inside the grid.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The puzzle maker, the selection rules and the solved check should be
+          covered by automated tests independent of the screen. The cases below
+          should all be verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Puzzle generation</h3>
+        <ul>
+          <li>
+            An Easy puzzle hides every word left to right or top to bottom.
+          </li>
+          <li>A Medium puzzle uses only the four forward directions.</li>
+          <li>A Hard puzzle may use all eight directions.</li>
+          <li>The same puzzle number always gives the same puzzle.</li>
+          <li>
+            Every listed word appears exactly once in the grid, across many
+            generated puzzles.
+          </li>
+          <li>
+            No listed word sits inside another on the same list, forwards or
+            backwards, and none reads the same backwards.
+          </li>
+          <li>
+            Hard filler letters come only from the letters of the hidden words.
+          </li>
+          <li>Two words never run along the same line on top of each other.</li>
+        </ul>
+
+        <h3>Selecting words</h3>
+        <ul>
+          <li>Tapping a word's first letter, then its last, finds it.</li>
+          <li>Tapping the last letter first also finds it.</li>
+          <li>
+            A letter already in a found word can be used by a crossing word.
+          </li>
+          <li>Tapping the start letter again cancels the selection.</li>
+          <li>A selection that is not a straight line is rejected.</li>
+          <li>A straight line that is not a listed word is rejected.</li>
+          <li>Part of a word is not enough.</li>
+          <li>Selecting a word already found changes nothing.</li>
+          <li>A diagonal word going down and right is found (Medium).</li>
+          <li>A diagonal word going up and right is found (Medium).</li>
+          <li>A word written backwards is found (Hard).</li>
+          <li>A word reading upwards is found (Hard).</li>
+          <li>A diagonal word reading up and left is found (Hard).</li>
+          <li>
+            Dragging from a word's first letter to its last finds it, and
+            releasing outside the grid cancels.
+          </li>
+        </ul>
+
+        <h3>Status line and word list</h3>
+        <ul>
+          <li>
+            At the start the count reads 0 found and nothing is crossed off.
+          </li>
+          <li>Choosing a start letter names it in the status line.</li>
+          <li>A found word is crossed off and ticked in the list.</li>
+          <li>Every status change is announced to screen readers once.</li>
+        </ul>
+
+        <h3>Finishing</h3>
+        <ul>
+          <li>Finding the last word solves the puzzle.</li>
+          <li>The end buttons are hidden and unreachable during play.</li>
+          <li>After solving, taps on the grid do nothing.</li>
+          <li>
+            New Puzzle gives a fresh puzzle at the same difficulty and theme.
+          </li>
+          <li>Back to Menu starts over from the difficulty choice.</li>
+        </ul>
+
+        <h3>Flow and difficulty</h3>
+        <ul>
+          <li>Easy is 8 by 8 with 6 words.</li>
+          <li>Medium is 10 by 10 with 8 words.</li>
+          <li>Hard is 11 by 11 with 10 words.</li>
+          <li>
+            The setup has no mode, coin toss or mark: difficulty, then theme,
+            then play, each with a working Back button.
+          </li>
+          <li>The Menu button leaves mid-puzzle, and nothing is saved.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each letter's label names its row, column, letter and whether it is
+            found.
+          </li>
+          <li>
+            Arrow keys move between letters, and Enter or Space marks one.
+          </li>
+          <li>Escape cancels a started selection.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400 by 600 on Hard, letters stay about 29 pixels, the ten words
+            fit in three rows, and nothing scrolls sideways.
+          </li>
+          <li>Finding the last word does not move the grid.</li>
+          <li>
+            Every letter cell stays square and the same size, found, started or
+            neither, in both palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Hints that reveal part of a word.</h3>
+        <h4>Summary</h4>
+        <p>
+          A way for a stuck player to get help with one word: first by showing
+          where it starts, then, if asked again, by finding it for them. Left
+          out because the first version is about a fair, complete puzzle, and
+          because a hint is pointless without deciding what it costs — which
+          ties it to scoring, also out of scope.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Hint" button sits with the game controls while the puzzle is in
+            progress.
+          </li>
+          <li>
+            The first press picks the unfound word that comes first in the word
+            list and marks its first letter with a ringed "hint" mark (shape as
+            well as colour). The status line says which word the hint is for.
+            Nothing is found yet.
+          </li>
+          <li>
+            A second press for the same word reveals it completely: it is marked
+            as found, but labelled in the word list as "revealed" rather than
+            ticked, so a solved puzzle shows how many words the player found
+            unaided.
+          </li>
+          <li>
+            If the player finds the hinted word themselves, the hint mark
+            disappears and the next press starts on the next unfound word.
+          </li>
+          <li>
+            Hints never change which words are hidden or where. A start letter
+            already chosen by the player is kept; a hint does not cancel it.
+          </li>
+          <li>
+            Revealing the last word solves the puzzle exactly as finding it
+            would; the status line says "solved, with 1 word revealed" or
+            similar.
+          </li>
+          <li>
+            The button is unavailable once the puzzle is solved. There is no
+            limit on hints, and every difficulty offers them.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One button, placed in the row reserved for the end buttons while the
+            puzzle is in progress (the row swaps to "New Puzzle" and "Back to
+            Menu" on solving), so it costs no height at the 400 by 600 minimum.
+          </li>
+          <li>
+            It is a real button with a clear label ("Hint for the next word"),
+            reachable by Tab, with H as a keyboard shortcut. No setup screen
+            changes.
+          </li>
+          <li>
+            The hint ring must be visible on a 29-pixel Hard letter in both
+            palettes and distinct from the start outline.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends only on the first version's word placements, which the game
+            already knows.
+          </li>
+          <li>
+            Changes the word list (a third state, "revealed") and the status
+            line wording.
+          </li>
+          <li>
+            Risk: sharing the end-button row makes that row's contents change
+            mid-game; it must keep the same height so the grid never moves.
+          </li>
+          <li>
+            If scoring is ever added, a revealed word should count for nothing;
+            that decision belongs with the scoring plan.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The first hint marks the first letter of the first unfound word in
+            list order, and nothing is found.
+          </li>
+          <li>
+            A second hint for the same word reveals it, marks it "revealed" and
+            raises the found count.
+          </li>
+          <li>
+            Finding a hinted word by hand clears the hint mark and ticks it
+            normally.
+          </li>
+          <li>
+            A hint while a start letter is chosen keeps that start letter.
+          </li>
+          <li>
+            Revealing the last word solves the puzzle and the status mentions
+            the revealed count.
+          </li>
+          <li>
+            The Hint button is unavailable after solving, and the grid does not
+            move when the row swaps.
+          </li>
+          <li>
+            The hint ring reads clearly in both palettes at 400 by 600 on Hard.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the player choose which word to hint? Assumed: no — the first
+            unfound word in list order, so the button needs no extra step.
+          </li>
+          <li>
+            Should hints be limited per puzzle? Assumed: no, since there is no
+            score to protect.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one button, one extra mark and one extra word-list state,
+          using placements the game already has.
+        </p>
+
+        <h3>A timer, best times, or any score.</h3>
+        <h4>Summary</h4>
+        <p>
+          A clock showing how long the current puzzle has taken, and a best time
+          kept for each difficulty. Left out because the first version is a
+          relaxed puzzle, and because a best time means saved data on the
+          device, which no game in the app keeps yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The clock starts at the first tap on the grid (not when the screen
+            opens) and stops the moment the puzzle is solved.
+          </li>
+          <li>
+            It pauses while the app is hidden or in the background, and resumes
+            when it returns.
+          </li>
+          <li>
+            A best time is kept per difficulty, across all themes. A solved
+            puzzle's time replaces the best only if it is lower; the end screen
+            says "New best time" when it does.
+          </li>
+          <li>
+            A puzzle with any revealed word (if hints exist) never sets a best
+            time.
+          </li>
+          <li>
+            Leaving mid-puzzle discards the clock. There is no other score: no
+            points per word and no penalty for wrong selections.
+          </li>
+          <li>
+            The timer is on by default but can be hidden from the difficulty
+            screen; a hidden timer still records a best time.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The time appears at the end of the status line's row in small text,
+            so it adds no height. At the minimum width the status message may
+            need to shorten.
+          </li>
+          <li>
+            The best time appears on the end screen beside the solved message.
+          </li>
+          <li>
+            The clock is plain text, not announced on every tick; screen readers
+            hear the final time with the solved message.
+          </li>
+          <li>
+            The difficulty screen gains a "Show timer" switch, reachable by
+            keyboard and touch.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs saved data on the device for best times — shared with any
+            other game that adds them, so it should be designed once for the
+            app.
+          </li>
+          <li>
+            Changes the Goal's "no score" promise, which must be restated when
+            it ships.
+          </li>
+          <li>
+            Risk: a ticking clock in an aria-live region would flood screen
+            readers; it must stay outside it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The clock reads zero until the first tap, then counts up.</li>
+          <li>It stops on the last word and the final time stays fixed.</li>
+          <li>Hiding the app pauses the clock and returning resumes it.</li>
+          <li>
+            A faster solve replaces the best time and says so; a slower one does
+            not.
+          </li>
+          <li>
+            Best times are separate for Easy, Medium and Hard and survive a
+            restart of the app.
+          </li>
+          <li>Leaving mid-puzzle records nothing.</li>
+          <li>Screen readers hear the final time once, not every second.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should best times be kept per theme? Assumed: no, per difficulty
+            only, since themes do not change how hard a puzzle is.
+          </li>
+          <li>
+            Should the clock be visible by default? Assumed: yes, with a switch
+            to hide it.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the clock is simple, but saved best times are the app's first
+          stored game data.
+        </p>
+
+        <h3>Saving a puzzle in progress, or a daily puzzle.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two related features: coming back to an unfinished puzzle after
+          leaving, and a "Puzzle of the day" that is the same for everyone on a
+          given date. Both were left out because the first version keeps no
+          saved data, and a word search is short enough that losing one is a
+          small cost.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Saving: leaving mid-puzzle keeps it. Choosing Word Search from the
+            menu then offers "Continue" (with its difficulty, theme and words
+            found) or "New puzzle". Only one puzzle is kept; starting a new one
+            replaces it. A solved puzzle is not kept.
+          </li>
+          <li>
+            What is kept: the grid, the word list, which words are found. A
+            half-made selection is not kept.
+          </li>
+          <li>
+            Daily: a fourth choice on the difficulty screen, "Puzzle of the
+            day", a Medium-sized puzzle made from the date, so every device
+            makes the same one on the same day without any network. The theme is
+            also chosen from the date.
+          </li>
+          <li>
+            The daily puzzle can be played as often as wanted; the menu marks it
+            "Solved today" once finished. It changes at local midnight; a puzzle
+            started before midnight can still be finished.
+          </li>
+          <li>
+            The daily puzzle uses the same rules as any other puzzle, including
+            the exactly-once rule.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains a "Continue" button when a saved puzzle
+            exists and a "Puzzle of the day" button; both are full-width buttons
+            in the existing column, which has room at 400 by 600.
+          </li>
+          <li>
+            The play screen is unchanged; the daily puzzle shows the date in
+            place of the theme heading's spare space.
+          </li>
+          <li>
+            Keyboard and touch work exactly as on the existing setup buttons.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Needs saved data on the device, shared with the timer plan.</li>
+          <li>
+            The daily puzzle depends on the puzzle maker being repeatable from a
+            starting number, which the first version already guarantees for its
+            tests, and on the theme lists never changing order — any edit to a
+            list changes every future daily puzzle, so lists would need
+            versioning.
+          </li>
+          <li>
+            Risk: devices with wrong clocks or time zones see a different daily
+            puzzle; that is accepted, as there is no network to agree with.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-puzzle and returning offers Continue, and the grid and
+            found words come back exactly.
+          </li>
+          <li>
+            Starting a new puzzle replaces the saved one; solving clears it.
+          </li>
+          <li>Two devices on the same date make the same daily puzzle.</li>
+          <li>
+            The daily puzzle changes after local midnight, and one started
+            before midnight can still be finished.
+          </li>
+          <li>
+            "Solved today" appears after finishing the daily puzzle and clears
+            the next day.
+          </li>
+          <li>A saved puzzle survives an app restart.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the daily puzzle have its own difficulty choice? Assumed: no,
+            it is always Medium.
+          </li>
+          <li>
+            Should more than one unfinished puzzle be kept? Assumed: no, just
+            the latest.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — little new on screen, but it needs saved data and a promise
+          that word lists stay stable.
+        </p>
+
+        <h3>Word lists typed in by the player.</h3>
+        <h4>Summary</h4>
+        <p>
+          A "Make your own" theme where the player types up to ten words — a
+          birthday list, spelling homework — and the app hides them in a grid.
+          Left out because typed words need checking (length, letters,
+          duplicates, words inside words) and possibly filtering, and because
+          the first version should prove the puzzle maker on lists it controls.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The theme screen gains "My own words". It opens a list editor with
+            room for up to the chosen difficulty's word count (6, 8 or 10).
+          </li>
+          <li>
+            Each word must be letters only (spaces and hyphens are removed,
+            accents dropped), between the difficulty's shortest and longest
+            length, and not a repeat. A word that sits inside another word on
+            the list, forwards or backwards, or that reads the same backwards,
+            is refused with a message saying why.
+          </li>
+          <li>
+            Fewer words than the difficulty's count is allowed (minimum three);
+            the puzzle then hides only those.
+          </li>
+          <li>
+            If the app cannot fit the words after a bounded number of tries, it
+            says so and asks for a shorter or different list rather than
+            freezing.
+          </li>
+          <li>
+            All other rules — exactly once, directions by difficulty, finishing
+            — are unchanged. "New Puzzle" re-hides the same words in a fresh
+            grid.
+          </li>
+          <li>
+            The last list typed is remembered on the device so it can be reused.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The editor is a column of text boxes with a "Make puzzle" button,
+            which fits at 400 by 600 with ten boxes if the on-screen keyboard is
+            allowed to scroll the page; the column must be centred without the
+            top-overflow trap the menu once hit.
+          </li>
+          <li>
+            Each box shows its problem in words beside it, not by colour alone,
+            and the "Make puzzle" button stays disabled until every box is
+            valid.
+          </li>
+          <li>
+            Typing works with a physical or on-screen keyboard; Enter moves to
+            the next box.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's puzzle maker, with its word-count and
+            length checks opened to outside input.
+          </li>
+          <li>Needs saved data for the remembered list.</li>
+          <li>
+            Risk: offensive words. The app would not filter what a player types
+            for their own puzzle, but it must never produce such words from
+            filler; that filter is an open question for the main game as well.
+          </li>
+          <li>
+            Risk: lists in other languages; letters outside A to Z are not
+            supported in this plan.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Valid words of the right lengths make a puzzle hiding all of them
+            exactly once.
+          </li>
+          <li>
+            A too-short or too-long word, a repeat, a palindrome, or a word
+            inside another is refused with a message.
+          </li>
+          <li>Spaces, hyphens and accents are cleaned up before checking.</li>
+          <li>Three words make a puzzle; two do not.</li>
+          <li>
+            A list that cannot fit shows a message promptly instead of hanging.
+          </li>
+          <li>
+            New Puzzle re-hides the same words; the list is remembered after a
+            restart.
+          </li>
+          <li>
+            The editor works at 400 by 600 with the on-screen keyboard open.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should custom puzzles be shareable as a code? Assumed: no, not
+            without a sharing design for the whole app.
+          </li>
+          <li>
+            Should custom lists allow more words than the difficulty's count?
+            Assumed: no.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — a new editor screen and input checking, on top of a puzzle
+          maker that already exists.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A short sweep along a word's letters when it is found, a gentle
+          rejection shake, a celebration on solving, and matching sounds. Left
+          out because the first version is about correct rules, and because
+          motion and sound carry accessibility and asset costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules. A word is found the instant its
+            last letter is tapped; the sweep is decoration and taps during it
+            are accepted.
+          </li>
+          <li>
+            Found: the shading sweeps from the first letter to the last over
+            about a quarter of a second. Rejected: the two tapped letters shake
+            briefly. Solved: the found shading pulses once across the grid.
+          </li>
+          <li>
+            Sounds: a soft tick for choosing a start letter, a chime for a find,
+            a low muted tone for a rejection, a short flourish for solving.
+          </li>
+          <li>
+            Sound is off until turned on, and remembered on the device.
+            Reduced-motion settings replace every animation with an instant
+            change.
+          </li>
+          <li>"New Puzzle" or leaving cancels anything still playing.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The app-wide sound switch (planned in the Tic Tac Toe doc) sits in
+            the game header; nothing else on screen changes.
+          </li>
+          <li>
+            Animations stay inside each cell, so the grid never changes size at
+            any window size, including 400 by 600.
+          </li>
+          <li>
+            The status line remains the source of truth; screen-reader users get
+            the same announcements with or without motion and sound.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs a few sound effects that are original or free to redistribute
+            in a web, desktop and mobile app.
+          </li>
+          <li>Shares the sound setting and switch with every other game.</li>
+          <li>
+            Risk: audio may be blocked in some webviews until the player
+            interacts, which is fine, as every sound follows a tap.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A find sweeps along exactly the word's letters, and the next tap is
+            accepted immediately.
+          </li>
+          <li>A rejected selection shakes the two tapped letters only.</li>
+          <li>
+            Solving plays the celebration once, and New Puzzle during it clears
+            the grid cleanly.
+          </li>
+          <li>
+            With reduced motion requested, nothing animates but found letters
+            are still marked.
+          </li>
+          <li>
+            Sound is off on first launch; turned on, each event plays its sound,
+            and the setting survives a restart.
+          </li>
+          <li>
+            The grid keeps its size throughout every animation at the default
+            window and at 400 by 600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a rejection make any sound at all? Assumed: yes, but very
+            quiet, since rejections are frequent and not mistakes.
+          </li>
+          <li>
+            Should the solve celebration be longer for Hard? Assumed: no, the
+            same for every difficulty.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — a handful of short effects, reusing the app-wide sound switch
+          once it exists.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Where do the full word lists come from, and under what licence?
+            Assumed: every theme list is written for the app by hand, as the
+            short lists in this page's mockup are, so no outside dictionary is
+            needed. If a larger dictionary is ever used — to grow the themes, or
+            to check filler and typed words — its source and licence are an open
+            question to settle before it ships.
+          </li>
+          <li>
+            Should filler letters be checked so they never spell an offensive
+            word by chance? Assumed: yes — the puzzle maker should reject a grid
+            containing any word from a short blocklist, in any direction, the
+            same way it rejects a second copy of a listed word. The blocklist's
+            source is part of question 1.
+          </li>
+          <li>
+            Should found words be shaded in different colours, one per word, as
+            many printed puzzles do? Assumed: no — one shading plus an
+            underline, so the mark never depends on telling colours apart.
+          </li>
+          <li>
+            Should Easy show the first letter of each word, or the word lengths,
+            in the list? Assumed: no; Easy is easy through its size and
+            directions.
+          </li>
+          <li>
+            Should leaving mid-puzzle ask for confirmation? Assumed: no, as in
+            the Sudoku docs; a word search is short.
+          </li>
+          <li>
+            Should spelling follow British or American English (for example
+            "harbour")? Assumed: British, matching the rest of the app's
+            wording; each list avoids words whose spelling differs where it can.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // Theme lists written for this page. Capital letters only.
+        const THEMES = {
+          'In the kitchen':
+            'BREAD SPOON KETTLE WHISK PLATE OVEN LADLE FORK KNIFE BOWL TOASTER SKILLET APRON GRATER PANTRY NAPKIN TEAPOT COLANDER SAUCEPAN',
+          Weather:
+            'THUNDER CLOUD RAIN SNOW FROST BREEZE STORM SLEET DRIZZLE RAINBOW FOG HAIL MIST SUNSHINE GALE THAW HUMID TORNADO MONSOON BLIZZARD',
+          'In the garden':
+            'TULIP ROSE DAISY SHOVEL RAKE HEDGE SEEDS COMPOST TROWEL ORCHARD FENCE POND BLOSSOM IVY PANSY LILAC MARIGOLD SPROUT WEEDS',
+          'At the tavern':
+            'TANKARD BARREL CANDLE HEARTH BENCH LANTERN STEW CIDER DICE MINSTREL INNKEEPER CHEESE PIE TABLE FIDDLE BREW ROAST GOBLET',
+          'At sea':
+            'ANCHOR SAIL ROPE HARBOUR WAVE TIDE CORAL OYSTER COMPASS MAST RUDDER SEAGULL DOLPHIN ISLAND PEARL KELP CAPTAIN BUOY',
+          'Forest animals':
+            'BADGER FOX OWL DEER HEDGEHOG SQUIRREL BEAVER RABBIT MOOSE WOLF BEAR OTTER MOLE RAVEN LYNX BOAR WEASEL CHIPMUNK',
+          Music:
+            'DRUM FLUTE VIOLIN HARP MELODY CHORUS TEMPO PIANO TRUMPET RHYTHM BANJO CELLO LUTE GUITAR ORGAN BUGLE OBOE LYRICS HARMONY',
+          'In the workshop':
+            'HAMMER SAW CHISEL DRILL NAILS PLIERS WRENCH LADDER CLAMP SANDER BOLTS SCREW RULER VICE ANVIL BENCH TAPE MALLET',
+          Fruit:
+            'APPLE CHERRY LEMON MANGO PEACH GRAPE PLUM KIWI BANANA MELON ORANGE APRICOT FIG LIME PEAR PAPAYA QUINCE DAMSON GUAVA',
+          Clothing:
+            'SCARF JACKET BOOTS MITTENS SOCKS CLOAK TUNIC VEST GLOVES BELT SANDALS HAT SWEATER COAT SHAWL APRON BONNET SKIRT',
+          Birds:
+            'ROBIN SPARROW HERON FINCH EAGLE PIGEON WREN MAGPIE PELICAN SWALLOW CRANE PARROT OSPREY FALCON THRUSH STARLING PUFFIN GOOSE',
+        }
+        const THEME_NAMES = Object.keys(THEMES)
+        const ALL_DIRS = ['E', 'S', 'SE', 'NE', 'W', 'N', 'NW', 'SW']
+        const STEP = {
+          E: [0, 1],
+          S: [1, 0],
+          SE: [1, 1],
+          NE: [-1, 1],
+          W: [0, -1],
+          N: [-1, 0],
+          NW: [-1, -1],
+          SW: [1, -1],
+        }
+        const AXIS = {
+          E: 'h',
+          W: 'h',
+          S: 'v',
+          N: 'v',
+          SE: 'd',
+          NW: 'd',
+          NE: 'a',
+          SW: 'a',
+        }
+        const DIR_WORDS = {
+          E: 'left to right',
+          W: 'right to left',
+          S: 'top to bottom',
+          N: 'bottom to top',
+          SE: 'diagonally down and right',
+          NE: 'diagonally up and right',
+          NW: 'diagonally up and left',
+          SW: 'diagonally down and left',
+        }
+        const LEVELS = {
+          easy: {
+            name: 'Easy',
+            size: 8,
+            count: 6,
+            min: 3,
+            max: 6,
+            dirs: ['E', 'S'],
+            ownFill: false,
+          },
+          medium: {
+            name: 'Medium',
+            size: 10,
+            count: 8,
+            min: 4,
+            max: 8,
+            dirs: ['E', 'S', 'SE', 'NE'],
+            ownFill: false,
+          },
+          hard: {
+            name: 'Hard',
+            size: 11,
+            count: 10,
+            min: 4,
+            max: 9,
+            dirs: ALL_DIRS,
+            ownFill: true,
+          },
+        }
+        const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+        // --- Rules ---------------------------------------------------------
+        function makeRng(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 1831565813) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+        function hash(s) {
+          let h = 2166136261
+          for (const ch of s)
+            h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0
+          return h
+        }
+        const pick = (xs, rand) => xs[Math.floor(rand() * xs.length)]
+        function shuffle(xs, rand) {
+          const a = xs.slice()
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(rand() * (i + 1))
+            ;[a[i], a[j]] = [a[j], a[i]]
+          }
+          return a
+        }
+        const reverse = (w) => w.split('').reverse().join('')
+        const related = (a, b) =>
+          a.includes(b) ||
+          b.includes(a) ||
+          reverse(a).includes(b) ||
+          reverse(b).includes(a)
+
+        function chooseWords(theme, level, rand, must) {
+          const picked = must.slice()
+          const pool = shuffle(
+            THEMES[theme]
+              .split(' ')
+              .filter(
+                (w) =>
+                  w.length >= level.min &&
+                  w.length <= level.max &&
+                  w !== reverse(w) &&
+                  !must.includes(w),
+              ),
+            rand,
+          )
+          for (const w of pool) {
+            if (picked.length >= level.count) break
+            if (picked.every((p) => !related(p, w))) picked.push(w)
+          }
+          return picked.length === level.count ? picked : null
+        }
+
+        function lineCells(r, c, dir, len, size) {
+          const [dr, dc] = STEP[dir]
+          const out = []
+          for (let i = 0; i < len; i++) {
+            const rr = r + dr * i
+            const cc = c + dc * i
+            if (rr < 0 || rr >= size || cc < 0 || cc >= size) return null
+            out.push(rr * size + cc)
+          }
+          return out
+        }
+
+        function tryPlace(grid, axes, word, r, c, dir, size) {
+          const cells = lineCells(r, c, dir, word.length, size)
+          if (!cells) return null
+          for (let i = 0; i < cells.length; i++) {
+            const k = cells[i]
+            if (grid[k] && (grid[k] !== word[i] || axes[k].includes(AXIS[dir])))
+              return null
+          }
+          cells.forEach((k, i) => {
+            grid[k] = word[i]
+            axes[k].push(AXIS[dir])
+          })
+          return cells
+        }
+
+        // How many times a word can be read in the grid, in any of 8 directions.
+        function countIn(letters, size, word) {
+          let n = 0
+          for (let k = 0; k < letters.length; k++) {
+            if (letters[k] !== word[0]) continue
+            for (const dir of ALL_DIRS) {
+              const cells = lineCells(
+                Math.floor(k / size),
+                k % size,
+                dir,
+                word.length,
+                size,
+              )
+              if (cells && cells.every((x, i) => letters[x] === word[i])) n++
+            }
+          }
+          return n
+        }
+
+        // spec: { level, theme ('random' or a name), seed, words?, fixed? }
+        // fixed placements use rows and columns counted from 1.
+        function build(spec) {
+          const level = LEVELS[spec.level]
+          const size = level.size
+          const rand = makeRng(hash(`${spec.level}|${spec.theme}|${spec.seed}`))
+          const theme =
+            spec.theme === 'random' ? pick(THEME_NAMES, rand) : spec.theme
+          const fixed = spec.fixed || {}
+          for (let attempt = 0; attempt < 80; attempt++) {
+            const words = spec.words
+              ? spec.words.slice()
+              : chooseWords(theme, level, rand, Object.keys(fixed))
+            if (!words) continue
+            const grid = Array(size * size).fill('')
+            const axes = grid.map(() => [])
+            const placements = []
+            for (const [word, [r, c, dir]] of Object.entries(fixed)) {
+              const cells = tryPlace(grid, axes, word, r - 1, c - 1, dir, size)
+              if (!cells || !level.dirs.includes(dir))
+                throw new Error(`bad preset for ${word}`)
+              placements.push({ word, cells, dir })
+            }
+            const rest = words
+              .filter((w) => !fixed[w])
+              .sort((a, b) => b.length - a.length)
+            let ok = true
+            for (const word of rest) {
+              let cells = null
+              let dir
+              for (let t = 0; t < 300 && !cells; t++) {
+                dir = pick(level.dirs, rand)
+                cells = tryPlace(
+                  grid,
+                  axes,
+                  word,
+                  Math.floor(rand() * size),
+                  Math.floor(rand() * size),
+                  dir,
+                  size,
+                )
+              }
+              if (!cells) {
+                ok = false
+                break
+              }
+              placements.push({ word, cells, dir })
+            }
+            if (!ok) continue
+            const fillFrom = level.ownFill ? words.join('') : ALPHABET
+            for (let f = 0; f < 20; f++) {
+              const letters = grid.map((ch) => ch || pick(fillFrom, rand))
+              if (words.every((w) => countIn(letters, size, w) === 1)) {
+                placements.sort((a, b) => (a.word < b.word ? -1 : 1))
+                return { level: spec.level, size, theme, letters, placements }
+              }
+            }
+          }
+          throw new Error('Could not make a puzzle')
+        }
+
+        // Cells from a to b inclusive, or null if they are not in a straight line.
+        function segment(a, b, size) {
+          if (a === b) return null
+          const r1 = Math.floor(a / size),
+            c1 = a % size
+          const r2 = Math.floor(b / size),
+            c2 = b % size
+          const dr = r2 - r1,
+            dc = c2 - c1
+          if (dr !== 0 && dc !== 0 && Math.abs(dr) !== Math.abs(dc)) return null
+          const n = Math.max(Math.abs(dr), Math.abs(dc))
+          const out = []
+          for (let i = 0; i <= n; i++)
+            out.push((r1 + Math.sign(dr) * i) * size + c1 + Math.sign(dc) * i)
+          return out
+        }
+
+        function judge(puzzle, found, a, b) {
+          const seg = segment(a, b, puzzle.size)
+          if (!seg) return { kind: 'crooked' }
+          const text = seg.map((k) => puzzle.letters[k]).join('')
+          const p = puzzle.placements.find(
+            (p) => p.word === text || p.word === reverse(text),
+          )
+          if (!p) return { kind: 'none' }
+          return { kind: found.has(p.word) ? 'already' : 'found', word: p.word }
+        }
+
+        // --- Screen --------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const wordsEl = $('words')
+        const endgameEl = $('endgame')
+        let puzzle, found, start, message
+
+        const rc = (k) => [
+          Math.floor(k / puzzle.size) + 1,
+          (k % puzzle.size) + 1,
+        ]
+        function where(k) {
+          const [r, c] = rc(k)
+          return `row ${r}, column ${c} (${puzzle.letters[k]})`
+        }
+        const solved = () => found.size === puzzle.placements.length
+
+        for (const name of ['random', ...THEME_NAMES]) {
+          const opt = document.createElement('option')
+          opt.value = name
+          opt.textContent = name === 'random' ? 'Surprise me' : name
+          $('theme').append(opt)
+        }
+
+        function render() {
+          const total = puzzle.placements.length
+          const foundCells = new Set()
+          puzzle.placements.forEach(
+            (p) =>
+              found.has(p.word) && p.cells.forEach((k) => foundCells.add(k)),
+          )
+          boardEl.querySelectorAll('.ws-cell').forEach((btn, k) => {
+            const [r, c] = rc(k)
+            btn.textContent = puzzle.letters[k]
+            btn.classList.toggle('found', foundCells.has(k))
+            btn.classList.toggle('start', start === k)
+            btn.setAttribute('aria-pressed', String(start === k))
+            btn.setAttribute(
+              'aria-label',
+              `Row ${r}, column ${c}, ${puzzle.letters[k]}` +
+                (foundCells.has(k) ? ', found' : '') +
+                (start === k ? ', selection start' : ''),
+            )
+          })
+          wordsEl.querySelectorAll('li').forEach((li, i) => {
+            const w = puzzle.placements[i].word
+            li.textContent = (found.has(w) ? '✓ ' : '') + w
+            li.classList.toggle('found', found.has(w))
+            li.setAttribute(
+              'aria-label',
+              w + (found.has(w) ? ', found' : ', not found yet'),
+            )
+          })
+          $('theme-name').textContent =
+            `${puzzle.theme} — ${found.size} of ${total} found`
+          statusEl.textContent = message
+          endgameEl.classList.toggle('hidden', !solved())
+          endgameEl.inert = !solved()
+        }
+
+        function setPuzzle(p) {
+          puzzle = p
+          found = new Set()
+          start = null
+          message = `Find ${p.placements.length} words. Tap a word's first letter, then its last.`
+          boardEl.textContent = ''
+          boardEl.style.gridTemplateColumns = `repeat(${p.size}, minmax(0, 1fr))`
+          boardEl.style.gridTemplateRows = `repeat(${p.size}, minmax(0, 1fr))`
+          for (let k = 0; k < p.size * p.size; k++) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'ws-cell'
+            btn.dataset.index = String(k)
+            btn.addEventListener('click', () => tap(k))
+            boardEl.append(btn)
+          }
+          wordsEl.textContent = ''
+          wordsEl.style.gridTemplateRows = `repeat(${Math.ceil(p.placements.length / 4)}, 1.6em)`
+          p.placements.forEach(() =>
+            wordsEl.append(document.createElement('li')),
+          )
+        }
+
+        function select(a, b) {
+          const res = judge(puzzle, found, a, b)
+          if (res.kind === 'found') {
+            found.add(res.word)
+            const total = puzzle.placements.length
+            message = solved()
+              ? `All ${total} words found. Puzzle solved!`
+              : `Found ${res.word}! ${found.size} of ${total} words.`
+          } else if (res.kind === 'already') {
+            message = `You have already found ${res.word}.`
+          } else if (res.kind === 'none') {
+            message = `No word from the list runs from ${where(a)} to ${where(b)}.`
+          } else {
+            message =
+              'Words run in straight lines only: across, down or diagonally. Try again.'
+          }
+        }
+
+        function tap(k) {
+          if (solved()) return
+          if (start === null) {
+            start = k
+            message = `Started at ${where(k)}. Tap the word's last letter, or this one again to cancel.`
+          } else if (start === k) {
+            start = null
+            message = 'Selection cancelled.'
+          } else {
+            const a = start
+            start = null
+            select(a, k)
+          }
+          render()
+        }
+
+        boardEl.addEventListener('keydown', (e) => {
+          const k = Number(e.target.dataset?.index)
+          if (Number.isNaN(k)) return
+          if (e.key === 'Escape') {
+            if (start !== null && !solved()) {
+              start = null
+              message = 'Selection cancelled.'
+              render()
+            }
+            return
+          }
+          const move = {
+            ArrowUp: [-1, 0],
+            ArrowDown: [1, 0],
+            ArrowLeft: [0, -1],
+            ArrowRight: [0, 1],
+          }[e.key]
+          if (!move) return
+          e.preventDefault()
+          const n = puzzle.size
+          const r = Math.min(n - 1, Math.max(0, Math.floor(k / n) + move[0]))
+          const c = Math.min(n - 1, Math.max(0, (k % n) + move[1]))
+          boardEl.children[r * n + c].focus()
+        })
+
+        function readSpec() {
+          return {
+            level: $('level').value,
+            theme: $('theme').value,
+            seed: Number($('seed').value) || 1,
+          }
+        }
+        function restart() {
+          clearCase()
+          setPuzzle(build(readSpec()))
+          render()
+        }
+        ;['level', 'theme', 'seed'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', () => {
+          $('seed').value = String((Number($('seed').value) || 1) + 1)
+          restart()
+        })
+        $('menu').addEventListener('click', () => {
+          $('level').value = 'easy'
+          $('theme').value = 'random'
+          $('seed').value = '1'
+          restart()
+          $('level').focus()
+        })
+
+        // --- Test cases ----------------------------------------------------
+        // Presets place their key words at fixed spots; anything else, and
+        // the filler, comes from a fixed puzzle number, so every case loads
+        // the same grid every time. Words listed in "found" are found by
+        // replaying a selection of their two ends through the same rules.
+        const KITCHEN = {
+          level: 'easy',
+          theme: 'In the kitchen',
+          seed: 11,
+          words: ['KETTLE', 'SPOON', 'BREAD', 'PLATE', 'WHISK', 'OVEN'],
+          fixed: {
+            KETTLE: [1, 2, 'E'],
+            SPOON: [2, 8, 'S'],
+            BREAD: [4, 1, 'E'],
+            PLATE: [2, 4, 'S'],
+            WHISK: [8, 3, 'E'],
+            OVEN: [5, 1, 'S'],
+          },
+        }
+        const ALL_BUT_OVEN = ['KETTLE', 'SPOON', 'BREAD', 'PLATE', 'WHISK']
+        const ALL_KITCHEN = [...ALL_BUT_OVEN, 'OVEN']
+        const WEATHER = {
+          level: 'medium',
+          theme: 'Weather',
+          seed: 21,
+          fixed: { THUNDER: [2, 2, 'SE'], FROST: [10, 1, 'NE'] },
+        }
+        const SEA = {
+          level: 'hard',
+          theme: 'At sea',
+          seed: 31,
+          fixed: {
+            ANCHOR: [3, 10, 'W'],
+            CORAL: [11, 2, 'N'],
+            DOLPHIN: [10, 10, 'NW'],
+          },
+        }
+        const ends = (p) => [p.cells[0], p.cells[p.cells.length - 1]]
+        const solveAll = (pz) =>
+          pz.placements
+            .flatMap(ends)
+            .map((k) => [Math.floor(k / pz.size) + 1, (k % pz.size) + 1])
+        function answers(pz) {
+          return pz.placements
+            .map((p) => {
+              const [a, b] = ends(p).map((k) => rc(k).join(','))
+              return `${p.word} from (${a}) to (${b}), ${DIR_WORDS[p.dir]}`
+            })
+            .join('; ')
+        }
+        const MANUAL_APP = 'check in the app.'
+
+        const CASES = [
+          {
+            group: 'Puzzle generation',
+            items: [
+              {
+                text: 'An Easy puzzle hides every word left to right or top to bottom',
+                setup: { level: 'easy', theme: 'random', seed: 5 },
+                steps: solveAll,
+                do: (pz) =>
+                  `Find each word by tapping its two ends, given as (row,column): ${answers(pz)}.`,
+                expect:
+                  'Every word is accepted, each runs left to right or top to bottom, and the last one solves the puzzle: "All 6 words found."',
+                status: 'All 6 words found',
+                dirs: ['E', 'S'],
+              },
+              {
+                text: 'A Medium puzzle uses only the four forward directions',
+                setup: { level: 'medium', theme: 'random', seed: 5 },
+                steps: solveAll,
+                do: (pz) =>
+                  `Find each word by tapping its two ends, given as (row,column): ${answers(pz)}.`,
+                expect:
+                  'Every word reads left to right, top to bottom, or diagonally rightwards; none reads backwards or upwards. "All 8 words found."',
+                status: 'All 8 words found',
+                dirs: ['E', 'S', 'SE', 'NE'],
+              },
+              {
+                text: 'A Hard puzzle may use all eight directions',
+                setup: { level: 'hard', theme: 'random', seed: 5 },
+                steps: solveAll,
+                do: (pz) =>
+                  `Find each word by tapping its two ends, given as (row,column): ${answers(pz)}.`,
+                expect:
+                  'The words run in a mix of directions, including backwards ones, and every one is accepted. "All 10 words found."',
+                status: 'All 10 words found',
+              },
+              {
+                text: 'The same puzzle number always gives the same puzzle',
+                setup: { level: 'easy', theme: 'Birds', seed: 7 },
+                do: 'Note the top row of letters. Change Puzzle number to 8, then back to 7.',
+                expect:
+                  'Number 8 shows a different grid; back on 7 the grid and word list are exactly as they were.',
+              },
+              {
+                text: 'Every listed word appears exactly once in the grid, across many generated puzzles',
+                manual:
+                  'checked over thousands of puzzles by an automated test — ' +
+                  MANUAL_APP,
+              },
+              {
+                text: 'No listed word sits inside another on the same list, forwards or backwards, and none reads the same backwards',
+                manual: MANUAL_APP,
+              },
+              {
+                text: 'Hard filler letters come only from the letters of the hidden words',
+                manual: MANUAL_APP,
+              },
+              {
+                text: 'Two words never run along the same line on top of each other',
+                manual: MANUAL_APP,
+              },
+            ],
+          },
+          {
+            group: 'Selecting words',
+            items: [
+              {
+                text: "Tapping a word's first letter, then its last, finds it",
+                setup: KITCHEN,
+                steps: [
+                  [4, 1],
+                  [4, 5],
+                ],
+                do: 'Tap the B at row 4, column 1, then the D at row 4, column 5.',
+                expect:
+                  'BREAD is shaded and underlined in the grid, ticked and struck through in the list, and the status says "Found BREAD! 1 of 6 words."',
+                status: 'Found BREAD! 1 of 6',
+              },
+              {
+                text: 'Tapping the last letter first also finds it',
+                setup: KITCHEN,
+                steps: [
+                  [6, 8],
+                  [2, 8],
+                ],
+                do: 'Tap the N at row 6, column 8, then the S at row 2, column 8.',
+                expect: 'SPOON is found: "Found SPOON! 1 of 6 words."',
+                status: 'Found SPOON! 1 of 6',
+              },
+              {
+                text: 'A letter already in a found word can be used by a crossing word',
+                setup: { ...KITCHEN, found: ['BREAD'] },
+                steps: [
+                  [2, 4],
+                  [6, 4],
+                ],
+                do: 'BREAD is already found. Tap the P at row 2, column 4, then the E at row 6, column 4 — PLATE crosses BREAD at the A.',
+                expect:
+                  'PLATE is found and the shared A stays marked: "Found PLATE! 2 of 6 words."',
+                status: 'Found PLATE! 2 of 6',
+              },
+              {
+                text: 'Tapping the start letter again cancels the selection',
+                setup: KITCHEN,
+                steps: [
+                  [4, 1],
+                  [4, 1],
+                ],
+                do: 'Tap the B at row 4, column 1 twice.',
+                expect:
+                  'The first tap outlines it and names it in the status; the second removes the outline and says "Selection cancelled." Nothing is found.',
+                status: 'Selection cancelled',
+              },
+              {
+                text: 'A selection that is not a straight line is rejected',
+                setup: KITCHEN,
+                steps: [
+                  [4, 1],
+                  [5, 3],
+                ],
+                do: 'Tap the B at row 4, column 1, then the letter at row 5, column 3.',
+                expect:
+                  'The status says words run in straight lines only, the outline goes, and nothing is found.',
+                status: 'straight lines only',
+              },
+              {
+                text: 'A straight line that is not a listed word is rejected',
+                setup: KITCHEN,
+                steps: [
+                  [1, 1],
+                  [3, 3],
+                ],
+                do: 'Tap the letter at row 1, column 1, then the one at row 3, column 3 (a short diagonal).',
+                expect:
+                  'The status says no word from the list runs between those letters; nothing is found.',
+                status: 'No word from the list',
+              },
+              {
+                text: 'Part of a word is not enough',
+                setup: KITCHEN,
+                steps: [
+                  [4, 1],
+                  [4, 4],
+                ],
+                do: 'Tap the B at row 4, column 1, then the A at row 4, column 4 (BREA, one letter short).',
+                expect:
+                  'Rejected: no word from the list runs there. BREAD stays unfound.',
+                status: 'No word from the list',
+              },
+              {
+                text: 'Selecting a word already found changes nothing',
+                setup: { ...KITCHEN, found: ['BREAD'] },
+                steps: [
+                  [4, 5],
+                  [4, 1],
+                ],
+                do: 'BREAD is already found. Tap the D at row 4, column 5, then the B at row 4, column 1.',
+                expect:
+                  'The status says "You have already found BREAD." The count stays at 1 of 6.',
+                status: 'already found BREAD',
+              },
+              {
+                text: 'A diagonal word going down and right is found (Medium)',
+                setup: WEATHER,
+                steps: [
+                  [2, 2],
+                  [8, 8],
+                ],
+                do: 'Tap the T at row 2, column 2, then the R at row 8, column 8.',
+                expect: '"Found THUNDER! 1 of 8 words."',
+                status: 'Found THUNDER! 1 of 8',
+              },
+              {
+                text: 'A diagonal word going up and right is found (Medium)',
+                setup: WEATHER,
+                steps: [
+                  [10, 1],
+                  [6, 5],
+                ],
+                do: 'Tap the F at row 10, column 1, then the T at row 6, column 5.',
+                expect: '"Found FROST! 1 of 8 words."',
+                status: 'Found FROST! 1 of 8',
+              },
+              {
+                text: 'A word written backwards is found (Hard)',
+                setup: SEA,
+                steps: [
+                  [3, 10],
+                  [3, 5],
+                ],
+                do: 'ANCHOR reads right to left along row 3. Tap the A at row 3, column 10, then the R at row 3, column 5.',
+                expect: '"Found ANCHOR! 1 of 10 words."',
+                status: 'Found ANCHOR! 1 of 10',
+              },
+              {
+                text: 'A word reading upwards is found (Hard)',
+                setup: SEA,
+                steps: [
+                  [11, 2],
+                  [7, 2],
+                ],
+                do: 'Tap the C at row 11, column 2, then the L at row 7, column 2.',
+                expect: '"Found CORAL! 1 of 10 words."',
+                status: 'Found CORAL! 1 of 10',
+              },
+              {
+                text: 'A diagonal word reading up and left is found (Hard)',
+                setup: SEA,
+                steps: [
+                  [10, 10],
+                  [4, 4],
+                ],
+                do: 'Tap the D at row 10, column 10, then the N at row 4, column 4.',
+                expect: '"Found DOLPHIN! 1 of 10 words."',
+                status: 'Found DOLPHIN! 1 of 10',
+              },
+              {
+                text: "Dragging from a word's first letter to its last finds it, and releasing outside the grid cancels",
+                manual: 'the sketch only taps — ' + MANUAL_APP,
+              },
+            ],
+          },
+          {
+            group: 'Status line and word list',
+            items: [
+              {
+                text: 'At the start the count reads 0 found and nothing is crossed off',
+                setup: KITCHEN,
+                do: 'Look at the status line and the list under the grid.',
+                expect:
+                  'The status says "Find 6 words." The list heading reads "In the kitchen — 0 of 6 found" and no word is ticked.',
+                status: 'Find 6 words',
+              },
+              {
+                text: 'Choosing a start letter names it in the status line',
+                setup: KITCHEN,
+                steps: [[4, 1]],
+                do: 'Tap the B at row 4, column 1.',
+                expect:
+                  'It gains a heavy outline and a dot, and the status says "Started at row 4, column 1 (B)."',
+                status: 'Started at row 4, column 1 (B)',
+              },
+              {
+                text: 'A found word is crossed off and ticked in the list',
+                setup: KITCHEN,
+                steps: [
+                  [8, 3],
+                  [8, 7],
+                ],
+                do: 'Tap the W at row 8, column 3, then the K at row 8, column 7.',
+                expect:
+                  'WHISK is struck through with a tick in the list, and the heading reads 1 of 6 found.',
+                status: 'Found WHISK! 1 of 6',
+              },
+              {
+                text: 'Every status change is announced to screen readers once',
+                manual: MANUAL_APP,
+              },
+            ],
+          },
+          {
+            group: 'Finishing',
+            items: [
+              {
+                text: 'Finding the last word solves the puzzle',
+                setup: { ...KITCHEN, found: ALL_BUT_OVEN },
+                steps: [
+                  [5, 1],
+                  [8, 1],
+                ],
+                do: 'Five words are found. Tap the O at row 5, column 1, then the N at row 8, column 1.',
+                expect:
+                  'The status says "All 6 words found. Puzzle solved!" and New Puzzle and Back to Menu appear without the grid moving.',
+                status: 'All 6 words found',
+              },
+              {
+                text: 'The end buttons are hidden and unreachable during play',
+                setup: KITCHEN,
+                do: 'Look below the word list, then press Tab through the page.',
+                expect:
+                  'No New Puzzle or Back to Menu yet; their space is reserved, and Tab skips past it.',
+                status: 'Find 6 words',
+              },
+              {
+                text: 'After solving, taps on the grid do nothing',
+                setup: { ...KITCHEN, found: ALL_KITCHEN },
+                steps: [
+                  [1, 1],
+                  [1, 1],
+                ],
+                do: 'The puzzle is solved. Tap any letters.',
+                expect:
+                  'Nothing is outlined and the status stays "All 6 words found. Puzzle solved!"',
+                status: 'All 6 words found',
+              },
+              {
+                text: 'New Puzzle gives a fresh puzzle at the same difficulty and theme',
+                setup: { ...KITCHEN, found: ALL_KITCHEN },
+                do: 'Click New Puzzle.',
+                expect:
+                  'A different 8 by 8 kitchen grid with 6 words appears, the puzzle number goes from 11 to 12, and the end buttons hide again.',
+                status: 'All 6 words found',
+              },
+              {
+                text: 'Back to Menu starts over from the difficulty choice',
+                setup: { ...KITCHEN, found: ALL_KITCHEN },
+                do: 'Click Back to Menu.',
+                expect:
+                  'Every control returns to its default (Easy, Surprise me, number 1) and focus moves to Difficulty, standing in for the difficulty screen.',
+                status: 'All 6 words found',
+              },
+            ],
+          },
+          {
+            group: 'Flow and difficulty',
+            items: [
+              {
+                text: 'Easy is 8 by 8 with 6 words',
+                setup: { level: 'easy', theme: 'Fruit', seed: 3 },
+                do: 'Count the grid and the list.',
+                expect: 'An 8 by 8 grid and 6 fruit words.',
+                status: 'Find 6 words',
+                size: 8,
+              },
+              {
+                text: 'Medium is 10 by 10 with 8 words',
+                setup: { level: 'medium', theme: 'Fruit', seed: 3 },
+                do: 'Count the grid and the list.',
+                expect: 'A 10 by 10 grid and 8 fruit words.',
+                status: 'Find 8 words',
+                size: 10,
+              },
+              {
+                text: 'Hard is 11 by 11 with 10 words',
+                setup: { level: 'hard', theme: 'Fruit', seed: 3 },
+                do: 'Count the grid and the list.',
+                expect: 'An 11 by 11 grid and 10 fruit words.',
+                status: 'Find 10 words',
+                size: 11,
+              },
+              {
+                text: 'The setup has no mode, coin toss or mark: difficulty, then theme, then play, each with a working Back button',
+                manual: MANUAL_APP,
+              },
+              {
+                text: 'The Menu button leaves mid-puzzle, and nothing is saved',
+                manual: MANUAL_APP,
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: "Each letter's label names its row, column, letter and whether it is found",
+                setup: { ...KITCHEN, found: ['BREAD'] },
+                do: 'Inspect the letter at row 4, column 1 with a screen reader or the browser inspector, then the one at row 1, column 1.',
+                expect:
+                  'The first reads "Row 4, column 1, B, found"; the second gives its row, column and letter, without "found".',
+                status: '1 of 6 words found',
+              },
+              {
+                text: 'Arrow keys move between letters, and Enter or Space marks one',
+                setup: KITCHEN,
+                do: 'Tab to the grid, then press Down three times so focus is on row 4, column 1, and press Enter. Press Right four times and press Space.',
+                expect:
+                  'Focus moves one letter per key press and stops at the edges; Enter starts at the B and Space on the D finds BREAD.',
+                status: 'Find 6 words',
+              },
+              {
+                text: 'Escape cancels a started selection',
+                setup: KITCHEN,
+                steps: [[4, 1], 'Escape'],
+                do: 'Tap the B at row 4, column 1, then press Escape while it has focus.',
+                expect:
+                  'The outline goes and the status says "Selection cancelled."',
+                status: 'Selection cancelled',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400 by 600 on Hard, letters stay about 29 pixels, the ten words fit in three rows, and nothing scrolls sideways',
+                manual: 'this page is not the real screen — ' + MANUAL_APP,
+              },
+              {
+                text: 'Finding the last word does not move the grid',
+                manual: MANUAL_APP,
+              },
+              {
+                text: 'Every letter cell stays square and the same size, found, started or neither, in both palettes',
+                manual: MANUAL_APP,
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('level').value = s.level
+          $('theme').value = s.theme
+          $('seed').value = String(s.seed)
+          setPuzzle(build(s))
+          for (const w of s.found || []) {
+            const p = puzzle.placements.find((x) => x.word === w)
+            select(...ends(p))
+          }
+          if (s.found?.length)
+            message = solved()
+              ? `All ${puzzle.placements.length} words found. Puzzle solved!`
+              : `${found.size} of ${puzzle.placements.length} words found. Tap a word's first letter, then its last.`
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent =
+            typeof item.do === 'function' ? item.do(puzzle) : item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        // Read-only hooks for scratch checks of the rules; nothing uses them.
+        window.wordSearchMockup = {
+          CASES,
+          LEVELS,
+          THEMES,
+          build,
+          judge,
+          countIn,
+          segment,
+          related,
+          reverse,
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

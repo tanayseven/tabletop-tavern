@@ -1,0 +1,2331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Four in a Row — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --slot-empty: color-mix(in srgb, var(--game-bg) 88%, var(--game-grid));
+        --win-mark: var(--game-text);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      /* Seven column buttons side by side, each a stack of six slots. */
+      .board {
+        width: min(85vw, 420px);
+        aspect-ratio: 7 / 6;
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        grid-template-rows: 1fr;
+        gap: 4px;
+        padding: 6px;
+        background: var(--grid);
+        border-radius: 10px;
+      }
+
+      .col {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: repeat(6, 1fr);
+        gap: 4px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        cursor: pointer;
+      }
+
+      .col:focus-visible {
+        outline-offset: 1px;
+      }
+
+      .slot {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--slot-empty);
+        transition: background-color 120ms;
+      }
+
+      .disc {
+        min-width: 0;
+        min-height: 0;
+        width: 84%;
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        font-size: 14px;
+        line-height: 1;
+        font-weight: 700;
+      }
+
+      .disc.solid {
+        background: var(--mark-x);
+        color: var(--board-bg);
+      }
+
+      .disc.ring {
+        border: 6px solid var(--mark-o);
+        color: var(--win-mark);
+      }
+
+      .slot.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      .legend {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        display: flex;
+        gap: 16px;
+        align-items: center;
+      }
+
+      .legend .disc {
+        width: 18px;
+        display: inline-grid;
+        vertical-align: middle;
+      }
+
+      .legend .disc.ring {
+        border-width: 4px;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Four in a Row — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A new "Four in a Row" game in the menu, in the Board &amp; strategy
+          group: two sides take turns dropping discs into the top of an upright
+          board seven columns wide and six rows tall. Each disc falls to the
+          lowest free space in its column. The first side to line up four of its
+          own discs across, up, or diagonally wins; if the board fills with no
+          such line, the game is a draw. It is played hot-seat against another
+          person on the same device, or against a computer opponent at a chosen
+          difficulty. The name is deliberately generic: the game is a classic,
+          but the best-known commercial name for it is a trademark, so the app
+          never uses it.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, using the same setup screens as Tic Tac Toe.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss to decide who goes first, and a choice of side (Solid or
+            Ring) for whoever wins it.
+          </li>
+          <li>
+            The standard board of seven columns and six rows, with gravity: a
+            disc always falls to the lowest empty space of the chosen column.
+          </li>
+          <li>
+            Choosing a column by clicking or tapping anywhere in it, or by
+            keyboard (arrows to move between columns, Enter or Space to drop).
+          </li>
+          <li>
+            Detecting a win (four or more in a line across, up, or on either
+            diagonal) the moment it happens, and a draw when the board is full
+            with no line.
+          </li>
+          <li>Highlighting every disc of the winning line or lines.</li>
+          <li>A status line showing whose turn it is, or the result.</li>
+          <li>
+            "Play Again" (same setup, empty board) and "Back to Menu" buttons
+            once the game ends.
+          </li>
+          <li>
+            Automated tests for the dropping, win and draw rules, and for the
+            computer's choices at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Score tracking across multiple rounds.</li>
+          <li>Perfect play from the computer at Hard.</li>
+          <li>Taking back a move (undo).</li>
+          <li>
+            Other board sizes and rule variants, such as popping your own disc
+            out of the bottom row.
+          </li>
+          <li>Animations and sound, including discs visibly falling.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Four in a Row is a two-player game, so it reuses the app's shared
+          setup flow exactly as Tic Tac Toe and Advanced Tic Tac Toe do.
+          Clicking the "Four in a Row" button in the menu starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails; whoever
+            wins the toss moves first.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — the toss winner picks Solid or Ring
+            and plays that side, moving first. If the computer wins the toss it
+            picks its side itself and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          The setup screens keep their "Back" buttons, as in Tic Tac Toe. The
+          only wording that changes is the side screen, which offers the two
+          disc styles instead of X and O. Moving first matters more here than in
+          Tic Tac Toe — with perfect play the first side can force a win — which
+          is one more reason the toss decides it rather than always giving it to
+          Player 1.
+        </p>
+        <p>
+          The two sides are told apart by shape as well as colour: Solid discs
+          are filled, Ring discs are hollow with a thick rim. The status line
+          and every spoken label name the side in words, so colour is never the
+          only signal.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels, from least to most challenging. Unlike Tic Tac Toe, the
+          computer here cannot look all the way to the end of the game in the
+          time a move should take, so Hard is
+          <strong>strong but beatable</strong>, the same promise the Advanced
+          Tic Tac Toe doc makes, not the "never loses" promise of Tic Tac Toe's
+          Hard. (The game has been solved, so perfect play is possible in
+          principle; that is planned separately under "Out-of-scope plans".)
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — drops into a random column that is not
+            full. It will miss its own wins and ignore yours.
+          </li>
+          <li>
+            <strong>Easy</strong> — completes four of its own when it can;
+            otherwise blocks a column where you would complete four on your next
+            move; otherwise drops at random. It does not notice that a disc can
+            give you a space to win on top of it.
+          </li>
+          <li>
+            <strong>Medium</strong> — everything Easy does, and it also refuses
+            to drop a disc directly beneath a space where you would win (unless
+            every column is like that). Among the remaining columns it takes the
+            one nearest the centre, choosing at random between two equally
+            central ones; on an empty board it always opens in the centre. It
+            looks only one move ahead, so set-ups that create two threats at
+            once still beat it.
+          </li>
+          <li>
+            <strong>Hard</strong> — looks several moves ahead for both sides,
+            judging positions by how many open lines of two and three each side
+            has and by control of the centre column. It always takes a win in
+            one, never misses a single threat, and sees most double-threat traps
+            coming. It thinks for a bounded amount of work per move, so a reply
+            arrives within about half a second; a player who plans deeper traps,
+            especially ones that ripen late in the game, can still beat it.
+          </li>
+        </ul>
+        <p>
+          The computer's reply follows a short pause, the same at every level,
+          so the player sees their own disc land first. Clicks during that pause
+          are ignored.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The board stands upright: seven columns, numbered 1 to 7 from left
+            to right, each holding up to six discs. It starts empty.
+          </li>
+          <li>
+            Each side has 21 discs, enough to fill the board between them. Discs
+            are never removed or moved once played.
+          </li>
+          <li>
+            Turns alternate, starting with the side that won the toss. On your
+            turn you must drop exactly one disc; there is no passing.
+          </li>
+          <li>
+            A dropped disc falls to the lowest empty space in its column. You
+            choose only the column, never the row.
+          </li>
+          <li>
+            A full column (six discs) cannot be chosen; picking it does nothing
+            and the turn does not pass. Because the game ends when the board is
+            full, there is always at least one open column while it is running.
+          </li>
+          <li>
+            You win by making a straight line of four or more of your own discs
+            in a row: across, up a column, or along either diagonal. Lines of
+            five, six or seven count just the same, and every disc in the line
+            is highlighted.
+          </li>
+          <li>
+            The game ends the moment a winning line appears. A single disc may
+            complete two or more lines at once; it is still one win, and every
+            line it completed is highlighted.
+          </li>
+          <li>
+            Only the disc just dropped can complete a line, so only the side
+            that just moved can win; both sides can never win on the same move.
+          </li>
+          <li>
+            If the 42nd disc fills the board and also completes a line, that is
+            a win, not a draw.
+          </li>
+          <li>
+            If the board fills with no line of four for either side, the game is
+            a draw.
+          </li>
+          <li>
+            Once the game has ended, the board ignores further clicks. There is
+            no score beyond win, loss or draw.
+          </li>
+          <li>
+            The status line always reflects the state: whose turn it is (by name
+            and side) while the game runs, or the result once it ends.
+          </li>
+          <li>
+            "Play Again" empties the board and starts again with the same mode,
+            difficulty and sides, and the same side moving first; there is no
+            new toss. "Back to Menu" returns to the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and the coin
+            toss is replaced by choosing who moves first. Changing a control
+            starts a fresh game, standing in for "Back to Menu". The computer
+            uses the same rules as the planned levels, with Hard limited to a
+            fixed amount of thinking per move. Discs appear instantly rather
+            than falling.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="p1-side">
+                <option value="S">Solid</option>
+                <option value="R">Ring</option>
+              </select>
+            </label>
+            <label
+              >First move
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="legend" aria-hidden="true">
+              <span><span class="disc solid"></span> Solid</span>
+              <span><span class="disc ring"></span> Ring</span>
+              <span>★ winning line</span>
+            </p>
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="board"
+              id="board"
+              role="group"
+              aria-label="Board, 7 columns by 6 rows"
+            ></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Positions are built by replaying
+              moves through the same rules, so each one can be reached in a real
+              game. Cases marked "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Four in a Row is not in the menu today. It is added as a new, playable
+          button in the Board &amp; strategy group, making eleven games in the
+          menu. Nothing about the other games changes. One knock-on effect: the
+          default portrait window already scrolls the menu slightly with ten
+          buttons, and an eleventh adds roughly one more row of scrolling. That
+          is acceptable, and the menu is already built to scroll safely, but it
+          should be checked at the default window and at the minimum.
+        </p>
+
+        <h2>Layout notes</h2>
+        <ul>
+          <li>
+            The board uses the app's single board-sizing rule — 90% of the
+            window width, 55% of its height, or 420 pixels, whichever is
+            smallest — applied to the board's <em>width</em>, since this board
+            is wider than it is tall. Its height is six-sevenths of its width.
+            That differs from the two Tic Tac Toe games, whose boards are
+            square, but it keeps one number to reason about.
+          </li>
+          <li>
+            In the default 600×900 window the board is 420 by 360 pixels, and
+            each space is about 55 pixels across.
+          </li>
+          <li>
+            At the 400×600 minimum the height limit wins: the board is about 330
+            by 283 pixels, and each space about 42 pixels across. That is larger
+            than Advanced Tic Tac Toe's cells at the same size (about 29
+            pixels), and the actual tap target is the whole column — about 42
+            pixels wide and the full height of the board — so it is easy to hit
+            with a finger.
+          </li>
+          <li>
+            The board uses less height than a square board of the same width, so
+            this game does <strong>not</strong> strain the portrait window; it
+            leaves more room for the status line and endgame buttons than either
+            Tic Tac Toe game.
+          </li>
+          <li>
+            Both grid directions are fixed — seven equal columns, and six equal
+            rows inside each column — so the board never changes shape as discs
+            land, and every space shrinks together on smaller windows.
+          </li>
+          <li>
+            The "Play Again" / "Back to Menu" row is always present but hidden
+            and unreachable until the game ends, so the board does not jump when
+            the result appears.
+          </li>
+          <li>
+            The winning line is marked with a changed background and a star on
+            each winning disc, not by colour alone, and reads in both the light
+            and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          The dropping, win and draw rules and the computer's choices should be
+          covered by automated tests that don't need the screen. Everything else
+          can be checked by playing. Every case below should be verified, by an
+          automated test or by hand.
+        </p>
+
+        <h3>Dropping discs</h3>
+        <ul>
+          <li>A disc lands in the lowest empty space of its column.</li>
+          <li>
+            A full column refuses another disc, and the turn does not pass.
+          </li>
+          <li>Each column takes exactly six discs, no more.</li>
+        </ul>
+
+        <h3>Winning lines</h3>
+        <ul>
+          <li>Four across wins.</li>
+          <li>Four up a column wins.</li>
+          <li>Four on a rising diagonal wins.</li>
+          <li>Four on a falling diagonal wins.</li>
+          <li>Three in a row is not a win; the game carries on.</li>
+          <li>Five in a row wins, and all five discs are highlighted.</li>
+          <li>One disc completing two lines highlights both.</li>
+          <li>A win with the 42nd disc is a win, not a draw.</li>
+        </ul>
+
+        <h3>Draws</h3>
+        <ul>
+          <li>A full board with no line is a draw.</li>
+          <li>One space left with no line is still in progress, not a draw.</li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>The toss winner's side moves first.</li>
+          <li>Turns strictly alternate.</li>
+          <li>There is no way to pass.</li>
+          <li>Clicks after the game ends do nothing.</li>
+          <li>Against the computer, clicks only count on your turn.</li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>While in progress, it names whose turn it is and their side.</li>
+          <li>
+            After a win, it names the winner and no longer mentions a turn.
+          </li>
+          <li>A draw reads differently from a win.</li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            The end-of-game buttons are hidden and unreachable during play.
+          </li>
+          <li>Play Again empties the board and keeps the starting side.</li>
+          <li>Back to Menu returns every setup choice to the start.</li>
+        </ul>
+
+        <h3>Computer difficulty</h3>
+        <ul>
+          <li>Very Easy drops at random.</li>
+          <li>Easy takes a winning move.</li>
+          <li>Easy blocks an immediate loss.</li>
+          <li>Medium won't drop beneath your winning space.</li>
+          <li>Medium opens in the centre column.</li>
+          <li>Hard takes a win rather than blocking.</li>
+          <li>Hard stops an open-ended three before it forms.</li>
+          <li>Hard is strong but can be beaten.</li>
+          <li>Every computer reply arrives within about half a second.</li>
+        </ul>
+
+        <h3>Keyboard and screen reader</h3>
+        <ul>
+          <li>
+            Each column is a button that names its number and free spaces.
+          </li>
+          <li>Left and right arrows move between columns.</li>
+          <li>Sides are told apart by shape and name, not only colour.</li>
+          <li>The status line is announced after each move.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            The board keeps seven equal columns and six equal rows at every
+            window size, down to 400×600, with no sideways scroll.
+          </li>
+          <li>
+            The board does not change size as discs land or the game ends.
+          </li>
+          <li>
+            The winning highlight is clear in both light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>Score tracking across multiple rounds.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running tally of results for as long as the players keep pressing
+          "Play Again" with the same setup. Left out so the first version could
+          prove a single game end to end, and because Tic Tac Toe's own tally
+          plan should settle the shared behaviour first, so the two games agree.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The tally belongs to one match: one pass through setup followed by
+            any number of "Play Again" games. It counts games played, wins for
+            each side, and draws.
+          </li>
+          <li>
+            Sides are named by who they are — "Player 1" and "Player 2", or
+            "You" and "Computer" — not by disc style, which never changes within
+            a match.
+          </li>
+          <li>
+            A game is counted the moment it ends, so the tally is already right
+            on the game-over screen.
+          </li>
+          <li>
+            "Back to Menu" discards the tally; re-entering the game, or changing
+            mode or difficulty (which can only be done through setup), starts at
+            zero. Nothing is saved between app launches.
+          </li>
+          <li>
+            Because "Play Again" keeps the same side moving first, and moving
+            first is a real advantage in this game, the tally could be lopsided.
+            An optional "alternate who starts" setting is covered in the open
+            questions below; by default the starting side does not change.
+          </li>
+          <li>
+            If undo is ever added, a game is only counted once it has ended, and
+            undo is not available after that, so a counted result can never be
+            taken back.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One line under the board, above the endgame buttons, such as "Played
+            3 — You 1, Computer 1, Draws 1".
+          </li>
+          <li>
+            Always shown, reading zeros at first, so it never shifts the board
+            when it first changes.
+          </li>
+          <li>
+            At 400×600 it must stay on one line; if it cannot, it shortens its
+            labels ("P1", "P2") rather than wrapping. This board leaves more
+            spare height than a square one, so there is room for it.
+          </li>
+          <li>
+            Plain text, not a control: it adds nothing to the keyboard focus
+            order. Screen readers hear the new tally once, after the result.
+          </li>
+          <li>No change to the setup screens.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Only on the existing end-of-game detection and "Play Again".</li>
+          <li>
+            Should follow whatever Tic Tac Toe's tally settles on, so both games
+            read the same way.
+          </li>
+          <li>
+            Risk: more height used under the board; check it at the minimum
+            window. A tally that survives restarts would need saved data and is
+            not planned.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Before any game ends, every count reads zero.</li>
+          <li>
+            A win adds one to the winner and to games played, and nothing else.
+          </li>
+          <li>
+            A draw adds one to draws and to games played, and nothing else.
+          </li>
+          <li>
+            The tally updates as soon as the game ends, before "Play Again".
+          </li>
+          <li>Several "Play Again" games in a row accumulate correctly.</li>
+          <li>"Back to Menu" and re-entering starts from zero.</li>
+          <li>
+            Counts stay with the right person whichever disc style they play.
+          </li>
+          <li>The board does not move when the tally changes.</li>
+          <li>At 400×600 the tally fits on one line and nothing overflows.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the first move alternate between games when a tally is shown?
+            Assumed: no by default, to match Tic Tac Toe; revisit if players
+            find it unfair.
+          </li>
+          <li>
+            Should draws be shown separately? Assumed: yes — they are rare here,
+            but worth seeing.
+          </li>
+          <li>Should the tally persist across restarts? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one counter updated at game end and one line of text, with no
+          new rules or screens.
+        </p>
+
+        <h3>Perfect play from the computer at Hard.</h3>
+        <h4>Summary</h4>
+        <p>
+          The standard game has been solved: with perfect play, the side that
+          moves first wins by opening in the centre column, and every position
+          has a known best move. A computer that always plays such a move would
+          make Hard live up to Tic Tac Toe's "never loses unless it must"
+          standard. Left out because finding the perfect move from early in the
+          game takes either a great deal of searching — far more than half a
+          second on a phone — or a large stored table of opening positions, and
+          the first version should ship a good opponent before a perfect one.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            No rule changes. Only how the computer chooses its move at Hard
+            changes; Very Easy to Medium are untouched.
+          </li>
+          <li>
+            In the opening, the computer looks the position up in a stored table
+            of known results, covering every position up to a fixed number of
+            discs (for example the first eight to twelve). After that, the board
+            has few enough empty spaces for an exhaustive search to finish
+            quickly.
+          </li>
+          <li>
+            Among moves with the same result it prefers, in order: winning
+            soonest; when losing, lasting longest; when drawing, the most
+            central column. That makes it relentless when ahead and stubborn
+            when behind.
+          </li>
+          <li>
+            Moving first, it always wins. Moving second, it loses only to a
+            player who plays perfectly too, and punishes any slip. The doc's
+            difficulty section would then say plainly: the best you can do
+            against Hard is win as the first side with flawless play.
+          </li>
+          <li>
+            A safety limit stays in place: if a search ever runs long (for
+            example on a slow device), the computer plays the best move found so
+            far rather than freezing, and that rare case is allowed to be less
+            than perfect.
+          </li>
+          <li>
+            Because the toss decides who moves first, against perfect Hard the
+            toss nearly decides the game. An open question below asks whether
+            the player should be offered first move instead.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            No new screens or controls. The difficulty screen's description of
+            Hard changes wording.
+          </li>
+          <li>
+            The computer's pause stays the same length; if a search takes
+            longer, a quiet "Thinking…" appears in the status line rather than
+            the board appearing frozen.
+          </li>
+          <li>Nothing changes at 400×600, by touch or by keyboard.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A stored table of opening results. It must be generated by the
+            project itself (by running a solver ahead of time), not copied from
+            someone else's published data, so there is no licensing question.
+          </li>
+          <li>
+            Risk: size. A table deep enough to make the remaining search fast
+            can be several megabytes; it must load only when Hard is chosen, not
+            with the menu or the game.
+          </li>
+          <li>
+            Risk: speed on low-end phones. Needs measuring on the slowest
+            supported device before it ships.
+          </li>
+          <li>
+            Changes the honest statement in "Computer difficulty" from "strong
+            but beatable" to "perfect".
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Moving first from an empty board, Hard opens in the centre column.
+          </li>
+          <li>Moving first, Hard wins every game against every other level.</li>
+          <li>
+            Hard never loses a position the stored table marks as a win or draw
+            for it.
+          </li>
+          <li>
+            From a set of positions with known best moves, Hard picks a best
+            move every time.
+          </li>
+          <li>
+            When winning, Hard takes the fastest win; when losing, it plays the
+            longest defence.
+          </li>
+          <li>
+            Every reply arrives within the time limit on the slowest supported
+            device.
+          </li>
+          <li>The opening table is not downloaded unless Hard is chosen.</li>
+          <li>
+            If the table cannot load, Hard falls back to the first version's
+            search and the game still plays.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Replace Hard, or add a fifth "Perfect" level? Assumed: add it as a
+            fifth level above Hard, keeping Hard winnable.
+          </li>
+          <li>
+            Should the player always be offered first move against it? Assumed:
+            no, the toss still decides, but the difficulty description says how
+            much moving first matters.
+          </li>
+          <li>
+            How many opening discs should the table cover? Assumed: as few as
+            keep every reply under half a second on the slowest device.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — a solver, a generated data table, careful loading and
+          performance work across devices.
+        </p>
+
+        <h3>Taking back a move (undo).</h3>
+        <h4>Summary</h4>
+        <p>
+          A button that removes the most recent move so a player can try again.
+          Left out because no other game in the app has undo yet, and because it
+          needs decisions about fairness in hot-seat play and against the
+          computer that are better made once for all games.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Undo removes the top disc of the column played last and gives the
+            turn back to the side that dropped it.
+          </li>
+          <li>
+            Against the computer, one undo takes back the computer's reply and
+            the player's move before it, so it is the player's turn again. If
+            the computer has not replied yet, only the player's move is taken
+            back and the pending reply is cancelled.
+          </li>
+          <li>
+            Undo can be pressed repeatedly, back to the empty board; with
+            nothing left to undo, it is unavailable.
+          </li>
+          <li>
+            Undo is available only while the game is running. Once a win or draw
+            is reached, the result stands, so any tally is never changed after
+            the fact.
+          </li>
+          <li>
+            In Player vs Player either player may press it; it is a hot-seat
+            game, so it is a matter of the players' agreement.
+          </li>
+          <li>
+            The computer may choose a different reply after an undo at levels
+            that use chance (Very Easy, Easy, and Medium's ties); Hard always
+            replies the same way to the same position.
+          </li>
+          <li>"Play Again" and "Back to Menu" clear the history.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Undo" button beside the status line, disabled (not hidden) when
+            there is nothing to undo, so the layout never shifts.
+          </li>
+          <li>
+            Reachable by keyboard in the normal focus order, with a label that
+            says what will be undone ("Undo your last move", or "Undo your move
+            and the computer's reply").
+          </li>
+          <li>
+            The status line announces the undo ("Move taken back — your turn")
+            so screen-reader users know the board changed.
+          </li>
+          <li>
+            Fits beside the status line at 400×600; if the status line is long,
+            the button sits on its own always-reserved line just above the board
+            rather than making the status wrap.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The game needs to keep the list of moves played, which it already
+            can.
+          </li>
+          <li>
+            Should be designed for every board game in the app at once, not only
+            this one, so the button sits in the same place everywhere.
+          </li>
+          <li>
+            Risk: undo against the computer can be used to probe for its
+            weaknesses. That is acceptable for a casual app and not prevented.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undo removes the last disc and gives the turn back to the side that
+            dropped it.
+          </li>
+          <li>
+            Against the computer, one undo removes both the computer's reply and
+            the player's move.
+          </li>
+          <li>
+            Undo during the computer's pause removes the player's move and no
+            reply appears.
+          </li>
+          <li>
+            Repeated undo returns all the way to the empty board, then the
+            button is disabled.
+          </li>
+          <li>Undo is unavailable once the game has ended.</li>
+          <li>
+            Undo after a column became full makes that column playable again.
+          </li>
+          <li>"Play Again" clears the undo history.</li>
+          <li>
+            The Undo button is reachable by keyboard and its label matches what
+            it will undo.
+          </li>
+          <li>
+            The board does not move when Undo becomes enabled or disabled.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should undo be limited against Hard? Assumed: no, it is unlimited at
+            every level.
+          </li>
+          <li>
+            Should there be redo? Assumed: no; replaying a move is just playing
+            it again.
+          </li>
+          <li>
+            Should undo be allowed after a loss to "replay the ending"? Assumed:
+            no, to keep results final.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium — the rules are simple, but the decision should be
+          made for every board game, which makes it a shared feature.
+        </p>
+
+        <h3>
+          Other board sizes and rule variants, such as popping your own disc out
+          of the bottom row.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Optional variants chosen during setup: larger or smaller boards, and
+          the well-known "pop out" rule where a player may remove one of their
+          own discs from the bottom row instead of dropping one. Left out
+          because the first version should get the standard game right, and
+          because pop out changes how draws and wins work.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Board size.</strong> A choice of 7×6 (standard, the
+            default), 6×5 (a quicker game), 8×7 and 9×7 (longer games). All
+            other rules are unchanged: four in a line wins, a full board with no
+            line is a draw. The number of discs per side is half the board.
+          </li>
+          <li>
+            <strong>Pop out.</strong> On your turn you may do one of two things:
+            drop a disc as usual, or remove one of <em>your own</em> discs from
+            the bottom row. Every disc above it in that column moves down one
+            space. You cannot remove the other side's disc, or a disc above the
+            bottom row.
+          </li>
+          <li>
+            After a pop, every line on the board is checked, because discs moved
+            in that column. If only you have a line, you win. If only the other
+            side has one, they win. If both have one, the player who popped
+            wins.
+          </li>
+          <li>
+            With pop out, a full board is not a draw by itself: the player to
+            move may still pop. If they have no disc in the bottom row, they
+            cannot move and the game is a draw.
+          </li>
+          <li>
+            With pop out, the game is also a draw if the same position, with the
+            same side to move, appears for the third time; otherwise a game
+            could go on for ever.
+          </li>
+          <li>
+            The computer supports every board size at every level; Hard's search
+            is limited in the same way, so it gets relatively weaker on larger
+            boards, which the doc should say. With pop out, Very Easy picks at
+            random among all moves including pops; Easy and Medium treat a pop
+            that wins as a winning move and avoid pops that hand over a win;
+            Hard searches pops too.
+          </li>
+          <li>"Play Again" keeps the chosen size and variant.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new "Board" setup screen after mode and difficulty (or a choice on
+            the mode screen), with Standard selected, so players who do not care
+            can skip straight past it.
+          </li>
+          <li>
+            Pop out needs a second action. Each bottom-row space holding your
+            own disc becomes its own button labelled "Pop out your disc from
+            column 3"; tapping the column above still drops. With the keyboard,
+            Down arrow from a column moves focus to its pop button.
+          </li>
+          <li>
+            Bigger boards use the same width rule. At 400×600 a 9×7 board is
+            about 330 by 257 pixels, so each space is about 33 pixels — still a
+            fair target, because the tap target is the whole column. That is the
+            largest size offered.
+          </li>
+          <li>
+            The status line says what happened after a pop ("Ring popped from
+            column 4"), since several discs move at once.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The standard game shipping first, with its rules written so board
+            size is not fixed.
+          </li>
+          <li>
+            Pop out needs a record of past positions to detect three-fold
+            repetition.
+          </li>
+          <li>
+            Risk: the pop action is a second kind of tap on the same board,
+            which could be hit by mistake on a phone. The pop buttons must be
+            clearly marked and sized like the other targets.
+          </li>
+          <li>
+            Risk: naming — the variant is described by what it does, never by
+            any product name.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each board size starts empty, with the right number of columns and
+            rows.
+          </li>
+          <li>
+            On every size, four in a line wins and a full board with no line is
+            a draw.
+          </li>
+          <li>
+            A pop removes only your own bottom-row disc, and everything above
+            drops one space.
+          </li>
+          <li>The other side's bottom-row discs offer no pop.</li>
+          <li>
+            A pop that makes a line only for you wins; only for the other side,
+            they win.
+          </li>
+          <li>
+            A pop that makes lines for both sides is a win for the popper.
+          </li>
+          <li>
+            With pop out, a full board continues while the player to move has a
+            bottom-row disc.
+          </li>
+          <li>
+            With pop out, a full board where the player to move has no
+            bottom-row disc is a draw.
+          </li>
+          <li>
+            The third repeat of a position with the same side to move is a draw.
+          </li>
+          <li>
+            The computer plays legal moves, including pops, at every level and
+            size.
+          </li>
+          <li>The 9×7 board fits at 400×600 with no sideways scroll.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Which sizes to offer? Assumed: 6×5, 7×6, 8×7 and 9×7 only.</li>
+          <li>Should pop out combine with every size? Assumed: yes.</li>
+          <li>
+            Should "five in a row" be offered on larger boards? Assumed: no,
+            four stays the target everywhere.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — sizes are cheap, but pop out adds a second move type, a new
+          win check, repetition and computer support.
+        </p>
+
+        <h3>Animations and sound, including discs visibly falling.</h3>
+        <h4>Summary</h4>
+        <p>
+          Discs falling into place, a highlight sweep along the winning line,
+          and short sounds for a drop, a win and a draw. Left out because the
+          first version is about correct rules, and motion and sound carry
+          accessibility and asset costs that are worth paying only once the game
+          is proven.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animation never changes the rules or timing. A move counts the
+            instant the column is chosen; the fall is decoration on top.
+          </li>
+          <li>
+            A disc falls from above the board to its space, taking longer the
+            further it falls (about a fifth to a third of a second), with a
+            small settle at the end.
+          </li>
+          <li>
+            If the next move arrives while a disc is still falling, the falling
+            disc jumps straight to its space and the new one starts; the board
+            is never out of step with the game.
+          </li>
+          <li>
+            The computer's existing pause starts after the player's disc has
+            landed, so the player sees it arrive.
+          </li>
+          <li>
+            Win: the winning discs are marked one after another along the line.
+            Draw: the board dims briefly, by changing its own colour, not by
+            fading.
+          </li>
+          <li>
+            Sounds: a short knock when a disc lands, slightly different for each
+            side; a rising cue for a win; a neutral cue for a draw. A computer
+            win uses a gentler cue than a player win.
+          </li>
+          <li>
+            Sound is off until turned on, and the choice is remembered on the
+            device. With reduced motion requested, discs appear instantly and
+            the winning discs are marked at once, still with their star.
+          </li>
+          <li>
+            "Play Again" and "Back to Menu" stop any motion or sound at once.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off button beside the theme switch, shared with every
+            game, labelled by its state.
+          </li>
+          <li>
+            The falling disc stays inside its column, so the board never changes
+            size, at the default window or at 400×600.
+          </li>
+          <li>
+            The status line remains the source of truth; screen-reader users get
+            the same announcement with or without motion and sound.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Sound effects whose licence allows redistribution in a free web,
+            desktop and mobile app; original or public-domain sounds preferred.
+          </li>
+          <li>
+            The app-wide sound setting, which should be shared with every game.
+          </li>
+          <li>
+            Risks: audio may be blocked in some webviews until the player
+            interacts; sound files add download size and should load only with
+            the game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A dropped disc counts at once; the next player can move without
+            waiting for the fall.
+          </li>
+          <li>
+            A fast second move snaps the first disc into place, and the board
+            matches the game.
+          </li>
+          <li>The computer's disc falls after the player's disc has landed.</li>
+          <li>
+            Every winning disc is marked, including both lines of a double win.
+          </li>
+          <li>
+            With reduced motion requested, nothing animates but the winning
+            discs are still marked.
+          </li>
+          <li>
+            Sound is off on first launch; turning it on plays drop, win and draw
+            sounds.
+          </li>
+          <li>The sound setting survives a reload and an app restart.</li>
+          <li>"Play Again" mid-animation leaves a clean, empty board.</li>
+          <li>
+            The board stays the same size during every animation, at the default
+            window and at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the disc bounce when it lands? Assumed: a small settle only,
+            no bounce.
+          </li>
+          <li>Should sound start on or off? Assumed: off.</li>
+          <li>Should the fall speed be adjustable? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the animation is small, but sound brings assets, licensing
+          and a shared setting across the app.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            What should the two sides be called? Assumed: "Solid" and "Ring",
+            named for the disc's shape so they never depend on colour.
+          </li>
+          <li>
+            Should the board apply the size rule to its width or its height?
+            Assumed: its width, its longer side, so one number still describes
+            every board in the app.
+          </li>
+          <li>
+            Should Play Again alternate who moves first? Assumed: no — it keeps
+            the toss result, like Tic Tac Toe, even though moving first matters
+            more here.
+          </li>
+          <li>
+            Should the column under the pointer or keyboard focus show a preview
+            of where the disc would land? Assumed: yes in the app for keyboard
+            focus and pointer, but never as the only way to tell, and not in
+            this sketch.
+          </li>
+          <li>
+            Can a player leave mid-game? Assumed: follows the app-wide decision
+            noted in the Tic Tac Toe doc; for now, only after the game ends.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- rules start ---
+        const COLS = 7
+        const ROWS = 6
+        const CENTRE_ORDER = [3, 2, 4, 1, 5, 0, 6]
+        const DIRS = [
+          [1, 0],
+          [0, 1],
+          [1, 1],
+          [1, -1],
+        ]
+        const other = (s) => (s === 'S' ? 'R' : 'S')
+        const at = (b, c, r) =>
+          c >= 0 && c < COLS && r >= 0 && r < ROWS ? b[c * ROWS + r] : undefined
+
+        // All four-or-longer runs of side s through (c, r), as cell indexes.
+        function linesThrough(b, c, r, s) {
+          const found = []
+          for (const [dc, dr] of DIRS) {
+            const run = [c * ROWS + r]
+            for (const sign of [1, -1]) {
+              let k = 1
+              while (at(b, c + sign * dc * k, r + sign * dr * k) === s) {
+                run.push((c + sign * dc * k) * ROWS + r + sign * dr * k)
+                k++
+              }
+            }
+            if (run.length >= 4) found.push(run)
+          }
+          return found
+        }
+
+        function newGame(first) {
+          return {
+            b: Array(COLS * ROWS).fill(null),
+            h: Array(COLS).fill(0),
+            turn: first,
+            count: 0,
+            winner: null,
+            winCells: [],
+            draw: false,
+            last: -1,
+          }
+        }
+
+        const isOver = (g) => Boolean(g.winner || g.draw)
+        const legal = (h) => [0, 1, 2, 3, 4, 5, 6].filter((c) => h[c] < ROWS)
+
+        // Drops the side to move into column c. Returns false (and changes
+        // nothing) if the game is over or the column is full.
+        function drop(g, c) {
+          if (isOver(g) || c < 0 || c >= COLS || g.h[c] >= ROWS) return false
+          const r = g.h[c]
+          const s = g.turn
+          g.b[c * ROWS + r] = s
+          g.h[c]++
+          g.count++
+          g.last = c * ROWS + r
+          const runs = linesThrough(g.b, c, r, s)
+          if (runs.length) {
+            g.winner = s
+            g.winCells = [...new Set(runs.flat())]
+          } else if (g.count === COLS * ROWS) g.draw = true
+          g.turn = other(s)
+          return true
+        }
+
+        function replay(first, moves) {
+          const g = newGame(first)
+          for (const c of moves)
+            if (!drop(g, c)) throw new Error('illegal preset move ' + c)
+          return g
+        }
+
+        // --- computer ---
+        const wouldWin = (b, h, c, s) =>
+          h[c] < ROWS && linesThrough(b, c, h[c], s).length > 0
+        // Dropping in c is unsafe if it lets the opponent win on top of it.
+        function unsafe(b, h, c, s) {
+          if (h[c] + 1 >= ROWS) return false
+          b[c * ROWS + h[c]] = s
+          const bad = linesThrough(b, c, h[c] + 1, other(s)).length > 0
+          b[c * ROWS + h[c]] = null
+          return bad
+        }
+
+        const WINDOWS = []
+        for (let c = 0; c < COLS; c++)
+          for (let r = 0; r < ROWS; r++)
+            for (const [dc, dr] of DIRS) {
+              const w = []
+              for (let k = 0; k < 4; k++) {
+                const cc = c + dc * k
+                const rr = r + dr * k
+                if (cc < 0 || cc >= COLS || rr < 0 || rr >= ROWS) break
+                w.push(cc * ROWS + rr)
+              }
+              if (w.length === 4) WINDOWS.push(w)
+            }
+
+        function evaluate(b, s) {
+          let score = 0
+          for (let r = 0; r < ROWS; r++) {
+            if (b[3 * ROWS + r] === s) score += 3
+            else if (b[3 * ROWS + r]) score -= 3
+          }
+          for (const w of WINDOWS) {
+            let mine = 0
+            let theirs = 0
+            for (const i of w) {
+              if (b[i] === s) mine++
+              else if (b[i]) theirs++
+            }
+            if (theirs === 0) score += mine === 3 ? 6 : mine === 2 ? 2 : 0
+            else if (mine === 0)
+              score -= theirs === 3 ? 7 : theirs === 2 ? 2 : 0
+          }
+          return score
+        }
+
+        const WIN = 100000
+        let nodes = 0
+        let budget = 0
+
+        function negamax(b, h, s, depth, alpha, beta, filled) {
+          if (++nodes > budget) throw 'budget'
+          if (filled === COLS * ROWS) return 0
+          if (depth === 0) return evaluate(b, s)
+          for (const c of CENTRE_ORDER)
+            if (wouldWin(b, h, c, s)) return WIN - filled
+          let best = -Infinity
+          for (const c of CENTRE_ORDER) {
+            if (h[c] >= ROWS) continue
+            b[c * ROWS + h[c]] = s
+            h[c]++
+            const v = -negamax(
+              b,
+              h,
+              other(s),
+              depth - 1,
+              -beta,
+              -alpha,
+              filled + 1,
+            )
+            h[c]--
+            b[c * ROWS + h[c]] = null
+            if (v > best) best = v
+            if (v > alpha) alpha = v
+            if (alpha >= beta) break
+          }
+          return best
+        }
+
+        // Iterative deepening, stopped by a node budget so a move never
+        // freezes the page; keeps the best move of the last finished depth.
+        function hardMove(g, maxNodes) {
+          const b = g.b.slice()
+          const h = g.h.slice()
+          const s = g.turn
+          const moves = CENTRE_ORDER.filter((c) => h[c] < ROWS)
+          for (const c of moves) if (wouldWin(b, h, c, s)) return c
+          let choice = moves[0]
+          nodes = 0
+          budget = maxNodes
+          for (let depth = 1; depth <= COLS * ROWS - g.count; depth++) {
+            try {
+              let best = -Infinity
+              let bestMove = moves[0]
+              for (const c of moves) {
+                b[c * ROWS + h[c]] = s
+                h[c]++
+                const v = -negamax(
+                  b,
+                  h,
+                  other(s),
+                  depth - 1,
+                  -Infinity,
+                  -best,
+                  g.count + 1,
+                )
+                h[c]--
+                b[c * ROWS + h[c]] = null
+                if (v > best) [best, bestMove] = [v, c]
+              }
+              choice = bestMove
+              if (Math.abs(best) > WIN / 2) break
+            } catch (e) {
+              if (e !== 'budget') throw e
+              break
+            }
+          }
+          return choice
+        }
+
+        function computerMove(g, level, rand) {
+          const s = g.turn
+          const moves = legal(g.h)
+          const pick = (xs) => xs[Math.floor(rand() * xs.length)]
+          if (level === 'very-easy') return pick(moves)
+          if (level === 'hard') return hardMove(g, 120000)
+          const win = moves.find((c) => wouldWin(g.b, g.h, c, s))
+          if (win !== undefined) return win
+          const block = moves.find((c) => wouldWin(g.b, g.h, c, other(s)))
+          if (block !== undefined) return block
+          if (level === 'easy') return pick(moves)
+          const b = g.b.slice()
+          const safe = moves.filter((c) => !unsafe(b, g.h, c, s))
+          const pool = safe.length ? safe : moves
+          const best = Math.min(...pool.map((c) => Math.abs(c - 3)))
+          return pick(pool.filter((c) => Math.abs(c - 3) === best))
+        }
+        // --- rules end ---
+
+        // --- screen ---
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const SIDE = { S: 'Solid', R: 'Ring' }
+
+        let game, setup, startSide
+        let round = 0
+        let computerDelay = 350
+
+        function name(s) {
+          if (setup.mode === 'pvp')
+            return s === setup.p1 ? 'Player 1' : 'Player 2'
+          return s === setup.p1 ? 'You' : 'The computer'
+        }
+
+        const colButtons = []
+        for (let c = 0; c < COLS; c++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'col'
+          for (let r = ROWS - 1; r >= 0; r--) {
+            const slot = document.createElement('span')
+            slot.className = 'slot'
+            slot.dataset.index = String(c * ROWS + r)
+            const disc = document.createElement('span')
+            slot.append(disc)
+            btn.append(slot)
+          }
+          btn.addEventListener('click', () => {
+            if (!computersTurn()) play(c)
+          })
+          btn.addEventListener('keydown', (e) => {
+            const step =
+              e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+            if (!step) return
+            e.preventDefault()
+            colButtons[(c + step + COLS) % COLS].focus()
+          })
+          colButtons.push(btn)
+          boardEl.append(btn)
+        }
+
+        function render() {
+          const g = game
+          colButtons.forEach((btn, c) => {
+            btn.querySelectorAll('.slot').forEach((slot) => {
+              const i = Number(slot.dataset.index)
+              const v = g.b[i]
+              const win = g.winCells.includes(i)
+              slot.className = 'slot' + (win ? ' win' : '')
+              const disc = slot.firstChild
+              disc.className = v ? 'disc ' + (v === 'S' ? 'solid' : 'ring') : ''
+              disc.textContent = win ? '★' : ''
+            })
+            const n = g.h[c]
+            const mine = [...Array(n)].map((_, r) => g.b[c * ROWS + r])
+            const winning = mine.some((_, r) =>
+              g.winCells.includes(c * ROWS + r),
+            )
+            const solid = mine.filter((v) => v === 'S').length
+            btn.setAttribute(
+              'aria-label',
+              `Column ${c + 1}, ` +
+                (n === ROWS
+                  ? 'full'
+                  : `${ROWS - n} ${ROWS - n === 1 ? 'space' : 'spaces'} free`) +
+                (n
+                  ? `; ${solid} Solid, ${n - solid} Ring, top disc ${SIDE[mine[n - 1]]}`
+                  : '; empty') +
+                (winning ? '; part of the winning line' : ''),
+            )
+          })
+          if (g.winner) {
+            const who = name(g.winner)
+            statusEl.textContent =
+              who === 'You'
+                ? `You win (${SIDE[g.winner]}) — four in a row!`
+                : `${who} wins (${SIDE[g.winner]}) — four in a row!`
+          } else if (g.draw) {
+            statusEl.textContent =
+              "It's a draw — the board is full with no four in a row."
+          } else {
+            const who = name(g.turn)
+            statusEl.textContent =
+              who === 'You'
+                ? `Your turn (${SIDE[g.turn]})`
+                : `${who}'s turn (${SIDE[g.turn]})`
+          }
+          const over = isOver(g)
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function computersTurn() {
+          return setup.mode === 'pvc' && game.turn !== setup.p1 && !isOver(game)
+        }
+
+        function play(c) {
+          if (!drop(game, c)) return
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const scheduledFor = round
+          setTimeout(() => {
+            if (scheduledFor === round && computersTurn())
+              play(computerMove(game, setup.difficulty, Math.random))
+          }, computerDelay)
+        }
+
+        function clearBoard() {
+          round++
+          game = newGame(startSide)
+        }
+
+        function newRound() {
+          clearBoard()
+          render()
+          maybeComputer()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('p1-side').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+          startSide = $('first').value === 'p1' ? setup.p1 : other(setup.p1)
+        }
+
+        function restart() {
+          computerDelay = 350
+          clearCase()
+          readSetup()
+          newRound()
+        }
+
+        ;['mode', 'difficulty', 'p1-side', 'first'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', newRound)
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach((s) => (s.selectedIndex = s.id === 'difficulty' ? 2 : 0))
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset is a list of columns (0 = column 1) played in order from
+        // an empty board, replayed through the same rules as a real game.
+        // --- cases start ---
+        const DRAW_41 = [
+          0, 2, 4, 4, 2, 0, 1, 2, 1, 0, 4, 3, 4, 0, 4, 2, 0, 0, 3, 2, 1, 3, 3,
+          4, 6, 3, 2, 1, 3, 6, 5, 5, 6, 6, 1, 1, 6, 6, 5, 5, 5,
+        ]
+        const LAST_WIN_41 = [
+          2, 0, 4, 0, 2, 3, 2, 3, 0, 5, 1, 5, 3, 6, 4, 6, 6, 5, 6, 1, 6, 3, 3,
+          3, 5, 5, 0, 6, 0, 0, 4, 2, 2, 5, 2, 4, 4, 1, 1, 1, 1,
+        ]
+        const ACROSS_WON = [0, 0, 1, 1, 2, 2, 3]
+        const pvp = { mode: 'pvp', p1: 'S', first: 'p1' }
+        const pvc = (difficulty, first, moves, delay) => ({
+          mode: 'pvc',
+          difficulty,
+          p1: 'S',
+          first,
+          moves,
+          delay: delay ?? 1000,
+        })
+
+        // "t" is what a check of the rules expects; the page itself ignores it.
+        const CASES = [
+          {
+            group: 'Dropping discs',
+            items: [
+              {
+                text: 'A disc lands in the lowest empty space of its column',
+                setup: { ...pvp, moves: [3, 3] },
+                do: 'Column 4 already holds two discs. Click anywhere in column 4, even its top space.',
+                expect:
+                  "A Solid disc lands in the third space from the bottom of column 4, and it becomes Player 2's turn (Ring).",
+                t: { click: [3], turn: 'R', at: [[3, 2, 'S']] },
+              },
+              {
+                text: 'A full column refuses another disc, and the turn does not pass',
+                setup: { ...pvp, moves: [0, 0, 0, 0, 0, 0] },
+                do: 'Column 1 is full. Click it.',
+                expect:
+                  "Nothing changes: no disc appears and it is still Player 1's turn (Solid). The column's label says it is full.",
+                t: { click: [0], refused: true, turn: 'S' },
+              },
+              {
+                text: 'Each column takes exactly six discs, no more',
+                setup: { ...pvp, moves: [0, 0, 0, 0, 0] },
+                do: 'Column 1 holds five discs. Click column 1, then click it again.',
+                expect:
+                  "The first click puts a Ring disc in the top space and passes the turn to Player 1 (Solid). The second click does nothing; it stays Player 1's turn.",
+                t: {
+                  click: [0, 0],
+                  refused: true,
+                  turn: 'S',
+                  at: [[0, 5, 'R']],
+                },
+              },
+            ],
+          },
+          {
+            group: 'Winning lines',
+            items: [
+              {
+                text: 'Four across wins',
+                setup: { ...pvp, moves: [0, 0, 1, 1, 2, 2] },
+                do: 'Click column 4.',
+                expect:
+                  'Player 1 wins (Solid), and the bottom spaces of columns 1 to 4 are starred and highlighted.',
+                t: { click: [3], winner: 'S', cells: 4 },
+              },
+              {
+                text: 'Four up a column wins',
+                setup: { ...pvp, moves: [0, 1, 0, 1, 0, 1] },
+                do: 'Click column 1.',
+                expect:
+                  'Player 1 wins (Solid), with the bottom four spaces of column 1 highlighted.',
+                t: { click: [0], winner: 'S', cells: 4 },
+              },
+              {
+                text: 'Four on a rising diagonal wins',
+                setup: { ...pvp, moves: [0, 1, 1, 2, 2, 3, 3, 3, 2, 6] },
+                do: 'Click column 4.',
+                expect:
+                  'The Solid disc lands fourth from the bottom. Player 1 wins (Solid), with the diagonal from the bottom of column 1 up to column 4 highlighted.',
+                t: { click: [3], winner: 'S', cells: 4 },
+              },
+              {
+                text: 'Four on a falling diagonal wins',
+                setup: { ...pvp, moves: [6, 5, 5, 4, 4, 3, 3, 3, 4, 0] },
+                do: 'Click column 4.',
+                expect:
+                  'Player 1 wins (Solid), with the diagonal from column 4 down to the bottom of column 7 highlighted.',
+                t: { click: [3], winner: 'S', cells: 4 },
+              },
+              {
+                text: 'Three in a row is not a win; the game carries on',
+                setup: { ...pvp, moves: [0, 6, 1, 6, 2] },
+                do: 'Look at the board and the status line.',
+                expect:
+                  "Solid has three across the bottom, nothing is highlighted, and it is Player 2's turn (Ring).",
+                t: { turn: 'R' },
+              },
+              {
+                text: 'Five in a row wins, and all five discs are highlighted',
+                setup: { ...pvp, moves: [0, 0, 1, 1, 3, 3, 4, 4] },
+                do: 'Click column 3 to fill the gap in the bottom row.',
+                expect:
+                  'Player 1 wins (Solid), and all five bottom spaces of columns 1 to 5 are highlighted.',
+                t: { click: [2], winner: 'S', cells: 5 },
+              },
+              {
+                text: 'One disc completing two lines highlights both',
+                setup: { ...pvp, moves: [3, 4, 4, 2, 6, 5, 6, 5, 6, 4, 5, 4] },
+                do: 'Click column 7.',
+                expect:
+                  'Player 1 wins (Solid) once, and seven discs are highlighted: the bottom four of column 7, and the diagonal rising from the bottom of column 4.',
+                t: { click: [6], winner: 'S', cells: 7 },
+              },
+              {
+                text: 'A win with the 42nd disc is a win, not a draw',
+                setup: { ...pvp, moves: LAST_WIN_41 },
+                do: 'One space is left, at the top of column 5. Click column 5.',
+                expect:
+                  'The board is full, but Player 2 wins (Ring), with the winning line highlighted. It is not reported as a draw.',
+                t: { click: [4], winner: 'R', full: true },
+              },
+            ],
+          },
+          {
+            group: 'Draws',
+            items: [
+              {
+                text: 'A full board with no line is a draw',
+                setup: { ...pvp, moves: DRAW_41 },
+                do: 'One space is left, at the top of column 6. Click column 6.',
+                expect:
+                  "It's a draw. Nothing is highlighted and Play Again appears.",
+                t: { click: [5], draw: true },
+              },
+              {
+                text: 'One space left with no line is still in progress, not a draw',
+                setup: { ...pvp, moves: DRAW_41 },
+                do: 'Look before clicking anything.',
+                expect:
+                  "41 discs and no line. The status says Player 2's turn (Ring), not a draw, and there are no end-of-game buttons.",
+                t: { turn: 'R' },
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: "The toss winner's side moves first",
+                setup: { ...pvp, first: 'p2', moves: [] },
+                do: 'Read the status, then click any column.',
+                expect:
+                  "The status starts as Player 2's turn (Ring), and the first disc dropped is a Ring.",
+                t: { turn: 'R' },
+              },
+              {
+                text: 'Turns strictly alternate',
+                setup: { ...pvp, moves: [] },
+                do: 'Click columns 1, 1 and 2.',
+                expect:
+                  'The discs go Solid, Ring, Solid, and the status switches player after every click.',
+                t: { click: [0, 0, 1], turn: 'R' },
+              },
+              {
+                text: 'There is no way to pass',
+                setup: { ...pvp, moves: [3] },
+                do: 'Look for any control that skips a turn.',
+                expect:
+                  'There is none. The only way to end your turn is to drop a disc in a column that is not full.',
+                t: { turn: 'R' },
+              },
+              {
+                text: 'Clicks after the game ends do nothing',
+                setup: { ...pvp, moves: ACROSS_WON },
+                do: 'Solid has already won. Click several columns.',
+                expect:
+                  'No disc appears and the result stays Player 1 wins (Solid).',
+                t: { winner: 'S', click: [5], refused: true },
+              },
+              {
+                text: 'Against the computer, clicks only count on your turn',
+                setup: pvc('hard', 'p2', [], 2500),
+                do: 'The computer moves first and takes 2.5 seconds here. Click columns while it is thinking.',
+                expect:
+                  "Your clicks do nothing. The computer's Ring disc appears, and only then does a click drop your Solid disc.",
+                t: { turn: 'R' },
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'While in progress, it names whose turn it is and their side',
+                setup: { ...pvp, moves: [] },
+                do: 'Click a few columns.',
+                expect:
+                  'After every click the status names the next player and their side, Solid or Ring.',
+                t: { turn: 'S' },
+              },
+              {
+                text: 'After a win, it names the winner and no longer mentions a turn',
+                setup: { ...pvp, moves: [0, 0, 1, 1, 2, 2] },
+                do: 'Click column 4.',
+                expect:
+                  'The status says Player 1 wins (Solid) — four in a row! and no longer mentions a turn.',
+                t: { click: [3], winner: 'S' },
+              },
+              {
+                text: 'A draw reads differently from a win',
+                setup: { ...pvp, moves: DRAW_41 },
+                do: 'Click column 6.',
+                expect: "The status says It's a draw and names no winner.",
+                t: { click: [5], draw: true },
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'The end-of-game buttons are hidden and unreachable during play',
+                setup: { ...pvp, moves: [3, 3] },
+                do: 'Look below the board, then press Tab through the page.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is already reserved, and Tab skips past it.',
+                t: { turn: 'S' },
+              },
+              {
+                text: 'Play Again empties the board and keeps the starting side',
+                setup: { ...pvp, first: 'p2', moves: [0, 0, 1, 1, 2, 2] },
+                do: 'Ring started. Click column 4 to win as Ring, then click Play Again.',
+                expect:
+                  "Ring wins first. After Play Again every space is empty, nothing is highlighted, and the status says Player 2's turn (Ring) again. There is no new toss.",
+                t: { click: [3], winner: 'R' },
+              },
+              {
+                text: 'Back to Menu returns every setup choice to the start',
+                setup: { ...pvp, first: 'p2', moves: [0, 0, 1, 1, 2, 2, 3] },
+                do: 'Ring has won. Click Back to Menu.',
+                expect:
+                  "Every control returns to its default, focus moves to Mode (standing in for the app's mode screen), and the board is empty.",
+                t: { winner: 'R' },
+              },
+            ],
+          },
+          {
+            group: 'Computer difficulty',
+            items: [
+              {
+                text: 'Very Easy drops at random',
+                setup: pvc('very-easy', 'p1', [3]),
+                do: 'Watch the reply, then load this case a few more times.',
+                expect:
+                  'The computer answers in different columns from run to run.',
+                t: { comp: [0, 1, 2, 3, 4, 5, 6] },
+              },
+              {
+                text: 'Easy takes a winning move',
+                setup: pvc('easy', 'p1', [0, 6, 0, 6, 1, 6, 2]),
+                do: 'The computer has three Ring discs up column 7, and you threaten column 4. Watch it move.',
+                expect:
+                  'It drops in column 7 and wins rather than blocking you.',
+                t: { comp: [6], compWins: true },
+              },
+              {
+                text: 'Easy blocks an immediate loss',
+                setup: pvc('easy', 'p1', [0, 6, 1, 6, 2]),
+                do: 'You have three across the bottom. Watch the reply.',
+                expect: 'The computer drops in column 4 to block.',
+                t: { comp: [3] },
+              },
+              {
+                text: "Medium won't drop beneath your winning space",
+                setup: pvc('medium', 'p1', [2, 1, 2, 3, 1, 6, 3]),
+                do: 'You have three across the second row, so the second space of column 1 and of column 5 would each win for you. Watch the reply, and load the case again a few times.',
+                expect:
+                  'The computer never drops in column 1 or 5 (that would give you the space on top). It plays column 4 every time.',
+                t: { comp: [3] },
+              },
+              {
+                text: 'Medium opens in the centre column',
+                setup: pvc('medium', 'p2', []),
+                do: 'The computer moves first. Watch, and load the case again a few times.',
+                expect: 'Its first disc always goes in column 4.',
+                t: { comp: [3] },
+              },
+              {
+                text: 'Hard takes a win rather than blocking',
+                setup: pvc('hard', 'p1', [0, 6, 0, 6, 1, 6, 2]),
+                do: 'Same position as the Easy case: you threaten column 4, the computer can win in column 7.',
+                expect: 'It drops in column 7 and wins.',
+                t: { comp: [6], compWins: true },
+              },
+              {
+                text: 'Hard stops an open-ended three before it forms',
+                setup: pvc('hard', 'p1', [2, 2, 3]),
+                do: 'You have two side by side on the bottom row in columns 3 and 4. If you got a third with both ends open, you would have two winning spaces at once. Watch the reply.',
+                expect:
+                  'The computer drops in column 2 or column 5, on the bottom row next to your pair, so you can never get an open three there.',
+                t: { comp: [1, 4] },
+              },
+              {
+                text: 'Hard is strong but can be beaten',
+                setup: pvc('hard', 'p1', []),
+                do: 'Play a full game. Build threats on alternate rows and aim for two winning spaces stacked one above the other.',
+                expect:
+                  'It blocks every single threat and wins quickly from mistakes, but a well-planned trap that ripens late in the game can still beat it.',
+                t: { turn: 'S' },
+              },
+              {
+                text: 'Every computer reply arrives within about half a second',
+                manual:
+                  'the sketch adds its own pause, so time Hard on a mid-game position on the slowest supported phone — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Keyboard and screen reader',
+            items: [
+              {
+                text: 'Each column is a button that names its number and free spaces',
+                setup: { ...pvp, moves: [3, 3] },
+                do: 'Press Tab until a column has focus, then move to column 4 and read its label with a screen reader or the browser inspector.',
+                expect:
+                  'Column 4 is announced as "Column 4, 4 spaces free; 1 Solid, 1 Ring, top disc Ring". Enter or Space drops a disc there.',
+                t: { turn: 'S' },
+              },
+              {
+                text: 'Left and right arrows move between columns',
+                setup: { ...pvp, moves: [] },
+                do: 'Tab to column 1, press Right Arrow three times, then Enter.',
+                expect:
+                  'Focus moves to column 4 and a Solid disc drops there. Left Arrow from column 1 wraps to column 7.',
+                t: { click: [3], turn: 'R' },
+              },
+              {
+                text: 'Sides are told apart by shape and name, not only colour',
+                setup: { ...pvp, moves: [0, 1, 2, 3, 4, 5] },
+                do: 'Look at the bottom row, ideally with colour filtering turned on.',
+                expect:
+                  'Solid discs are filled and Ring discs are hollow; the status and labels say Solid or Ring in words.',
+                t: { turn: 'S' },
+              },
+              {
+                text: 'The status line is announced after each move',
+                manual:
+                  'listen with a real screen reader that each drop and the result are read out once — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'The board keeps seven equal columns and six equal rows at every size',
+                manual:
+                  'resize down to 400×600 and confirm every space stays round and equal with no sideways scroll — check in the app',
+              },
+              {
+                text: 'The board does not change size as discs land or the game ends',
+                manual:
+                  'measure the board before and after a full game — check in the app',
+              },
+              {
+                text: 'The winning highlight is clear in both light and dark palettes',
+                manual:
+                  'switch the theme with a win on screen and let the transition settle — check in the app',
+              },
+            ],
+          },
+        ]
+        // --- cases end ---
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('p1-side').value = s.p1
+          $('first').value = s.first
+          readSetup()
+          clearBoard()
+          game = replay(startSide, s.moves)
+          computerDelay = s.delay ?? 350
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

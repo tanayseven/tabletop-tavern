@@ -1,0 +1,2515 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chinese Checkers — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --hole: color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
+        --hole-ruby: color-mix(in srgb, var(--game-x) 55%, var(--game-bg));
+        --hole-jade: color-mix(in srgb, var(--game-o) 55%, var(--game-bg));
+        --dest-fill: color-mix(
+          in srgb,
+          var(--game-win-highlight) 45%,
+          var(--game-bg)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Chinese Checkers board --- */
+      .star {
+        height: min(90vw, 55vh, 420px);
+        aspect-ratio: 26 / 29.4;
+        max-width: 100%;
+        display: grid;
+        grid-template-columns: repeat(26, 1fr);
+        grid-template-rows: repeat(17, 1fr);
+        padding: 6px;
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 12px;
+      }
+
+      .hole {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+
+      .hole .dot {
+        height: 88%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        transition: background-color 120ms;
+      }
+
+      .hole.empty .dot {
+        background: var(--hole);
+        transform: scale(0.42);
+      }
+
+      .hole.empty.zone-ruby .dot {
+        background: var(--hole-ruby);
+        transform: scale(0.55);
+      }
+
+      .hole.empty.zone-jade .dot {
+        background: var(--hole-jade);
+        transform: scale(0.55);
+      }
+
+      .hole.ruby .dot {
+        background: var(--mark-x);
+        box-shadow: inset 0 0 0 1px var(--game-ink);
+      }
+
+      .hole.jade .dot {
+        background: radial-gradient(
+          circle,
+          var(--board-bg) 0 34%,
+          var(--mark-o) 36%
+        );
+        box-shadow: inset 0 0 0 1px var(--game-ink);
+      }
+
+      .hole.dest .dot {
+        transform: scale(0.8);
+        background: var(--dest-fill);
+        outline: 2px dashed var(--game-ink);
+        outline-offset: 1px;
+      }
+
+      .hole.last .dot {
+        box-shadow:
+          inset 0 0 0 1px var(--game-ink),
+          0 0 0 3px var(--win);
+      }
+
+      .hole.sel .dot {
+        outline: 3px solid var(--game-ink);
+        outline-offset: 2px;
+      }
+
+      .hole.mark::after {
+        content: '◆';
+        position: absolute;
+        top: -10%;
+        right: 2%;
+        font-size: clamp(8px, 1.6vmin, 12px);
+        line-height: 1;
+        color: var(--game-ink);
+        pointer-events: none;
+      }
+
+      .last-move {
+        min-height: 1.6em;
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Chinese Checkers — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A complete two-player game of Chinese Checkers, filed under "Board
+          &amp; strategy": a six-pointed star of 121 holes, ten pegs a side, and
+          a race to move all of your pegs from your own point of the star into
+          the point directly opposite. Like the Tic Tac Toe games it is played
+          hot-seat against another local player or against a computer opponent
+          of a chosen difficulty, with a mouse, a finger or the keyboard. No
+          networking, and no score that survives leaving the game — each game
+          starts from a fresh setup.
+        </p>
+        <p>
+          The appeal of the game is the long chain of jumps: a single turn can
+          carry a peg right across the board if the other pegs happen to line
+          up. The board therefore always shows every hole the selected peg can
+          reach, so nobody has to trace the chains in their head.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Two players only, on opposite points of the star (the top and the
+            bottom). The other four points stay empty but are part of the board.
+          </li>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, identical to the other two-player games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss, after which the winner chooses a colour — Ruby or Jade
+            — and moves first.
+          </li>
+          <li>
+            Steps to a neighbouring hole and chains of jumps over single pegs of
+            either colour, with nothing ever captured.
+          </li>
+          <li>
+            The usual protection against a player who never leaves home: a
+            target that is completely full counts as filled as long as at least
+            one of the pegs in it is yours.
+          </li>
+          <li>
+            Selecting a peg shows every hole it may legally move to, marked on
+            the board itself rather than on hover.
+          </li>
+          <li>
+            Highlighting of the last move played, with a written note of it.
+          </li>
+          <li>A status line showing whose move it is, or the result.</li>
+          <li>
+            "Play Again" (a fresh game, keeping the same setup) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for the rules and for the computer's move selection
+            at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Three, four or six players on one board.</li>
+          <li>Playing against someone on another device.</li>
+          <li>Undo, a written move list, or replaying a finished game.</li>
+          <li>Long-jump and other rule variants.</li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as Tic Tac Toe, Advanced Tic Tac Toe and
+          Chess, so a player who knows one knows them all. Clicking the "Chinese
+          Checkers" button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a colour</strong> — whoever won the toss picks Ruby
+            or Jade, and moves first with it. This screen takes the place of
+            choosing X or O. If the computer wins the toss, it picks its colour
+            automatically and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          This works exactly as in Tic Tac Toe: the toss winner moves first with
+          whichever colour they pick. It differs from Chess, where one colour
+          always moves first and choosing a side is in effect choosing whether
+          to start. Here the colour is only a colour.
+        </p>
+        <p>
+          The star is drawn from Player 1's side:
+          <strong>Player 1 always starts in the bottom point</strong> and races
+          upwards; Player 2 or the computer starts in the top point and races
+          down. Which colour Player 1 plays does not change that. The board does
+          not turn round between moves in hot-seat play, for the same reason as
+          in Chess: a board that spins every move is harder for two people
+          sharing a screen to follow.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button exactly as in Tic Tac Toe
+          (stepping back from the toss or the colour choice un-does the toss).
+          "Back to Menu" appears once the game has ended; starting Chinese
+          Checkers again from the menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games, so the difficulty
+          screen reads the same everywhere. Every level, Very Easy aside, takes
+          a winning move whenever one is available.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks a legal move completely at
+            random, including sideways and backward ones. It wanders, and often
+            leaves pegs at home for a long time — which, under the rule against
+            blocking (see "Game rules"), makes its games short.
+          </li>
+          <li>
+            <strong>Easy</strong> — picks at random among the moves that take a
+            peg forward, towards its target. Only when nothing can go forward
+            does it move sideways, and only when nothing can go sideways does it
+            move backward. It does not prefer a long jump to a single step, so
+            it makes progress slowly and leaves stragglers behind.
+          </li>
+          <li>
+            <strong>Medium</strong> — picks the move that gains the most ground
+            this turn, so it always takes its longest jump chain, and among
+            moves that gain the same it prefers moving its rearmost pegs, so it
+            does not leave a peg stranded at home. A little randomness keeps its
+            games from repeating. It only ever looks at the move in front of it.
+          </li>
+          <li>
+            <strong>Hard</strong> — for each of its most promising moves, it
+            also looks at the best move that would leave it next turn and at the
+            best move the move would hand to its opponent, and weighs the three
+            together, again favouring its rearmost pegs. In practice it builds
+            ladders for itself, avoids building them for its opponent, and keeps
+            its pegs moving as a group. Its thinking is capped, so it always
+            answers promptly.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as Advanced Tic Tac Toe's and
+          Chess's: Tic Tac Toe's Hard plays <em>perfectly</em> because that game
+          can be examined to the end. Chinese Checkers cannot be within the app
+          — the star has far too many positions — so Hard is
+          <strong>strong but beatable</strong>. A player who keeps their pegs
+          together and plans two or three ladders ahead can beat it. The
+          difficulty screen must not suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the standard rules of the two-player game, with the common
+          rule against blocking described at the end. Where this game resembles
+          the "Checkers" design, note the big difference: in Checkers a jump
+          captures the piece jumped over; here
+          <strong>nothing is ever captured</strong>, and jumping your own pegs
+          is just as useful as jumping your opponent's.
+        </p>
+        <p>The board and the start:</p>
+        <ul>
+          <li>
+            The board is a six-pointed star of 121 holes: a central hexagon of
+            61 holes with five holes along each side, and a triangular point of
+            ten holes (rows of 1, 2, 3 and 4) on each of its six sides.
+          </li>
+          <li>
+            Every hole has up to six neighbours, in the six directions of the
+            star's grid: left, right, and the four diagonals. Holes on the edge
+            have fewer.
+          </li>
+          <li>
+            Each player has ten pegs, which start filling their home point.
+            Player 1's home is the bottom point and Player 2's (or the
+            computer's) is the top point. Each player's <strong>target</strong>
+            is the point directly opposite their home — that is, the other
+            player's home.
+          </li>
+          <li>
+            The other four points start empty and belong to nobody. Pegs may
+            move into them, through them and out of them freely.
+          </li>
+          <li>Whoever won the coin toss moves first; turns then alternate.</li>
+        </ul>
+        <p>A move is either one step or one chain of jumps:</p>
+        <ul>
+          <li>
+            <strong>Step</strong> — move one of your pegs to an empty
+            neighbouring hole. A step is always the whole move: it can never be
+            followed by a jump.
+          </li>
+          <li>
+            <strong>Jump</strong> — move one of your pegs over a single
+            neighbouring peg (of either colour) into the empty hole directly
+            beyond it, in a straight line. A jump cannot cross an empty hole,
+            and cannot cross two pegs in a row.
+          </li>
+          <li>
+            <strong>Chains</strong> — after a jump, the same peg may jump again
+            from where it landed, in any direction, as many times as there are
+            jumps available. The player may stop after any jump in the chain;
+            nothing forces them to keep going. Only the one peg moves.
+          </li>
+          <li>
+            A move may not end on the hole the peg started from, so jumping
+            round a loop of pegs and back home is not a way to pass the turn. (A
+            chain may cross its own path; only where it ends matters.)
+          </li>
+          <li>
+            Pegs jumped over are never removed or affected. Both sides keep all
+            ten pegs for the whole game.
+          </li>
+          <li>
+            Moving is compulsory: a player who has any legal move must make one.
+            Moves may go in any direction, including sideways and backwards, and
+            into or out of either home point.
+          </li>
+          <li>
+            A player with no legal move at all (which needs an extraordinarily
+            crowded board) passes, and the other player moves again. If neither
+            player can move, the game is a draw.
+          </li>
+        </ul>
+        <p>Winning:</p>
+        <ul>
+          <li>
+            You win the moment all ten holes of your target are filled with your
+            own pegs.
+          </li>
+          <li>
+            <strong>The rule against blocking.</strong> Because your target is
+            your opponent's home, they could otherwise stop you from ever
+            winning by simply never moving a peg out of it. So a target counts
+            as filled when
+            <strong
+              >every one of its ten holes holds a peg and at least one of those
+              pegs is yours</strong
+            >
+            — any of the opponent's pegs still sitting there count towards your
+            total. This is a common house rule in two-player play; some groups
+            instead let the blocked player swap places with the offending peg,
+            which is not offered here.
+          </li>
+          <li>
+            The check is made after every move, for the player who moved first.
+            If a move does not win for the mover but completes their opponent's
+            target — which can only happen when a player moves a peg back into
+            their own home point, filling the last empty hole of it while
+            opponent's pegs are already there — then the opponent wins at once.
+          </li>
+          <li>
+            Once the game is won or drawn, the board accepts no more moves.
+          </li>
+          <li>
+            There are no points to tally: the game is simply won, or drawn.
+          </li>
+        </ul>
+        <p>On screen:</p>
+        <ul>
+          <li>
+            Clicking one of your own pegs on your turn selects it and marks
+            every hole it can reach with a dashed circle — each step and every
+            landing of every jump chain. Clicking a marked hole makes that move;
+            the app finds the jumps itself, so a long chain is a single click.
+          </li>
+          <li>
+            Clicking the selected peg again clears the selection; clicking a
+            different one of your pegs selects that one instead. Clicking an
+            opponent's peg or an unmarked hole does nothing.
+          </li>
+          <li>
+            The two ends of the last move are ringed, and a line under the board
+            describes it in words ("Player 2 moved row 4, hole 2 to row 6, hole
+            5 (2 jumps)").
+          </li>
+          <li>
+            Ruby pegs are solid discs and Jade pegs are rings, so the two sides
+            are told apart by shape as well as colour. The home points are
+            tinted in their owner's colour while they are empty.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The four
+            setup screens are shortened here to the controls on the first row,
+            and the coin toss is replaced by choosing who moves first directly.
+            Changing a control starts a fresh game, standing in for "Back to
+            Menu". Holes are reached by Tab rather than by arrow keys, and there
+            are no animations.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="p1-colour">
+                <option value="ruby">Ruby (solid)</option>
+                <option value="jade">Jade (ring)</option>
+              </select>
+            </label>
+            <label
+              >First move
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="star"
+              id="board"
+              role="group"
+              aria-label="Star board"
+            ></div>
+            <p class="last-move" id="last-move"></p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below, plus the computer's behaviour
+              from "Computer difficulty". Pick one to set the board up, then
+              follow its instructions. A small diamond marks the pegs and holes
+              a case talks about. Cases marked "check in the app" can't be shown
+              in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Chinese Checkers is a new entry in the menu, in the "Board &amp;
+          strategy" group alongside Chess and Checkers, titled "Chinese
+          Checkers". Until it is built it appears as a placeholder with the
+          usual "Coming soon" label; once built it becomes a playable entry
+          leading into the setup sequence above, and moves up to join the other
+          playable games. The other entries keep their order and behaviour.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          <strong
+            >This game strains the minimum window more than any game so
+            far</strong
+          >, and that should be decided knowingly rather than found out later.
+        </p>
+        <p>
+          The star keeps the shared sizing rule: it fits inside the same square
+          as every other board — as wide as 90% of the window, as tall as 55% of
+          it, and never more than 420 pixels. A star with a point at the top and
+          bottom is slightly taller than it is wide, so it is the height that
+          fills that square, and the star uses about 88% of its width. At the
+          cap, holes sit about 29 pixels apart, with about 25 pixels between
+          rows, and a peg is about 22 pixels across. That is the size in the
+          default 600×900 window.
+        </p>
+        <p>
+          At the 400×600 minimum the square is 330 pixels, so holes are about 22
+          pixels apart, rows about 19 pixels apart, and a peg about 17 pixels
+          across. The tap area of each hole is its whole share of the star —
+          roughly 22 by 19 pixels, with no dead space between holes — but that
+          is still smaller than Advanced Tic Tac Toe's cells at the same size
+          (about 29 pixels), and below the usual comfortable size for a
+          fingertip. It remains usable with a mouse, and on a phone-sized window
+          with care; nothing overlaps and nothing scrolls sideways.
+        </p>
+        <p>
+          The portrait window itself suits this game well: the star is taller
+          than wide, and the extra width of a landscape window would be wasted.
+          What is tight is only the height cap. Letting this one game's board
+          grow taller than the shared rule allows was considered — see "Open
+          questions" — but, as with Advanced Tic Tac Toe, one sizing rule across
+          the collection is assumed to be worth more than a few pixels.
+        </p>
+        <p>
+          All 121 holes must stay the same size and in the same place whatever
+          is in them: a peg arriving, a dashed move marker or a ring for the
+          last move must never nudge a row. The rows of the star are laid out on
+          a fixed grid of equal rows and half-hole columns, and every marker is
+          drawn over its hole rather than sized into it. The note under the
+          board always keeps one line of space, and the end-of-game buttons keep
+          their space reserved throughout, as in the other games.
+        </p>
+        <p>
+          The pegs, holes and markers are blends of the existing palette — no
+          new colours. Ruby uses the colour of X and Jade the colour of O; the
+          two are also told apart by shape (solid and ring), and selection,
+          legal moves and the last move are told apart by outline style (solid,
+          dashed and a ring), so nothing relies on colour alone.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — moves, jump chains, the win check and the rule against
+          blocking — should be covered by automated tests independent of the
+          on-screen game, along with the computer's move choice at every
+          difficulty. Each case below should be verified, whether by an
+          automated test or by hand; every one appears in the Test cases panel
+          of the mockup above.
+        </p>
+
+        <h3>Board and setup</h3>
+        <ul>
+          <li>
+            A fresh game has ten pegs in each home point and 101 empty holes.
+          </li>
+          <li>
+            Player 1 always starts at the bottom point, whatever colour they
+            play.
+          </li>
+          <li>The toss winner’s side moves first.</li>
+          <li>Pegs are told apart by shape as well as colour.</li>
+        </ul>
+
+        <h3>Steps</h3>
+        <ul>
+          <li>A peg can step to any of its six empty neighbours.</li>
+          <li>A peg cannot step into an occupied hole.</li>
+          <li>A step ends the turn at once.</li>
+        </ul>
+
+        <h3>Jumps</h3>
+        <ul>
+          <li>A peg can jump over an adjacent peg of either colour.</li>
+          <li>
+            Jumps chain in any direction, and a player may stop after any of
+            them.
+          </li>
+          <li>A jump cannot cross an empty hole or two pegs in a row.</li>
+          <li>Jumped pegs stay on the board.</li>
+          <li>A chain may not end where it started.</li>
+          <li>Pegs may pass through and stop in the side points.</li>
+        </ul>
+
+        <h3>Winning</h3>
+        <ul>
+          <li>Filling the target with all ten of your pegs wins at once.</li>
+          <li>
+            If the other side leaves pegs at home, filling every remaining hole
+            wins.
+          </li>
+          <li>A move that completes the other side’s target wins for them.</li>
+          <li>Once the game ends the board accepts no more moves.</li>
+          <li>
+            A player with no legal move passes, and if neither side can move the
+            game is drawn. Check in the app.
+          </li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>
+            Selecting your peg shows its legal moves; choosing one moves it.
+          </li>
+          <li>
+            Clicking an opponent’s peg, or an empty hole that is not offered,
+            does nothing.
+          </li>
+          <li>
+            Clicking the selected peg again deselects it; clicking another of
+            yours switches.
+          </li>
+          <li>Turns strictly alternate.</li>
+          <li>
+            In Player vs Computer, clicks are ignored on the computer’s turn.
+          </li>
+        </ul>
+
+        <h3>Status line and end of game</h3>
+        <ul>
+          <li>
+            The status line names whose turn it is, with colour and shape.
+          </li>
+          <li>A win names the winner and stops mentioning turns.</li>
+          <li>Play Again and Back to Menu appear only when the game ends.</li>
+          <li>
+            Play Again starts a fresh game with the same side moving first.
+          </li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy plays a random legal move.</li>
+          <li>Easy always moves a peg forward when it can.</li>
+          <li>Medium prefers its longest advance.</li>
+          <li>Hard takes a winning move whenever it has one.</li>
+          <li>Every computer move arrives promptly, even on Hard.</li>
+          <li>Hard is strong but beatable. Check in the app.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every hole is a button named by its row, position and contents.
+          </li>
+          <li>The status line is announced after every change.</li>
+          <li>
+            Arrow keys move focus between neighbouring holes, and Enter or Space
+            selects. Check in the app.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 121 holes stay the same size and in place whatever is in them.
+            Check in the app.
+          </li>
+          <li>
+            At the 400×600 minimum the whole star fits with no sideways scroll
+            and holes about 22 pixels apart. Check in the app.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Three, four or six players on one board.</h3>
+        <h4>Summary</h4>
+        <p>
+          The star was designed for up to six players, and the game is famous as
+          a family game for a crowd. It was left out because the app's shared
+          setup flow is built for two sides decided by a coin toss, and because
+          more seats bring their own setup, turn order and computer behaviour
+          that would have doubled the first version.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Supported counts are two, three, four and six. Five is not offered,
+            because one player would have no opposite partner and the standard
+            rules do not balance it.
+          </li>
+          <li>
+            Home points by count: two players use the top and bottom; three use
+            every other point (top, lower left, lower right), so each target is
+            an empty point; four use two opposite pairs, leaving the left-hand
+            and right-hand points empty; six use every point.
+          </li>
+          <li>
+            Each player's target is always the point opposite their home. With
+            three players, targets are empty points, so the rule against
+            blocking never comes into play for them.
+          </li>
+          <li>
+            Turns go clockwise round the star from whoever starts. The first
+            player is chosen by a random draw shown on screen rather than a coin
+            toss.
+          </li>
+          <li>
+            Moves and jumps are unchanged; jumps may go over any player's pegs.
+            The rule against blocking applies per player: a target counts as
+            filled when it is full and holds at least one of its owner's pegs.
+          </li>
+          <li>
+            The first player to fill their target wins and the game ends there —
+            it is not played on for second place. A pass rule as before: a
+            player with no move is skipped, and if nobody can move the game is
+            drawn.
+          </li>
+          <li>
+            Any seat may be a person or the computer, and each computer seat has
+            its own difficulty. Computer seats use the same levels as two
+            players, judging only their own progress and the progress of the
+            player after them.
+          </li>
+          <li>
+            Colours: each extra player needs a new colour and a new peg shape
+            (for example a square, a triangle, a cross and a star), so the sides
+            stay distinguishable without colour.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A new first setup screen chooses the number of players, followed by a
+          seat screen listing each point with a Person/Computer choice and a
+          difficulty for computer seats, like the Ludo plan's seat screen; it
+          replaces the mode, difficulty, toss and colour screens for three or
+          more. The board itself is unchanged in size, so the layout notes above
+          still hold; only the status line grows to name the player, their
+          colour and their shape. In hot-seat play the board stays drawn from
+          Player 1's side, with a small label at each occupied point naming its
+          player. All seat choices are ordinary buttons reachable by Tab.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A seat-based setup screen (shared with Ludo if that is built first),
+          four more palette colours in both themes, and a move-finding rule for
+          the computer that copes with several opponents. The two-player game is
+          unchanged and remains the default. The main risk is legibility: six
+          sets of pegs in 17-pixel holes at the minimum window, which is why
+          every side needs its own shape.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each supported count puts pegs in the right points and leaves the
+            right ones empty.
+          </li>
+          <li>Five players cannot be chosen.</li>
+          <li>Turns pass clockwise and skip a player with no legal move.</li>
+          <li>Jumps over any player's pegs are allowed.</li>
+          <li>
+            With four or six players, a target blocked by its owner's opponent
+            still wins once full with one of the mover's pegs.
+          </li>
+          <li>The game ends as soon as the first player fills their target.</li>
+          <li>Each side is distinguishable in both themes without colour.</li>
+          <li>
+            Six computer seats play a whole game to a finish without stalling.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Play on for second place? Assumed no; the game ends at the first
+            winner.
+          </li>
+          <li>
+            Allow three players on pairs of points (six pegs each, two targets)?
+            Assumed no; one point each.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — a new setup flow, new colours and shapes, and computer play
+          against several opponents, even though the move rules carry over.
+        </p>
+
+        <h3>Playing against someone on another device.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two people on separate devices playing one game. It was left out
+          because the app has no networking of any kind, and adding the first
+          piece of it is a decision for the whole collection, not one game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One player creates a game and gets a short code; the other enters it
+            to join. The creator's device performs the coin toss and both see
+            the result.
+          </li>
+          <li>
+            Each device shows the board from its own player's side: each player
+            sees their own home at the bottom.
+          </li>
+          <li>
+            Only the player whose turn it is can select pegs. Moves are checked
+            against the rules on both devices; a move one side considers illegal
+            is refused and the game is flagged as out of step.
+          </li>
+          <li>
+            If a player disconnects, the other sees "Waiting for your opponent"
+            and may wait or leave. A player who leaves forfeits.
+          </li>
+          <li>Computer difficulty does not apply.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A third mode, "Play online", on the mode screen, leading to Create and
+          Join screens. The Play screen gains a connection line under the status
+          line, which must keep its space so the board does not move. The window
+          fits as before; the code entry uses the device keyboard.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A server or peer-to-peer connection service, which the app does not
+          have; the strict content security policy of the desktop build would
+          need to allow it. Risks: hosting cost, privacy, abuse, and moderation
+          if names are ever shown.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Joining with a valid code connects both devices; a wrong code is
+            refused.
+          </li>
+          <li>Each device shows its own player's home at the bottom.</li>
+          <li>A player cannot move on the other's turn.</li>
+          <li>
+            A long jump chain arrives on the other device as the same single
+            move.
+          </li>
+          <li>
+            A disconnection shows the waiting message, and leaving forfeits.
+          </li>
+          <li>
+            Both devices agree on the winner, including a win under the rule
+            against blocking.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should a disconnected game be resumable later? Assumed no.</li>
+          <li>Should players have names? Assumed no; "You" and "Opponent".</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — it brings networking into the app for the first time, with
+          everything that implies beyond this game.
+        </p>
+
+        <h3>Undo, a written move list, or replaying a finished game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A list of the moves played, a way to take back moves, and a way to
+          step through a finished game. Left out to keep the first version to
+          the rules themselves, and because undo against the computer needs
+          rules of its own.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Moves are written as "row 13, hole 6 to row 11, hole 4", numbered in
+            pairs, with the number of jumps in brackets.
+          </li>
+          <li>
+            Undo takes back the last move in hot-seat play. Against the computer
+            it takes back the computer's reply and the player's move together,
+            so it is the player's turn again; it is not offered while the
+            computer is thinking.
+          </li>
+          <li>Undo is not available once the game has ended; replay is.</li>
+          <li>
+            Replay steps forwards and backwards through the finished game; it
+            never changes the result and accepts no moves.
+          </li>
+          <li>Undoing a pass also undoes the move that caused it.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          An Undo button beside the status line and a collapsible move list
+          below the board, collapsed by default so the board keeps its place; at
+          the minimum window the open list scrolls inside itself. Replay adds
+          Previous and Next buttons to the end-of-game row, also usable with the
+          left and right arrow keys.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The game keeping a history of moves rather than only the current board
+          — a small change to the first version. No saved data is needed.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each move appears in the list as soon as it is made, with its jump
+            count.
+          </li>
+          <li>Undo in hot-seat restores the previous position and turn.</li>
+          <li>
+            Undo against the computer takes back two moves and is disabled while
+            it thinks.
+          </li>
+          <li>
+            Replay shows every position of the finished game in order, and the
+            result is unchanged.
+          </li>
+          <li>Opening the move list does not move the board.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Limit the number of undos against the computer? Assumed no.</li>
+          <li>
+            Show coordinates printed beside the star to make the list easier to
+            follow? Assumed yes, small and in the board margin.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the history itself is simple, but three new pieces of
+          interface have to fit a tight screen.
+        </p>
+
+        <h3>Long-jump and other rule variants.</h3>
+        <h4>Summary</h4>
+        <p>
+          Well-known alternatives to the standard rules, chiefly the "long-jump"
+          (or fast-paced) variant, in which a peg may jump over a single distant
+          peg provided it lands the same distance beyond it. Left out so that
+          the first version enforces one rule set completely.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Long jumps</strong>: a peg may jump along a straight line
+            over exactly one peg, with any number of empty holes before it,
+            landing the same number of empty holes beyond it; every hole passed
+            must be empty apart from the one jumped. Chains work as before, and
+            ordinary short jumps are the special case of no gap.
+          </li>
+          <li>
+            <strong>Swap rule against blocking</strong>: instead of counting the
+            opponent's pegs, a player whose target hole is held by an opponent's
+            peg may swap places with it, once per turn, as their whole move.
+          </li>
+          <li>
+            <strong>No leaving the target</strong>: once a peg has entered its
+            target it may move within the target but not end a move outside it.
+          </li>
+          <li>
+            The variant is chosen per game and shown on the status line; Play
+            Again keeps it.
+          </li>
+          <li>
+            The computer understands whichever variant is chosen; long jumps
+            make chains much longer, so Hard's thinking stays capped and may be
+            weaker there.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Rules" screen after the difficulty screen offering Standard (the
+          default) and each variant, with a one-line description of each. The
+          Play screen is unchanged apart from the status line naming the
+          variant. Long-jump destinations can be far from the peg, so the dashed
+          markers become more important; nothing else changes.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's move finder must allow the jump rule to vary. No
+          licensing concerns: these are traditional folk variants.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A long jump over a distant peg lands exactly as far beyond it as the
+            gap before it.
+          </li>
+          <li>
+            A long jump is refused when any other hole along the line is
+            occupied, or the landing is.
+          </li>
+          <li>A long-jump chain can turn direction like an ordinary chain.</li>
+          <li>
+            The swap rule swaps exactly one blocking peg and ends the turn.
+          </li>
+          <li>
+            Under "no leaving the target", a peg in its target is never offered
+            a hole outside it.
+          </li>
+          <li>Play Again keeps the variant; Back to Menu forgets it.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Allow variants to be combined? Assumed yes, as separate switches.
+          </li>
+          <li>
+            Should the swap rule replace the counting rule or sit beside it?
+            Assumed replace, when chosen.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rule changes are small, but each needs its own tests and
+          computer tuning.
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running record of wins, losses and draws kept between visits. Left
+          out because the app keeps no saved data apart from the theme, and
+          because each game starts from a fresh setup by design.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Results are recorded per mode and per difficulty: wins, losses and
+            draws against each computer level, and a single tally for hot-seat
+            games (Player 1 wins, Player 2 wins, draws).
+          </li>
+          <li>
+            A game is recorded only when it ends; leaving mid-game records
+            nothing.
+          </li>
+          <li>
+            Wins under the rule against blocking count like any other win.
+          </li>
+          <li>A "Reset record" button clears it after a confirmation.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          One line under the status line during play, and a short table on the
+          difficulty screen. Both must fit at the minimum window without pushing
+          the board, so the line has reserved space.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Saved data on the device, which the app does not yet keep for games;
+          the record must survive app updates and be ignored safely if damaged.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>A finished game adds one result to the right row.</li>
+          <li>Leaving mid-game adds nothing.</li>
+          <li>The record survives closing and reopening the app.</li>
+          <li>Reset clears it only after confirmation.</li>
+          <li>
+            A damaged saved record is ignored and replaced, not shown as an
+            error.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Share one record format with the other games? Assumed yes.</li>
+          <li>Track the number of moves to win? Assumed no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — once saved data exists for any game, adding this one is a
+          short job.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Showing a jump chain hop by hop, and soft sounds for pegs landing.
+          Left out because the first version moves pegs instantly, and because
+          the app has no sound anywhere yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A step slides the peg to its new hole; a jump chain hops along its
+            path one jump at a time, about a fifth of a second per hop, so a
+            long chain stays readable.
+          </li>
+          <li>
+            Input is ignored while an animation plays; the computer's next move
+            waits until it finishes. The rules and the result are unaffected.
+          </li>
+          <li>
+            A short click sounds on each landing and a chime on a win; a mute
+            switch is remembered.
+          </li>
+          <li>
+            All motion is skipped when the system asks for reduced motion.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          No layout change: the moving peg is drawn over the star and never
+          takes part in sizing it. A mute button joins the header beside the
+          theme switch.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A path for each jump chain, which the first version already finds.
+          Sounds must be original or freely licensed, and short.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>A three-jump chain visibly hops three times in order.</li>
+          <li>Clicks during an animation are ignored.</li>
+          <li>Reduced motion makes moves instant.</li>
+          <li>Mute silences every sound and is remembered.</li>
+          <li>The star's holes never move or resize during an animation.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Let players skip a long animation by clicking? Assumed yes.</li>
+          <li>Different sounds for steps and jumps? Assumed yes.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the animation is easy, but it is the app's first sound and
+          first motion during play.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            <strong
+              >Should a game have a move limit, or a way to agree a draw, for
+              games that stall?</strong
+            >
+            Assumed no for the first version: the computer always makes
+            progress, and in hot-seat play two people can simply start again.
+            "Back to Menu" during play is decided for the whole app, not here.
+          </li>
+          <li>
+            <strong>Which rule against blocking?</strong> Assumed the counting
+            rule above (a full target with at least one of your pegs wins). Its
+            side effect is that a game against Very Easy, which often leaves
+            pegs at home, can end quickly; that is accepted.
+          </li>
+          <li>
+            <strong>May a peg leave its target once inside?</strong> Assumed
+            yes, as in the standard rules; the stricter rule is listed among the
+            variants.
+          </li>
+          <li>
+            <strong
+              >Should this game's star be allowed to grow taller than the shared
+              board size?</strong
+            >
+            Assumed no — the shared rule is kept, and the small holes at the
+            minimum window are accepted. Revisit if players on small screens
+            find it hard to hit holes.
+          </li>
+          <li>
+            <strong
+              >Should the colours be named after the existing X and O colours
+              rather than "Ruby" and "Jade"?</strong
+            >
+            Assumed Ruby and Jade, which read naturally for pegs; the colours
+            themselves are the same ones.
+          </li>
+          <li>
+            <strong
+              >Should the board turn to face whoever is moving in hot-seat
+              play?</strong
+            >
+            Assumed no, as in Chess.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        // --- Rules ----------------------------------------------------------
+        // The star has 121 holes: a hexagon of 61 with a triangle of ten on
+        // each side. Holes are numbered row by row from the top point, left to
+        // right, and named "row R, hole H" in labels and instructions.
+        const DIRS = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+          [1, -1],
+          [-1, 1],
+        ]
+        const HOLES = []
+        const KEY = new Map()
+        for (let r = -8; r <= 8; r++) {
+          let col = 0
+          for (let q = -8; q <= 8; q++) {
+            const s = -q - r
+            const up = q >= -4 && r >= -4 && s >= -4
+            const down = q <= 4 && r <= 4 && s <= 4
+            if (!up && !down) continue
+            col++
+            KEY.set(q + ',' + r, HOLES.length)
+            HOLES.push({ q, r, row: r + 9, col })
+          }
+        }
+        const N = HOLES.length
+        const step = (i, d, k) =>
+          KEY.get(
+            HOLES[i].q + k * DIRS[d][0] + ',' + (HOLES[i].r + k * DIRS[d][1]),
+          ) ?? -1
+        const NEIGH = HOLES.map((_, i) => DIRS.map((_, d) => step(i, d, 1)))
+        const BEYOND = HOLES.map((_, i) => DIRS.map((_, d) => step(i, d, 2)))
+        // Player 0 (Player 1) starts in the bottom point; player 1 in the top.
+        const HOME = [
+          HOLES.map((h, i) => (h.r >= 5 ? i : -1)).filter((i) => i >= 0),
+          HOLES.map((h, i) => (h.r <= -5 ? i : -1)).filter((i) => i >= 0),
+        ]
+        const TARGET = [HOME[1], HOME[0]]
+        const SIDE = HOLES.map(
+          (h) =>
+            h.r >= -4 &&
+            h.r <= 4 &&
+            (h.q > 4 || h.q < -4 || -h.q - h.r > 4 || -h.q - h.r < -4),
+        )
+        const at = (label) => {
+          const [row, col] = String(label).split('-').map(Number)
+          const i = HOLES.findIndex((h) => h.row === row && h.col === col)
+          if (i < 0) throw new Error('no hole ' + label)
+          return i
+        }
+        const name = (i) => 'row ' + HOLES[i].row + ', hole ' + HOLES[i].col
+        // Rows still to travel to the far tip of this player's target.
+        const rowDist = (i, p) => (p === 0 ? HOLES[i].r + 8 : 8 - HOLES[i].r)
+
+        function startBoard() {
+          const b = new Array(N).fill(-1)
+          HOME[0].forEach((i) => (b[i] = 0))
+          HOME[1].forEach((i) => (b[i] = 1))
+          return b
+        }
+
+        function layoutBoard(p0, p1) {
+          const b = new Array(N).fill(-1)
+          for (const [p, list] of [
+            [0, p0],
+            [1, p1],
+          ])
+            for (const l of list) {
+              const i = at(l)
+              if (b[i] !== -1) throw new Error('two pegs on ' + l)
+              b[i] = p
+            }
+          return b
+        }
+
+        // Every legal move of the peg on hole i: steps to an empty neighbour,
+        // and every landing of a chain of jumps. The moving peg is lifted, so
+        // its own hole counts as empty; a move may not end where it began.
+        function movesFrom(board, i) {
+          const out = []
+          const seen = new Set([i])
+          for (let d = 0; d < 6; d++) {
+            const n = NEIGH[i][d]
+            if (n >= 0 && board[n] === -1) {
+              out.push({ from: i, to: n, path: [i, n], jump: false })
+              seen.add(n)
+            }
+          }
+          const parent = new Map([[i, -1]])
+          const queue = [i]
+          while (queue.length) {
+            const cur = queue.shift()
+            for (let d = 0; d < 6; d++) {
+              const mid = NEIGH[cur][d]
+              const land = BEYOND[cur][d]
+              if (mid < 0 || land < 0 || mid === i || board[mid] === -1)
+                continue
+              if (land === i || board[land] !== -1 || parent.has(land)) continue
+              parent.set(land, cur)
+              queue.push(land)
+              if (seen.has(land)) continue
+              seen.add(land)
+              const path = [land]
+              for (let c = cur; c !== -1; c = parent.get(c)) path.unshift(c)
+              out.push({ from: i, to: land, path, jump: true })
+            }
+          }
+          return out
+        }
+
+        function legalMoves(board, p) {
+          const out = []
+          for (let i = 0; i < N; i++)
+            if (board[i] === p) out.push(...movesFrom(board, i))
+          return out
+        }
+
+        function applyMove(board, m) {
+          const b = board.slice()
+          b[m.to] = b[m.from]
+          b[m.from] = -1
+          return b
+        }
+
+        // A target is complete when every hole in it is filled and at least
+        // one of them holds the player's own peg.
+        const targetDone = (board, p) =>
+          TARGET[p].every((i) => board[i] !== -1) &&
+          TARGET[p].some((i) => board[i] === p)
+
+        // Checked after every move, the mover first.
+        function winnerAfter(board, mover) {
+          if (targetDone(board, mover)) return mover
+          if (targetDone(board, 1 - mover)) return 1 - mover
+          return null
+        }
+
+        const dist = (board, p) => {
+          let t = 0
+          for (let i = 0; i < N; i++) if (board[i] === p) t += rowDist(i, p)
+          return t
+        }
+        const gain = (m, p) => rowDist(m.from, p) - rowDist(m.to, p)
+
+        // --- Computer -------------------------------------------------------
+        function pick(list, rand) {
+          return list[Math.floor(rand() * list.length)]
+        }
+
+        function chooseMove(board, p, level, rand) {
+          const moves = legalMoves(board, p)
+          if (!moves.length) return null
+          if (level === 'very-easy') return pick(moves, rand)
+          if (level === 'easy') {
+            const fwd = moves.filter((m) => gain(m, p) > 0)
+            if (fwd.length) return pick(fwd, rand)
+            const side = moves.filter((m) => gain(m, p) === 0)
+            return pick(side.length ? side : moves, rand)
+          }
+          const win = moves.find(
+            (m) => winnerAfter(applyMove(board, m), p) === p,
+          )
+          if (win) return win
+          if (level === 'medium') {
+            let best = null
+            let bestScore = -Infinity
+            for (const m of moves) {
+              const s = gain(m, p) * 10 + rowDist(m.from, p) + rand() * 3
+              if (s > bestScore) {
+                bestScore = s
+                best = m
+              }
+            }
+            return best
+          }
+          // Hard: for each of its better moves, looks at the best follow-up
+          // it would have next turn and the best reply the opponent would
+          // gain, and prefers moving its rearmost pegs. Candidates are capped
+          // at 24, so it always answers promptly.
+          const bestGain = (b, who) => {
+            let g = -Infinity
+            for (const m of legalMoves(b, who)) {
+              if (winnerAfter(applyMove(b, m), who) === who) return 100
+              g = Math.max(g, gain(m, who))
+            }
+            return g === -Infinity ? 0 : g
+          }
+          const ranked = moves
+            .map((m) => ({
+              m,
+              k: gain(m, p) * 2 + rowDist(m.from, p) * 0.2 + rand(),
+            }))
+            .sort((a, b) => b.k - a.k)
+            .slice(0, 24)
+          let best = ranked[0].m
+          let bestScore = -Infinity
+          for (const { m } of ranked) {
+            const b2 = applyMove(board, m)
+            const s =
+              gain(m, p) +
+              0.8 * bestGain(b2, p) -
+              0.5 * bestGain(b2, 1 - p) +
+              rowDist(m.from, p) * 0.15 +
+              rand() * 0.3
+            if (s > bestScore) {
+              bestScore = s
+              best = m
+            }
+          }
+          return best
+        }
+
+        // --- Mockup state -----------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const lab = (i) => HOLES[i].row + '-' + HOLES[i].col
+        const home = (p, drop = []) =>
+          HOME[p].map(lab).filter((l) => !drop.includes(l))
+        const COLOURS = {
+          ruby: { name: 'Ruby', shape: 'solid' },
+          jade: { name: 'Jade', shape: 'ring' },
+        }
+
+        let mode = 'pvc'
+        let level = 'medium'
+        let p1Colour = 'ruby'
+        let firstPlayer = 0
+        let board = startBoard()
+        let turn = 0
+        let result = null
+        let selected = -1
+        let dests = []
+        let lastMove = null
+        let lastNote = ''
+        let marks = []
+        let timer = null
+        let computerDelay = 400
+        const rand = Math.random
+
+        const colourOf = (p) =>
+          p === 0 ? p1Colour : p1Colour === 'ruby' ? 'jade' : 'ruby'
+        const cname = (p) => COLOURS[colourOf(p)].name
+        const who = (p) =>
+          mode === 'pvc'
+            ? p === 0
+              ? 'You'
+              : 'The computer'
+            : p === 0
+              ? 'Player 1'
+              : 'Player 2'
+        const whose = (p) =>
+          mode === 'pvc' ? (p === 0 ? 'Your' : "The computer's") : who(p) + "'s"
+        const wins = (p) =>
+          mode === 'pvc' && p === 0 ? 'You win' : who(p) + ' wins'
+        const isComputer = (p) => mode === 'pvc' && p === 1
+
+        function readSetup() {
+          mode = $('mode').value
+          level = $('difficulty').value
+          p1Colour = $('p1-colour').value
+          firstPlayer = $('first').value === 'p1' ? 0 : 1
+          $('difficulty').disabled = mode !== 'pvc'
+        }
+
+        function resetState(b, t) {
+          clearTimeout(timer)
+          board = b
+          turn = t
+          result = null
+          selected = -1
+          dests = []
+          lastMove = null
+          lastNote = ''
+          marks = []
+        }
+
+        function restart() {
+          readSetup()
+          resetState(startBoard(), firstPlayer)
+          computerDelay = 400
+          render()
+          maybeComputer()
+        }
+
+        // Plays one move through the rules: win check (mover first), then the
+        // turn passes; a player with no legal move passes, and if neither can
+        // move the game is drawn.
+        function play(m) {
+          const mover = turn
+          board = applyMove(board, m)
+          lastMove = m
+          const jumps = m.jump ? m.path.length - 1 : 0
+          lastNote =
+            who(mover) +
+            ' moved ' +
+            name(m.from) +
+            ' to ' +
+            name(m.to) +
+            (jumps
+              ? ' (' + jumps + (jumps === 1 ? ' jump)' : ' jumps)')
+              : ' (a step)') +
+            '.'
+          selected = -1
+          dests = []
+          marks = []
+          const w = winnerAfter(board, mover)
+          if (w !== null) {
+            result = { winner: w, mover }
+            return
+          }
+          turn = 1 - mover
+          if (!legalMoves(board, turn).length) {
+            lastNote += ' ' + who(turn) + ' has no legal move and passes.'
+            turn = mover
+            if (!legalMoves(board, turn).length) result = { draw: true }
+          }
+        }
+
+        function statusText() {
+          if (result && result.draw)
+            return 'Neither side can move — the game is a draw.'
+          if (result) {
+            const w = result.winner
+            const mine = TARGET[w].filter((i) => board[i] === w).length
+            if (w !== result.mover)
+              return (
+                wins(w) +
+                ' (' +
+                cname(w) +
+                ') — ' +
+                (mode === 'pvc'
+                  ? whose(result.mover).toLowerCase()
+                  : whose(result.mover)) +
+                ' move filled the last hole of ' +
+                (mode === 'pvc' && w === 0 ? 'your' : cname(w) + "'s") +
+                ' target.'
+              )
+            return (
+              wins(w) +
+              ' (' +
+              cname(w) +
+              ') — ' +
+              (mine === 10
+                ? 'all ten target holes are filled.'
+                : 'the target is full: ' +
+                  mine +
+                  ' of their own pegs and ' +
+                  (10 - mine) +
+                  ' left at home by the other side.')
+            )
+          }
+          const c = COLOURS[colourOf(turn)]
+          let s = whose(turn) + ' turn — ' + c.name + ' (' + c.shape + ' pegs).'
+          if (selected >= 0)
+            s +=
+              ' Peg on ' +
+              name(selected) +
+              ' selected: ' +
+              dests.length +
+              (dests.length === 1 ? ' move.' : ' moves.')
+          return s
+        }
+
+        function holeLabel(i) {
+          const v = board[i]
+          let s = 'Row ' + HOLES[i].row + ', hole ' + HOLES[i].col + ': '
+          s += v === -1 ? 'empty' : COLOURS[colourOf(v)].name + ' peg'
+          if (i === selected) s += ', selected'
+          if (dests.some((m) => m.to === i)) s += ', legal move'
+          if (lastMove && (lastMove.from === i || lastMove.to === i))
+            s += ', last move'
+          return s
+        }
+
+        const holeButtons = []
+        function buildBoard() {
+          const el = $('board')
+          for (let i = 0; i < N; i++) {
+            const h = HOLES[i]
+            const b = document.createElement('button')
+            b.type = 'button'
+            b.className = 'hole'
+            b.style.gridColumn = 2 * h.q + h.r + 13 + ' / span 2'
+            b.style.gridRow = String(h.row)
+            const dot = document.createElement('span')
+            dot.className = 'dot'
+            b.append(dot)
+            b.addEventListener('click', () => onHole(i))
+            el.append(b)
+            holeButtons.push(b)
+          }
+        }
+
+        function render() {
+          for (let i = 0; i < N; i++) {
+            const b = holeButtons[i]
+            const v = board[i]
+            const zone = HOME[0].includes(i)
+              ? colourOf(0)
+              : HOME[1].includes(i)
+                ? colourOf(1)
+                : ''
+            b.className =
+              'hole' +
+              (v === -1 ? ' empty' : ' ' + colourOf(v)) +
+              (zone ? ' zone-' + zone : '') +
+              (i === selected ? ' sel' : '') +
+              (dests.some((m) => m.to === i) ? ' dest' : '') +
+              (lastMove && (lastMove.from === i || lastMove.to === i)
+                ? ' last'
+                : '') +
+              (marks.includes(i) ? ' mark' : '')
+            b.setAttribute('aria-label', holeLabel(i))
+          }
+          $('status').textContent = statusText()
+          $('last-move').textContent = lastNote || 'No moves yet.'
+          const end = $('endgame')
+          end.classList.toggle('hidden', !result)
+          end.inert = !result
+          if (result) end.removeAttribute('aria-hidden')
+          else end.setAttribute('aria-hidden', 'true')
+        }
+
+        function onHole(i) {
+          if (result || isComputer(turn)) return
+          if (board[i] === turn) {
+            if (selected === i) {
+              selected = -1
+              dests = []
+            } else {
+              selected = i
+              dests = movesFrom(board, i)
+            }
+            render()
+            return
+          }
+          const m = dests.find((d) => d.to === i)
+          if (!m) return
+          play(m)
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          clearTimeout(timer)
+          if (result || !isComputer(turn)) return
+          timer = setTimeout(() => {
+            if (result || !isComputer(turn)) return
+            const m = chooseMove(board, turn, level, rand)
+            if (m) play(m)
+            render()
+            maybeComputer()
+          }, computerDelay)
+        }
+
+        for (const id of ['mode', 'difficulty', 'p1-colour', 'first'])
+          $(id).addEventListener('change', () => {
+            clearCase()
+            restart()
+          })
+        $('again').addEventListener('click', () => {
+          clearCase()
+          readSetup()
+          resetState(startBoard(), firstPlayer)
+          computerDelay = 400
+          render()
+          maybeComputer()
+        })
+        $('menu').addEventListener('click', () => {
+          clearCase()
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases -------------------------------------------------------
+        // A preset is either the starting position or a fixed layout of both
+        // sides' pegs (ten each, reachable by ordinary play), plus who is to
+        // move. Optional moves are replayed through the same rules as a real
+        // game. A diamond marks the pegs and holes a case talks about.
+        const pvp = { mode: 'pvp', colour: 'ruby', first: 'p1' }
+        const START = { ...pvp, layout: 'start' }
+        const NORTH_BUT_44 = [
+          '1-1',
+          '2-1',
+          '2-2',
+          '3-1',
+          '3-2',
+          '3-3',
+          '4-1',
+          '4-2',
+          '4-3',
+        ]
+        const MIDDLE_TEN = [
+          '11-4',
+          '11-5',
+          '11-6',
+          '11-7',
+          '11-8',
+          '12-5',
+          '12-6',
+          '12-7',
+          '12-8',
+          '13-7',
+        ]
+        const ONE_FROM_WIN = {
+          ...pvp,
+          p0: [...NORTH_BUT_44, '5-8'],
+          p1: MIDDLE_TEN,
+          turn: 0,
+          marks: ['5-8', '4-4'],
+        }
+        const STEP_SIX = {
+          ...pvp,
+          p0: [...home(0, ['14-4']), '9-5'],
+          p1: home(1),
+          turn: 0,
+          marks: ['9-5'],
+        }
+        const JUMP_BOTH = {
+          ...pvp,
+          p0: [...home(0, ['14-4', '14-3']), '9-5', '9-6'],
+          p1: [...home(1, ['4-4']), '9-4'],
+          turn: 0,
+          marks: ['9-5'],
+        }
+
+        const CASES = [
+          {
+            group: 'Board and setup',
+            items: [
+              {
+                text: 'A fresh game has ten pegs in each home point and 101 empty holes',
+                setup: START,
+                do: 'Count the pegs in the top and bottom points, then look over the rest of the star.',
+                expect:
+                  'Ten Ruby pegs fill the bottom point and ten Jade pegs fill the top point. Every other hole, including the four side points, is empty, and the status says it is Player 1’s turn.',
+              },
+              {
+                text: 'Player 1 always starts at the bottom point, whatever colour they play',
+                setup: { ...START, colour: 'jade' },
+                do: 'Look at which colour fills the bottom point, and read the status line.',
+                expect:
+                  'Player 1 plays Jade this time, so the ring-shaped Jade pegs fill the bottom point and the solid Ruby pegs (Player 2) fill the top. The status says Player 1’s turn — Jade.',
+              },
+              {
+                text: 'The toss winner’s side moves first',
+                setup: { ...START, first: 'p2' },
+                do: 'Read the status line, then try clicking a Ruby peg in the bottom point.',
+                expect:
+                  'Player 2 won the toss here, so the status says Player 2’s turn — Jade. Clicking a Ruby peg does nothing; clicking a Jade peg in the top point selects it.',
+              },
+              {
+                text: 'Pegs are told apart by shape as well as colour',
+                setup: START,
+                do: 'Compare the two sets of pegs, then switch the page between light and dark (your system setting).',
+                expect:
+                  'Ruby pegs are solid discs and Jade pegs are rings with a hollow centre, in both themes. Empty holes are small dots.',
+              },
+            ],
+          },
+          {
+            group: 'Steps',
+            items: [
+              {
+                text: 'A peg can step to any of its six empty neighbours',
+                setup: STEP_SIX,
+                do: 'Click the Ruby peg marked with a diamond in the very centre of the star (row 9, hole 5).',
+                expect:
+                  'Exactly six holes are offered, shown as dashed circles: the six holes touching it. The status says the peg is selected with 6 moves. Click any of them and the peg moves there and it becomes Player 2’s turn.',
+              },
+              {
+                text: 'A peg cannot step into an occupied hole',
+                setup: {
+                  ...pvp,
+                  p0: [...home(0, ['14-4', '14-3']), '9-5', '9-6'],
+                  p1: [...home(1, ['4-4', '4-3', '4-2']), '8-5', '7-5', '9-7'],
+                  turn: 0,
+                  marks: ['9-5'],
+                },
+                do: 'Click the marked Ruby peg in the centre (row 9, hole 5). Then click the Ruby peg to its right and the Jade peg above-left of it.',
+                expect:
+                  'Only four holes are offered: the four empty neighbours. The occupied neighbours are not offered, and as the holes beyond them are also filled there is no jump either. Clicking those occupied holes changes nothing except, for the Ruby one, selecting that peg instead.',
+              },
+              {
+                text: 'A step ends the turn at once',
+                setup: {
+                  ...pvp,
+                  p0: [...home(0, ['14-4']), '9-5'],
+                  p1: [...home(1, ['4-4']), '9-7'],
+                  turn: 0,
+                  marks: ['9-5', '9-6'],
+                },
+                do: 'Click the marked Ruby peg (row 9, hole 5), then step it right into the marked hole (row 9, hole 6).',
+                expect:
+                  'The peg steps once and the turn passes straight to Player 2, even though it now sits next to a Jade peg it could have jumped. A step can never be followed by a jump.',
+              },
+            ],
+          },
+          {
+            group: 'Jumps',
+            items: [
+              {
+                text: 'A peg can jump over an adjacent peg of either colour',
+                setup: JUMP_BOTH,
+                do: 'Click the marked Ruby peg (row 9, hole 5), which has a Ruby peg to its right and a Jade peg to its left.',
+                expect:
+                  'Six holes are offered: four steps, plus the hole beyond each neighbour — row 9, hole 7 (over your own peg) and row 9, hole 3 (over the Jade peg).',
+              },
+              {
+                text: 'Jumps chain in any direction, and a player may stop after any of them',
+                setup: {
+                  ...pvp,
+                  p0: [
+                    ...home(0, ['14-4', '14-3', '14-2']),
+                    '11-7',
+                    '10-7',
+                    '9-6',
+                  ],
+                  p1: [...home(1, ['4-4', '4-3']), '8-8', '6-10'],
+                  turn: 0,
+                  marks: ['11-7', '5-11'],
+                },
+                do: 'Click the marked Ruby peg (row 11, hole 7). Look at the offered holes, then choose the far one in the right-hand side point (row 5, hole 11).',
+                expect:
+                  'Every landing of the chain is offered, not just its end: row 9 hole 7, row 9 hole 5 (turning left over the Ruby peg), row 7 hole 9 and row 5 hole 11, plus the empty neighbours. Choosing row 5, hole 11 moves the peg there in one turn; the note under the board says 3 jumps.',
+              },
+              {
+                text: 'A jump cannot cross an empty hole or two pegs in a row',
+                setup: {
+                  ...pvp,
+                  p0: [...home(0, ['14-4', '14-3']), '9-5', '9-4'],
+                  p1: [...home(1, ['4-4', '4-3']), '9-7', '9-3'],
+                  turn: 0,
+                  marks: ['9-5'],
+                },
+                do: 'Click the marked Ruby peg (row 9, hole 5). To its right is a gap and then a Jade peg; to its left are two pegs in a row.',
+                expect:
+                  'Five steps are offered and no jumps: nothing at row 9, hole 8 (that would cross the gap) and nothing at row 9, hole 2 (that would cross two pegs).',
+              },
+              {
+                text: 'Jumped pegs stay on the board',
+                setup: JUMP_BOTH,
+                do: 'Click the marked Ruby peg (row 9, hole 5), then jump left over the Jade peg to row 9, hole 3.',
+                expect:
+                  'The Ruby peg lands on row 9, hole 3, and the Jade peg it jumped over is still on row 9, hole 4. Each side still has ten pegs. It is now Player 2’s turn.',
+              },
+              {
+                text: 'A chain may not end where it started',
+                setup: {
+                  ...pvp,
+                  p0: [...home(0, ['14-4', '14-3']), '9-5', '9-6'],
+                  p1: [...home(1, ['4-4', '4-3']), '8-6', '8-7'],
+                  turn: 0,
+                  marks: ['9-5'],
+                },
+                do: 'Click the marked Ruby peg (row 9, hole 5). Three pegs around it form a loop of jumps that leads straight back to where it started.',
+                expect:
+                  'Two jump landings are offered (row 9, hole 7 and row 7, hole 7) plus four steps. The peg’s own hole is never offered as a destination, so a player cannot "pass" by jumping round a loop.',
+              },
+              {
+                text: 'Pegs may pass through and stop in the side points',
+                setup: {
+                  ...pvp,
+                  p0: [...home(0, ['14-4']), '9-9'],
+                  p1: home(1),
+                  turn: 0,
+                  marks: ['9-9', '8-10'],
+                },
+                do: 'Click the marked Ruby peg on the right edge of the middle row (row 9, hole 9), then step it into the marked hole in the right-hand side point (row 8, hole 10).',
+                expect:
+                  'The side-point holes are offered like any other, the peg moves there, and it becomes Player 2’s turn.',
+              },
+            ],
+          },
+          {
+            group: 'Winning',
+            items: [
+              {
+                text: 'Filling the target with all ten of your pegs wins at once',
+                setup: ONE_FROM_WIN,
+                do: 'Nine Ruby pegs are already in the top point. Click the marked Ruby peg (row 5, hole 8), then the empty marked hole at row 4, hole 4.',
+                expect:
+                  'The status says "Player 1 wins (Ruby) — all ten target holes are filled." The Play Again and Back to Menu buttons appear.',
+              },
+              {
+                text: 'If the other side leaves pegs at home, filling every remaining hole wins',
+                setup: {
+                  ...pvp,
+                  p0: [
+                    '2-2',
+                    '3-1',
+                    '3-2',
+                    '3-3',
+                    '4-1',
+                    '4-2',
+                    '4-3',
+                    '5-8',
+                    '9-5',
+                    '10-5',
+                  ],
+                  p1: ['1-1', '2-1', ...MIDDLE_TEN.slice(0, 8)],
+                  turn: 0,
+                  marks: ['5-8', '4-4', '1-1', '2-1'],
+                },
+                do: 'Two Jade pegs (marked) have never left the tip of the top point. Move the marked Ruby peg (row 5, hole 8) into row 4, hole 4.',
+                expect:
+                  'Player 1 wins: the status says the target is full with 8 of their own pegs and 2 left at home by the other side. The two Jade pegs do not stop the win.',
+              },
+              {
+                text: 'A move that completes the other side’s target wins for them',
+                setup: {
+                  ...pvp,
+                  p0: [
+                    '13-5',
+                    '5-5',
+                    '5-6',
+                    '5-7',
+                    '5-8',
+                    '5-9',
+                    '6-5',
+                    '6-6',
+                    '6-7',
+                    '6-8',
+                  ],
+                  p1: [...home(0, ['14-1']), '7-5'],
+                  turn: 0,
+                  marks: ['13-5', '14-1'],
+                },
+                do: 'Nine Jade pegs fill Player 1’s home point except one hole. Move the marked Ruby peg (row 13, hole 5) back into that hole (row 14, hole 1).',
+                expect:
+                  'The move is legal, but it fills Jade’s target, so Player 2 wins. The status says Player 1’s move filled the last hole of Jade’s target.',
+              },
+              {
+                text: 'Once the game ends the board accepts no more moves',
+                setup: { ...ONE_FROM_WIN, moves: [['5-8', '4-4']], marks: [] },
+                do: 'The game is already won. Click any peg of either colour, and any empty hole.',
+                expect:
+                  'Nothing is selected and nothing moves; the status keeps saying Player 1 wins.',
+              },
+              {
+                text: 'A player with no legal move passes, and if neither side can move the game is drawn',
+                manual:
+                  'positions this blocked need more pegs than a sketch can arrange by hand — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: 'Selecting your peg shows its legal moves; choosing one moves it',
+                setup: START,
+                do: 'Click the second Ruby peg in the front row of the bottom point (row 14, hole 2), then click one of the dashed holes.',
+                expect:
+                  'Two holes in row 13 are offered (holes 6 and 7). After clicking one, the peg moves there, both ends of the move are ringed, the note under the board describes it, and it is Player 2’s turn.',
+              },
+              {
+                text: 'Clicking an opponent’s peg, or an empty hole that is not offered, does nothing',
+                setup: START,
+                do: 'Click a Jade peg in the top point. Then select a Ruby peg in the front row and click an empty hole in the middle of the star.',
+                expect:
+                  'The Jade click does nothing. With a Ruby peg selected, the far empty hole does nothing either: the peg stays selected and no move is made.',
+              },
+              {
+                text: 'Clicking the selected peg again deselects it; clicking another of yours switches',
+                setup: START,
+                do: 'Click row 14, hole 2, then click it again. Then click row 14, hole 2 and afterwards row 15, hole 2.',
+                expect:
+                  'The second click clears the selection and the dashed holes. Clicking a different Ruby peg moves the selection to it and shows its own moves (row 13, holes 6 and 8).',
+              },
+              {
+                text: 'Turns strictly alternate',
+                setup: START,
+                do: 'Move any Ruby peg, then try to select another Ruby peg straight away.',
+                expect:
+                  'After the move the status names Player 2 (Jade), and Ruby pegs can no longer be selected until Jade has moved.',
+              },
+              {
+                text: 'In Player vs Computer, clicks are ignored on the computer’s turn',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'medium',
+                  colour: 'ruby',
+                  first: 'p2',
+                  layout: 'start',
+                  delay: 2500,
+                },
+                do: 'The computer moves first and waits about two seconds. Quickly click your Ruby pegs before it moves.',
+                expect:
+                  'Nothing is selected while the status says it is the computer’s turn. Once the computer has moved, your pegs respond again.',
+              },
+            ],
+          },
+          {
+            group: 'Status line and end of game',
+            items: [
+              {
+                text: 'The status line names whose turn it is, with colour and shape',
+                setup: START,
+                do: 'Read the status line, select a peg, then make a move.',
+                expect:
+                  'It reads "Player 1’s turn — Ruby (solid pegs)", adds the selected peg and its number of moves when one is selected, and changes to Player 2 — Jade (ring pegs) after the move.',
+              },
+              {
+                text: 'A win names the winner and stops mentioning turns',
+                setup: ONE_FROM_WIN,
+                do: 'Move the marked Ruby peg (row 5, hole 8) into row 4, hole 4.',
+                expect:
+                  'The status names Player 1 (Ruby) as the winner and says nothing about whose turn it is.',
+              },
+              {
+                text: 'Play Again and Back to Menu appear only when the game ends',
+                setup: ONE_FROM_WIN,
+                do: 'Before moving, look below the board, and try to Tab to anything there. Then make the winning move (row 5, hole 8 to row 4, hole 4).',
+                expect:
+                  'Before the win the space below the board is empty and cannot be tabbed into, but the board does not move when the buttons appear: their space was reserved all along.',
+              },
+              {
+                text: 'Play Again starts a fresh game with the same side moving first',
+                setup: ONE_FROM_WIN,
+                do: 'Make the winning move (row 5, hole 8 to row 4, hole 4), then press Play Again.',
+                expect:
+                  'Both sides are back in their home points, the status says Player 1’s turn — Ruby, the move note is cleared and the end-of-game buttons are hidden again.',
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy plays a random legal move',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'very-easy',
+                  colour: 'ruby',
+                  first: 'p2',
+                  layout: 'start',
+                },
+                do: 'Watch the computer’s opening move, then load this case several more times.',
+                expect:
+                  'Each time it makes some legal move out of the top point, often a different one, and sometimes a sideways or pointless one.',
+              },
+              {
+                text: 'Easy always moves a peg forward when it can',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'easy',
+                  colour: 'ruby',
+                  first: 'p2',
+                  layout: 'start',
+                },
+                do: 'Play several moves against it, watching the note under the board.',
+                expect:
+                  'Every computer move takes a Jade peg further down the star, but it does not favour long jumps over single steps.',
+              },
+              {
+                text: 'Medium prefers its longest advance',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'medium',
+                  colour: 'ruby',
+                  first: 'p2',
+                  p0: [
+                    ...home(0, ['14-4', '14-3', '14-2']),
+                    '8-5',
+                    '10-6',
+                    '12-8',
+                  ],
+                  p1: [...home(1, ['4-4']), '7-5'],
+                  turn: 1,
+                  marks: ['7-5', '13-9'],
+                },
+                do: 'It is the computer’s turn. A ladder of three Ruby pegs runs straight down from the marked Jade peg (row 7, hole 5). Watch its move.',
+                expect:
+                  'The computer jumps the marked peg all the way down the ladder to row 13, hole 9 in one move (3 jumps) rather than stepping out of its home point.',
+              },
+              {
+                text: 'Hard takes a winning move whenever it has one',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'hard',
+                  colour: 'ruby',
+                  first: 'p2',
+                  p0: [
+                    '5-5',
+                    '5-6',
+                    '5-7',
+                    '6-5',
+                    '6-6',
+                    '6-7',
+                    '7-4',
+                    '7-5',
+                    '7-6',
+                    '8-5',
+                  ],
+                  p1: [...home(0, ['14-4']), '13-9'],
+                  turn: 1,
+                  marks: ['13-9', '14-4'],
+                },
+                do: 'It is the computer’s turn and its last peg (marked, row 13, hole 9) is next to the last empty hole of its target. Watch its move.',
+                expect:
+                  'It moves that peg into row 14, hole 4 and the status says the computer wins (Jade) — all ten target holes are filled.',
+              },
+              {
+                text: 'Every computer move arrives promptly, even on Hard',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'hard',
+                  colour: 'ruby',
+                  first: 'p2',
+                  layout: 'start',
+                },
+                do: 'Play a dozen moves against Hard, then load this case again with the Difficulty control at Very Easy and compare.',
+                expect:
+                  'The computer answers in well under a second at every level and the page never freezes.',
+              },
+              {
+                text: 'Hard is strong but beatable',
+                manual:
+                  'win against it by keeping your pegs together and building ladders it does not block; needs whole games — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Every hole is a button named by its row, position and contents',
+                setup: STEP_SIX,
+                do: 'Tab into the star, or inspect the holes with a screen reader, then select the marked centre peg.',
+                expect:
+                  'Each hole reads like "Row 9, hole 5: Ruby peg"; after selecting, that hole adds "selected" and the six offered holes add "legal move".',
+              },
+              {
+                text: 'The status line is announced after every change',
+                setup: START,
+                do: 'With a screen reader on, select a peg and make a move.',
+                expect:
+                  'The new status is read out each time without moving focus away from the board.',
+              },
+              {
+                text: 'Arrow keys move focus between neighbouring holes, and Enter or Space selects',
+                manual:
+                  'the sketch uses plain Tab order through all 121 holes — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'All 121 holes stay the same size and in place whatever is in them',
+                manual:
+                  'move pegs into every kind of hole and resize the window — check in the app',
+              },
+              {
+                text: 'At the 400×600 minimum the whole star fits with no sideways scroll and holes about 22 pixels apart',
+                manual: 'resize the window to its minimum — check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function buildPreset(s) {
+          const b =
+            s.layout === 'start' ? startBoard() : layoutBoard(s.p0, s.p1)
+          const t = s.layout === 'start' ? (s.first === 'p2' ? 1 : 0) : s.turn
+          return { b, t }
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('p1-colour').value = s.colour
+          $('first').value = s.first
+          readSetup()
+          const { b, t } = buildPreset(s)
+          resetState(b, t)
+          for (const [from, to] of s.moves ?? []) {
+            const m = movesFrom(board, at(from)).find((x) => x.to === at(to))
+            if (!m || board[m.from] !== turn)
+              throw new Error('preset move not legal: ' + from + ' to ' + to)
+            play(m)
+          }
+          marks = (s.marks ?? []).map(at)
+          computerDelay = s.delay ?? 600
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        buildBoard()
+        restart()
+      })()
+    </script>
+  </body>
+</html>

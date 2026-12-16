@@ -1,0 +1,3008 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dominoes — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --tile-face: color-mix(in srgb, var(--game-bg) 80%, var(--tavern-bg));
+        --tile-ink: color-mix(in srgb, var(--game-text) 92%, var(--game-grid));
+        --tile-edge: color-mix(in srgb, var(--game-grid) 75%, var(--game-bg));
+        --tile-back: color-mix(in srgb, var(--game-grid) 70%, var(--game-bg));
+        --tile-dim: color-mix(in srgb, var(--game-bg) 65%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Dominoes --- */
+      .controls input[type='checkbox'] {
+        width: 18px;
+        height: 18px;
+      }
+
+      .scoreline,
+      .bone-count,
+      .log,
+      .hint {
+        margin: 0;
+        font-size: 15px;
+        text-align: center;
+        color: var(--game-ink);
+      }
+
+      .bone-count,
+      .hint {
+        color: var(--text-muted);
+      }
+
+      .log,
+      .hint {
+        min-height: 1.6em;
+      }
+
+      .seat-label {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .table {
+        width: min(90vw, 420px);
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        gap: 6px;
+      }
+
+      .table > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .ends {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: minmax(44px, auto);
+        gap: 6px;
+      }
+
+      .ends > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .end-btn {
+        padding: 6px 8px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .end-btn:disabled {
+        cursor: default;
+        border-style: dashed;
+        color: var(--text-muted);
+      }
+
+      .end-btn:not(:disabled) {
+        border-width: 3px;
+        font-weight: 700;
+      }
+
+      .line {
+        min-height: 128px;
+        padding: 10px;
+        display: flex;
+        flex-wrap: wrap;
+        align-content: flex-start;
+        align-items: center;
+        gap: 4px;
+        background: var(--felt);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+      }
+
+      .line-empty {
+        margin: auto;
+        color: var(--game-ink);
+        font-size: 15px;
+      }
+
+      .dtile {
+        display: inline-grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: minmax(0, 1fr);
+        width: 44px;
+        height: 22px;
+        padding: 0;
+        flex: none;
+        background: var(--tile-face);
+        color: var(--tile-ink);
+        border: 1px solid var(--tile-edge);
+        border-radius: 4px;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .dtile .half {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .dtile .half + .half {
+        border-left: 1px solid var(--tile-edge);
+      }
+
+      .dtile.upright {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        width: 22px;
+        height: 44px;
+      }
+
+      .dtile.upright .half + .half {
+        border-left: 0;
+        border-top: 1px solid var(--tile-edge);
+      }
+
+      .dtile.back {
+        background: var(--tile-back);
+      }
+
+      .hand-row {
+        width: 100%;
+        overflow-x: auto;
+        padding: 14px 4px 6px;
+      }
+
+      .hand-inner {
+        width: max-content;
+        margin-inline: auto;
+        display: flex;
+        gap: 6px;
+        align-items: flex-end;
+      }
+
+      .hand-inner.small {
+        gap: 3px;
+      }
+
+      .dtile.mine {
+        width: 40px;
+        height: 72px;
+        font-size: 20px;
+        cursor: pointer;
+        transition: transform 120ms;
+      }
+
+      .dtile.mine.playable {
+        border: 3px solid var(--grid);
+        transform: translateY(-6px);
+      }
+
+      .dtile.mine.nofit {
+        border-style: dashed;
+        background: var(--tile-dim);
+      }
+
+      .dtile.mine[aria-pressed='true'] {
+        outline: 4px double var(--win);
+        outline-offset: 2px;
+        transform: translateY(-12px);
+      }
+
+      .cover {
+        margin-inline: auto;
+        max-width: 320px;
+        padding: 12px 16px;
+        text-align: center;
+        border: 2px dashed var(--border);
+        border-radius: 8px;
+        background: var(--bg-page);
+      }
+
+      .cover p {
+        margin: 0 0 8px;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+
+      .btn:disabled {
+        cursor: default;
+        border-style: dashed;
+        color: var(--text-muted);
+        background: var(--bg-page);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Dominoes — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          Two-player dominoes behind the "Dominoes" menu button, played with an
+          ordinary double-six set of 28 tiles. Before each match the players
+          pick one of the two classic games that use that set: the
+          <strong>Block game</strong>, where a player who cannot play simply
+          passes, and the <strong>Draw game</strong>, where they must first draw
+          from the spare tiles. Like the other two-player games, it is played
+          either hot-seat against another local player or against a computer
+          opponent of a chosen difficulty, with a mouse, a finger or the
+          keyboard. No networking and no score that survives leaving the game.
+        </p>
+        <p>
+          Dominoes is different from every game built so far in two ways, and
+          most of this plan follows from them. First, each player's tiles are
+          <strong>hidden</strong> from the other, so hot-seat play needs a "pass
+          the device" screen between turns. Second, a match is a
+          <strong>series of hands</strong> played until one player reaches a
+          target score, rather than a single round.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of the Block game or the Draw game before each match.
+          </li>
+          <li>
+            A choice of Player vs Player (local hot-seat, with a "pass the
+            device" screen) or Player vs Computer, as in the other two-player
+            games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss, after which the winner chooses whether to lead the
+            first hand or let the other player lead it.
+          </li>
+          <li>
+            The full rules of play: matching ends, doubles, the obligation to
+            play when able, passing (Block) or drawing (Draw), blocked hands,
+            and scoring by the pips left in the loser's hand.
+          </li>
+          <li>A match played over several hands to 100 points.</li>
+          <li>
+            Tiles that can be played are marked on the tiles themselves, and a
+            tile that fits both open ends asks which end it goes on.
+          </li>
+          <li>
+            A status line (whose turn, or the result), a line describing the
+            last action, the score, and the number of tiles left in the boneyard
+            and in the opponent's hand.
+          </li>
+          <li>
+            "Next Hand" after each hand, and "Play Again" (a fresh match,
+            keeping the same setup) and "Back to Menu" once the match ends.
+          </li>
+          <li>
+            Automated tests for the rules, the scoring and the computer's
+            choices at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Games for three or four players, and partnership play.</li>
+          <li>
+            Other dominoes games: the spinner and scoring-by-multiples-of-five
+            games, and larger sets such as double-nine.
+          </li>
+          <li>Undo, a move history, or replaying a finished hand.</li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as the other two-player games, with one
+          extra screen at the front. Clicking the "Dominoes" button starts this
+          sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose the game</strong> — Block or Draw, each with a
+            one-line reminder of what happens when a player cannot play. This
+            screen is new and belongs to Dominoes alone.
+          </li>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose who leads</strong> — the toss winner picks "Lead the
+            first hand" or "Let the other player lead". This takes the place of
+            choosing X or O. If the computer wins the toss, it always chooses to
+            lead and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the match itself, hand after hand.</li>
+        </ol>
+        <p>
+          Two differences from the Tic Tac Toe games are worth stating plainly.
+          There is no mark or colour to pick: the two sides are identical, so
+          the only thing worth winning the toss for is the first lead. And the
+          toss decides only the <em>first</em> hand: after that, whoever won the
+          previous hand leads the next, as the rules below describe. "Play
+          Again" starts a new match from the same toss result, the same way Tic
+          Tac Toe's "Play Again" keeps its starting mark.
+        </p>
+        <p>
+          <strong>Hot-seat play and hidden tiles.</strong> In Player vs Player,
+          each player must see only their own tiles. Whenever the turn passes
+          from one player to the other, the tiles are hidden behind a screen
+          reading "Pass the device to Player 2", with a single button, "Show
+          Player 2's tiles". Until it is pressed, neither hand is visible; the
+          line of play, the score and the tile counts stay on screen, since both
+          players are entitled to see them. Drawing from the boneyard does not
+          pass the turn, so it does not bring the screen up. When a hand ends,
+          both hands are shown face up so the scoring can be checked. In Player
+          vs Computer there is no such screen: the human's tiles are always
+          shown and the computer's are always face down.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button, as in the other games
+          (stepping back from the toss or the lead choice un-does the toss).
+          "Back to Menu" appears once the match has ended; starting Dominoes
+          again from the menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          The same four levels as the other games. The computer never sees the
+          human's tiles or the order of the boneyard; it knows only what a
+          careful human player at the table would know: its own tiles, the tiles
+          on the table, how many tiles each hand and the boneyard hold, and
+          which numbers the other player has shown they lack by passing or
+          drawing.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — plays any tile that fits, chosen at
+            random. It draws and passes only when the rules force it to, like
+            every level.
+          </li>
+          <li>
+            <strong>Easy</strong> — always plays its heaviest tile that fits
+            (the one with the most pips), to get rid of points in case it loses
+            the hand. It ignores everything else.
+          </li>
+          <li>
+            <strong>Medium</strong> — weighs each tile it could play: heavy
+            tiles and doubles are good to get rid of; it prefers to leave an
+            open end showing a number its opponent is known to lack (because
+            they passed or drew on it), and to leave ends it can follow up on
+            from its own hand.
+          </li>
+          <li>
+            <strong>Hard</strong> — for each tile it could play, it imagines
+            many possible ways the unseen tiles might be split between the
+            opponent's hand and the boneyard, keeping only splits that agree
+            with what it has learned, and plays each one out to the end of the
+            hand. It picks the tile that scores best on average. The amount of
+            imagining is capped, so it always answers promptly.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as the Advanced Tic Tac Toe and
+          Chess plans: Tic Tac Toe's Hard cannot be beaten because that whole
+          game can be examined to the end. Dominoes cannot be, for a different
+          reason — the tiles are hidden and dealt by chance, so even perfect
+          play loses hands to a bad deal. Hard is
+          <strong>strong but beatable</strong>, and every level, Hard included,
+          will lose some hands and some matches. The difficulty screen must not
+          suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the standard two-player rules of the Block and Draw games as
+          commonly played with a double-six set.
+        </p>
+        <p>The tiles and the deal:</p>
+        <ul>
+          <li>
+            The set has 28 tiles. Each tile has two ends, each showing a number
+            from 0 (blank) to 6 as pips. Every pairing appears exactly once,
+            from double-blank to double-six. A tile with the same number on both
+            ends is a <strong>double</strong>.
+          </li>
+          <li>
+            A tile's <strong>pip count</strong> is the total of its two ends:
+            double-six is 12, six-four is 10, double-blank is 0.
+          </li>
+          <li>
+            At the start of every hand the tiles are shuffled face down and each
+            player takes 7. The 14 left over form the
+            <strong>boneyard</strong>, face down.
+          </li>
+          <li>
+            A player sees their own tiles. They also see the tiles on the table,
+            how many tiles the opponent holds and how many remain in the
+            boneyard, but never which.
+          </li>
+        </ul>
+        <p>Playing a hand:</p>
+        <ul>
+          <li>
+            The <strong>leader</strong> sets down any one tile from their hand
+            face up. This starts the <strong>line of play</strong>. For the
+            first hand of a match the leader is decided by the coin toss (see
+            Flow); afterwards it is the winner of the previous hand.
+          </li>
+          <li>
+            The line has two <strong>open ends</strong>. Players take turns
+            adding one tile to either end. A tile may be added only if one of
+            its numbers matches the number showing on that end; it is laid with
+            its matching half touching, so its other number becomes the new open
+            end.
+          </li>
+          <li>
+            A double is laid crosswise. It matches the end it is placed on, and
+            the open end keeps showing the same number. In these two games a
+            double does not open any further branches.
+          </li>
+          <li>
+            If a tile fits both ends, the player chooses which end it goes on.
+            This includes the case where both ends show the same number.
+          </li>
+          <li>
+            <strong>A player who can play must play.</strong> They may choose
+            any tile that fits, but they may not pass or draw while holding one.
+          </li>
+          <li>
+            <strong>Block game:</strong> a player with no tile that fits passes,
+            and the turn goes to the other player. The boneyard is never used in
+            the Block game.
+          </li>
+          <li>
+            <strong>Draw game:</strong> a player with no tile that fits must
+            draw from the boneyard, one tile at a time, until they draw one that
+            fits. They must then play it straight away (it is the only tile that
+            fits). Drawing does not end the turn. Only when the boneyard is
+            empty may a player who cannot play pass. All 14 tiles may be drawn;
+            none are held back.
+          </li>
+        </ul>
+        <p>How a hand ends:</p>
+        <ul>
+          <li>
+            <strong>Domino:</strong> the moment a player plays their last tile,
+            the hand ends and they win it, even if the other player could still
+            have played.
+          </li>
+          <li>
+            <strong>Blocked:</strong> if both players pass one after the other,
+            nobody can ever play again, and the hand ends. (In the Draw game
+            this can happen only once the boneyard is empty.) The player with
+            the lower pip count in their hand wins it. If the two counts are
+            equal, nobody wins the hand.
+          </li>
+        </ul>
+        <p>Scoring and the match:</p>
+        <ul>
+          <li>
+            The winner of a hand scores the total pip count of the tiles left in
+            the loser's hand, whether the hand ended in a domino or a block. A
+            tied blocked hand scores nothing for either player.
+          </li>
+          <li>
+            The winner of a hand leads the next one. After a tied blocked hand,
+            the player who did not lead the tied hand leads the next one.
+          </li>
+          <li>
+            The first player to reach <strong>100 points</strong> or more wins
+            the match, the moment their score gets there. Only the winner of a
+            hand scores, so the two players can never reach it together.
+          </li>
+          <li>
+            At the end of each hand, both hands are turned face up and the
+            status line gives the result and the points scored. "Next Hand"
+            deals again. Once the match is won, "Play Again" starts a new match
+            from 0–0 with the same setup, and "Back to Menu" returns to the
+            menu.
+          </li>
+        </ul>
+        <p>Playing on screen:</p>
+        <ul>
+          <li>
+            Every tile in the player's hand is a button. When it is their turn,
+            each tile is marked as either playable (raised, with a solid border)
+            or not (lowered, with a dashed border), and says so to screen
+            readers.
+          </li>
+          <li>
+            Choosing a playable tile that fits only one end plays it there at
+            once. Choosing one that fits both ends selects it, and the two open
+            ends become buttons reading "play here"; choosing an end plays the
+            tile there. Choosing another tile changes the selection.
+          </li>
+          <li>
+            Choosing a tile that does not fit changes nothing except a short
+            note saying it does not match either end.
+          </li>
+          <li>
+            "Draw" and "Pass" buttons are always on screen and are enabled only
+            when the rules require that action.
+          </li>
+          <li>
+            The tiles show pips, as real dominoes do, and each tile also
+            announces its numbers to screen readers ("six and four", "double
+            three"). Arrow keys move between tiles in the hand; Enter or Space
+            acts as a click.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. Tiles show
+            digits instead of pips, and the line of play wraps onto new rows
+            instead of turning corners. The setup screens are shortened to the
+            controls on the first rows; the coin toss is replaced by choosing
+            who leads the first hand. Changing a control starts a fresh match,
+            standing in for "Back to Menu". "Show every hand" turns the hidden
+            hands face up for testing, and the fixed deal makes every new hand
+            repeatable. All rules are enforced; the computer at each level
+            behaves as described, though Hard thinks less here than it will in
+            the app.
+          </p>
+          <div class="controls">
+            <label
+              >Game
+              <select id="variant">
+                <option value="block">Block</option>
+                <option value="draw">Draw</option>
+              </select>
+            </label>
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >First lead
+              <select id="first">
+                <option value="0">Player 1</option>
+                <option value="1">Player 2 / Computer</option>
+              </select>
+            </label>
+            <label
+              >Play to
+              <select id="target">
+                <option value="50">50</option>
+                <option value="100" selected>100</option>
+                <option value="150">150</option>
+              </select>
+            </label>
+            <label
+              >Deal
+              <select id="deal">
+                <option value="random">Random</option>
+                <option value="fixed">Fixed (seed 7)</option>
+              </select>
+            </label>
+            <label><input type="checkbox" id="reveal" /> Show every hand</label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="scoreline" id="score"></p>
+            <p class="seat-label" id="top-label"></p>
+            <div class="hand-row" id="top-hand"></div>
+            <div class="table">
+              <div class="ends">
+                <button class="end-btn" id="end-L" type="button"></button>
+                <button class="end-btn" id="end-R" type="button"></button>
+              </div>
+              <div class="line" id="line" role="group"></div>
+            </div>
+            <p class="bone-count" id="bone"></p>
+            <p class="log" id="log" aria-live="polite"></p>
+            <p class="seat-label" id="bottom-label"></p>
+            <div class="hand-row" id="bottom-hand" role="group"></div>
+            <p class="hint" id="hint" aria-live="polite"></p>
+            <div class="actions">
+              <button class="btn" id="draw" type="button">Draw</button>
+              <button class="btn" id="pass" type="button">Pass</button>
+            </div>
+            <div class="endgame hidden" id="handend" inert>
+              <button class="btn" id="next" type="button">Next Hand</button>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to deal a fixed
+              position, then follow its instructions. Positions are built by
+              replaying moves through the same rules as a real hand, and they
+              turn on "Show every hand" so you can check the computer. Cases
+              marked "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Dominoes" is currently a placeholder with a grayed-out "Coming soon"
+          label. It becomes a playable entry like the games already built,
+          leading into the setup sequence above. Its title does not change.
+          Because the menu lists playable games first, it moves up to join them;
+          the remaining placeholders keep their relative order and behave
+          exactly as before.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The playing surface — the line of play — takes the same width as every
+          other game's board, set by the shared rule (90% of the window width,
+          55% of its height, or 420 pixels, whichever is smallest). It is not
+          square: it is a felt area as wide as a board and about two thirds as
+          tall, because the rest of the height is needed for the two hands. The
+          line is laid out as a snake, turning back at each edge, seven tiles to
+          a row. With 28 tiles at most on the table, that is four rows, and the
+          area never grows or shrinks during a hand — tiles arriving never move
+          anything else on screen.
+        </p>
+        <p>
+          In the default 600×900 window the area is 420 pixels wide, so a tile
+          on the table is about 56 by 28 pixels. At the 400×600 minimum the rule
+          gives 330 pixels (55% of the height), and a table tile is about 44 by
+          22 pixels. Table tiles are not targets; the only targets on the table
+          are the two open-end buttons, which stay at least 44 pixels tall at
+          every size.
+        </p>
+        <p>
+          The player's own tiles stand upright in a single row under the table,
+          at about 40 by 72 pixels in the default window and 36 by 64 at the
+          minimum, comfortably large enough for a fingertip. Seven tiles fit
+          across even the 400-pixel minimum. A larger hand — the Draw game can
+          leave a player holding up to 21 tiles — does not wrap onto more rows;
+          the row scrolls sideways within itself, so the table above never
+          moves. The opponent's hand is a compact row of small face-down tiles
+          with a count beside it.
+        </p>
+        <p>
+          <strong
+            >This game strains the 400×600 minimum, though not the default
+            window.</strong
+          >
+          Stacking the status, the opponent's row, the table, the player's row,
+          the Draw and Pass buttons and the end-of-hand buttons comes to roughly
+          620 pixels at the minimum — just over. The fix is to give the Draw and
+          Pass buttons and the end-of-hand buttons the same reserved space,
+          since they are never needed at the same moment: during a hand the Draw
+          and Pass buttons show there, and once it ends they are hidden and
+          "Next Hand" (or "Play Again" and "Back to Menu") takes their place
+          without moving anything. That brings the screen to about 570 pixels.
+          Nothing about the portrait window itself needs to change; if anything,
+          a wider window would help this game least of all, since the hands need
+          height.
+        </p>
+        <p>
+          The tiles, felt and highlights are blends of the existing palette — no
+          new colours — and must read clearly in both themes. Playable,
+          unplayable and selected tiles differ in shape and position (raised
+          with a solid border, lowered with a dashed border, lifted further with
+          a double outline), never by colour alone.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules and the scoring are where a mistake would hide, so they get
+          thorough automated coverage independent of the screen, including the
+          computer's choices at every difficulty. The cases below should all be
+          verified, by an automated test or by hand; the mockup's test cases
+          load a position for each one that can be shown there.
+        </p>
+
+        <h3>Placing tiles</h3>
+        <ul>
+          <li>
+            The leader may set down any tile from their hand to start the line.
+          </li>
+          <li>
+            A tile can be added only to an end showing one of its numbers; a
+            tile matching neither end cannot be played.
+          </li>
+          <li>
+            A tile that fits both ends asks which end it goes on, and goes on
+            the one chosen.
+          </li>
+          <li>
+            A double is laid crosswise and leaves the same number showing on
+            that end.
+          </li>
+          <li>A player holding a tile that fits cannot pass or draw.</li>
+        </ul>
+
+        <h3>The Block game</h3>
+        <ul>
+          <li>
+            A player with no tile that fits must pass, and only then can pass.
+          </li>
+          <li>
+            When both players pass in a row, the hand is blocked and the lower
+            pip count wins, scoring the other hand's pips.
+          </li>
+          <li>A blocked hand with equal pip counts scores nothing.</li>
+          <li>The 14 boneyard tiles are never drawn in the Block game.</li>
+        </ul>
+
+        <h3>The Draw game</h3>
+        <ul>
+          <li>
+            A player with no tile that fits must draw, one tile at a time, until
+            a drawn tile fits.
+          </li>
+          <li>
+            A drawn tile that fits must be played: drawing and passing stop
+            being possible.
+          </li>
+          <li>
+            With the boneyard empty, a player with no tile that fits passes.
+          </li>
+          <li>
+            With the boneyard empty, two passes in a row block the hand, scored
+            as in the Block game.
+          </li>
+        </ul>
+
+        <h3>Scoring and the match</h3>
+        <ul>
+          <li>
+            Playing the last tile ends the hand at once and scores the pips left
+            in the other hand.
+          </li>
+          <li>
+            Reaching the target score ends the match and shows Play Again and
+            Back to Menu.
+          </li>
+          <li>
+            The winner of a hand leads the next one, and scores carry over.
+          </li>
+          <li>
+            After a tied blocked hand, the player who did not lead it leads the
+            next one.
+          </li>
+          <li>
+            The Next Hand, Play Again and Back to Menu buttons are absent during
+            play, keep their space reserved, and are skipped by Tab.
+          </li>
+          <li>
+            Play Again starts from 0–0 with the same setup and the same first
+            leader.
+          </li>
+          <li>Back to Menu always starts over from the first setup screen.</li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>
+            In Player vs Computer, clicks on tiles do nothing while it is the
+            computer's turn.
+          </li>
+          <li>
+            In Player vs Player, both hands are hidden behind the "pass the
+            device" screen whenever the turn changes, until the next player asks
+            to see their tiles.
+          </li>
+          <li>
+            Drawing in the Draw game does not pass the turn or bring up the
+            "pass the device" screen.
+          </li>
+          <li>Once a hand has ended, clicking tiles does nothing.</li>
+        </ul>
+
+        <h3>The computer players</h3>
+        <ul>
+          <li>Very Easy plays a random tile that fits.</li>
+          <li>Easy always plays its heaviest tile that fits.</li>
+          <li>
+            Medium leaves an open end showing a number the opponent is known to
+            lack, even over a heavier tile.
+          </li>
+          <li>Easy, from the same position, plays the heavier tile instead.</li>
+          <li>Hard plays sensibly and answers promptly, but can be beaten.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every tile in the hand can be reached and played from the keyboard.
+          </li>
+          <li>
+            Each tile announces its numbers and whether it can be played; the
+            status line announces turns and results.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400×600 the whole Play screen fits without scrolling, the table
+            keeps its size, and nothing overlaps.
+          </li>
+          <li>
+            A hand of 21 tiles in the Draw game scrolls sideways within its own
+            row without moving the table.
+          </li>
+          <li>
+            Playable, unplayable and selected tiles are distinguishable in both
+            light and dark palettes without relying on colour.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Games for three or four players, and partnership play.</h3>
+        <h4>Summary</h4>
+        <p>
+          The Block and Draw games are just as often played by three or four
+          people, and four can play as two partnerships sitting opposite each
+          other. It was left out because the shared setup flow is built for two
+          sides, because hot-seat play with three or four hidden hands means
+          many more hand-overs, and because the screen has to show more
+          opponents in the same portrait window.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Three or four players, each playing for themselves, or four players
+            as two partnerships (partners sit opposite and play alternately, so
+            turns go player, opponent, partner, opponent).
+          </li>
+          <li>
+            Each player takes 7 tiles with three or four players, as with two.
+            With four, no boneyard remains, so the Draw game is not offered for
+            four players: the game screen offers only Block.
+          </li>
+          <li>
+            Turns go round the table clockwise. Passing, forced play and drawing
+            are unchanged. A hand is blocked only when every player in turn has
+            passed since the last tile was played.
+          </li>
+          <li>
+            Scoring: the winner of a hand scores the pips left in all the other
+            hands together. In partnership play, the pips in the winner's
+            partner's hand are not counted, and the points go to the
+            partnership. A blocked hand is won by the player (or partnership)
+            with the lowest pip count; partnerships compare the combined pips of
+            both partners' hands, and a tie scores nothing.
+          </li>
+          <li>
+            The first lead of the match is decided by drawing lots rather than a
+            coin toss: each seat is dealt one face-down tile, and the heaviest
+            leads (between equal pip counts, a double beats a non-double, and
+            otherwise the tile with the higher single number wins). After that
+            the winner of each hand leads, and after a tie the next player
+            clockwise from the previous leader leads.
+          </li>
+          <li>
+            Any seat may be a human or a computer at its own difficulty. In
+            partnership play a human may be partnered with a computer; the
+            computer never sees its partner's tiles and plays only from what is
+            on the table.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The setup gains a seats screen after "Choose the game": number of
+            players (2, 3 or 4), "Partnerships" (four players only), and for
+            each seat "Human" or "Computer" with a difficulty. The mode and coin
+            toss screens are skipped for three or four players, as Ludo's plan
+            does.
+          </li>
+          <li>
+            Opponents appear as compact rows above the table, each with a name,
+            a tile count and a marker for whose turn it is; partners are
+            labelled "Partner". At 400×600 three opponent rows do not fit, so
+            they collapse into one line of three small badges ("West 5 · North 6
+            · East 4"), keeping the table the same size.
+          </li>
+          <li>
+            With two or more humans, the "pass the device" screen appears every
+            time the turn moves between two different humans, naming the next
+            player. Computer turns in between do not show it.
+          </li>
+          <li>Touch and keyboard use are unchanged from two players.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs the setup flow to support more than two seats, which Ludo and
+            Snakes and Ladders also need; it should be built once for all of
+            them.
+          </li>
+          <li>
+            Changes the scoring, the lead after a tie and the blocked-hand rule
+            to work round a table rather than between two players.
+          </li>
+          <li>
+            The computer's knowledge of who lacks which number must be tracked
+            for every seat; Hard's imagining becomes more expensive with more
+            hidden hands and must stay within the same time cap.
+          </li>
+          <li>
+            Risk: hot-seat with four humans and hidden hands means a hand-over
+            on nearly every turn, which may be tedious; it may be best offered
+            mainly with computer seats.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With four players the Draw game is not offered, and no boneyard is
+            dealt.
+          </li>
+          <li>Turns go round the table in order, skipping nobody.</li>
+          <li>
+            A hand is blocked only after every player has passed in a row.
+          </li>
+          <li>
+            The winner scores the pips of all other hands; in partnerships, the
+            partner's pips are not counted.
+          </li>
+          <li>
+            A blocked partnership hand is decided by each partnership's combined
+            pips, and a tie scores nothing.
+          </li>
+          <li>
+            The first lead goes to the heaviest tile drawn for lots; between
+            equal pip counts, a double beats a non-double and otherwise the
+            higher single number wins.
+          </li>
+          <li>
+            The "pass the device" screen appears only between two different
+            humans.
+          </li>
+          <li>
+            A computer partner never plays as if it could see its partner's
+            tiles.
+          </li>
+          <li>
+            At 400×600 the opponents collapse to one line and the table keeps
+            its size.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should three players draw 7 tiles each or fewer? Assumed: 7, leaving
+            a boneyard of 7.
+          </li>
+          <li>
+            Should partnership scoring count both opposing hands or only the
+            lighter one? Assumed: both opposing hands, which is the more common
+            rule.
+          </li>
+          <li>
+            Should humans be allowed to sit together as partners in hot-seat
+            play? Assumed: yes, but they still use the "pass the device" screen.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — new setup screens, round-the-table turns and scoring, a new
+          screen layout and a more expensive computer opponent.
+        </p>
+
+        <h3>
+          Other dominoes games: the spinner and scoring-by-multiples-of-five
+          games, and larger sets such as double-nine.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Many popular dominoes games score points during play, whenever the
+          open ends add up to a multiple of five, and let the first double (the
+          spinner) open in four directions. Larger sets (double-nine,
+          double-twelve) suit bigger groups. They were left out because they
+          change the shape of the table from a line to a cross, add a running
+          count to every move, and need many more tiles on a small screen.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Fives game:</strong> played like the Draw game, but the
+            first double played becomes the spinner. Once tiles have been laid
+            on both its sides, tiles may also be laid on its other two sides,
+            giving up to four open ends.
+          </li>
+          <li>
+            After every play, the numbers showing on all open ends are added (a
+            double at an open end counts both halves). If the total is a
+            multiple of five, the player who just played scores that total at
+            once.
+          </li>
+          <li>
+            At the end of a hand the winner also scores the pips left in the
+            loser's hand, rounded to the nearest five. The match is played to a
+            higher target (for example 250), checked after every scoring event,
+            so a match can end in the middle of a hand.
+          </li>
+          <li>
+            <strong>Larger sets:</strong> double-nine (55 tiles) and
+            double-twelve (91 tiles) use the same rules; hand sizes and the
+            boneyard grow accordingly (two players take 9 tiles with
+            double-nine). They are offered for the Block, Draw and Fives games.
+          </li>
+          <li>
+            The computer levels learn the new aims: Easy takes the highest
+            immediate score; Medium also avoids leaving easy scores for the
+            opponent; Hard imagines hands played out as before, now counting the
+            points scored along the way.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            "Choose the game" gains Fives, and a "Set" choice (double-six,
+            double-nine, double-twelve).
+          </li>
+          <li>
+            The table must show a cross around the spinner, with up to four end
+            buttons. Within the 330-pixel minimum width, the arms are laid in
+            short snakes, and the table scales tiles down when the layout grows.
+          </li>
+          <li>
+            The running count of the open ends is shown in words beside the
+            table ("Ends total 15 — scores"), not by colour.
+          </li>
+          <li>
+            A double-twelve hand does not fit the single-row hand at 400×600; it
+            scrolls sideways as larger Draw-game hands already do.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's rules and screens. The line of play
+            with two ends becomes a special case of a table with up to four.
+          </li>
+          <li>
+            Changes the scoring to happen during play as well as at hand end, so
+            the score line updates mid-hand and the match can end mid-hand.
+          </li>
+          <li>
+            Risk: larger sets make tiles on the table very small at the minimum
+            window; double-twelve may need to be limited to the default window
+            size or above.
+          </li>
+          <li>
+            Pip art for numbers above six must be designed so 7 to 12 are
+            readable at small sizes; digits may be needed as a fallback.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The first double becomes the spinner, and its extra sides open only
+            after both long sides are covered.
+          </li>
+          <li>
+            A play that makes the ends total a multiple of five scores exactly
+            that total.
+          </li>
+          <li>A double at an open end counts both halves in the total.</li>
+          <li>
+            Hand-end points are the loser's pips rounded to the nearest five.
+          </li>
+          <li>
+            Reaching the target in the middle of a hand ends the match at once.
+          </li>
+          <li>
+            Double-nine and double-twelve deal the right number of tiles and
+            contain every pairing once.
+          </li>
+          <li>
+            Up to four end buttons are reachable by touch and keyboard at
+            400×600.
+          </li>
+          <li>
+            Each computer level makes the scoring play its description says it
+            should.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should Fives' target be 250 or something else? Assumed: 250.</li>
+          <li>
+            Should a later double ever become a spinner? Assumed: no, only the
+            first.
+          </li>
+          <li>
+            Should larger sets show pips or digits? Assumed: pips up to six,
+            digits above, with the choice revisited after trying it.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — a new table shape, scoring during play, new computer aims and
+          new tile art, multiplied across three set sizes.
+        </p>
+
+        <h3>Undo, a move history, or replaying a finished hand.</h3>
+        <h4>Summary</h4>
+        <p>
+          A list of what each player did this hand, a way to take back a move,
+          and a way to step through a finished hand. Left out because the first
+          version is about the rules, and because undo interacts awkwardly with
+          hidden tiles and the boneyard.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>History:</strong> a list of every action in the hand, in
+            order: "You led 6–4", "The computer played 4–2 on the right end",
+            "You drew a tile", "The computer passed". Draws by the opponent
+            never reveal the tile drawn; your own draws do.
+          </li>
+          <li>
+            <strong>Undo</strong> is offered only in Player vs Computer. It
+            takes back the human's last play together with every computer action
+            since, returning to the human's previous decision.
+          </li>
+          <li>
+            Undo cannot take back a draw, since the tile is now known; it stops
+            at the human's last play, and any tiles drawn after it stay in the
+            human's hand. Undo is not available once a hand has ended, so a
+            result can never be undone.
+          </li>
+          <li>
+            After an undo the computer may choose differently (Very Easy and
+            Hard both involve chance).
+          </li>
+          <li>
+            <strong>Replay:</strong> after a hand ends, "Replay hand" steps
+            forward and back through it with both hands face up, since the hand
+            is over. Replay does not change the score.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "History" button in the game header opens the list as a panel over
+            the table, so it takes no permanent height. It closes with its own
+            button or Escape.
+          </li>
+          <li>
+            "Undo" sits beside Draw and Pass in the reserved action row, and is
+            disabled when there is nothing to undo.
+          </li>
+          <li>
+            "Replay hand" joins "Next Hand" in the end-of-hand row. During
+            replay, "Back" and "Forward" buttons step through actions and the
+            status line describes each one.
+          </li>
+          <li>All of it works by touch and keyboard, and fits at 400×600.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Needs every action of the hand to be recorded in order.</li>
+          <li>
+            Changes the computer's knowledge: after an undo it must forget what
+            it learned from the undone actions.
+          </li>
+          <li>
+            Risk: in hot-seat play, undo would let a player see the other's
+            response and take their move back, so it is not offered there.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The history lists every play, draw and pass in order, with the end
+            each tile went on.
+          </li>
+          <li>The opponent's drawn tiles never appear in the history.</li>
+          <li>
+            Undo returns to exactly the position before the human's last play,
+            with the same score.
+          </li>
+          <li>Undo never removes tiles drawn after the undone play.</li>
+          <li>
+            Undo is unavailable in Player vs Player and after a hand has ended.
+          </li>
+          <li>
+            Replay steps forward and back through the whole hand and leaves the
+            score unchanged.
+          </li>
+          <li>
+            The history panel opens and closes by keyboard and does not move the
+            table.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should undo be limited in number? Assumed: no limit within a hand.
+          </li>
+          <li>
+            Should replay be available for earlier hands of the match? Assumed:
+            only for the hand just finished.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — recording actions is simple, but undo with hidden tiles and
+          the computer's knowledge needs care.
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          Keeping a record of matches won and lost, and perhaps a match in
+          progress, after the player leaves the game or closes the app. Left out
+          because every game in the collection so far forgets everything on
+          leaving, and saving data on the device is a decision for the whole
+          app.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A record per game type (Block, Draw) and per difficulty: matches
+            played, won and lost against the computer. Player vs Player matches
+            are counted separately, as matches played and wins for Player 1 and
+            Player 2.
+          </li>
+          <li>
+            A match counts when it ends with a winner. Leaving mid-match (if
+            that becomes possible) does not count as a loss.
+          </li>
+          <li>A "Reset record" option clears it after a confirmation.</li>
+          <li>
+            Resuming an unfinished match after closing the app is a separate,
+            later step: it would save the whole hand, including the hidden tiles
+            and boneyard order, which must not be visible to the player.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The record is shown on the "Choose the game" screen under each game
+            type, in one short line, so it takes no room on the Play screen.
+          </li>
+          <li>"Reset record" is a button on the same screen.</li>
+          <li>It fits at 400×600 and is plain text for screen readers.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs saved data on the device, like the remembered theme; it should
+            use the same approach and be designed once for all games.
+          </li>
+          <li>
+            Risk: saved data can be cleared by the browser; the record must
+            tolerate disappearing.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Winning and losing a match each update the right game type and
+            difficulty.
+          </li>
+          <li>
+            The record survives leaving to the menu, reloading and restarting
+            the app.
+          </li>
+          <li>Reset record clears it only after confirmation.</li>
+          <li>
+            A missing or damaged saved record starts again from zero without an
+            error.
+          </li>
+          <li>The record line fits on the setup screen at 400×600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should hands won be recorded as well as matches? Assumed: no,
+            matches only.
+          </li>
+          <li>
+            Should a match in progress be resumable? Assumed: not in this step.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — a few counters saved on the device and one line of text, once
+          saving data is settled for the app.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Tiles sliding into place, a shuffle at the start of each hand, and the
+          familiar click of tiles. Left out because the first version is about
+          rules and flow, and motion and sound carry accessibility and asset
+          costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or timing: a play counts the
+            instant it is chosen, and the tile then slides to its end over about
+            a fifth of a second.
+          </li>
+          <li>
+            The computer pauses briefly before each action, the same at every
+            difficulty, so the player can follow it; draws by the computer show
+            a tile moving from the boneyard to its hand.
+          </li>
+          <li>
+            The deal shows a short shuffle; the "pass the device" screen fades
+            in so the outgoing player's tiles are hidden at once, never
+            mid-fade.
+          </li>
+          <li>
+            Sound is off until turned on, and the choice is remembered on the
+            device. With reduced motion requested, tiles appear in place
+            instantly.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The sound on/off button sits beside the theme switch, shared with
+            every game.
+          </li>
+          <li>
+            Animations stay within the table and hand areas, so nothing changes
+            size at any window, including 400×600.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs freely licensed sound effects and a saved sound setting for
+            the whole app.
+          </li>
+          <li>
+            Risk: hiding tiles before any fade is essential, or hot-seat play
+            could leak a hand.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A play takes effect immediately; the animation does not delay the
+            next legal action.
+          </li>
+          <li>
+            The "pass the device" screen hides the tiles at once, with no frame
+            of the old hand visible.
+          </li>
+          <li>
+            With reduced motion, nothing animates but every result is still
+            shown.
+          </li>
+          <li>
+            Sound is off at first launch, and the setting survives a restart.
+          </li>
+          <li>The table and hands keep their size during every animation.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the shuffle animation be skippable? Assumed: yes, any click
+            skips it.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the motions are small, but sound brings assets, licensing and
+          a shared setting.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            In a blocked hand, does the winner score the other hand's pips, or
+            the difference between the two? Assumed: the other hand's pips, the
+            same as after a domino, which is the more common rule.
+          </li>
+          <li>
+            Should the first lead go to the coin-toss winner, or to whoever
+            holds the highest double, as many tables play? Assumed: the coin
+            toss, so Dominoes uses the same setup flow as the other two-player
+            games.
+          </li>
+          <li>
+            In the Draw game, should the last two tiles of the boneyard be held
+            back, as some players do? Assumed: no, every tile may be drawn.
+          </li>
+          <li>
+            Should the target score be fixed at 100 or chosen in setup? Assumed:
+            fixed at 100; the mockup offers 50 and 150 only to make testing
+            quicker.
+          </li>
+          <li>
+            A match to 100 lasts several hands. Should players be able to leave
+            mid-match? Assumed: as in the other games, the way back appears only
+            when the match ends; this should be decided once for all games.
+          </li>
+          <li>
+            Does the shared setup flow accept a game-specific first screen
+            ("Choose the game")? Assumed: yes, as an optional extra step before
+            the mode screen.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ENGINE START
+        // The rules: a double-six set, two hands, one line of play with two
+        // open ends. Everything here is plain data so the test cases can
+        // replay moves through exactly the same code as a real game.
+        const TILES = []
+        for (let a = 0; a <= 6; a++)
+          for (let b = 0; b <= a; b++) TILES.push([a, b])
+        const tkey = (t) =>
+          t[0] >= t[1] ? t[0] + '-' + t[1] : t[1] + '-' + t[0]
+        const parseT = (s) => {
+          const [a, b] = s.split('-').map(Number)
+          return a >= b ? [a, b] : [b, a]
+        }
+        const pips = (t) => t[0] + t[1]
+        const handPips = (h) => h.reduce((n, t) => n + pips(t), 0)
+        const isDouble = (t) => t[0] === t[1]
+
+        function mulberry(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function shuffle(xs, rng) {
+          for (let i = xs.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1))
+            ;[xs[i], xs[j]] = [xs[j], xs[i]]
+          }
+          return xs
+        }
+
+        // A fixed deal: two hands, then the boneyard in drawing order. Any
+        // tile not named goes to the bottom of the boneyard in set order.
+        function makeDeal(h0, h1, bone) {
+          const named = [...h0, ...h1, ...(bone || [])].map((s) =>
+            tkey(parseT(s)),
+          )
+          if (new Set(named).size !== named.length)
+            throw new Error('a tile is dealt twice')
+          const rest = TILES.filter((t) => !named.includes(tkey(t)))
+          return {
+            hands: [h0.map(parseT), h1.map(parseT)],
+            bone: [...(bone || []).map(parseT), ...rest.map((t) => t.slice())],
+          }
+        }
+
+        function randomDeal(rng) {
+          const all = shuffle(
+            TILES.map((t) => t.slice()),
+            rng,
+          )
+          return {
+            hands: [all.slice(0, 7), all.slice(7, 14)],
+            bone: all.slice(14),
+          }
+        }
+
+        function newHand(variant, deal, leader) {
+          return {
+            variant,
+            hands: deal.hands.map((h) => h.map((t) => t.slice())),
+            bone: deal.bone.map((t) => t.slice()),
+            line: [],
+            turn: leader,
+            leader,
+            passes: 0,
+            lacks: [[], []],
+            result: null,
+          }
+        }
+
+        const ends = (s) =>
+          s.line.length ? [s.line[0][0], s.line[s.line.length - 1][1]] : null
+
+        function playsFor(s, p) {
+          const e = ends(s)
+          const out = []
+          for (const t of s.hands[p]) {
+            if (!e) {
+              out.push({ tile: t, end: 'R' })
+              continue
+            }
+            if (t[0] === e[0] || t[1] === e[0]) out.push({ tile: t, end: 'L' })
+            if (t[0] === e[1] || t[1] === e[1]) out.push({ tile: t, end: 'R' })
+          }
+          return out
+        }
+        const legalPlays = (s) => (s.result ? [] : playsFor(s, s.turn))
+        const canDraw = (s) =>
+          !s.result &&
+          s.variant === 'draw' &&
+          legalPlays(s).length === 0 &&
+          s.bone.length > 0
+        const canPass = (s) =>
+          !s.result &&
+          legalPlays(s).length === 0 &&
+          (s.variant === 'block' || s.bone.length === 0)
+
+        function newEnds(s, play) {
+          const e = ends(s)
+          const t = play.tile
+          if (!e) return [t[0], t[1]]
+          if (play.end === 'L') return [t[0] === e[0] ? t[1] : t[0], e[1]]
+          return [e[0], t[0] === e[1] ? t[1] : t[0]]
+        }
+
+        function settleBlock(s) {
+          const a = handPips(s.hands[0])
+          const b = handPips(s.hands[1])
+          const winner = a < b ? 0 : b < a ? 1 : null
+          s.result = {
+            reason: 'blocked',
+            winner,
+            points: winner === null ? 0 : winner === 0 ? b : a,
+            pips: [a, b],
+          }
+        }
+
+        // a: { type: 'play', tile: '6-5', end: 'L' | 'R' } | { type: 'draw' }
+        // | { type: 'pass' }. Throws on anything the rules don't allow.
+        function act(s, a) {
+          if (s.result) throw new Error('the hand is over')
+          const p = s.turn
+          const e = ends(s)
+          if (a.type === 'play') {
+            const play = legalPlays(s).find(
+              (x) => tkey(x.tile) === a.tile && (!e || x.end === a.end),
+            )
+            if (!play) throw new Error('illegal play ' + a.tile + ' ' + a.end)
+            const t = play.tile
+            s.hands[p] = s.hands[p].filter((x) => x !== t)
+            if (!e) s.line.push([t[0], t[1]])
+            else if (play.end === 'L')
+              s.line.unshift(t[1] === e[0] ? [t[0], t[1]] : [t[1], t[0]])
+            else s.line.push(t[0] === e[1] ? [t[0], t[1]] : [t[1], t[0]])
+            s.passes = 0
+            if (!s.hands[p].length)
+              s.result = {
+                reason: 'domino',
+                winner: p,
+                points: handPips(s.hands[1 - p]),
+                pips: [handPips(s.hands[0]), handPips(s.hands[1])],
+              }
+            else s.turn = 1 - p
+            return { type: 'play', tile: t, end: e ? play.end : null }
+          }
+          if (a.type === 'draw') {
+            if (!canDraw(s)) throw new Error('drawing is not allowed now')
+            // Everything held before this draw lacked both ends, and so does
+            // every tile drawn before a playable one, which is then played.
+            s.lacks[p] = [...new Set(e)]
+            const t = s.bone.shift()
+            s.hands[p].push(t)
+            return { type: 'draw', tile: t }
+          }
+          if (a.type === 'pass') {
+            if (!canPass(s)) throw new Error('passing is not allowed now')
+            if (e) s.lacks[p] = [...new Set([...s.lacks[p], ...e])]
+            s.passes++
+            if (s.passes >= 2) settleBlock(s)
+            else s.turn = 1 - p
+            return { type: 'pass' }
+          }
+          throw new Error('unknown action')
+        }
+
+        function cloneHand(s) {
+          return {
+            ...s,
+            hands: s.hands.map((h) => h.map((t) => t.slice())),
+            bone: s.bone.map((t) => t.slice()),
+            line: s.line.map((t) => t.slice()),
+            lacks: s.lacks.map((l) => l.slice()),
+            result: s.result && { ...s.result },
+          }
+        }
+
+        // --- The match: hands to a target score --------------------------
+        function newMatch(variant, target, firstLeader, deal) {
+          return {
+            variant,
+            target,
+            firstLeader,
+            scores: [0, 0],
+            hand: newHand(variant, deal, firstLeader),
+            handNo: 1,
+            scored: false,
+            over: false,
+            winner: null,
+          }
+        }
+
+        function settle(m) {
+          const r = m.hand.result
+          if (!r || m.scored) return
+          m.scored = true
+          if (r.winner === null) return
+          m.scores[r.winner] += r.points
+          if (m.scores[r.winner] >= m.target) {
+            m.over = true
+            m.winner = r.winner
+          }
+        }
+
+        function nextHand(m, deal) {
+          const r = m.hand.result
+          const leader = r.winner === null ? 1 - m.hand.leader : r.winner
+          m.hand = newHand(m.variant, deal, leader)
+          m.handNo++
+          m.scored = false
+        }
+
+        // --- Computer players ----------------------------------------------
+        const asAct = (p) => ({ type: 'play', tile: tkey(p.tile), end: p.end })
+        const firstMax = (xs, f) => {
+          let best = xs[0]
+          let bestV = -Infinity
+          for (const x of xs) {
+            const v = f(x)
+            if (v > bestV) [best, bestV] = [x, v]
+          }
+          return best
+        }
+
+        function mediumScore(s, play) {
+          const me = s.turn
+          const ne = newEnds(s, play)
+          let score = pips(play.tile) + (isDouble(play.tile) ? 3 : 0)
+          for (const v of ne) if (s.lacks[1 - me].includes(v)) score += 10
+          const rest = s.hands[me].filter((t) => t !== play.tile)
+          score +=
+            2 *
+            rest.filter((t) => ne.includes(t[0]) || ne.includes(t[1])).length
+          return score
+        }
+
+        function playout(s, me, rng) {
+          for (let i = 0; i < 120 && !s.result; i++)
+            act(s, aiChoose(s, 'medium', rng))
+          const r = s.result
+          if (!r || r.winner === null) return 0
+          return r.winner === me ? r.points : -r.points
+        }
+
+        // Hard: deal the unseen tiles out many times, consistent with every
+        // end the opponent is known to lack, and play each candidate to the
+        // end of the hand. The number of playouts is capped, so it answers
+        // promptly whatever the position.
+        function hardChoose(s, plays, rng) {
+          const me = s.turn
+          const opp = 1 - me
+          const seen = new Set([...s.hands[me], ...s.line].map(tkey))
+          const unseen = TILES.filter((t) => !seen.has(tkey(t)))
+          const oppN = s.hands[opp].length
+          const lack = s.lacks[opp]
+          const worlds = []
+          const count = Math.max(6, Math.floor(360 / plays.length))
+          for (let i = 0; i < count; i++) {
+            let pool
+            for (let k = 0; k < 30; k++) {
+              pool = shuffle(
+                unseen.map((t) => t.slice()),
+                rng,
+              )
+              if (
+                pool
+                  .slice(0, oppN)
+                  .every((t) => !lack.includes(t[0]) && !lack.includes(t[1]))
+              )
+                break
+            }
+            worlds.push(pool)
+          }
+          return firstMax(plays, (play) => {
+            let total = 0
+            for (const pool of worlds) {
+              const w = cloneHand(s)
+              w.hands[opp] = pool.slice(0, oppN).map((t) => t.slice())
+              w.bone = pool.slice(oppN).map((t) => t.slice())
+              act(w, asAct(play))
+              total += playout(w, me, rng)
+            }
+            return total
+          })
+        }
+
+        function aiChoose(s, level, rng) {
+          const plays = legalPlays(s)
+          if (!plays.length)
+            return canDraw(s) ? { type: 'draw' } : { type: 'pass' }
+          if (plays.length === 1) return asAct(plays[0])
+          if (level === 'very-easy')
+            return asAct(plays[Math.floor(rng() * plays.length)])
+          if (level === 'easy')
+            return asAct(firstMax(plays, (p) => pips(p.tile)))
+          if (level === 'medium')
+            return asAct(firstMax(plays, (p) => mediumScore(s, p)))
+          return asAct(hardChoose(s, plays, rng))
+        }
+
+        // Moves in a test case are written '6-5', '6-5:L', 'draw' or 'pass'.
+        function parseMove(s, m) {
+          if (m === 'draw' || m === 'pass') return { type: m }
+          const [tile, end] = m.split(':')
+          const k = tkey(parseT(tile))
+          if (end) return { type: 'play', tile: k, end }
+          const options = legalPlays(s).filter((p) => tkey(p.tile) === k)
+          if (options.length === 0) throw new Error('illegal move ' + m)
+          if (options.length > 1 && ends(s))
+            throw new Error('ambiguous move ' + m)
+          return asAct(options[0])
+        }
+        // ENGINE END
+
+        // --- The mockup's screen ----------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const NUM = ['blank', 'one', 'two', 'three', 'four', 'five', 'six']
+        const show = (t) => t[0] + '–' + t[1]
+        const speak = (t) =>
+          isDouble(t) ? 'double ' + NUM[t[0]] : NUM[t[0]] + ' and ' + NUM[t[1]]
+
+        let setup, match, dealRng
+        let covered = false
+        let selected = null
+        let hint = ''
+        let log = ''
+        let token = 0
+        let computerDelay = 600
+
+        const isComputer = (p) => setup.mode === 'pvc' && p === 1
+        const you = (p) => setup.mode === 'pvc' && p === 0
+        function name(p, lower) {
+          if (setup.mode === 'pvp') return p === 0 ? 'Player 1' : 'Player 2'
+          if (p === 0) return lower ? 'you' : 'You'
+          return lower ? 'the computer' : 'The computer'
+        }
+        const verb = (p, plain, third) => (you(p) ? plain : third)
+        const handLabel = (p) => (you(p) ? 'Your tiles' : name(p) + "'s tiles")
+
+        function humanTurn() {
+          const s = match.hand
+          return !match.over && !s.result && !isComputer(s.turn) && !covered
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            variant: $('variant').value,
+            target: Number($('target').value),
+            first: Number($('first').value),
+            deal: $('deal').value,
+            reveal: $('reveal').checked,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function resetDeals() {
+          dealRng = setup.deal === 'fixed' ? mulberry(7) : Math.random
+        }
+
+        function tileEl(tag, t, cls) {
+          const el = document.createElement(tag)
+          el.className = 'dtile ' + cls
+          for (const v of t) {
+            const half = document.createElement('span')
+            half.className = 'half'
+            half.textContent = String(v)
+            half.setAttribute('aria-hidden', 'true')
+            el.append(half)
+          }
+          return el
+        }
+
+        function backEl() {
+          const el = document.createElement('span')
+          el.className = 'dtile upright back'
+          el.setAttribute('aria-hidden', 'true')
+          el.append(
+            document.createElement('span'),
+            document.createElement('span'),
+          )
+          return el
+        }
+
+        function renderOther(p, faceUp) {
+          const s = match.hand
+          const row = $('top-hand')
+          row.replaceChildren()
+          const inner = document.createElement('div')
+          inner.className = 'hand-inner small'
+          for (const t of s.hands[p])
+            inner.append(faceUp ? tileEl('span', t, 'upright') : backEl())
+          row.append(inner)
+          row.setAttribute(
+            'aria-label',
+            faceUp
+              ? `${handLabel(p)}: ${s.hands[p].map(speak).join(', ') || 'none'}`
+              : `${handLabel(p)}: ${s.hands[p].length}, face down`,
+          )
+          $('top-label').textContent = `${handLabel(p)} (${s.hands[p].length})${
+            faceUp ? '' : ', face down'
+          }`
+        }
+
+        function renderMine(p) {
+          const s = match.hand
+          const row = $('bottom-hand')
+          row.replaceChildren()
+          $('bottom-label').textContent =
+            `${handLabel(p)} (${s.hands[p].length})`
+          if (covered) {
+            const box = document.createElement('div')
+            box.className = 'cover'
+            const msg = document.createElement('p')
+            msg.textContent = `Pass the device to ${name(s.turn)}. ${name(
+              1 - s.turn,
+            )}, look away.`
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'btn'
+            btn.id = 'uncover'
+            btn.textContent = `Show ${name(s.turn)}'s tiles`
+            btn.addEventListener('click', () => {
+              covered = false
+              render()
+              row.querySelector('button')?.focus()
+            })
+            box.append(msg, btn)
+            row.append(box)
+            row.setAttribute('aria-label', 'Tiles hidden')
+            return
+          }
+          const active = !s.result && s.turn === p && humanTurn()
+          const playable = new Set(legalPlays(s).map((x) => tkey(x.tile)))
+          const inner = document.createElement('div')
+          inner.className = 'hand-inner'
+          for (const t of s.hands[p]) {
+            const k = tkey(t)
+            const btn = tileEl('button', t, 'upright mine')
+            btn.type = 'button'
+            let state = ''
+            if (active) {
+              btn.classList.add(playable.has(k) ? 'playable' : 'nofit')
+              state = playable.has(k) ? ', playable' : ', does not fit'
+            }
+            if (selected === k) state += ', selected'
+            btn.setAttribute('aria-pressed', String(selected === k))
+            btn.setAttribute('aria-label', speak(t) + state)
+            btn.addEventListener('click', () => onTile(k))
+            inner.append(btn)
+          }
+          row.append(inner)
+          row.setAttribute('aria-label', handLabel(p))
+        }
+
+        function renderTable() {
+          const s = match.hand
+          const e = ends(s)
+          const lineEl = $('line')
+          lineEl.replaceChildren()
+          if (!e) {
+            const empty = document.createElement('p')
+            empty.className = 'line-empty'
+            empty.textContent =
+              'The table is empty: the leader sets down any tile.'
+            lineEl.append(empty)
+          }
+          for (const t of s.line)
+            lineEl.append(tileEl('span', t, isDouble(t) ? 'upright' : ''))
+          lineEl.setAttribute(
+            'aria-label',
+            e
+              ? `Line of play, ${s.line.length} tiles: ${s.line
+                  .map(show)
+                  .join(', ')}. Left end ${e[0]}, right end ${e[1]}.`
+              : 'Line of play, empty',
+          )
+          const fits = selected
+            ? legalPlays(s)
+                .filter((x) => tkey(x.tile) === selected)
+                .map((x) => x.end)
+            : []
+          for (const end of ['L', 'R']) {
+            const btn = $('end-' + end)
+            const can = humanTurn() && fits.includes(end)
+            const side = end === 'L' ? 'Left' : 'Right'
+            const v = e ? e[end === 'L' ? 0 : 1] : null
+            btn.disabled = !can
+            btn.textContent = e
+              ? `${end === 'L' ? '◀ ' : ''}${side} end: ${v}${
+                  end === 'R' ? ' ▶' : ''
+                }${can ? ' — play here' : ''}`
+              : `${side} end: none yet`
+            btn.setAttribute(
+              'aria-label',
+              e
+                ? `${side} end, showing ${NUM[v]}${
+                    can ? ', play the selected tile here' : ''
+                  }`
+                : `${side} end, none yet`,
+            )
+          }
+        }
+
+        function statusText() {
+          const s = match.hand
+          const r = s.result
+          if (r) {
+            let text
+            if (r.reason === 'domino')
+              text = `${name(r.winner)} ${verb(
+                r.winner,
+                'domino',
+                'dominoes',
+              )} and ${verb(r.winner, 'score', 'scores')} ${r.points}.`
+            else {
+              text = `Blocked: ${name(0)} ${verb(0, 'hold', 'holds')} ${
+                r.pips[0]
+              } pips, ${name(1, true)} ${r.pips[1]}. `
+              text +=
+                r.winner === null
+                  ? 'A tie, so nobody scores.'
+                  : `${name(r.winner)} ${verb(r.winner, 'score', 'scores')} ${
+                      r.points
+                    }.`
+            }
+            if (match.over)
+              text += ` ${name(match.winner)} ${verb(
+                match.winner,
+                'win',
+                'wins',
+              )} the match, ${match.scores[match.winner]} to ${
+                match.scores[1 - match.winner]
+              }!`
+            return text
+          }
+          if (covered) return `Pass the device to ${name(s.turn)}.`
+          if (isComputer(s.turn)) return "The computer's turn…"
+          const who = you(s.turn) ? 'Your turn' : `${name(s.turn)}'s turn`
+          if (!ends(s)) return `${who}: lead any tile.`
+          if (legalPlays(s).length) return `${who}: play a tile.`
+          if (canDraw(s)) return `${who}: no tile fits, so draw.`
+          return `${who}: no tile fits, so pass.`
+        }
+
+        function render() {
+          const s = match.hand
+          const r = s.result
+          const bottom = setup.mode === 'pvc' || r ? 0 : s.turn
+          renderOther(1 - bottom, setup.reveal || Boolean(r))
+          renderTable()
+          renderMine(bottom)
+          $('score').textContent = `Hand ${match.handNo}, first to ${
+            match.target
+          }. Score: ${name(0)} ${match.scores[0]}, ${name(1, true)} ${
+            match.scores[1]
+          }.`
+          $('bone').textContent =
+            s.variant === 'block'
+              ? `Boneyard: ${s.bone.length} tiles, out of play in the Block game.`
+              : `Boneyard: ${s.bone.length} tiles left to draw.`
+          $('status').textContent = statusText()
+          $('log').textContent = log
+          $('hint').textContent = hint
+          $('draw').disabled = !(humanTurn() && canDraw(s))
+          $('pass').disabled = !(humanTurn() && canPass(s))
+          const handEnded = Boolean(r) && !match.over
+          $('handend').classList.toggle('hidden', !handEnded)
+          $('handend').inert = !handEnded
+          $('endgame').classList.toggle('hidden', !match.over)
+          $('endgame').inert = !match.over
+        }
+
+        function describe(p, done) {
+          const n = name(p)
+          if (done.type === 'play')
+            return done.end
+              ? `${n} played ${show(done.tile)} on the ${
+                  done.end === 'L' ? 'left' : 'right'
+                } end.`
+              : `${n} led ${show(done.tile)}.`
+          if (done.type === 'draw')
+            return you(p) || (isComputer(p) && setup.reveal)
+              ? `${n} drew ${show(done.tile)}.`
+              : `${n} drew a tile.`
+          return `${n} passed.`
+        }
+
+        function doAct(a) {
+          const s = match.hand
+          const p = s.turn
+          const done = act(s, a)
+          log = describe(p, done)
+          selected = null
+          hint = ''
+          settle(match)
+          if (setup.mode === 'pvp' && !s.result && s.turn !== p) covered = true
+          render()
+          schedule()
+        }
+
+        function schedule() {
+          const s = match.hand
+          if (match.over || s.result || !isComputer(s.turn)) return
+          const mine = token
+          setTimeout(() => {
+            if (mine !== token || match.hand !== s || s.result) return
+            if (!isComputer(s.turn)) return
+            doAct(aiChoose(s, setup.difficulty, Math.random))
+          }, computerDelay)
+        }
+
+        function onTile(k) {
+          if (!humanTurn()) return
+          const s = match.hand
+          const options = legalPlays(s).filter((x) => tkey(x.tile) === k)
+          if (!options.length) {
+            selected = null
+            hint = `${show(parseT(k))} doesn't match either open end.`
+            render()
+            return
+          }
+          if (options.length === 1 || !ends(s)) {
+            doAct(asAct(options[0]))
+            $('bottom-hand').querySelector('button')?.focus()
+            return
+          }
+          selected = k
+          hint = `${show(parseT(k))} fits both ends: choose the left or right end.`
+          render()
+          $('end-L').focus()
+        }
+
+        function onEnd(end) {
+          if (!humanTurn() || !selected) return
+          doAct({ type: 'play', tile: selected, end })
+          $('bottom-hand').querySelector('button')?.focus()
+        }
+
+        function startMatch() {
+          token++
+          match = newMatch(
+            setup.variant,
+            setup.target,
+            setup.first,
+            randomDeal(dealRng),
+          )
+          covered = setup.mode === 'pvp'
+          selected = null
+          hint = ''
+          log = ''
+          render()
+          schedule()
+        }
+
+        function restart() {
+          clearCase()
+          computerDelay = 600
+          readSetup()
+          resetDeals()
+          startMatch()
+        }
+
+        $('end-L').addEventListener('click', () => onEnd('L'))
+        $('end-R').addEventListener('click', () => onEnd('R'))
+        $('draw').addEventListener('click', () => {
+          if (humanTurn() && canDraw(match.hand)) doAct({ type: 'draw' })
+        })
+        $('pass').addEventListener('click', () => {
+          if (humanTurn() && canPass(match.hand)) doAct({ type: 'pass' })
+        })
+        $('next').addEventListener('click', () => {
+          if (!match.hand.result || match.over) return
+          token++
+          nextHand(match, randomDeal(dealRng))
+          covered = setup.mode === 'pvp'
+          selected = null
+          hint = ''
+          log = ''
+          render()
+          schedule()
+        })
+        $('again').addEventListener('click', () => {
+          resetDeals()
+          startMatch()
+        })
+        $('menu').addEventListener('click', () => {
+          $('variant').value = 'block'
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('first').value = '0'
+          $('target').value = '100'
+          $('deal').value = 'random'
+          $('reveal').checked = false
+          restart()
+          $('variant').focus()
+        })
+        ;['mode', 'difficulty', 'variant', 'first', 'target', 'deal'].forEach(
+          (id) => $(id).addEventListener('change', restart),
+        )
+        $('reveal').addEventListener('change', () => {
+          readSetup()
+          render()
+        })
+
+        // --- Test cases -----------------------------------------------------
+        // Each case deals fixed hands (and, where it matters, a fixed boneyard
+        // order), then replays the listed moves through the same rules as a
+        // real hand, so every position is one the game can actually reach.
+        // Player 1 / you are the first hand listed; the computer the second.
+
+        const RULES_HANDS = {
+          h0: ['6-6', '5-3', '4-1', '2-0', '3-3', '6-1', '5-5'],
+          h1: ['6-5', '6-4', '4-4', '3-2', '1-0', '5-0', '2-2'],
+        }
+        const NO_SIX = {
+          h0: ['5-5', '4-3', '2-1', '1-0', '3-3', '5-2', '4-0'],
+          h1: ['6-6', '6-5', '6-4', '6-3', '6-2', '6-1', '6-0'],
+        }
+        const DOUBLE_FOUR = {
+          h0: ['4-4', '6-6', '5-5', '6-5', '3-2', '2-0', '5-0'],
+          h1: ['4-1', '6-1', '3-3', '2-2', '1-1', '0-0', '3-1'],
+          first: 1,
+          moves: ['4-1'],
+        }
+        // Found by replaying a seeded random deal, both sides playing as Easy.
+        const DRAW_BLOCK = {
+          variant: 'draw',
+          first: 1,
+          h0: ['6-4', '2-2', '3-1', '6-0', '6-2', '5-2', '0-0'],
+          h1: ['2-1', '4-3', '5-1', '2-0', '5-4', '1-1', '3-3'],
+          bone: [
+            '4-0',
+            '3-0',
+            '6-3',
+            '5-3',
+            '3-2',
+            '6-1',
+            '4-1',
+            '1-0',
+            '4-2',
+            '5-5',
+            '6-5',
+            '5-0',
+            '6-6',
+            '4-4',
+          ],
+          moves: [
+            '5-4',
+            '6-4:R',
+            '5-1:L',
+            '6-2:R',
+            '2-1:L',
+            '5-2:L',
+            '2-0:R',
+            '6-0:R',
+            'draw',
+            'draw',
+            'draw',
+            '6-3:R',
+            '3-1:R',
+            '1-1:R',
+            'draw',
+            '5-3:L',
+            '4-3:L',
+            'draw',
+            'draw',
+            '6-1:R',
+            '4-0:L',
+            '0-0:L',
+            '3-0:L',
+            '3-2:L',
+            'draw',
+            'draw',
+            'draw',
+            '4-2:L',
+            'draw',
+            'draw',
+            '6-5:R',
+            '4-1:L',
+            '5-5:R',
+            '1-0:L',
+            'draw',
+            '5-0:L',
+            'draw',
+            'draw',
+            'pass',
+          ],
+        }
+        const LAST_TILE = {
+          first: 1,
+          h0: ['5-4', '1-0', '6-0', '6-6', '5-0', '6-3', '3-0'],
+          h1: ['4-3', '3-1', '4-4', '5-2', '6-1', '6-5', '2-2'],
+          moves: [
+            '6-5',
+            '6-6:L',
+            '5-2:R',
+            '6-3:L',
+            '4-3:L',
+            '5-4:L',
+            '2-2:R',
+            '5-0:L',
+            'pass',
+            '6-0:L',
+            '6-1:L',
+            '1-0:L',
+            'pass',
+          ],
+        }
+        const BLOCK_WIN = {
+          first: 1,
+          h0: ['0-0', '1-0', '1-1', '2-0', '2-1', '3-0', '3-1'],
+          h1: ['6-6', '5-5', '4-3', '5-4', '3-3', '5-3', '4-4'],
+          moves: ['6-6'],
+        }
+        const BLOCK_TIE = {
+          first: 1,
+          h0: ['0-0', '1-1', '2-0', '3-0', '4-4', '5-5', '5-4'],
+          h1: ['6-6', '5-3', '5-2', '4-3', '4-2', '3-2', '1-0'],
+          moves: ['6-6'],
+        }
+        const KNOWN_LACK = {
+          first: 1,
+          h0: ['4-1', '1-1', '5-2', '6-5', '2-0', '5-0', '1-0'],
+          h1: ['3-3', '3-1', '6-3', '4-0', '2-2', '5-5', '6-6'],
+          moves: ['3-3', 'pass', '3-1:R', '4-1:R'],
+          delay: 1500,
+        }
+
+        const CASES = [
+          {
+            group: 'Placing tiles',
+            items: [
+              {
+                text: 'The leader may set down any tile',
+                preset: { ...RULES_HANDS, first: 0, moves: [] },
+                do: 'You lead. Every tile is raised as playable. Click 2–0.',
+                expect:
+                  'The 2–0 becomes the line, the ends read 2 and 0, and the computer replies.',
+              },
+              {
+                text: 'A tile only goes on an end showing one of its numbers',
+                preset: {
+                  first: 1,
+                  h0: ['4-3', '6-1', '5-5', '4-4', '5-1', '3-1', '5-3'],
+                  h1: ['6-2', '6-6', '0-0', '1-0', '2-2', '6-5', '4-0'],
+                  moves: ['6-2'],
+                },
+                do: 'The ends read 6 and 2. Click 4–3, then click 6–1.',
+                expect:
+                  "4–3 has a dashed border, and clicking it only shows a note that it doesn't match. 6–1 goes on the left end, which now shows 1.",
+              },
+              {
+                text: 'A tile that fits both ends asks which end',
+                preset: {
+                  first: 1,
+                  h0: ['2-0', '5-3', '6-6', '4-4', '1-1', '6-4', '4-1'],
+                  h1: ['5-2', '3-0', '6-1', '2-2', '0-0', '6-2', '3-1'],
+                  moves: ['5-2', '2-0:R', '3-0:R'],
+                },
+                do: 'The ends read 5 and 3. Click 5–3, then click the right end.',
+                expect:
+                  'After the first click both end buttons say "play here". The 5–3 is added on the right, so both ends now read 5.',
+              },
+              {
+                text: 'A double is laid crosswise and keeps the same number',
+                preset: { ...DOUBLE_FOUR },
+                do: 'The ends read 4 and 1. Click 4–4.',
+                expect:
+                  'The 4–4 stands crosswise at the left end, and the left end still reads 4.',
+              },
+              {
+                text: 'Holding a tile that fits, you cannot pass or draw',
+                preset: { ...DOUBLE_FOUR, variant: 'draw' },
+                do: 'This is the Draw game. Look at the Draw and Pass buttons, and try clicking them.',
+                expect:
+                  'Both are disabled with dashed borders and clicking them does nothing; 4–4 is marked playable.',
+              },
+            ],
+          },
+          {
+            group: 'The Block game',
+            items: [
+              {
+                text: 'With nothing that fits you must pass',
+                preset: { ...NO_SIX, first: 1, moves: ['6-6'] },
+                do: 'The ends read 6 and 6 and you hold no 6. Click Pass.',
+                expect:
+                  'Before clicking, every tile is dashed and only Pass is enabled. After it, the turn goes to the computer, which plays a 6.',
+              },
+              {
+                text: 'Two passes block the hand; the lower pip count wins',
+                preset: { ...BLOCK_WIN },
+                do: 'The computer led 6–6, and nobody else holds a 6. Click Pass.',
+                expect:
+                  'The computer passes too. Blocked: you hold 15 pips, the computer 48, so you score 48. Next Hand appears.',
+              },
+              {
+                text: 'A blocked hand with equal pips scores nothing',
+                preset: { ...BLOCK_TIE },
+                do: 'Click Pass.',
+                expect:
+                  'The computer passes too. Blocked with 34 pips each: a tie, so nobody scores and the score stays 0 to 0.',
+              },
+              {
+                text: 'The boneyard is never drawn in the Block game',
+                preset: { ...NO_SIX, first: 1, moves: ['6-6'] },
+                do: 'Read the boneyard line, then click Pass and watch a few turns.',
+                expect:
+                  'The boneyard stays at 14 tiles "out of play", and Draw is never enabled.',
+              },
+            ],
+          },
+          {
+            group: 'The Draw game',
+            items: [
+              {
+                text: 'With nothing that fits you must draw until a tile fits',
+                preset: {
+                  ...NO_SIX,
+                  variant: 'draw',
+                  first: 1,
+                  h1: ['6-6', '0-0', '1-1', '2-0', '3-1', '4-4', '5-4'],
+                  bone: ['3-0', '4-2', '6-3'],
+                  moves: ['6-6'],
+                },
+                do: 'You hold no 6. Click Draw three times.',
+                expect:
+                  'You draw 3–0, then 4–2 (neither fits, Draw stays enabled), then 6–3, which fits: Draw is disabled and only 6–3 is playable.',
+              },
+              {
+                text: 'A drawn tile that fits must be played',
+                preset: {
+                  ...NO_SIX,
+                  variant: 'draw',
+                  first: 1,
+                  h1: ['6-6', '0-0', '1-1', '2-0', '3-1', '4-4', '5-4'],
+                  bone: ['3-0', '4-2', '6-3'],
+                  moves: ['6-6', 'draw', 'draw', 'draw'],
+                },
+                do: 'You have just drawn 6–3. Try Draw and Pass, then click 6–3.',
+                expect:
+                  'Draw and Pass are disabled; 6–3 is the only raised tile, and it goes on the line.',
+              },
+              {
+                text: 'With the boneyard empty you pass',
+                preset: {
+                  ...NO_SIX,
+                  variant: 'draw',
+                  first: 1,
+                  moves: ['6-6', ...Array(14).fill('draw')],
+                },
+                do: 'You drew all 14 tiles and none had a 6. Click Pass.',
+                expect:
+                  'You hold 21 tiles and the boneyard reads 0. Draw is disabled, Pass is enabled, and after passing the computer plays a 6.',
+              },
+              {
+                text: 'With the boneyard empty, two passes block the hand',
+                preset: { ...DRAW_BLOCK },
+                do: 'The boneyard is empty, both ends read 5, you hold only 2–2, and the computer has just passed. Click Pass.',
+                expect:
+                  'The hand is blocked at once: you hold 4 pips, the computer 26, so you score 26.',
+              },
+            ],
+          },
+          {
+            group: 'Scoring and the match',
+            items: [
+              {
+                text: 'Playing your last tile scores the other hand',
+                preset: { ...LAST_TILE },
+                do: 'You hold only 3–0. Click it.',
+                expect:
+                  'You domino and score 12, the pips in the computer’s 3–1 and 4–4, shown face up. Next Hand appears.',
+              },
+              {
+                text: 'Reaching the target ends the match',
+                preset: { ...LAST_TILE, scores: [90, 40] },
+                do: 'The score is 90 to 40, first to 100. Click 3–0.',
+                expect:
+                  'You score 12 and win the match, 102 to 40. Play Again and Back to Menu appear; Next Hand does not.',
+              },
+              {
+                text: 'The hand winner leads the next hand',
+                preset: { ...LAST_TILE },
+                do: 'Click 3–0 to win the hand, then click Next Hand.',
+                expect:
+                  'Hand 2 is dealt, the score stays 12 to 0, and the status says it is your turn to lead any tile.',
+              },
+              {
+                text: 'After a tie, the player who did not lead leads next',
+                preset: { ...BLOCK_TIE },
+                do: 'The computer led this hand. Click Pass, then Next Hand.',
+                expect: 'After the tie, hand 2 starts with your lead.',
+              },
+              {
+                text: 'End-of-hand buttons are absent during play',
+                preset: { ...RULES_HANDS, first: 0, moves: [] },
+                do: 'Look below the Draw and Pass buttons, then press Tab through the mockup.',
+                expect:
+                  'No Next Hand, Play Again or Back to Menu yet. Their space is reserved, and Tab skips it.',
+              },
+              {
+                text: 'Play Again starts from 0–0 with the same first leader',
+                preset: { ...LAST_TILE, scores: [90, 40] },
+                do: 'Click 3–0 to win the match, then click Play Again.',
+                expect:
+                  'The score returns to 0 to 0, hand 1 is dealt, and the computer (the first leader in this setup) leads.',
+              },
+              {
+                text: 'Back to Menu starts over from the first setup screen',
+                preset: { ...LAST_TILE, scores: [90, 40] },
+                do: 'Click 3–0, then click Back to Menu.',
+                expect:
+                  "Every control returns to its default, focus moves to Game (standing in for the app's first setup screen), and a fresh match begins.",
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: "Clicks do nothing on the computer's turn",
+                preset: { ...RULES_HANDS, first: 1, moves: [], delay: 2500 },
+                do: 'The computer leads and takes 2.5 seconds here. Click your tiles meanwhile.',
+                expect:
+                  "Nothing happens until the computer's tile appears; then your tiles are marked and clicks work.",
+              },
+              {
+                text: 'Hot-seat hides both hands when the turn changes',
+                preset: {
+                  ...RULES_HANDS,
+                  mode: 'pvp',
+                  first: 0,
+                  moves: [],
+                  uncovered: true,
+                  reveal: false,
+                },
+                do: "You are Player 1. Lead 6–6, then press Show Player 2's tiles.",
+                expect:
+                  "After leading, neither hand's numbers are visible and the screen says to pass the device to Player 2. Then only Player 2's tiles show; Player 1's are face down.",
+              },
+              {
+                text: 'Drawing does not pass the turn',
+                preset: {
+                  ...NO_SIX,
+                  mode: 'pvp',
+                  variant: 'draw',
+                  first: 1,
+                  h1: ['6-6', '0-0', '1-1', '2-0', '3-1', '4-4', '5-4'],
+                  bone: ['3-0', '4-2', '6-3'],
+                  moves: ['6-6'],
+                  reveal: false,
+                },
+                do: "Press Show Player 1's tiles, then click Draw twice.",
+                expect:
+                  'Each draw adds a tile to Player 1\'s hand and the tiles stay visible; there is no "pass the device" screen until a tile is played.',
+              },
+              {
+                text: 'After the hand ends, clicking tiles does nothing',
+                preset: { ...BLOCK_WIN, moves: ['6-6', 'pass', 'pass'] },
+                do: 'The hand is already blocked. Click your tiles.',
+                expect:
+                  'Nothing changes: the result and score stay as they are.',
+              },
+            ],
+          },
+          {
+            group: 'The computer players',
+            items: [
+              {
+                text: 'Very Easy plays a random tile that fits',
+                preset: {
+                  ...RULES_HANDS,
+                  first: 0,
+                  moves: ['6-1'],
+                  difficulty: 'very-easy',
+                  delay: 1200,
+                },
+                do: 'You led 6–1. The computer can play 6–5, 6–4 or 1–0. Watch, then load this case again a few times.',
+                expect: 'Its reply changes from run to run.',
+              },
+              {
+                text: 'Easy plays its heaviest tile that fits',
+                preset: {
+                  ...RULES_HANDS,
+                  first: 0,
+                  moves: ['6-1'],
+                  difficulty: 'easy',
+                  delay: 1200,
+                },
+                do: 'Same position. Watch the reply; load the case again to confirm.',
+                expect: 'Every time it plays 6–5 on the left end.',
+              },
+              {
+                text: 'Medium leaves an end you are known to lack',
+                preset: { ...KNOWN_LACK, difficulty: 'medium' },
+                do: 'You passed on 3s earlier. The ends read 3 and 4. Watch the reply.',
+                expect:
+                  'It plays the light 4–0 on the right end, keeping the 3 open, rather than the heavier 6–3.',
+              },
+              {
+                text: 'Easy plays the heavier tile from the same position',
+                preset: { ...KNOWN_LACK, difficulty: 'easy' },
+                do: 'Same position at Easy. Watch the reply.',
+                expect: 'It plays 6–3 on the left end, covering the 3.',
+              },
+              {
+                text: 'Hard plays sensibly and answers promptly',
+                preset: {
+                  random: true,
+                  first: 0,
+                  difficulty: 'hard',
+                  reveal: false,
+                },
+                do: 'Play a whole match against Hard.',
+                expect:
+                  'Every reply comes within about a second, and it usually wins, but you can win hands and sometimes the match.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Every tile can be played from the keyboard',
+                preset: {
+                  first: 1,
+                  h0: ['2-0', '5-3', '6-6', '4-4', '1-1', '6-4', '4-1'],
+                  h1: ['5-2', '3-0', '6-1', '2-2', '0-0', '6-2', '3-1'],
+                  moves: ['5-2', '2-0:R', '3-0:R'],
+                },
+                do: 'Press Tab until a tile in your hand has focus, move to 5–3, press Enter, then Enter again on the left end.',
+                expect:
+                  'Focus jumps to the left end after the first Enter, and the second places 5–3 on the left end.',
+              },
+              {
+                text: 'Tiles announce their numbers and whether they can be played',
+                manual: 'Listen with a screen reader',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400×600 the Play screen fits without scrolling',
+                manual: '',
+              },
+              {
+                text: 'A 21-tile hand scrolls sideways without moving the table',
+                manual: '',
+              },
+              {
+                text: 'Playable, unplayable and selected tiles read in both palettes without colour',
+                manual: '',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const p = item.preset
+          $('mode').value = p.mode || 'pvc'
+          $('difficulty').value = p.difficulty || 'medium'
+          $('variant').value = p.variant || 'block'
+          $('target').value = String(p.target || 100)
+          $('first').value = String(p.first || 0)
+          $('deal').value = 'fixed'
+          $('reveal').checked = p.reveal !== false
+          readSetup()
+          resetDeals()
+          token++
+          const deal = p.random
+            ? randomDeal(Math.random)
+            : makeDeal(p.h0, p.h1, p.bone)
+          match = newMatch(setup.variant, setup.target, setup.first, deal)
+          if (p.scores) match.scores = p.scores.slice()
+          for (const m of p.moves || [])
+            act(match.hand, parseMove(match.hand, m))
+          settle(match)
+          covered = setup.mode === 'pvp' && !match.hand.result && !p.uncovered
+          selected = null
+          hint = ''
+          log =
+            p.moves && p.moves.length
+              ? `Test position: ${p.moves.length} moves replayed.`
+              : ''
+          computerDelay = p.delay ?? 600
+          render()
+          schedule()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual !== undefined) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}${
+                item.manual ? ' (' + item.manual + ')' : ''
+              } — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1722 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tic Tac Toe — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Tic Tac Toe — Implementation Plan</h1>
+        <p>
+          Status: <span class="status"><strong>implemented</strong></span> (core
+          game, computer opponent, and pre-game setup flow).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The first real game behind the "Tic Tac Toe" menu button: a 3x3 Tic
+          Tac Toe match, played with the mouse, either hot-seat against another
+          local player or against a computer opponent of a chosen difficulty. No
+          networking, no persistent score across rounds — each round starts from
+          a fresh setup.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each match.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss to decide who goes first, and a choice of mark (X or O)
+            for whoever wins it.
+          </li>
+          <li>
+            Standard 3x3 board, alternating turns starting from whichever mark
+            won the toss.
+          </li>
+          <li>Click an empty cell to place the current player's mark.</li>
+          <li>
+            Detect win (3 in a row/column/diagonal) or draw (board full, no
+            winner).
+          </li>
+          <li>Status line showing whose turn it is, or the result.</li>
+          <li>
+            "Play Again" (reset the board, keeping the same setup) and "Back to
+            Menu" buttons once the round ends.
+          </li>
+          <li>
+            Automated tests for the win/draw detection logic and the computer's
+            move selection at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Score tracking across multiple rounds.</li>
+          <li>Animations/sound.</li>
+          <li>
+            Any game other than Tic Tac Toe — this is the template the others
+            will follow once it's proven out.
+          </li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The app gains a short sequence of screens reachable only from the
+          menu. Clicking the "Tic Tac Toe" button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails; the flip decides who goes first: the caller if they called it
+            right, otherwise the other side (Player 2, or the computer).
+          </li>
+          <li>
+            <strong>Choose a mark</strong> — whoever won the toss picks X or O,
+            and moves first playing that mark. If the computer wins the toss, it
+            picks its own mark automatically and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the match itself.</li>
+        </ol>
+        <p>
+          Each of the four setup screens has its own "Back" button, returning to
+          whichever screen precedes it in the sequence above (stepping back from
+          Coin Toss or Symbol Choice also un-does the coin toss, so it's
+          re-flipped rather than replayed). Clicking "Back to Menu" (available
+          once the round has ended) returns to the menu; starting Tic Tac Toe
+          again from the menu always begins this sequence from the top. This
+          mirrors how the app already moves from the splash screen into the menu
+          — entering a screen builds it, leaving it tears it down.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>Four levels, from least to most challenging:</p>
+        <ul>
+          <li><strong>Very Easy</strong> — moves completely at random.</li>
+          <li>
+            <strong>Easy</strong> — takes a winning move when one is available,
+            blocks an immediate loss when it must, otherwise moves at random.
+          </li>
+          <li>
+            <strong>Medium</strong> — plays solid positional strategy (favoring
+            the center, then opposite corners, then other corners) on top of the
+            same win/block awareness as Easy, but doesn't look far enough ahead
+            to catch every double-threat setup — a player who spots one can
+            still beat it.
+          </li>
+          <li>
+            <strong>Hard</strong> — plays perfectly. It never loses; the best a
+            player can do against it is force a draw.
+          </li>
+        </ul>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>The board is a 3x3 grid of empty cells.</li>
+          <li>
+            Turns alternate, starting from whichever mark the coin-toss winner
+            chose (see Flow above) — not always X.
+          </li>
+          <li>
+            Clicking an empty cell places the current player's mark there and
+            passes the turn, but only while the round is still in progress —
+            clicks are ignored once a winner is decided or the board is full.
+          </li>
+          <li>
+            A win is three of the same mark in a row, column, or either diagonal
+            (8 possible winning lines total).
+          </li>
+          <li>
+            When a round is won, a line is drawn through the three winning
+            marks, running past the first and last of them, on top of the
+            highlighted cells.
+          </li>
+          <li>
+            If the board fills up with no winning line, the round is a draw.
+          </li>
+          <li>
+            A status line always reflects the current state: whose turn it is
+            while the round is in progress, or the result once it ends.
+          </li>
+          <li>
+            Once the round ends, two options appear: start a new round on a
+            cleared board (keeping the same mode, difficulty, and starting
+            mark), or return to the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The four
+            setup screens are shortened here to the controls on the first row;
+            the coin toss is replaced by choosing who starts directly. Changing
+            a control starts a fresh round, standing in for "Back to Menu".
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="human-mark">
+                <option value="X">X</option>
+                <option value="O">O</option>
+              </select>
+            </label>
+            <label
+              >First move
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="board" id="board" role="group" aria-label="Board"></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below, plus the computer's behaviour
+              from "Computer difficulty". Pick one to set the board up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Today every game in the menu is a placeholder — every button just
+          shows a grayed-out "Coming soon" label, regardless of which game it
+          is. Tic Tac Toe becomes the first exception: its button leads into an
+          actual game instead of that label, while every other game keeps
+          behaving exactly as it does now. Nothing about the menu's overall look
+          or the other nine games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board and its surrounding screen should reuse the same
+          resize-friendly approach already proven out on the menu screen:
+          content stays centered and usable as the window is resized, rows of
+          cells are laid out in a way that avoids the overlap issue previously
+          found and fixed in the menu, and cells shrink together gracefully on
+          narrow windows rather than overlapping or spilling off-screen.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The win/draw detection logic should be covered by automated tests
+          independent of the on-screen game, since it's the one piece of real
+          game logic being introduced. No other automated test coverage is
+          planned initially — everything else is thin interactive wiring around
+          that logic, best checked by playing it. The cases below should all be
+          verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Win/draw detection</h3>
+        <ul>
+          <li>
+            An empty board has no result yet — the round is still in progress.
+          </li>
+          <li>
+            A board with marks placed but no completed line yet is still in
+            progress, not a draw, even if only one empty cell remains.
+          </li>
+          <li>
+            Each of the 8 winning lines (3 rows, 3 columns, 2 diagonals) is
+            correctly detected as a win for whichever player holds all three
+            cells in that line.
+          </li>
+          <li>
+            A win is detected the moment the winning line is completed — it does
+            not require the board to be full first. In particular, a win on the
+            very last move (a full board that also contains a winning line)
+            counts as a win, not a draw.
+          </li>
+          <li>
+            A full board with no completed line for either player is a draw.
+          </li>
+          <li>
+            It should not be possible for both players to simultaneously hold a
+            winning line on the same board (this can't happen with legal
+            alternating play, but the detection logic shouldn't misreport it as
+            a win for the wrong player, or for both).
+          </li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>
+            Whichever mark won the coin toss (see Flow) moves first in a fresh
+            round.
+          </li>
+          <li>
+            Turns strictly alternate — a player cannot move twice in a row.
+          </li>
+          <li>
+            Clicking an empty cell places the current player's mark and passes
+            the turn to the other player.
+          </li>
+          <li>
+            Clicking a cell that's already marked does nothing — it does not
+            overwrite the existing mark, and does not consume a turn.
+          </li>
+          <li>
+            Clicking any cell after the round has ended (win or draw) does
+            nothing — the board stops accepting moves.
+          </li>
+          <li>
+            Clicking the same already-decided board repeatedly does not change
+            the result or corrupt the status line.
+          </li>
+          <li>
+            In Player vs Computer, clicks are only accepted on the human's turn;
+            the computer's move happens automatically once it's its turn.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            While the round is in progress, the status line always names the
+            player whose turn it is, and updates immediately after each move.
+          </li>
+          <li>
+            Once a player wins, the status line names the winner and no longer
+            mentions whose "turn" it is.
+          </li>
+          <li>
+            Once the round is a draw, the status line says so, distinctly from a
+            win message.
+          </li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            The "Play Again" and "Back to Menu" options are unavailable while
+            the round is in progress, and only appear once it ends (win or
+            draw).
+          </li>
+          <li>
+            Starting a new round via "Play Again" fully clears every cell,
+            resets the status line, and restarts turn order from the same mark
+            that started the finished round (the mode, difficulty, and coin-toss
+            outcome aren't replayed) — no marks or other state carry over from
+            the finished round.
+          </li>
+          <li>
+            Returning to the menu mid-round is not possible in this scope — the
+            only way back to the menu is after the round has ended. (Whether
+            that's the right restriction long-term is an open question below.)
+          </li>
+          <li>
+            Leaving the game via "Back to Menu" and re-entering "Tic Tac Toe"
+            again from the menu always starts over from mode selection,
+            regardless of how the previous round ended.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 9 cells remain visible, distinct, and non-overlapping across the
+            range of window sizes the app supports, consistent with how the menu
+            screen already behaves when resized.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Score tracking across multiple rounds.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running tally of results for as long as the player keeps pressing
+          "Play Again" with the same setup. It was left out because the first
+          version set out to prove a single round end to end, and because the
+          Goal promises that each match starts from a fresh setup with no score
+          carried across. Since this plan was written, the shipped game has
+          gained a simple one-line tally on the Play screen; this plan describes
+          the full intended behaviour, which that tally should grow into.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The tally belongs to one match: one pass through the setup flow
+            followed by any number of "Play Again" rounds. It counts rounds
+            played, wins for each side, and draws.
+          </li>
+          <li>
+            Sides are named by who they are, not by mark: "Player 1" and "Player
+            2" in Player vs Player, "You" and "Computer" in Player vs Computer.
+            Because "Play Again" keeps the same starting mark and the same
+            assignment of marks, a side never changes mark mid-tally.
+          </li>
+          <li>
+            A round is counted the moment it ends (win or draw), not when "Play
+            Again" is pressed, so the tally is already correct on the game-over
+            screen.
+          </li>
+          <li>
+            "Back to Menu" discards the tally. Re-entering Tic Tac Toe starts at
+            zero, as does any change of mode or difficulty, since those can only
+            happen by going back through setup. This keeps the Goal's promise
+            that nothing persists beyond the match.
+          </li>
+          <li>
+            Nothing is saved between app launches. Closing or reloading the app
+            mid-match loses the tally, the same as it loses the round.
+          </li>
+          <li>
+            Against Hard, the computer can never lose, so the player's win count
+            stays at zero; this is expected and should not be treated as a bug.
+          </li>
+          <li>
+            An abandoned round (if the open question about leaving mid-round is
+            ever resolved in favour of allowing it) is not counted.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One short line sits directly under the board, above the endgame
+            buttons, for example "Played 4 — You 1, Computer 2, Draws 1".
+          </li>
+          <li>
+            The line is always shown, reading zeros before the first round ends,
+            so its appearance never shifts the board — the same reason the
+            endgame buttons reserve their space.
+          </li>
+          <li>
+            At the 400×600 minimum the line must fit on one row; if it cannot,
+            it shortens its labels (for example "P1", "P2") rather than wrapping
+            into a second row.
+          </li>
+          <li>
+            It is plain text, not a control, so it adds nothing to the keyboard
+            focus order. Screen readers hear the updated tally once, after the
+            result announcement, not on every move.
+          </li>
+          <li>No change to the setup screens.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends only on the existing round-end detection and "Play Again".
+          </li>
+          <li>
+            It changes the Goal's "no persistent score across rounds" to "no
+            score beyond the current match", which should be stated when this
+            ships.
+          </li>
+          <li>
+            Risk: adding a line under the board takes height from the portrait
+            window, which is already what limits the board's size. It must be
+            checked at the minimum window size.
+          </li>
+          <li>
+            A score that survives restarts would need saved data on the device
+            and is deliberately not planned here.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Before any round has ended, the tally reads zero for everything.
+          </li>
+          <li>
+            A win increases the winner's count and the rounds played by one, and
+            nothing else.
+          </li>
+          <li>
+            A draw increases the draw count and the rounds played by one, and
+            nothing else.
+          </li>
+          <li>
+            The tally updates as soon as the round ends, before "Play Again" is
+            pressed.
+          </li>
+          <li>
+            "Play Again" keeps the tally; several rounds in a row accumulate
+            correctly.
+          </li>
+          <li>
+            "Back to Menu" and re-entering the game starts the tally from zero.
+          </li>
+          <li>
+            Side names match the mode: Player 1 and Player 2 in Player vs
+            Player, You and Computer in Player vs Computer, and the counts stay
+            with the right side whichever mark each side plays.
+          </li>
+          <li>The board does not move when the tally first changes.</li>
+          <li>
+            At the 400×600 minimum the tally stays on one line and nothing
+            overflows.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should draws be counted separately or only implied by the rounds
+            played? Assumed: shown separately, since against Hard draws are the
+            only result a good player can earn.
+          </li>
+          <li>
+            Should the tally persist across app restarts? Assumed: no, it lives
+            only for the current match.
+          </li>
+          <li>
+            Should there be a "first to N wins" match format? Assumed: no, play
+            continues for as long as the players want.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one counter updated at round end and one line of text, with no
+          new screens or rules.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Light motion and short sound effects to make moves and results feel
+          responsive: marks appearing, the winning line being highlighted, and a
+          sound for a move, a win and a draw. Left out because the first version
+          is about correct rules and flow, and because motion and sound carry
+          accessibility and asset costs that weren't worth paying before the
+          game itself was proven.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or timing of play. A move counts
+            the instant the cell is clicked; the animation is decoration on top.
+          </li>
+          <li>
+            Placing a mark: the mark fades and scales in over roughly a fifth of
+            a second.
+          </li>
+          <li>
+            Winning: the three winning cells are highlighted, with a brief pulse
+            or a line drawn through them. Draw: the board briefly dims, then
+            returns to normal.
+          </li>
+          <li>
+            Computer moves: a short, fixed pause (about a third of a second)
+            before the computer's mark appears, so the player can see their own
+            move land first. During that pause the board still ignores clicks,
+            exactly as it already does on the computer's turn. The pause is the
+            same at every difficulty, so it does not hint at how hard the
+            computer is "thinking".
+          </li>
+          <li>
+            "Play Again" clears the board at once, cancelling any animation
+            still running. Leaving for the menu likewise stops any sound or
+            motion.
+          </li>
+          <li>
+            Sounds: one soft click per mark (a slightly different tone for X and
+            O), a short rising cue for a win, a neutral cue for a draw. In
+            Player vs Computer, a computer win uses a gentler cue than a player
+            win.
+          </li>
+          <li>
+            Sound is off until the player turns it on, and the choice is
+            remembered on that device. When the system asks for reduced motion,
+            animations are replaced by instant changes, while the winning cells
+            are still highlighted (without the pulse) so the result stays clear.
+          </li>
+          <li>
+            Sound never plays before the player has interacted with the page,
+            matching how browsers handle audio.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound on/off button sits beside the theme switch in the game
+            header and the menu's top bar, reachable by keyboard and labelled
+            for screen readers by its current state ("Sound on" / "Sound off").
+          </li>
+          <li>
+            No change to the setup screens and no new screen. Animations stay
+            within each cell's own box, so the board never changes size and
+            nothing moves at 400×600 or on touch screens.
+          </li>
+          <li>
+            The winning-line highlight must read clearly in both the light and
+            the dark palette, by changing the cells' own colour rather than
+            fading them.
+          </li>
+          <li>
+            The status line is still the source of truth for the result;
+            screen-reader users get the same announcement whether or not motion
+            and sound are on.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs a small set of sound effects whose licence allows
+            redistribution in a free web, desktop and mobile app. Original or
+            public-domain sounds are preferred.
+          </li>
+          <li>
+            Needs a remembered setting for sound on that device — the first
+            saved preference besides the theme.
+          </li>
+          <li>
+            Changes the computer's reply from immediate to slightly delayed,
+            which the turn-order tests must allow for.
+          </li>
+          <li>
+            Risks: audio may be blocked or delayed in some webviews; motion must
+            respect reduced-motion settings; sound files add download size, so
+            they should load only when the game is opened, not with the menu.
+          </li>
+          <li>
+            The sound button would naturally serve every game, so it should be
+            designed for the whole app, not only for Tic Tac Toe.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Placing a mark shows it at once and the turn passes immediately; the
+            animation does not delay the next legal click.
+          </li>
+          <li>
+            The computer's mark appears after the short pause, and clicks during
+            the pause are ignored.
+          </li>
+          <li>
+            On a win, exactly the three winning cells are highlighted, for each
+            of the 8 lines.
+          </li>
+          <li>
+            A win on the last move highlights the line, and a draw shows the
+            draw effect, never both.
+          </li>
+          <li>
+            "Play Again" during an animation clears the board cleanly with no
+            leftover highlight.
+          </li>
+          <li>
+            With reduced motion requested, nothing animates but the winning
+            cells are still marked.
+          </li>
+          <li>
+            Sound is off on first launch; turning it on plays sounds for moves,
+            wins and draws.
+          </li>
+          <li>The sound setting survives a reload and an app restart.</li>
+          <li>
+            The winning highlight is clearly visible in both light and dark
+            palettes.
+          </li>
+          <li>
+            The board stays the same size during every animation, at the default
+            window and at 400×600.
+          </li>
+          <li>
+            The sound button can be reached and toggled with the keyboard, and
+            its label reflects its state.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sound start on or off? Assumed: off, so the app is never
+            unexpectedly loud.
+          </li>
+          <li>
+            Should there be a volume control? Assumed: no, on/off only, relying
+            on the device's own volume.
+          </li>
+          <li>
+            Should the computer's pause vary with difficulty? Assumed: no, it is
+            the same at every level.
+          </li>
+          <li>
+            Should marks be drawn shapes rather than text to animate better?
+            Assumed: no — this follows the existing open question, which keeps
+            plain text.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the animations are small, but sound brings assets, licensing,
+          a saved setting and a shared control across the app.
+        </p>
+
+        <h3>
+          Any game other than Tic Tac Toe — this is the template the others will
+          follow once it's proven out.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          The menu lists ten games; this plan built only Tic Tac Toe, as the
+          pattern for the rest. It was left out so that the shared shape — a
+          setup flow, a playing screen, a round end, a way back to the menu —
+          could be proven on the simplest game first. Since then Advanced Tic
+          Tac Toe has followed it and has its own plan. This entry covers how
+          each of the remaining games should be brought in.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Each game gets its own design document, written and reviewed before
+            it is built, describing rules and behaviour the way this one does.
+          </li>
+          <li>
+            Games reuse the setup flow proven here — mode, difficulty, coin
+            toss, choice of side, play — but only the steps that make sense for
+            them. A single-player puzzle (Sudoku, Mini Sudoku, Minesweeper,
+            Solitaire) skips mode, toss and side choice and may replace
+            difficulty with puzzle size or deal type. A game with more than two
+            players (Ludo, Snakes and Ladders) replaces the coin toss with a die
+            roll or turn order chosen in its own doc.
+          </li>
+          <li>
+            Difficulty uses the same four names (Very Easy, Easy, Medium, Hard)
+            wherever there is a computer opponent. Where a game cannot be played
+            perfectly by the computer, its doc must say plainly that Hard is
+            strong but beatable, rather than reusing this game's "never loses"
+            promise.
+          </li>
+          <li>
+            Every game keeps this plan's round end: a result in the status line,
+            then "Play Again" with the same setup, or "Back to Menu". Whether a
+            game may be left mid-round follows from the open question below, and
+            should be decided once for all games.
+          </li>
+          <li>
+            Games that are not ready keep their "Coming soon" label and cannot
+            be opened, so adding one never changes the behaviour of the others.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The menu does not change shape: a game's button simply stops showing
+            "Coming soon" and starts opening the game.
+          </li>
+          <li>
+            Each game lives inside the same game screen frame, with the theme
+            switch and the way back, and uses the game palette for its playing
+            surface.
+          </li>
+          <li>
+            Square boards (most of the list) fit the existing portrait window
+            and share the same board-sizing rule. A wide layout such as a
+            Solitaire tableau may not; its doc must say how it fits at the
+            400×600 minimum or argue for changing the window.
+          </li>
+          <li>
+            Every game must be fully playable by touch, with no reliance on
+            hover, and by keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on this game being finished and stable, since it sets the
+            pattern. That condition is now met.
+          </li>
+          <li>
+            Parts that genuinely serve more than one game (board line geometry,
+            the setup flow, the difficulty names) are shared rather than copied
+            between games, and one game never depends on another's rules.
+          </li>
+          <li>
+            Risks: larger games (Chess, Checkers) need much stronger computer
+            opponents and more careful rules; game names, piece art and puzzle
+            content must be free to use; puzzles need a reliable source or
+            generator; Solitaire may force the window-shape decision.
+          </li>
+          <li>
+            No game is planned to need networking; multiplayer stays local
+            hot-seat, as here.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each new game has its own design document with a Testing section
+            before it is built.
+          </li>
+          <li>
+            Each game's win, loss and draw (or completion) rules are covered by
+            automated tests independent of the screen.
+          </li>
+          <li>
+            Opening a ready game from the menu starts its first setup step;
+            opening a "Coming soon" game does nothing.
+          </li>
+          <li>
+            Adding a game does not change how Tic Tac Toe, Advanced Tic Tac Toe
+            or any other game behaves.
+          </li>
+          <li>
+            "Play Again" and "Back to Menu" behave in every game exactly as they
+            do here.
+          </li>
+          <li>
+            Each game is playable by touch and keyboard, in both palettes, at
+            the default window and at 400×600.
+          </li>
+          <li>
+            The menu still opens quickly; a game's content loads only when that
+            game is opened.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            In what order should the games be built? Assumed: simplest first —
+            grid puzzles and small board games before Chess and Solitaire.
+          </li>
+          <li>
+            Should every game have a computer opponent? Assumed: only two-player
+            games where one is practical; dice games may offer computer players
+            without difficulty levels.
+          </li>
+          <li>
+            Should leaving mid-round become possible before more games are
+            added? Assumed: decide it once, for all games, before the first long
+            game (Chess) is built.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — eight more games, each with its own rules, document and tests,
+          some (Chess, Solitaire) far bigger than this one.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Any visual preference for X/O beyond plain colored text (e.g. drawn
+            shapes)? Still assumed to be plain text for simplicity.
+          </li>
+          <li>
+            Resolved: "Play Again" keeps the starting mark chosen during setup
+            for that match (no re-toss), rather than always restarting from X.
+          </li>
+          <li>
+            Should a player be able to abandon a round and return to the menu
+            before it ends, or is finishing (or drawing) the round required
+            first? Still assumes the latter, for simplicity — the Play screen
+            has no way out mid-round. The mode, difficulty, coin toss, and
+            symbol choice screens are different: each has a "Back" button to the
+            previous setup screen, since abandoning <em>before</em> a round
+            starts has no in-progress state to lose.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        const LINES = [
+          [0, 1, 2],
+          [3, 4, 5],
+          [6, 7, 8],
+          [0, 3, 6],
+          [1, 4, 7],
+          [2, 5, 8],
+          [0, 4, 8],
+          [2, 4, 6],
+        ]
+        const POSITIONS = [
+          'top left',
+          'top centre',
+          'top right',
+          'middle left',
+          'centre',
+          'middle right',
+          'bottom left',
+          'bottom centre',
+          'bottom right',
+        ]
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const other = (m) => (m === 'X' ? 'O' : 'X')
+
+        let cells, turn, startMark, over, setup
+
+        function result(b) {
+          for (const line of LINES) {
+            const [a, c, d] = line
+            if (b[a] && b[a] === b[c] && b[a] === b[d])
+              return { winner: b[a], line }
+          }
+          return b.every(Boolean) ? { draw: true } : null
+        }
+
+        const empties = (b) =>
+          b.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0)
+        const pick = (xs) => xs[Math.floor(Math.random() * xs.length)]
+
+        function winningMove(b, mark) {
+          return empties(b).find((i) => {
+            const next = b.slice()
+            next[i] = mark
+            return result(next)?.winner === mark
+          })
+        }
+
+        function minimax(b, toMove, me) {
+          const r = result(b)
+          if (r) return r.draw ? 0 : r.winner === me ? 1 : -1
+          const scores = empties(b).map((i) => {
+            const next = b.slice()
+            next[i] = toMove
+            return minimax(next, other(toMove), me)
+          })
+          return toMove === me ? Math.max(...scores) : Math.min(...scores)
+        }
+
+        function computerMove(b, me, level) {
+          const free = empties(b)
+          if (level === 'very-easy') return pick(free)
+          const win = winningMove(b, me)
+          if (win !== undefined) return win
+          const block = winningMove(b, other(me))
+          if (block !== undefined) return block
+          if (level === 'easy') return pick(free)
+          if (level === 'medium') {
+            if (!b[4]) return 4
+            const opposite = { 0: 8, 2: 6, 6: 2, 8: 0 }
+            const opp = [0, 2, 6, 8].find(
+              (c) => b[c] === other(me) && !b[opposite[c]],
+            )
+            if (opp !== undefined) return opposite[opp]
+            const corner = [0, 2, 6, 8].filter((c) => !b[c])
+            return corner.length ? pick(corner) : pick(free)
+          }
+          let best = -2
+          let choice = free[0]
+          for (const i of free) {
+            const next = b.slice()
+            next[i] = me
+            const score = minimax(next, other(me), me)
+            if (score > best) [best, choice] = [score, i]
+          }
+          return choice
+        }
+
+        function name(mark) {
+          if (setup.mode === 'pvp')
+            return mark === setup.p1 ? 'Player 1' : 'Player 2'
+          return mark === setup.p1 ? 'You' : 'The computer'
+        }
+
+        function render() {
+          const r = result(cells)
+          boardEl.querySelectorAll('.cell').forEach((btn, i) => {
+            const v = cells[i]
+            btn.textContent = v || ''
+            btn.className = 'cell' + (v ? ' ' + v.toLowerCase() : '')
+            if (r?.line?.includes(i)) btn.classList.add('win')
+            btn.setAttribute(
+              'aria-label',
+              `${POSITIONS[i]}, ${v ? v : 'empty'}`,
+            )
+          })
+          if (r?.winner) {
+            const who = name(r.winner)
+            statusEl.textContent =
+              who === 'You' ? 'You win!' : `${who} wins (${r.winner})!`
+          } else if (r?.draw) {
+            statusEl.textContent = "It's a draw."
+          } else {
+            const who = name(turn)
+            statusEl.textContent =
+              who === 'You' ? `Your turn (${turn})` : `${who}'s turn (${turn})`
+          }
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        // Bumped whenever the board is reset, so a computer reply scheduled for
+        // an earlier round can't land on this one.
+        let round = 0
+        let computerDelay = 350
+
+        function apply(i) {
+          cells[i] = turn
+          turn = other(turn)
+          over = Boolean(result(cells))
+        }
+
+        function place(i) {
+          if (over || cells[i]) return
+          apply(i)
+          render()
+          maybeComputer()
+        }
+
+        function computersTurn() {
+          return setup.mode === 'pvc' && turn !== setup.p1 && !over
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const scheduledFor = round
+          setTimeout(() => {
+            if (scheduledFor === round && computersTurn())
+              place(computerMove(cells, turn, setup.difficulty))
+          }, computerDelay)
+        }
+
+        function clearBoard() {
+          round++
+          cells = Array(9).fill(null)
+          turn = startMark
+          over = false
+        }
+
+        function newRound() {
+          clearBoard()
+          render()
+          maybeComputer()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('human-mark').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+          startMark = $('first').value === 'p1' ? setup.p1 : other(setup.p1)
+        }
+
+        function restart() {
+          computerDelay = 350
+          clearCase()
+          readSetup()
+          newRound()
+        }
+
+        for (let i = 0; i < 9; i++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'cell'
+          btn.addEventListener('click', () => {
+            if (!computersTurn()) place(i)
+          })
+          boardEl.append(btn)
+        }
+
+        ;['mode', 'difficulty', 'human-mark', 'first'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', newRound)
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach((s) => (s.selectedIndex = s.id === 'difficulty' ? 2 : 0))
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset is a list of cells played in order from an empty board,
+        // replayed through the same rules as a real round, so every position
+        // here is one the game can actually reach.
+
+        const LINE_NAMES = [
+          'top row',
+          'middle row',
+          'bottom row',
+          'left column',
+          'middle column',
+          'right column',
+          'diagonal from top left',
+          'diagonal from top right',
+        ]
+        const ONE_LEFT = [0, 2, 1, 4, 5, 3, 6, 7]
+        const X_WINS_TOP_ROW = [0, 3, 1, 4, 2]
+        const pvp = { mode: 'pvp', p1: 'X', first: 'p1' }
+
+        const CASES = [
+          {
+            group: 'Win/draw detection',
+            items: [
+              {
+                text: 'An empty board is still in progress',
+                setup: { ...pvp, moves: [] },
+                do: 'Look at the board and the status line.',
+                expect:
+                  "All nine cells are empty, the status says Player 1's turn (X), and there are no end-of-round buttons.",
+              },
+              {
+                text: 'One empty cell left, no line: still in progress',
+                setup: { ...pvp, moves: ONE_LEFT },
+                do: 'Look before clicking anything.',
+                expect:
+                  "Eight marks and no line. The status still says Player 1's turn (X), not a draw.",
+              },
+              ...LINES.map((line, n) => {
+                const rest = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(
+                  (c) => !line.includes(c),
+                )
+                return {
+                  text: `Win along the ${LINE_NAMES[n]}`,
+                  setup: {
+                    ...pvp,
+                    moves: [line[0], rest[0], line[1], rest[1]],
+                  },
+                  do: `Click the ${POSITIONS[line[2]]} cell.`,
+                  expect: `Player 1 wins (X), and the three cells of the ${LINE_NAMES[n]} are highlighted.`,
+                }
+              }),
+              {
+                text: 'A win on the very last move is a win, not a draw',
+                setup: { ...pvp, moves: [0, 3, 1, 4, 5, 8, 6, 7] },
+                do: 'Click the top right cell, which fills the board.',
+                expect:
+                  'The board is full and X holds the top row: Player 1 wins (X), with the top row highlighted.',
+              },
+              {
+                text: 'A full board with no line is a draw',
+                setup: { ...pvp, moves: ONE_LEFT },
+                do: 'Click the bottom right cell, which fills the board.',
+                expect: "It's a draw. No cells are highlighted.",
+              },
+              {
+                text: 'Both players holding a line at once is never misreported',
+                manual:
+                  "This can't happen with legal play, so a sketch can't reach it. Check it in the app's automated tests.",
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: 'The toss winner moves first',
+                setup: { ...pvp, first: 'p2', moves: [] },
+                do: 'Read the status, then click any cell.',
+                expect:
+                  "The status starts as Player 2's turn (O), and the first mark placed is an O.",
+              },
+              {
+                text: 'Turns strictly alternate',
+                setup: { ...pvp, moves: [] },
+                do: 'Click three different empty cells one after another.',
+                expect:
+                  'The marks go X, O, X, and the status switches player after every click.',
+              },
+              {
+                text: 'Clicking an empty cell places a mark and passes the turn',
+                setup: { ...pvp, moves: [4] },
+                do: 'Click the top left cell.',
+                expect:
+                  "An O appears top left, and the status changes to Player 1's turn (X).",
+              },
+              {
+                text: 'Clicking a marked cell does nothing',
+                setup: { ...pvp, moves: [4] },
+                do: 'Click the centre cell, which already holds an X.',
+                expect:
+                  "Nothing changes. The X stays, and it is still Player 2's turn (O).",
+              },
+              {
+                text: 'Clicks after the round ends do nothing',
+                setup: { ...pvp, moves: X_WINS_TOP_ROW },
+                do: 'Click any empty cell.',
+                expect: 'No mark appears. The result stays Player 1 wins (X).',
+              },
+              {
+                text: 'Repeated clicks on a decided board change nothing',
+                setup: { ...pvp, moves: X_WINS_TOP_ROW },
+                do: 'Click the winning cells and the empty cells several times each.',
+                expect:
+                  'The board, the highlight and the status line all stay exactly as they were.',
+              },
+              {
+                text: "Against the computer, clicks only count on the human's turn",
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'hard',
+                  p1: 'X',
+                  first: 'p2',
+                  moves: [],
+                  delay: 2500,
+                },
+                do: 'The computer moves first and takes 2.5 seconds here. Click empty cells while it is thinking.',
+                expect:
+                  "Your clicks do nothing. The computer's O appears, and only then does a click place your X.",
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'While in progress, it names whose turn it is',
+                setup: { ...pvp, moves: [] },
+                do: 'Click a few cells.',
+                expect:
+                  'After every click the status names the next player and their mark.',
+              },
+              {
+                text: 'After a win, it names the winner and drops "turn"',
+                setup: { ...pvp, moves: [0, 3, 1, 4] },
+                do: 'Click the top right cell.',
+                expect:
+                  'The status says Player 1 wins (X)! and no longer mentions a turn.',
+              },
+              {
+                text: 'A draw reads differently from a win',
+                setup: { ...pvp, moves: ONE_LEFT },
+                do: 'Click the bottom right cell.',
+                expect: "The status says It's a draw. and names no winner.",
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'End-of-round buttons are absent during play',
+                setup: { ...pvp, moves: [0, 4] },
+                do: 'Look below the board, then press Tab through the page.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is already reserved, and Tab skips past it.',
+              },
+              {
+                text: 'Play Again clears everything and keeps the starting mark',
+                setup: { ...pvp, first: 'p2', moves: [0, 3, 1, 4] },
+                do: 'O started this round. Click the top right cell to win as O, then click Play Again.',
+                expect:
+                  "Every cell clears, nothing is highlighted, and the status says Player 2's turn (O) again. There is no new toss.",
+              },
+              {
+                text: 'There is no way back to the menu mid-round',
+                setup: { ...pvp, moves: [0, 4] },
+                do: 'Look for a way back to the menu.',
+                expect:
+                  'There is none until the round ends. Back to Menu appears only with the result.',
+              },
+              {
+                text: 'Back to Menu always starts over from mode selection',
+                setup: { ...pvp, first: 'p2', moves: [0, 3, 1, 4, 2] },
+                do: 'Click Back to Menu.',
+                expect:
+                  "Every setup choice returns to its default and focus moves to Mode, which stands in for the app's mode screen. The board is empty.",
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'All 9 cells stay visible and non-overlapping at every size',
+                manual:
+                  'Check this in the app, down to the 400×600 minimum window. This page is not the real screen.',
+              },
+            ],
+          },
+          {
+            group: 'Computer difficulty',
+            items: [
+              {
+                text: 'Very Easy moves at random',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'very-easy',
+                  p1: 'X',
+                  first: 'p1',
+                  moves: [0],
+                  delay: 1000,
+                },
+                do: 'Watch the reply, then load this case a few more times.',
+                expect:
+                  'The computer answers in a different cell from run to run.',
+              },
+              {
+                text: 'Easy takes a winning move',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'easy',
+                  p1: 'X',
+                  first: 'p1',
+                  moves: [0, 4, 8, 1, 2],
+                  delay: 1000,
+                },
+                do: 'Watch the computer move. It could also block your right column instead.',
+                expect:
+                  'It plays bottom centre and wins down the middle column.',
+              },
+              {
+                text: 'Easy blocks an immediate loss',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'easy',
+                  p1: 'X',
+                  first: 'p1',
+                  moves: [0, 4, 1],
+                  delay: 1000,
+                },
+                do: 'You threaten the top row. Watch the reply.',
+                expect: 'The computer plays top right to block.',
+              },
+              {
+                text: 'Medium favours the centre',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'medium',
+                  p1: 'X',
+                  first: 'p1',
+                  moves: [0],
+                  delay: 1000,
+                },
+                do: 'Watch the reply, then load this case a few more times.',
+                expect: 'The computer takes the centre every time.',
+              },
+              {
+                text: 'Hard never loses',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'hard',
+                  p1: 'X',
+                  first: 'p1',
+                  moves: [],
+                },
+                do: 'Play as well as you can, and try to set up a double threat.',
+                expect:
+                  'The best you can get is a draw. Use Play Again and try a different opening.',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('human-mark').value = s.p1
+          $('first').value = s.first
+          readSetup()
+          clearBoard()
+          s.moves.forEach(apply)
+          computerDelay = s.delay ?? 350
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

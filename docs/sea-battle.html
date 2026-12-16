@@ -1,0 +1,2711 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sea Battle — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --ship: color-mix(in srgb, var(--game-grid) 40%, var(--game-bg));
+        --sunk-bg: color-mix(in srgb, var(--game-x) 22%, var(--game-bg));
+        --water-bg: color-mix(in srgb, var(--game-o) 14%, var(--game-bg));
+        --btn-disabled: color-mix(
+          in srgb,
+          var(--tavern-surface) 60%,
+          var(--tavern-bg)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      /* --- Sea Battle mockup --- */
+      .controls input[type='number'] {
+        width: 5em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn:disabled {
+        background: var(--btn-disabled);
+        color: var(--text-muted);
+        cursor: not-allowed;
+      }
+
+      .boards {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+      }
+
+      .grid-caption {
+        margin: 6px 0 0;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .sea {
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(11, 1fr);
+        grid-template-rows: repeat(11, 1fr);
+        gap: 2px;
+        padding: 3px;
+        background: var(--grid);
+        border-radius: 6px;
+      }
+
+      .sea.big {
+        width: min(86vw, 360px);
+      }
+
+      .sea.small {
+        width: min(62vw, 230px);
+      }
+
+      .sea > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .hdr {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--board-bg);
+      }
+
+      .sq {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        border-radius: 2px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: clamp(11px, 3.4vw, 18px);
+        line-height: 1;
+        transition: background-color 120ms;
+      }
+
+      button.sq {
+        cursor: pointer;
+      }
+
+      .small .sq {
+        font-size: clamp(8px, 2.2vw, 13px);
+      }
+
+      .sq.ship {
+        background: var(--ship);
+      }
+
+      .sq.hit {
+        color: var(--mark-x);
+        font-weight: 700;
+      }
+
+      .sq.sunk {
+        background: var(--sunk-bg);
+        color: var(--mark-x);
+        font-weight: 700;
+        outline: 2px solid var(--mark-x);
+        outline-offset: -2px;
+      }
+
+      .sq.miss {
+        color: var(--mark-o);
+      }
+
+      .sq.water {
+        background: var(--water-bg);
+        color: var(--mark-o);
+      }
+
+      .sq.reveal {
+        outline: 2px dashed var(--grid);
+        outline-offset: -3px;
+      }
+
+      .placing {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: center;
+      }
+
+      .row .btn {
+        min-width: 0;
+        padding: 4px 10px;
+        font-size: 15px;
+      }
+
+      .row .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .cover {
+        width: min(86vw, 360px);
+        min-height: 220px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 24px 16px;
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      .cover p {
+        margin-block: auto 0;
+      }
+
+      .cover .btn {
+        margin-block: 0 auto;
+      }
+
+      .tally,
+      .legend {
+        margin: 0;
+        font-size: 14px;
+        text-align: center;
+      }
+
+      .legend {
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Sea Battle — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A digital version of the traditional pencil-and-paper ship-hunting
+          game. Each player secretly hides a fleet of ten ships on a 10×10 grid
+          of sea, then the players take turns calling out cells of the other's
+          sea, trying to find and sink every enemy ship first. It can be played
+          hot-seat by two people sharing one screen, or against a computer
+          opponent at one of four difficulties. No networking and no score kept
+          beyond the current game.
+        </p>
+        <p>
+          This is the first game in the app with hidden information between two
+          players and the first with two grids on the playing screen. Both facts
+          shape the flow and the layout more than the rules do.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Player vs Player (local hot-seat, with a cover screen between turns
+            so neither player sees the other's fleet) and Player vs Computer.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            The shared setup flow: mode, difficulty, coin toss, and the toss
+            winner choosing to fire first or second.
+          </li>
+          <li>
+            Fleet placement by hand (choose a ship, choose across or down, tap
+            its first cell), with a "Random fleet" button, a "Clear" button, and
+            a "Ready" button that only works once all ten ships are placed
+            legally.
+          </li>
+          <li>
+            The traditional rules: a fixed fleet of ten ships that may not
+            touch, one shot at a time, a hit earns another shot, and the cells
+            around a sunk ship are marked as water.
+          </li>
+          <li>
+            A status line announcing every shot (miss, hit or sunk, and which
+            kind of ship) and whose shot it is.
+          </li>
+          <li>A count of the ships each side still has afloat.</li>
+          <li>
+            "Play Again" (new fleets, same setup) and "Back to Menu" once the
+            game ends, with both fleets revealed.
+          </li>
+          <li>
+            Automated tests for placement legality, shot results, sinking,
+            winning and the computer's shot choice at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            The salvo variant, where each turn fires one shot per ship still
+            afloat.
+          </li>
+          <li>
+            Other grid sizes or fleets, and the variant where ships may touch.
+          </li>
+          <li>Playing against someone on another device.</li>
+          <li>Score tracking across games.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Sea Battle uses the same pre-game screens as both Tic Tac Toe games
+          and Chess, with one screen changed and one added. Clicking the "Sea
+          Battle" button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails. If the
+            call is right, Player 1 won the toss; otherwise the other side did.
+          </li>
+          <li>
+            <strong>Fire first or second</strong> — the two fleets are identical
+            and there is no mark or colour to choose, so this screen takes the
+            place of choosing X or O: the toss winner picks whether to take the
+            first shot. If the computer wins the toss it always chooses to fire
+            first, and the screen is skipped.
+          </li>
+          <li>
+            <strong>Place fleets</strong> — new to this game. Player 1 places
+            their fleet and presses Ready. In Player vs Computer the computer's
+            fleet is placed at random, out of sight, and play begins. In Player
+            vs Player a cover screen asks Player 1 to hand the device to Player
+            2, who then places their own fleet on an empty grid without ever
+            seeing Player 1's.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          <strong>Hot-seat play and hidden fleets.</strong> In Player vs Player
+          the screen always belongs to one player at a time. Whenever the turn
+          passes — after each miss, and before the first shot — the playing
+          screen is replaced by a cover that hides both grids. It shows the
+          result of the shot just taken (for example "Player 1 fired at B7:
+          miss") and a single button, "I'm Player 2 — show my boards". Only the
+          player whose shot it is should press it. The app can't stop the other
+          player from peeking; the cover only makes sure nothing secret is on
+          screen while the device changes hands. Player vs Computer has no cover
+          screens: the computer never looks at the screen and never looks at the
+          player's fleet.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button as in Tic Tac Toe. Back
+          from fleet placement returns to the first-shot choice and throws away
+          any ships placed so far; in Player vs Player, Back from Player 2's
+          placement returns to Player 1's, which is shown again only after
+          another cover screen. "Back to Menu" appears once the game ends;
+          starting Sea Battle again from the menu always begins the sequence
+          from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games. At every level the
+          computer places its own fleet at random among all legal arrangements,
+          and it never looks at the player's fleet: it knows only what any
+          player would know — where it has fired, what each shot returned, and
+          which kinds of ship it has sunk.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — fires at a random untried cell every
+            time, even straight after a hit. It does not follow up on hits at
+            all.
+          </li>
+          <li>
+            <strong>Easy</strong> — fires at random until it hits something.
+            While it has a hit on a ship that is not yet sunk, it fires at a
+            random untried cell directly above, below, left or right of one of
+            those hits. It does not work out which way the ship runs.
+          </li>
+          <li>
+            <strong>Medium</strong> — hunts on a checkerboard pattern (only
+            cells the same colour as A1 on a checkerboard), which finds every
+            ship of two or more cells in at most half the shots. Once it has two
+            hits in a line on a ship that is not yet sunk, it extends that line
+            from either end rather than trying the sides.
+          </li>
+          <li>
+            <strong>Hard</strong> — before every shot it counts, for each
+            untried cell, how many ways the enemy ships still afloat could be
+            lying across it given everything it knows (misses, water around sunk
+            ships, and the rule that ships never touch). It fires at the cell
+            with the most ways, breaking ties at random. While it has an unsunk
+            hit it only counts ships passing through that hit, so it finishes a
+            ship it has found before looking elsewhere.
+          </li>
+        </ul>
+        <p>
+          <strong>Hard is strong but beatable.</strong> Unlike Tic Tac Toe's
+          Hard, which plays perfectly, no computer can guarantee a win in Sea
+          Battle: where the ships lie is hidden and the first hits are partly
+          luck, so a player can beat Hard with a lucky run or a well-spread
+          fleet. Hard simply wastes far fewer shots than a person usually does.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The sea and the fleet</h3>
+        <ul>
+          <li>
+            Each player has a 10×10 grid of sea. Rows are lettered A to J from
+            top to bottom and columns numbered 1 to 10 from left to right, so
+            every cell has a name such as A1 or J10.
+          </li>
+          <li>
+            Each fleet is the same ten ships, twenty cells in all: one Galleon
+            (4 cells), two Frigates (3 cells each), three Brigs (2 cells each)
+            and four Sloops (1 cell each). This is the traditional
+            pencil-and-paper fleet; the ship names are the app's own.
+          </li>
+        </ul>
+        <h3>Placing ships</h3>
+        <ul>
+          <li>
+            Each ship is a straight line of cells, running either across (left
+            to right) or down (top to bottom). Ships never bend and never lie
+            diagonally.
+          </li>
+          <li>Every cell of a ship must be inside the grid.</li>
+          <li>No two ships may share a cell.</li>
+          <li>
+            No two ships may touch — not side by side, not end to end and not
+            even at a corner. Every cell around a ship (including diagonally)
+            must be open sea.
+          </li>
+          <li>
+            Both fleets are placed in secret before the first shot. Once a
+            player presses Ready their fleet cannot be moved for the rest of the
+            game.
+          </li>
+          <li>
+            A ship is placed from its first cell: the top cell of a ship running
+            down, or the left cell of a ship running across.
+          </li>
+        </ul>
+        <h3>Taking shots</h3>
+        <ul>
+          <li>
+            The player whose shot it is picks one cell of the other player's sea
+            that has not been tried yet.
+          </li>
+          <li>
+            The result is announced at once: <strong>miss</strong> (open sea),
+            <strong>hit</strong> (part of a ship that still has unhit cells) or
+            <strong>sunk</strong> (the last unhit cell of a ship). A sinking
+            names the kind of ship sunk; a plain hit does not say which ship was
+            hit.
+          </li>
+          <li>
+            A hit or a sinking earns the same player another shot, with no limit
+            on how many in a row. A miss passes the turn to the other player.
+          </li>
+          <li>
+            When a ship sinks, every cell around it — including diagonally — is
+            marked as water on the shooter's view, because the no-touching rule
+            means none of them can hold a ship. Those cells count as already
+            tried.
+          </li>
+          <li>
+            A cell that has already been tried (a miss, a hit, a sunk ship or
+            marked water) cannot be fired at again. Choosing one does nothing
+            and does not use up the shot.
+          </li>
+        </ul>
+        <h3>How the game ends</h3>
+        <ul>
+          <li>
+            The first player to sink all ten enemy ships wins, the moment the
+            last one sinks — even in the middle of a run of extra shots.
+          </li>
+          <li>
+            There is no draw. Only one player fires at a time and the game stops
+            as soon as one fleet is gone, so both can never be sunk together,
+            and there is no limit on the number of shots.
+          </li>
+          <li>
+            When the game ends, both fleets are shown in full, including any
+            ships that were never found.
+          </li>
+          <li>
+            "Play Again" starts a new game with the same mode, difficulty and
+            first shooter, going straight to fleet placement with empty grids.
+            "Back to Menu" returns to the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the placement and Play screens, for trying the rules
+            above. The setup screens are shortened to the controls on the first
+            row, and the coin toss is replaced by choosing who fires first.
+            Random fleets and the computer's choices come from the Seed, so the
+            same seed always plays out the same way. "Show enemy ships" is a
+            testing aid that does not exist in the app. Changing a control
+            starts a fresh game, standing in for "Back to Menu".
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Fires first
+              <select id="first">
+                <option value="0">Player 1</option>
+                <option value="1">Player 2 / Computer</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input id="seed" type="number" min="1" value="1" />
+            </label>
+            <label
+              ><input id="reveal" type="checkbox" /> Show enemy ships (testing
+              aid)</label
+            >
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="cover" id="cover" hidden>
+              <p id="cover-text"></p>
+              <button class="btn" id="cover-btn" type="button"></button>
+            </div>
+            <div class="boards" id="boards">
+              <p class="grid-caption" id="big-caption"></p>
+              <div class="sea big" id="big" role="group"></div>
+              <div class="placing" id="placing">
+                <div
+                  class="row"
+                  id="ship-list"
+                  role="group"
+                  aria-label="Ships to place"
+                ></div>
+                <div class="row">
+                  <button class="btn" id="rotate" type="button"></button>
+                  <button class="btn" id="random" type="button">
+                    Random fleet
+                  </button>
+                  <button class="btn" id="clear" type="button">Clear</button>
+                  <button class="btn" id="ready" type="button">Ready</button>
+                </div>
+              </div>
+              <p class="grid-caption" id="small-caption"></p>
+              <div class="sea small" id="small" role="group"></div>
+              <p class="tally" id="tally"></p>
+              <p class="legend">
+                ■ ship · • miss · ✕ hit · ✖ sunk (outlined) · ~ water beside a
+                sunk ship · ○ ship never found (shown at game end)
+              </p>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the game up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Sea Battle is a new entry in the menu, grouped with the board and
+          strategy games. Until it is built it shows the same grayed-out "Coming
+          soon" label as the other placeholders; once built, its button leads
+          into the setup sequence above. Nothing about the other games changes.
+          One more card makes the menu slightly taller, so the menu scrolls a
+          little further in the default window — worth checking alongside the
+          menu's existing scrolling test.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          <strong
+            >This game strains the portrait window at its minimum size.</strong
+          >
+          Every other game has one board; Sea Battle's playing screen needs two
+          — the enemy's sea, which the player fires at, and their own fleet,
+          which shows where the enemy has fired.
+        </p>
+        <ul>
+          <li>
+            The enemy sea is the main board and uses the shared sizing rule —
+            the smallest of 90% of the window width, 55% of its height, and 420
+            pixels. It carries a row of column numbers and a column of row
+            letters, so it is eleven tracks each way. In the default 600×900
+            window it is 420 pixels across, about 38 pixels a cell; at the
+            400×600 minimum it is 330 pixels, about 28 pixels a cell — smaller
+            than Advanced Tic Tac Toe's cells at that size, but still a usable
+            tap target.
+          </li>
+          <li>
+            Your own fleet sits below it as a smaller grid that is only looked
+            at, never tapped: a quarter of the window height, 225 pixels in the
+            default window (about 19-pixel cells) and 150 pixels at the minimum
+            (about 13-pixel cells, enough to read the marks but nothing more).
+          </li>
+          <li>
+            Stacked with the header, status line, ships-afloat count and the
+            end-of-game buttons, both grids fit the default window with room to
+            spare but overflow the 400×600 minimum by roughly 60 pixels. Below
+            about 890 pixels of window height (measured in the app; an earlier
+            estimate here said 700, which left the screen scrolling between the
+            two) the own-fleet grid therefore folds away behind a "Show my
+            fleet" button beside the ships-afloat count, which swaps the two
+            grids in place (the big board shows your fleet, read-only, until
+            pressed again). The fold is decided by window height alone, never by
+            game events, so nothing jumps mid-game. Nothing else about the
+            portrait window needs to change.
+          </li>
+          <li>
+            Fleet placement has only one grid — your own, at the main board size
+            — plus a wrapping row of ship buttons and the Rotate, Random fleet,
+            Clear and Ready buttons. It fits the minimum window.
+          </li>
+          <li>
+            Both grids set both their columns and rows to equal tracks, and
+            every cell is allowed to shrink below its content, so a mark landing
+            never resizes a row or column. The cover screen in hot-seat play
+            takes exactly the space the grids took, so handing over the device
+            doesn't move anything.
+          </li>
+          <li>
+            Nothing is shown by colour alone: misses, hits, sunk ships and water
+            each have their own symbol, sunk ships are also outlined, and every
+            cell's spoken name says what is there ("Enemy sea, B7, miss").
+          </li>
+          <li>
+            Keyboard: the grid is one stop in the tab order; the arrow keys move
+            between cells and Enter or Space fires (or places a ship), so a
+            hundred cells never clog the tab order. During placement R rotates
+            the selected ship.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          Placement legality, shot results, sinking, winning and the computer's
+          shot choice should all be covered by automated tests independent of
+          the screen. The cases below should all be verified, whether by an
+          automated test or by hand.
+        </p>
+
+        <h3>Fleet placement</h3>
+        <ul>
+          <li>A random fleet is complete and legal</li>
+          <li>Ready is unavailable until all ten ships are placed</li>
+          <li>A ship that would run off the edge is refused</li>
+          <li>A ship that would overlap another is refused</li>
+          <li>A ship that would touch another, even at a corner, is refused</li>
+          <li>Clicking a placed ship picks it back up</li>
+          <li>Rotate switches the next ship between across and down</li>
+        </ul>
+
+        <h3>Firing and turn order</h3>
+        <ul>
+          <li>The toss winner fires first</li>
+          <li>A miss passes the turn</li>
+          <li>A hit earns another shot</li>
+          <li>Firing at an already-tried cell is ignored</li>
+          <li>Your own fleet grid cannot be fired at</li>
+          <li>Against the computer, clicks only count on your shot</li>
+        </ul>
+
+        <h3>Sinking and water marks</h3>
+        <ul>
+          <li>A ship sinks when its last cell is hit</li>
+          <li>A Sloop sinks with a single hit</li>
+          <li>One hit on a Brig is a hit, not a sinking</li>
+          <li>
+            Cells around a sunk ship are marked as water and can't be fired at
+          </li>
+        </ul>
+
+        <h3>Winning and round end</h3>
+        <ul>
+          <li>Sinking the last ship wins at once</li>
+          <li>After the game, shots are ignored and every ship is shown</li>
+          <li>End-of-game buttons are absent during play</li>
+          <li>Play Again returns to fleet placement with the same setup</li>
+          <li>Back to Menu starts over from mode selection</li>
+          <li>
+            A game can never end in a draw, whatever the order of shots — check
+            in the app
+          </li>
+        </ul>
+
+        <h3>Hidden fleets in hot-seat play</h3>
+        <ul>
+          <li>A cover hides both grids when the turn passes</li>
+          <li>Player 2 places their fleet without seeing Player 1's</li>
+          <li>The enemy fleet is never shown during play</li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy fires anywhere, even after a hit</li>
+          <li>Easy fires next to a hit</li>
+          <li>Medium follows a line of hits</li>
+          <li>Medium hunts on a checkerboard</li>
+          <li>Hard opens near the middle of the sea</li>
+          <li>Hard finishes a ship it has found</li>
+          <li>
+            The computer never fires at a tried cell or at water beside a sunk
+            ship, over many full games at every level — check in the app
+          </li>
+          <li>
+            The computer's choices never depend on where the player's unhit
+            ships are — check in the app
+          </li>
+        </ul>
+
+        <h3>Status line and screen readers</h3>
+        <ul>
+          <li>The status line announces every shot and whose shot is next</li>
+          <li>
+            Every cell's spoken name gives the grid, the cell name and what is
+            there, and the arrow keys move between cells — check in the app
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            Both grids stay square with equal cells as marks land, in both
+            palettes, at the default window and at 400×600 — check in the app
+          </li>
+          <li>
+            Below about 890 pixels tall the own-fleet grid folds behind "Show my
+            fleet" and nothing overflows at 400×600 — check in the app
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>
+          The salvo variant, where each turn fires one shot per ship still
+          afloat.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A well-known variant in which a player fires several shots per turn —
+          one for each of their own ships still afloat — and only then hears the
+          results. It was left out because it changes the rhythm of a turn, the
+          status line and every computer level, and the first version should
+          prove the traditional game first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Chosen as an option before play ("Classic" or "Salvo"); the fleet,
+            grid and placement rules are unchanged.
+          </li>
+          <li>
+            At the start of a turn the shooter has as many shots as they have
+            ships afloat (ten at first). They mark that many different untried
+            cells, then confirm; all shots resolve together.
+          </li>
+          <li>
+            The results are announced per cell (miss or hit), plus the kinds of
+            any ships sunk. In salvo, the extra-shot-on-a-hit rule does not
+            apply: the turn always passes after the salvo.
+          </li>
+          <li>
+            If fewer untried cells remain than shots allowed, the shooter fires
+            at all of them.
+          </li>
+          <li>
+            Water around ships sunk by a salvo is marked after the whole salvo
+            resolves; a salvo can't include the same cell twice.
+          </li>
+          <li>
+            The game ends when a fleet is fully sunk. Because one salvo resolves
+            at a time, there is still no draw.
+          </li>
+          <li>
+            Computer levels keep their character: Very Easy picks all its cells
+            at random; Easy and Medium spend shots on neighbours of hits first,
+            then hunt; Hard ranks every untried cell by how many ship positions
+            cover it and takes the best ones, preferring not to put two shots in
+            places only one ship could fill.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new "Rules" choice on the first-shot screen, defaulting to
+            Classic.
+          </li>
+          <li>
+            During a salvo, chosen cells show a pending mark and the status
+            reads "3 of 7 shots chosen"; a "Fire salvo" button below the grid
+            (always present, unavailable until all shots are chosen) confirms
+            it. Choosing a pending cell again unchooses it.
+          </li>
+          <li>
+            The button sits in the row that already holds the ships-afloat
+            count, so the 400×600 minimum gains no height. Keyboard and touch
+            work as for single shots.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The finished classic game and its computer levels.</li>
+          <li>
+            Hard's ranking must pick several cells at once; doing that well
+            costs more thinking, which must still stay quick on a phone.
+          </li>
+          <li>Risk: the hot-seat cover must not appear mid-salvo.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The first salvo of each player allows exactly ten shots.</li>
+          <li>
+            After a ship of yours sinks, your next salvo allows one fewer shot.
+          </li>
+          <li>
+            A salvo can't be fired until every allowed shot is chosen, and can't
+            repeat a cell.
+          </li>
+          <li>
+            Hits in a salvo do not earn extra shots; the turn always passes.
+          </li>
+          <li>
+            Water around a ship sunk by a salvo is marked after the salvo
+            resolves.
+          </li>
+          <li>
+            With fewer untried cells than shots allowed, the salvo uses them
+            all.
+          </li>
+          <li>Each computer level fires full, legal salvos over many games.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should salvo results say which cells hit? Assumed: yes, per cell —
+            the commonest way it is played, and simpler to follow on screen.
+          </li>
+          <li>
+            Should salvo be the default? Assumed: no, Classic stays the default.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules change is small, but the turn flow, status line and
+          all four computer levels each need reworking.
+        </p>
+
+        <h3>
+          Other grid sizes or fleets, and the variant where ships may touch.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Options for a smaller or larger sea, a different set of ships (for
+          example one large ship of five cells and fewer small ones), and the
+          looser rule where ships may sit next to each other. Left out because
+          every option multiplies the cases to test and the computer's
+          reasoning, and the traditional set already makes a complete game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A short list of named presets rather than free editing: "Classic"
+            (this plan), "Small sea" (8×8 with one Frigate, two Brigs and three
+            Sloops) and "Open sea" (Classic fleet, ships may touch).
+          </li>
+          <li>
+            Placement, shooting and winning rules are unchanged except where the
+            preset says otherwise.
+          </li>
+          <li>
+            When ships may touch, no cells are marked as water after a sinking,
+            and two hits side by side might belong to different ships; the
+            sinking announcement still names the ship type.
+          </li>
+          <li>
+            Every preset must allow a random fleet to be found quickly; presets
+            that can't fit their fleet are not offered.
+          </li>
+          <li>
+            The computer reasons from the preset's own fleet and touching rule;
+            Hard stops assuming nothing lies next to a hit when touching is
+            allowed.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Sea" choice on the first-shot screen, defaulting to Classic.
+          </li>
+          <li>
+            A smaller sea fills the same board size with larger cells. A larger
+            sea than 10×10 is not offered: at 400×600 its cells would fall below
+            a comfortable tap target.
+          </li>
+          <li>The ship list on the placement screen follows the preset.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version's rules being written for any grid size and fleet
+            list.
+          </li>
+          <li>
+            Risk: each preset needs its own tests at every computer level.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each preset's random fleet is legal under that preset's rules.
+          </li>
+          <li>
+            In Open sea, ships may be placed touching and no water is marked
+            after a sinking.
+          </li>
+          <li>
+            In Small sea, the grid is 8×8, the fleet has six ships and the win
+            comes when all six sink.
+          </li>
+          <li>
+            Every computer level finishes full games legally in every preset.
+          </li>
+          <li>"Play Again" keeps the chosen preset.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should players build their own fleet list? Assumed: no, presets
+            only.
+          </li>
+          <li>
+            Should the preset be remembered between games? Assumed: only for
+            "Play Again", like mode and difficulty.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — little new screen work, but the rules and computer must be
+          generalised and tested per preset.
+        </p>
+
+        <h3>Playing against someone on another device.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two players on two devices, each seeing only their own fleet. The game
+          suits this better than most, since hidden fleets are awkward on one
+          shared screen and the cover screens exist only to work around that.
+          Left out because the app has no networking at all, and adding it
+          brings accounts, connections, cheating and privacy problems far beyond
+          one game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One player chooses "Host a game" and is given a short join code; the
+            other chooses "Join a game" and enters it. The code expires after
+            ten minutes or once a second player has joined, so a stranger can't
+            join a game already under way.
+          </li>
+          <li>
+            The coin toss happens once both are connected. Neither device may be
+            able to fix the result, so both contribute to it and either can
+            check it afterwards. The host calls heads or tails, and the toss
+            winner chooses to fire first or second exactly as in the first
+            version.
+          </li>
+          <li>
+            Both players place their fleets at the same time, each on their own
+            device, with the same placement rules, "Random fleet", "Clear" and
+            "Ready". Firing starts only once both have pressed Ready; until then
+            the screen says "Waiting for your opponent to place their fleet".
+          </li>
+          <li>
+            Each device holds only its own fleet. A shot is sent to the other
+            device, which answers miss, hit or sunk (naming the kind of ship, as
+            in the first version), and water is marked round a sunk ship in the
+            same way. Hits still earn another shot; a miss passes the turn.
+          </li>
+          <li>
+            At the end of the game both fleets are exchanged and checked against
+            every answer given. If any answer was false (a miss reported where a
+            ship lay, or a sinking that didn't add up), the game is marked
+            "result not confirmed" rather than awarding a win.
+          </li>
+          <li>
+            No cover screens are needed. If the connection drops, the game
+            pauses and says so. If it comes back within one minute play resumes
+            where it stopped; otherwise the game ends with no result and both
+            players are offered "Back to Menu".
+          </li>
+          <li>
+            Online play is Player vs Player only; there is no difficulty screen.
+            "Play Again" asks the other player and starts a new game only if
+            both agree, keeping the same first shooter.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A third choice, "Online", on the mode screen, followed by a host or
+            join screen. The join code is shown in large type and is short
+            enough to read aloud; the join field accepts it typed or pasted, and
+            its button is reachable by Tab and Enter.
+          </li>
+          <li>
+            The playing screen is the same as the first version: the enemy sea
+            on top and the player's own fleet below. Because no cover is needed,
+            the folding of the own-fleet grid at small heights works exactly as
+            it does against the computer.
+          </li>
+          <li>
+            A small connection indicator in the header, labelled in words
+            ("Connected", "Reconnecting…", "Disconnected") rather than by
+            colour, so it reads in both palettes and to screen readers. It takes
+            no extra height at 400×600.
+          </li>
+          <li>
+            While waiting for the other player's shot the enemy sea ignores
+            taps, and the status line says "Waiting for your opponent's shot".
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A server or peer-to-peer relay, which the app does not have, and a
+            change to the desktop app's security settings to allow the
+            connection. That change affects every game, not just this one.
+          </li>
+          <li>
+            It changes nothing in the rules of the first version, but the flow
+            gains a step where both fleets are placed at once.
+          </li>
+          <li>
+            Risks: cheating by a modified client, privacy of anything sent over
+            the network, running costs for a server, and app-store rules on
+            mobile about online play between strangers.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Two devices can host and join a game by code; a wrong or expired
+            code is refused with a message.
+          </li>
+          <li>
+            A third device cannot join a game that already has two players.
+          </li>
+          <li>
+            Neither device ever receives the other's fleet before the game ends.
+          </li>
+          <li>Firing does not start until both players have pressed Ready.</li>
+          <li>
+            A hit earns another shot and a miss passes the turn, exactly as on
+            one device.
+          </li>
+          <li>
+            An answer that disagrees with the fleet revealed at the end marks
+            the game "result not confirmed".
+          </li>
+          <li>
+            A connection dropped for under a minute resumes the game unchanged;
+            a longer drop ends it with no result.
+          </li>
+          <li>
+            The connection indicator is readable in both palettes and at
+            400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should this be built for Sea Battle alone? Assumed: no — only as
+            part of an app-wide online mode, if ever.
+          </li>
+          <li>
+            Should players be able to find strangers to play? Assumed: no — join
+            codes only, shared between people who already know each other.
+          </li>
+          <li>
+            Should a disconnect count as a loss for the player who dropped?
+            Assumed: no — the game simply ends with no result.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — it needs networking infrastructure, a security change and a
+          new placement flow, none of which the app has today.
+        </p>
+
+        <h3>Score tracking across games.</h3>
+        <h4>Summary</h4>
+        <p>
+          A running tally of wins for as long as the players keep pressing "Play
+          Again", as planned for Tic Tac Toe. Left out to keep the first version
+          to a single game, and because the tally should behave the same way in
+          every game once its shape is settled.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The tally counts games played and wins per side ("You" and
+            "Computer", or "Player 1" and "Player 2"). There are no draws to
+            count, because Sea Battle cannot be drawn.
+          </li>
+          <li>
+            A game counts only when it ends with a winner. A game abandoned with
+            "Back" or by leaving the screen before the last ship sinks does not
+            count for anyone.
+          </li>
+          <li>
+            The tally survives "Play Again" and is cleared by "Back to Menu" or
+            by changing the mode or difficulty. Nothing is saved between app
+            launches.
+          </li>
+          <li>
+            It also shows how many shots the winner of the last game needed — a
+            natural measure in this game — and the fewest shots any winner has
+            needed in this run of games. Every shot counts, hits and misses
+            alike; water marked round a sunk ship does not, since nobody fired
+            at it.
+          </li>
+          <li>
+            In Player vs Player the tally follows the players, not the seats:
+            "Player 1" stays Player 1 even when the other player fires first.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The tally joins the ships-afloat line rather than adding a line, so
+            the 400×600 minimum gains no height. It reads zero before the first
+            game ends, so it never appears suddenly and never pushes the grids.
+          </li>
+          <li>
+            During fleet placement, where the afloat line is hidden, the tally
+            sits in the same reserved space so the placement grid does not move.
+          </li>
+          <li>
+            It is plain text, read out by screen readers when it changes at the
+            end of a game, and needs no keyboard interaction.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Only the game end and "Play Again" from the first version.</li>
+          <li>
+            It should follow whatever Tic Tac Toe's tally ends up doing, so the
+            two games read the same. Saving the tally across launches is a
+            separate, larger question shared by every game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Before any game ends, the tally reads zero.</li>
+          <li>A win adds one to the winner and to games played.</li>
+          <li>"Play Again" keeps the tally; "Back to Menu" clears it.</li>
+          <li>A game left unfinished with "Back" adds nothing.</li>
+          <li>
+            The shot count for a game counts every shot the winner fired, and no
+            water marks.
+          </li>
+          <li>
+            In Player vs Player, Player 1's wins stay with Player 1 whoever
+            fires first.
+          </li>
+          <li>
+            At 400×600 the combined line stays on one row and the grids do not
+            move when it changes.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Show shots needed per game? Assumed: yes, for the last game and the
+            best so far.
+          </li>
+          <li>
+            Should the tally survive closing the app? Assumed: no, as in Tic Tac
+            Toe's plan.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a counter and some text, no new rules or screens.</p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A splash for a miss, a burst for a hit, a sinking ship, and matching
+          short sounds. Left out because the first version is about correct
+          rules and the hidden-fleet flow, and sound brings assets, licensing
+          and an app-wide setting that doesn't exist yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Effects never change the rules: a shot counts the instant the cell
+            is chosen, and the status line updates at once. The computer's short
+            pause before each shot stays the same at every level, and an effect
+            still playing never delays the next shot by more than its own
+            length.
+          </li>
+          <li>
+            A miss shows a short ripple in its cell; a hit a brief flash; a
+            sinking outlines the whole ship and then fades in the water marks
+            around it, one ring at a time. A win plays one short closing effect
+            over the enemy sea.
+          </li>
+          <li>
+            Sound is off until turned on, and the choice is remembered per
+            device. Each result has its own short sound, and a sinking sounds
+            different from a hit so a player who isn't looking can tell them
+            apart.
+          </li>
+          <li>
+            Reduced motion replaces animations with instant changes; symbols and
+            the status line still carry every result, so nothing is lost with
+            effects off.
+          </li>
+          <li>
+            In hot-seat play, effects finish before the cover appears, and no
+            sound reveals anything about a fleet the listener shouldn't know —
+            for example the cover never plays a sound for the next player's
+            fleet being hit.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Animations stay inside each cell, so neither grid changes size, at
+            the default window or at 400×600.
+          </li>
+          <li>
+            The sound button is the app-wide one planned for Tic Tac Toe, in the
+            game-host header beside the theme switch. It is a normal button,
+            reachable by Tab, and says "Sound on" or "Sound off" in words.
+          </li>
+          <li>
+            Effects use the game palette, so they read in both light and dark,
+            and never rely on colour alone to show a result.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Original or public-domain sounds that may be redistributed in every
+            build, including the web one.
+          </li>
+          <li>The app-wide sound setting, which does not exist yet.</li>
+          <li>
+            Risk: some webviews block sound until the player has tapped
+            something, so the first sound of a game may be lost; the game must
+            not depend on it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Miss, hit and sinking each play their own effect once.</li>
+          <li>
+            The status line shows the result before the effect has finished.
+          </li>
+          <li>
+            With reduced motion requested, nothing animates but every mark still
+            appears.
+          </li>
+          <li>
+            Sound is off on first launch and the setting survives a restart.
+          </li>
+          <li>
+            In hot-seat play the cover appears only after the effect has
+            finished.
+          </li>
+          <li>
+            The grids keep their size during every effect, at 600×900 and
+            400×600.
+          </li>
+          <li>Effects are visible in both light and dark palettes.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should sinking a ship shake the board? Assumed: no, it is hard on
+            some players.
+          </li>
+          <li>
+            Should the computer's shots have sound too? Assumed: yes, the same
+            sounds as the player's.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — small effects, but sound brings assets, licensing and a
+          shared setting.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should a hit earn another shot? Assumed: yes — it is the traditional
+            rule for this fleet. Some households play strictly alternating
+            shots; that could become a later option.
+          </li>
+          <li>
+            Should the cells around a sunk ship be marked as water
+            automatically? Assumed: yes, since the no-touching rule makes them
+            certain and marking them by hand is busywork on a screen.
+          </li>
+          <li>
+            Should a plain hit say which ship was hit? Assumed: no, only a
+            sinking names the ship, as at the table.
+          </li>
+          <li>
+            Should "Play Again" offer to reuse the previous fleet? Assumed: no,
+            placement starts empty, but "Random fleet" makes it one tap.
+          </li>
+          <li>
+            Should the computer's fleet placement get cleverer at higher levels
+            (for example avoiding the middle)? Assumed: no, random at every
+            level, so difficulty is only about shooting.
+          </li>
+          <li>
+            Can a player leave mid-game? Assumed: as in the other games, not
+            until the game ends.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // RULES-START
+        const N = 10
+        const ROWS = 'ABCDEFGHIJ'
+        const FLEET = [
+          { name: 'Galleon', size: 4 },
+          { name: 'Frigate', size: 3 },
+          { name: 'Frigate', size: 3 },
+          { name: 'Brig', size: 2 },
+          { name: 'Brig', size: 2 },
+          { name: 'Brig', size: 2 },
+          { name: 'Sloop', size: 1 },
+          { name: 'Sloop', size: 1 },
+          { name: 'Sloop', size: 1 },
+          { name: 'Sloop', size: 1 },
+        ]
+        const UNTRIED = 0
+        const MISS = 1
+        const HIT = 2
+        const SUNK = 3
+        const WATER = 4
+
+        const rowOf = (i) => Math.floor(i / N)
+        const colOf = (i) => i % N
+        const cellName = (i) => ROWS[rowOf(i)] + (colOf(i) + 1)
+        const parseCell = (s) =>
+          ROWS.indexOf(s[0]) * N + (parseInt(s.slice(1), 10) - 1)
+
+        function around(i) {
+          const out = []
+          for (let dr = -1; dr <= 1; dr++)
+            for (let dc = -1; dc <= 1; dc++) {
+              const r = rowOf(i) + dr
+              const c = colOf(i) + dc
+              if ((dr || dc) && r >= 0 && r < N && c >= 0 && c < N)
+                out.push(r * N + c)
+            }
+          return out
+        }
+        const orth = (i) =>
+          around(i).filter(
+            (j) => rowOf(j) === rowOf(i) || colOf(j) === colOf(i),
+          )
+
+        function shipCells(bow, size, across) {
+          if (across ? colOf(bow) + size > N : rowOf(bow) + size > N)
+            return null
+          return Array.from({ length: size }, (_, k) =>
+            across ? bow + k : bow + k * N,
+          )
+        }
+
+        function placeProblem(ships, cells) {
+          if (!cells) return 'it would run off the edge of the grid'
+          const taken = new Set(ships.flatMap((s) => s.cells))
+          if (cells.some((i) => taken.has(i)))
+            return 'it would overlap another ship'
+          if (cells.some((i) => around(i).some((j) => taken.has(j))))
+            return 'it would touch another ship, even at a corner'
+          return null
+        }
+
+        function fleetProblem(ships) {
+          if (ships.length !== FLEET.length) return 'wrong number of ships'
+          const sizes = ships
+            .map((s) => s.cells.length)
+            .sort()
+            .join()
+          if (
+            sizes !==
+            FLEET.map((t) => t.size)
+              .sort()
+              .join()
+          )
+            return 'wrong ship sizes'
+          for (let k = 0; k < ships.length; k++) {
+            const c = ships[k].cells
+            const across = c.length < 2 || c[1] - c[0] === 1
+            const again = shipCells(c[0], c.length, across)
+            if (!again || again.join() !== c.join()) return 'bent ship'
+            const p = placeProblem(ships.slice(0, k), c)
+            if (p) return p
+          }
+          return null
+        }
+
+        function mulberry32(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function randomFleet(rng) {
+          for (let attempt = 0; attempt < 200; attempt++) {
+            const ships = []
+            for (const t of FLEET) {
+              for (let k = 0; k < 300; k++) {
+                const cells = shipCells(
+                  Math.floor(rng() * N * N),
+                  t.size,
+                  rng() < 0.5,
+                )
+                if (!placeProblem(ships, cells)) {
+                  ships.push({ name: t.name, size: t.size, cells })
+                  break
+                }
+              }
+            }
+            if (ships.length === FLEET.length) return ships
+          }
+          throw new Error('could not place a fleet')
+        }
+
+        function specCells(spec) {
+          const [a, b = a] = spec.split('-').map(parseCell)
+          const across = rowOf(a) === rowOf(b)
+          const size = across ? b - a + 1 : (b - a) / N + 1
+          return shipCells(a, size, across)
+        }
+        const fleetFrom = (specs) =>
+          specs.map((s, k) => ({ ...FLEET[k], cells: specCells(s) }))
+
+        function newGame(fleets, first) {
+          return {
+            fleets,
+            marks: [Array(N * N).fill(UNTRIED), Array(N * N).fill(UNTRIED)],
+            turn: first,
+            winner: null,
+          }
+        }
+
+        const isSunk = (ship, m) => ship.cells.every((c) => m[c] === SUNK)
+        const afloat = (g, p) =>
+          g.fleets[p].filter((s) => !isSunk(s, g.marks[p]))
+
+        function fire(g, i) {
+          if (g.winner !== null) return { kind: 'ignored' }
+          const shooter = g.turn
+          const target = 1 - shooter
+          const m = g.marks[target]
+          if (!(i >= 0 && i < N * N) || m[i] !== UNTRIED)
+            return { kind: 'ignored' }
+          const ship = g.fleets[target].find((s) => s.cells.includes(i))
+          if (!ship) {
+            m[i] = MISS
+            g.turn = target
+            return { kind: 'miss', cell: i, shooter }
+          }
+          m[i] = HIT
+          if (!ship.cells.every((c) => m[c] === HIT))
+            return { kind: 'hit', cell: i, shooter }
+          ship.cells.forEach((c) => (m[c] = SUNK))
+          ship.cells.forEach((c) =>
+            around(c).forEach((j) => {
+              if (m[j] === UNTRIED) m[j] = WATER
+            }),
+          )
+          if (afloat(g, target).length === 0) {
+            g.winner = shooter
+            return { kind: 'won', cell: i, shooter, ship }
+          }
+          return { kind: 'sunk', cell: i, shooter, ship }
+        }
+
+        // The computer sees only the marks on the sea it fires at and the
+        // sizes of the ships still afloat there (sinkings are announced).
+        function aiShot(m, sizes, level, rng) {
+          const all = [...Array(N * N).keys()]
+          const untried = all.filter((i) => m[i] === UNTRIED)
+          const pick = (xs) => xs[Math.floor(rng() * xs.length)]
+          const hits = all.filter((i) => m[i] === HIT)
+          const nextTo = () => [
+            ...new Set(hits.flatMap(orth).filter((j) => m[j] === UNTRIED)),
+          ]
+          if (level === 'very-easy') return pick(untried)
+          if (level === 'easy') {
+            const nb = nextTo()
+            return pick(nb.length ? nb : untried)
+          }
+          if (level === 'medium') {
+            if (hits.length) {
+              let ends = []
+              const rows = new Set(hits.map(rowOf))
+              const cols = new Set(hits.map(colOf))
+              if (hits.length >= 2 && (rows.size === 1 || cols.size === 1)) {
+                const lo = hits[0]
+                const hi = hits[hits.length - 1]
+                const step = rows.size === 1 ? 1 : N
+                if (rows.size === 1) {
+                  if (colOf(lo) > 0) ends.push(lo - step)
+                  if (colOf(hi) < N - 1) ends.push(hi + step)
+                } else {
+                  if (rowOf(lo) > 0) ends.push(lo - step)
+                  if (rowOf(hi) < N - 1) ends.push(hi + step)
+                }
+                ends = ends.filter((j) => m[j] === UNTRIED)
+              }
+              if (!ends.length) ends = nextTo()
+              if (ends.length) return pick(ends)
+            }
+            const even = untried.filter((i) => (rowOf(i) + colOf(i)) % 2 === 0)
+            return pick(even.length ? even : untried)
+          }
+          // Hard: count the ways each remaining ship could lie over each cell.
+          const score = Array(N * N).fill(0)
+          for (const size of sizes)
+            for (const across of size === 1 ? [true] : [true, false])
+              for (let bow = 0; bow < N * N; bow++) {
+                const cells = shipCells(bow, size, across)
+                if (!cells) continue
+                if (cells.some((c) => m[c] !== UNTRIED && m[c] !== HIT))
+                  continue
+                if (
+                  cells.some((c) =>
+                    around(c).some((j) => m[j] === HIT && !cells.includes(j)),
+                  )
+                )
+                  continue
+                const covered = cells.filter((c) => m[c] === HIT).length
+                if (hits.length && !covered) continue
+                const w = hits.length ? covered * covered : 1
+                for (const c of cells) if (m[c] === UNTRIED) score[c] += w
+              }
+          const best = Math.max(...untried.map((i) => score[i]))
+          if (best > 0) return pick(untried.filter((i) => score[i] === best))
+          const nb = nextTo()
+          return pick(nb.length ? nb : untried)
+        }
+        // RULES-END
+
+        const $ = (id) => document.getElementById(id)
+        const bigEl = $('big')
+        const smallEl = $('small')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+
+        let setup, rng, phase, placer, draft, selected, across, fleets, g
+        let cover = null
+        let msg = ''
+        let token = 0
+        let computerDelay = 700
+
+        const who = (p) =>
+          setup.mode === 'pvp'
+            ? `Player ${p + 1}`
+            : p === 0
+              ? 'You'
+              : 'The computer'
+        const whose = (p) => (who(p) === 'You' ? 'Your' : `${who(p)}'s`)
+        const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+        function describeAfloat(ships) {
+          const names = ['Galleon', 'Frigate', 'Brig', 'Sloop']
+          const parts = names
+            .map((n) => [n, ships.filter((s) => s.name === n).length])
+            .filter(([, k]) => k)
+            .map(([n, k]) => plural(k, n))
+          return `${ships.length} of 10${parts.length ? ' (' + parts.join(', ') + ')' : ''}`
+        }
+
+        function describe(r) {
+          const S = who(r.shooter)
+          const c = cellName(r.cell)
+          if (r.kind === 'miss') return `${S} fired at ${c}: miss.`
+          if (r.kind === 'hit') return `${S} fired at ${c}: hit — another shot.`
+          if (r.kind === 'sunk')
+            return `${S} fired at ${c}: sank a ${r.ship.name} — another shot.`
+          const end =
+            S === 'You'
+              ? 'You win!'
+              : S === 'The computer'
+                ? 'The computer wins.'
+                : `${S} wins!`
+          return `${S} fired at ${c} and sank the last ship, a ${r.ship.name}. ${end}`
+        }
+
+        function viewer() {
+          if (setup.mode === 'pvc') return 0
+          if (phase === 'place') return placer
+          if (phase === 'over') return g.winner
+          return g.turn
+        }
+
+        const computersTurn = () =>
+          setup.mode === 'pvc' && phase === 'battle' && g.turn === 1 && !cover
+
+        // --- Grids ---
+        function buildGrid(el, interactive, onCell) {
+          el.replaceChildren()
+          el.append(document.createElement('div'))
+          for (let c = 0; c < N; c++) {
+            const h = document.createElement('div')
+            h.className = 'hdr'
+            h.textContent = c + 1
+            h.setAttribute('aria-hidden', 'true')
+            el.append(h)
+          }
+          el.cells = []
+          for (let r = 0; r < N; r++) {
+            const h = document.createElement('div')
+            h.className = 'hdr'
+            h.textContent = ROWS[r]
+            h.setAttribute('aria-hidden', 'true')
+            el.append(h)
+            for (let c = 0; c < N; c++) {
+              const i = r * N + c
+              const node = document.createElement(
+                interactive ? 'button' : 'div',
+              )
+              if (interactive) {
+                node.type = 'button'
+                node.addEventListener('click', () => onCell(i))
+              } else node.setAttribute('role', 'img')
+              el.cells.push(node)
+              el.append(node)
+            }
+          }
+        }
+
+        function paint(node, cls, glyph, label) {
+          node.className = 'sq' + (cls ? ' ' + cls : '')
+          node.textContent = glyph
+          node.setAttribute('aria-label', label)
+        }
+
+        const MARK = {
+          [MISS]: ['miss', '•', 'miss'],
+          [HIT]: ['hit', '✕', 'hit'],
+          [SUNK]: ['sunk', '✖', 'sunk ship'],
+          [WATER]: ['water', '~', 'water beside a sunk ship'],
+        }
+
+        function paintPlacement() {
+          bigEl.cells.forEach((node, i) => {
+            const k = draft.findIndex((c) => c && c.includes(i))
+            const where = `${whose(placer)} fleet, ${cellName(i)}`
+            if (k >= 0) paint(node, 'ship', '■', `${where}, ${FLEET[k].name}`)
+            else paint(node, '', '', `${where}, open sea`)
+          })
+        }
+
+        function paintEnemy(v) {
+          const t = 1 - v
+          const m = g.marks[t]
+          const show = phase === 'over' || $('reveal').checked
+          bigEl.cells.forEach((node, i) => {
+            const where = `Enemy sea, ${cellName(i)}`
+            if (m[i] !== UNTRIED) {
+              const [cls, glyph, word] = MARK[m[i]]
+              paint(node, cls, glyph, `${where}, ${word}`)
+            } else if (show && g.fleets[t].some((s) => s.cells.includes(i)))
+              paint(node, 'reveal', '○', `${where}, ship not found`)
+            else paint(node, '', '', `${where}, untried`)
+          })
+        }
+
+        function paintOwn(v) {
+          const m = g.marks[v]
+          smallEl.cells.forEach((node, i) => {
+            const where = `${whose(v)} fleet, ${cellName(i)}`
+            const ship = g.fleets[v].some((s) => s.cells.includes(i))
+            if (
+              m[i] === HIT ||
+              m[i] === SUNK ||
+              m[i] === MISS ||
+              m[i] === WATER
+            ) {
+              const [cls, glyph, word] = MARK[m[i]]
+              paint(node, cls, glyph, `${where}, ${word}`)
+            } else if (ship) paint(node, 'ship', '■', `${where}, ship`)
+            else paint(node, '', '', `${where}, open sea`)
+          })
+        }
+
+        function render() {
+          $('cover').hidden = !cover
+          $('boards').hidden = Boolean(cover)
+          if (cover) {
+            $('cover-text').textContent = cover.text
+            $('cover-btn').textContent = cover.button
+          }
+          const placing = phase === 'place'
+          $('placing').hidden = !placing
+          smallEl.hidden = placing
+          $('small-caption').hidden = placing
+          $('tally').hidden = placing
+          const v = viewer()
+          if (placing) {
+            $('big-caption').textContent = `${whose(placer)} fleet — placing`
+            bigEl.setAttribute('aria-label', `${whose(placer)} fleet`)
+            paintPlacement()
+            $('ship-list').replaceChildren(
+              ...FLEET.map((t, k) => {
+                if (draft[k]) return null
+                const b = document.createElement('button')
+                b.type = 'button'
+                b.className = 'btn'
+                b.textContent = `${t.name} (${t.size})`
+                b.setAttribute('aria-pressed', String(selected === k))
+                b.addEventListener('click', () => {
+                  selected = k
+                  msg = ''
+                  render()
+                })
+                return b
+              }).filter(Boolean),
+            )
+            $('rotate').textContent =
+              `Rotate — now ${across ? 'across' : 'down'}`
+            $('ready').disabled = draft.some((c) => !c)
+            const lead = msg ? msg + ' ' : ''
+            statusEl.textContent =
+              lead +
+              (selected === null
+                ? `${who(placer) === 'You' ? 'Your' : who(placer) + "'s"} fleet is placed — press Ready.`
+                : `${who(placer) === 'You' ? 'Place' : who(placer) + ': place'} the ${FLEET[selected].name} (${FLEET[selected].size}), ${across ? 'across' : 'down'}.`)
+          } else {
+            $('big-caption').textContent =
+              setup.mode === 'pvp'
+                ? `Enemy sea — ${whose(1 - v)} waters`
+                : 'Enemy sea'
+            bigEl.setAttribute('aria-label', 'Enemy sea')
+            $('small-caption').textContent = `${whose(v)} fleet`
+            smallEl.setAttribute('aria-label', `${whose(v)} fleet`)
+            paintEnemy(v)
+            paintOwn(v)
+            $('tally').textContent =
+              `Enemy afloat: ${describeAfloat(afloat(g, 1 - v))}. ${whose(v)} afloat: ${describeAfloat(afloat(g, v))}.`
+            statusEl.textContent =
+              phase === 'over'
+                ? msg
+                : (msg ? msg + ' ' : '') + `${whose(g.turn)} shot.`
+          }
+          const over = phase === 'over'
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        // --- Placement ---
+        const nextUnplaced = () => {
+          const k = draft.findIndex((c) => !c)
+          return k < 0 ? null : k
+        }
+
+        function startPlacement(p) {
+          phase = 'place'
+          placer = p
+          draft = Array(FLEET.length).fill(null)
+          selected = 0
+          across = true
+          fleets = [null, null]
+          g = null
+          cover = null
+          msg = ''
+        }
+
+        function placeAt(i) {
+          const k = draft.findIndex((c) => c && c.includes(i))
+          if (k >= 0) {
+            draft[k] = null
+            selected = k
+            msg = `Picked up the ${FLEET[k].name}.`
+            return
+          }
+          if (selected === null) {
+            msg =
+              'Every ship is placed. Click one to pick it up, or press Ready.'
+            return
+          }
+          const t = FLEET[selected]
+          const cells = shipCells(i, t.size, across)
+          const others = draft.filter(Boolean).map((c) => ({ cells: c }))
+          const problem = placeProblem(others, cells)
+          if (problem) {
+            msg = `Can't place the ${t.name} at ${cellName(i)}: ${problem}.`
+            return
+          }
+          draft[selected] = cells
+          msg = ''
+          selected = nextUnplaced()
+        }
+
+        function ready() {
+          if (phase !== 'place' || draft.some((c) => !c)) return
+          fleets[placer] = draft.map((cells, k) => ({ ...FLEET[k], cells }))
+          if (setup.mode === 'pvc') {
+            fleets[1] = randomFleet(rng)
+            startBattle()
+          } else if (placer === 0) {
+            placer = 1
+            draft = Array(FLEET.length).fill(null)
+            selected = 0
+            across = true
+            msg = ''
+            cover = {
+              text: "Player 1's fleet is ready. Pass the device to Player 2 so they can place their fleet.",
+              button: "I'm Player 2 — place my fleet",
+            }
+          } else startBattle()
+          render()
+          maybeComputer()
+        }
+
+        function handoverCover(lead) {
+          const p = who(g.turn)
+          return {
+            text: `${lead ? lead + ' ' : ''}Pass the device to ${p}.`,
+            button: `I'm ${p} — show my boards`,
+          }
+        }
+
+        function startBattle() {
+          g = newGame(fleets, setup.first)
+          phase = 'battle'
+          msg = ''
+          cover =
+            setup.mode === 'pvp'
+              ? handoverCover(
+                  `Both fleets are ready. ${who(setup.first)} fires first.`,
+                )
+              : null
+        }
+
+        // --- Battle ---
+        function handle(r) {
+          if (r.kind === 'ignored') return
+          msg = describe(r)
+          if (r.kind === 'won') phase = 'over'
+          else if (r.kind === 'miss' && setup.mode === 'pvp')
+            cover = handoverCover(msg)
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const t = token
+          setTimeout(() => {
+            if (t !== token || !computersTurn()) return
+            const sizes = afloat(g, 0).map((s) => s.size)
+            handle(fire(g, aiShot(g.marks[0], sizes, setup.difficulty, rng)))
+          }, computerDelay)
+        }
+
+        function onBig(i) {
+          if (cover) return
+          if (phase === 'place') {
+            placeAt(i)
+            render()
+          } else if (phase === 'battle' && !computersTurn()) handle(fire(g, i))
+        }
+
+        // --- Setup ---
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            first: Number($('first').value),
+            seed: Math.max(1, Math.floor(Number($('seed').value) || 1)),
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function restart() {
+          token++
+          computerDelay = 700
+          clearCase()
+          readSetup()
+          rng = mulberry32(setup.seed)
+          startPlacement(0)
+          render()
+        }
+
+        buildGrid(bigEl, true, onBig)
+        buildGrid(smallEl, false)
+        ;['mode', 'difficulty', 'first', 'seed'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('reveal').addEventListener('change', render)
+        $('rotate').addEventListener('click', () => {
+          across = !across
+          msg = ''
+          render()
+        })
+        $('random').addEventListener('click', () => {
+          randomFleet(rng).forEach((s, k) => (draft[k] = s.cells))
+          selected = null
+          msg = ''
+          render()
+        })
+        $('clear').addEventListener('click', () => {
+          draft = Array(FLEET.length).fill(null)
+          selected = 0
+          msg = ''
+          render()
+        })
+        $('ready').addEventListener('click', ready)
+        $('cover-btn').addEventListener('click', () => {
+          cover = null
+          render()
+          maybeComputer()
+        })
+        $('again').addEventListener('click', () => {
+          token++
+          startPlacement(0)
+          render()
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').selectedIndex = 0
+          $('difficulty').selectedIndex = 2
+          $('first').selectedIndex = 0
+          $('seed').value = '1'
+          $('reveal').checked = false
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Fixed fleets, listed in fleet order (Galleon, Frigates, Brigs,
+        // Sloops). Shots are replayed through the same rules as a real game,
+        // so every position here is reachable.
+        const FLEET_A = [
+          'A1-A4',
+          'C1-E1',
+          'A6-A8',
+          'C3-C4',
+          'C10-D10',
+          'G1-G2',
+          'E6',
+          'G8',
+          'I3',
+          'J10',
+        ]
+        const FLEET_B = [
+          'J3-J6',
+          'B2-D2',
+          'F10-H10',
+          'A5-A6',
+          'E5-F5',
+          'H2-H3',
+          'A9',
+          'D8',
+          'G7',
+          'C6',
+        ]
+        const cellsOf = (specs) =>
+          specs.flatMap((s) => specCells(s).map(cellName))
+        const without = (specs, k) => specs.map((s, j) => (j === k ? null : s))
+        const ALL_B = cellsOf(FLEET_B)
+        const ALL_A = cellsOf(FLEET_A)
+        const pvp = {
+          mode: 'pvp',
+          first: 0,
+          fleets: [FLEET_A, FLEET_B],
+          shots: [],
+        }
+        const pvc = (difficulty, extra) => ({
+          mode: 'pvc',
+          difficulty,
+          first: 1,
+          fleets: [FLEET_A, FLEET_B],
+          shots: [],
+          delay: 1500,
+          ...extra,
+        })
+
+        const CASES = [
+          {
+            group: 'Fleet placement',
+            items: [
+              {
+                text: 'A random fleet is complete and legal',
+                setup: { mode: 'pvc', place: [], seed: 7 },
+                do: 'Click Random fleet. Try it a few times.',
+                expect:
+                  'All ten ships appear each time — one Galleon (4), two Frigates (3), three Brigs (2), four Sloops (1) — every one straight, none touching another even at a corner, and Ready becomes available.',
+              },
+              {
+                text: 'Ready is unavailable until all ten ships are placed',
+                setup: { mode: 'pvc', place: without(FLEET_A, 9) },
+                do: 'Click Ready. Then, with the Sloop selected, click J10 and click Ready again.',
+                expect:
+                  'With nine ships Ready is unavailable and nothing happens. Once the Sloop sits at J10, Ready works and the battle starts with "Your shot."',
+              },
+              {
+                text: 'A ship that would run off the edge is refused',
+                setup: { mode: 'pvc', place: without(FLEET_A, 5) },
+                do: 'The Brig is selected, set to across. Click E10.',
+                expect:
+                  "Nothing is placed. The status says Can't place the Brig at E10: it would run off the edge of the grid.",
+              },
+              {
+                text: 'A ship that would overlap another is refused',
+                setup: { mode: 'pvc', place: without(FLEET_A, 5) },
+                do: 'The Brig is selected, set to across. Click C2 (it would cover C2 and C3, and C3 holds a Brig).',
+                expect:
+                  "Nothing is placed. The status says Can't place the Brig at C2: it would overlap another ship.",
+              },
+              {
+                text: 'A ship that would touch another, even at a corner, is refused',
+                setup: { mode: 'pvc', place: without(FLEET_A, 9) },
+                do: 'The Sloop is selected. Click B5, which touches the Galleon at A4 and the Frigate at A6 only at corners.',
+                expect:
+                  "Nothing is placed. The status says Can't place the Sloop at B5: it would touch another ship, even at a corner.",
+              },
+              {
+                text: 'Clicking a placed ship picks it back up',
+                setup: { mode: 'pvc', place: FLEET_A },
+                do: 'Click A2, part of the Galleon.',
+                expect:
+                  'The Galleon leaves the grid, reappears selected in the ship list, the status says Picked up the Galleon, and Ready becomes unavailable.',
+              },
+              {
+                text: 'Rotate switches the next ship between across and down',
+                setup: { mode: 'pvc', place: without(FLEET_A, 2) },
+                do: 'The Frigate is selected, set to across. Click Rotate, then click H6.',
+                expect:
+                  'The button changes to Rotate — now down, and the Frigate is placed down the grid on H6, I6 and J6.',
+              },
+            ],
+          },
+          {
+            group: 'Firing and turn order',
+            items: [
+              {
+                text: 'The toss winner fires first',
+                setup: { ...pvp, first: 1, cover: 'start' },
+                do: 'Read the cover, then click its button.',
+                expect:
+                  "The cover says Player 2 fires first and asks for the device to go to Player 2. After the button, the status says Player 2's shot and the fleet shown is Player 2's.",
+              },
+              {
+                text: 'A miss passes the turn',
+                setup: { ...pvp },
+                do: 'Fire at A1 in the enemy sea.',
+                expect:
+                  "The grids are covered at once. The cover says Player 1 fired at A1: miss. Pass the device to Player 2. After its button the status says Player 2's shot.",
+              },
+              {
+                text: 'A hit earns another shot',
+                setup: { ...pvp },
+                do: 'Fire at J3.',
+                expect:
+                  "J3 shows ✕ and the status says Player 1 fired at J3: hit — another shot. Player 1's shot. No cover appears.",
+              },
+              {
+                text: 'Firing at an already-tried cell is ignored',
+                setup: { ...pvp, shots: ['A1', 'B1'] },
+                do: 'Player 1 missed A1 earlier. Fire at A1 again.',
+                expect:
+                  "Nothing changes: A1 keeps its • mark, no cover appears, and it is still Player 1's shot.",
+              },
+              {
+                text: 'Your own fleet grid cannot be fired at',
+                setup: { ...pvp },
+                do: "Click cells of Player 1's fleet grid below the enemy sea.",
+                expect: 'Nothing happens. Only the enemy sea takes shots.',
+              },
+              {
+                text: 'Against the computer, clicks only count on your shot',
+                setup: pvc('medium', { delay: 2500 }),
+                do: 'The computer fires first and takes 2.5 seconds a shot here. Click the enemy sea while it is aiming.',
+                expect:
+                  'Your clicks do nothing until the computer misses and the status says Your shot. Then a click fires.',
+              },
+            ],
+          },
+          {
+            group: 'Sinking and water marks',
+            items: [
+              {
+                text: 'A ship sinks when its last cell is hit',
+                setup: { ...pvp, shots: ['B2', 'C2'] },
+                do: 'B2 and C2 are already hit. Fire at D2.',
+                expect:
+                  'B2, C2 and D2 change to outlined ✖, the status says Player 1 fired at D2: sank a Frigate — another shot., and the enemy afloat count drops to 9 of 10 with one Frigate left.',
+              },
+              {
+                text: 'A Sloop sinks with a single hit',
+                setup: { ...pvp },
+                do: 'Fire at A9.',
+                expect:
+                  'A9 shows outlined ✖ at once, the status says sank a Sloop, and the five cells around it (A8, A10, B8, B9, B10) show ~ water.',
+              },
+              {
+                text: 'One hit on a Brig is a hit, not a sinking',
+                setup: { ...pvp },
+                do: 'Fire at A5.',
+                expect:
+                  'A5 shows a plain ✕, the status says hit — another shot (not sank), and the count still shows three Brigs afloat.',
+              },
+              {
+                text: "Cells around a sunk ship are marked as water and can't be fired at",
+                setup: { ...pvp, shots: ['B2', 'C2', 'D2'] },
+                do: 'The Frigate on B2 to D2 is sunk. Click B1, A3 or E3.',
+                expect:
+                  "Those cells already show ~ water; clicking them does nothing and it stays Player 1's shot.",
+              },
+            ],
+          },
+          {
+            group: 'Winning and round end',
+            items: [
+              {
+                text: 'Sinking the last ship wins at once',
+                setup: { ...pvp, shots: ALL_B.filter((c) => c !== 'D8') },
+                do: 'Every enemy ship but the Sloop at D8 is sunk. Fire at D8.',
+                expect:
+                  'The status says Player 1 fired at D8 and sank the last ship, a Sloop. Player 1 wins! The Play Again and Back to Menu buttons appear.',
+              },
+              {
+                text: 'After the game, shots are ignored and every ship is shown',
+                setup: pvc('medium', { shots: ALL_A }),
+                do: 'The computer has just sunk your whole fleet. Click untried cells in the enemy sea.',
+                expect:
+                  'The status says The computer wins. Every computer ship shows as ○ in the enemy sea, and clicks change nothing.',
+              },
+              {
+                text: 'End-of-game buttons are absent during play',
+                setup: { ...pvp, shots: ['J3'] },
+                do: 'Look below the grids, then press Tab through the page.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is reserved and Tab skips past it.',
+              },
+              {
+                text: 'Play Again returns to fleet placement with the same setup',
+                setup: { ...pvc('hard'), first: 0, shots: ALL_B },
+                do: 'You have just won. Click Play Again.',
+                expect:
+                  'An empty placement grid appears with the Galleon selected. Mode, Difficulty and Fires first are unchanged.',
+              },
+              {
+                text: 'Back to Menu starts over from mode selection',
+                setup: { ...pvc('hard'), first: 0, shots: ALL_B },
+                do: 'You have just won. Click Back to Menu.',
+                expect:
+                  "Every control returns to its default, focus moves to Mode (standing in for the app's mode screen), and an empty placement grid is shown.",
+              },
+              {
+                text: 'A game can never end in a draw, whatever the order of shots',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Hidden fleets in hot-seat play',
+            items: [
+              {
+                text: 'A cover hides both grids when the turn passes',
+                setup: { ...pvp, shots: ['A1'], cover: 'turn' },
+                do: 'Player 1 has just missed A1. Read the cover, then click its button.',
+                expect:
+                  "While the cover is up no grid is visible. After the button, Player 2's own fleet and Player 2's view of the enemy sea appear.",
+              },
+              {
+                text: "Player 2 places their fleet without seeing Player 1's",
+                setup: { mode: 'pvp', place: FLEET_A },
+                do: 'Player 1 has placed their fleet. Click Ready, then the cover button.',
+                expect:
+                  "A cover asks for the device to go to Player 2 and no fleet is visible. After the button, Player 2 gets an empty placement grid; Player 1's ships are nowhere on screen.",
+              },
+              {
+                text: 'The enemy fleet is never shown during play',
+                setup: { ...pvp, shots: ['J3'] },
+                do: 'Look at the enemy sea (keep Show enemy ships unticked).',
+                expect:
+                  'Only shot marks appear there — the ✕ at J3 — never the outline of an unfound ship.',
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy fires anywhere, even after a hit',
+                setup: pvc('very-easy', { shots: ['C3'] }),
+                do: 'The computer has just hit your Brig at C3 and fires again.',
+                expect:
+                  'Its next shot is G4 — nowhere near C3, a miss. Very Easy does not follow up its hits.',
+              },
+              {
+                text: 'Easy fires next to a hit',
+                setup: pvc('easy', { shots: ['C3'] }),
+                do: 'The computer has just hit your Brig at C3 and fires again.',
+                expect:
+                  'Its next shot is one of B3, D3, C2 or C4 — here C4, which sinks the Brig. It never shoots away from an unsunk hit while a cell beside it is untried.',
+              },
+              {
+                text: 'Medium follows a line of hits',
+                setup: pvc('medium', { shots: ['A2', 'A3'] }),
+                do: 'The computer has hit your Galleon at A2 and A3, and fires again.',
+                expect:
+                  'It fires at A1 or A4 (the ends of the line), not beside it at B2 or B3 — here A4, a hit — and keeps extending the line until the Galleon sinks.',
+              },
+              {
+                text: 'Medium hunts on a checkerboard',
+                setup: pvc('medium', { delay: 900 }),
+                do: 'Watch its shots. When it misses, fire anywhere and keep watching.',
+                expect:
+                  "Until its first hit, every shot is on a cell of A1's colour on a checkerboard (A1, A3, B2, B4 and so on: the row and column positions add up to an even number). Here its first shot is G3, a miss.",
+              },
+              {
+                text: 'Hard opens near the middle of the sea',
+                setup: pvc('hard', { seed: 3 }),
+                do: "Watch the computer's first shot.",
+                expect:
+                  'Its first shot is in rows C to H and columns 3 to 8 — here F7, a miss — never on the outer edge.',
+              },
+              {
+                text: 'Hard finishes a ship it has found',
+                setup: pvc('hard', { shots: ['D1'] }),
+                do: 'The computer has hit your Frigate at D1 and fires again.',
+                expect:
+                  'Its next shot is beside D1 (C1, E1 or D2), and it keeps working on that ship — never shooting elsewhere — until the Frigate on C1 to E1 is sunk.',
+              },
+              {
+                text: 'The computer never fires at a tried cell or at water beside a sunk ship, over many full games at every level',
+                manual: true,
+              },
+              {
+                text: "The computer's choices never depend on where the player's unhit ships are",
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Status line and screen readers',
+            items: [
+              {
+                text: 'The status line announces every shot and whose shot is next',
+                setup: { ...pvc('easy', { delay: 2500 }), first: 0 },
+                do: 'Fire at J3, then at A1.',
+                expect:
+                  "After J3: You fired at J3: hit — another shot. Your shot. After A1: You fired at A1: miss. The computer's shot. Then the computer's own result replaces it.",
+              },
+              {
+                text: "Every cell's spoken name gives the grid, the cell name and what is there, and the arrow keys move between cells",
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Both grids stay square with equal cells as marks land, in both palettes, at the default window and at 400×600',
+                manual: true,
+              },
+              {
+                text: 'Below about 890 pixels tall the own-fleet grid folds behind "Show my fleet" and nothing overflows at 400×600',
+                manual: true,
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadPreset(s) {
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('first').value = String(s.first ?? 0)
+          $('seed').value = String(s.seed ?? 1)
+          $('reveal').checked = false
+          readSetup()
+          token++
+          rng = mulberry32(setup.seed)
+          computerDelay = s.delay ?? 700
+          startPlacement(0)
+          if (s.place) {
+            draft = FLEET.map((_, k) =>
+              s.place[k] ? specCells(s.place[k]) : null,
+            )
+            selected = nextUnplaced()
+            return
+          }
+          fleets = [fleetFrom(s.fleets[0]), fleetFrom(s.fleets[1])]
+          g = newGame(fleets, setup.first)
+          phase = 'battle'
+          let last = null
+          for (const shot of s.shots) {
+            last = fire(g, parseCell(shot))
+            if (last.kind === 'ignored')
+              throw new Error('illegal preset shot ' + shot)
+            if (last.kind === 'won') phase = 'over'
+          }
+          msg = last ? describe(last) : ''
+          if (s.cover === 'start')
+            cover = handoverCover(
+              `Both fleets are ready. ${who(setup.first)} fires first.`,
+            )
+          if (s.cover === 'turn') cover = handoverCover(msg)
+        }
+
+        function loadCase(item, button) {
+          loadPreset(item.setup)
+          render()
+          maybeComputer()
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

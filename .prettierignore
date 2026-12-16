@@ -8,3 +8,5 @@ src-tauri/target/
 src-tauri/gen/
 playwright-report/
 test-results/
+# Claude Code workflow scripts and settings, not app code.
+.claude/
