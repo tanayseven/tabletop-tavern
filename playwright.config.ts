@@ -13,15 +13,26 @@ export default defineConfig({
   // Runs against the production build, so the e2e suite also catches things
   // that only break once Vite has bundled and code-split (the lazy game
   // chunks in particular).
-  webServer: {
-    command: 'pnpm build && pnpm preview --port 4173',
-    url: 'http://localhost:4173',
-    // Never reuse: a server left over from an earlier run serves a stale dist,
-    // and the suite then silently tests the previous build. The rebuild costs
-    // well under a second.
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: 'pnpm build && pnpm preview --port 4173',
+      url: 'http://localhost:4173',
+      // Never reuse: a server left over from an earlier run serves a stale dist,
+      // and the suite then silently tests the previous build. The rebuild costs
+      // well under a second.
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    // The website as it deploys, for e2e/site.spec.ts: the landing page with
+    // the game beneath it at /play/. Built into its own directory, so it never
+    // races the build above.
+    {
+      command: 'pnpm build:site && pnpm preview:site --port 4174',
+      url: 'http://localhost:4174',
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     // A coarse-pointer target, to prove the menu is usable where the hover

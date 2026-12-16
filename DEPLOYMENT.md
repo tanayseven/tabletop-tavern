@@ -8,8 +8,11 @@ This is a plan: nothing below exists yet unless it says **(exists)**.
 
 - **(exists)** `ci.yml`, on every push and pull request: lint, check, test,
   build and e2e for the web app; `cargo check` of the Tauri shell on Linux,
-  macOS and Windows; and, on pushes to `main`, a copy of `dist/` to the
-  `tabletoptavern.tanay.tech` S3 bucket through an OIDC role.
+  macOS and Windows; and, on pushes to `main`, a copy of `dist-site/` (a
+  landing page with the game beneath it at `/play/`) to the
+  `tabletoptavern.tanay.tech` S3 bucket through an OIDC role. The landing
+  page reads each platform's files from the newest release in the visitor's
+  browser, so it needs no redeploy after a release.
 - **(exists)** `release.yml`, on a `v*.*.*` tag pushed by hand: a draft GitHub
   release; desktop bundles from `tauri-action` (deb/AppImage, msi/nsis, a
   universal dmg); a zipped web build; then it undrafts and pushes the web build
@@ -163,9 +166,6 @@ Each phase is one pull request, merged and seen working before the next.
 - **F-Droid.** Harder than for celebrations' Capacitor app: F-Droid builds
   from source, so it would need the Rust toolchain, NDK and Tauri CLI in its
   build recipe, reproducibly. Worth a separate spike.
-- **A download landing page** on `tabletoptavern.tanay.tech`, linking each
-  platform's file from the newest release, redeployed after each nightly (as
-  celebrations' home pages are).
 
 ## Decisions needed before starting
 
