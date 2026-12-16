@@ -1,0 +1,2526 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gomoku — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        /* Gomoku: stones keep their own lightness in both palettes, so
+           "Black" and "White" mean the same thing whichever theme is live. */
+        --stone-black: var(--tavern-text-primary);
+        --stone-white: var(--tavern-bg);
+        --star-point: color-mix(in srgb, var(--game-bg) 80%, var(--game-grid));
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --stone-black: var(--tavern-bg);
+          --stone-white: var(--tavern-text-primary);
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Fifteen-by-fifteen board --- */
+      .board15 {
+        width: min(90vw, 55vh, 420px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(15, 1fr);
+        grid-template-rows: repeat(15, 1fr);
+        gap: 1px;
+        padding: 1px;
+        background: var(--grid);
+        border-radius: 4px;
+      }
+
+      .pt {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: var(--board-bg);
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .pt.star {
+        background: var(--star-point);
+      }
+
+      .pt::after,
+      .pt::before {
+        content: '';
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+      }
+
+      .pt.b::after {
+        inset: 10%;
+        background: var(--stone-black);
+      }
+
+      .pt.w::after {
+        inset: 10%;
+        background: var(--stone-white);
+        border: 2px solid var(--stone-black);
+      }
+
+      /* Last stone played: a small square dot in the opposite colour. */
+      .pt.last::before {
+        inset: 38%;
+        border-radius: 1px;
+        z-index: 1;
+      }
+
+      .pt.b.last::before {
+        background: var(--stone-white);
+      }
+
+      .pt.w.last::before {
+        background: var(--stone-black);
+      }
+
+      /* Winning stones: a tinted square and a heavy frame, not colour alone. */
+      .pt.win {
+        background: var(--win);
+        box-shadow: inset 0 0 0 2px var(--game-ink);
+      }
+
+      .pt:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -1px;
+        z-index: 2;
+      }
+
+      .legend {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Gomoku — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A complete game of Gomoku behind the "Gomoku" menu button: two players
+          take turns placing stones on a fifteen-by-fifteen board, and the first
+          to make an unbroken line of five wins. This plan uses the
+          <strong>freestyle</strong> rules — the simplest common form, where a
+          line of five <em>or more</em> wins and neither side has any extra
+          restrictions. Like the other two-player games it is played either
+          hot-seat against another local player or against a computer opponent
+          of a chosen difficulty, with a mouse, a finger, or the keyboard. No
+          networking, no clocks, and no score that survives leaving the game —
+          each game starts from a fresh setup.
+        </p>
+        <p>
+          Gomoku is Tic Tac Toe's big cousin: the same "place a mark, make a
+          line" idea, but on a board so large that the game is about building
+          threats several moves ahead rather than filling a small grid.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game, identical to the Tic Tac Toe games.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            A coin toss, after which the winner chooses a colour: Black or
+            White. Black always moves first.
+          </li>
+          <li>
+            A fifteen-by-fifteen board; one stone placed per turn on any empty
+            point; stones never move and are never removed.
+          </li>
+          <li>
+            Freestyle winning: five or more of one colour in an unbroken line
+            across, down, or along either diagonal. A full board with no such
+            line is a draw.
+          </li>
+          <li>
+            The winning line highlighted, and the most recent stone marked, both
+            by shape as well as colour.
+          </li>
+          <li>
+            A status line showing whose move it is, the last move, or the
+            result.
+          </li>
+          <li>Full keyboard play, and every point named for screen readers.</li>
+          <li>
+            "Play Again" (a fresh board, keeping the same setup) and "Back to
+            Menu" buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for line detection, draws, and the computer's move
+            choice at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Opening restrictions for Black, as in the Renju rules.</li>
+          <li>Balanced opening protocols such as swap and swap2.</li>
+          <li>
+            The "exactly five" variant, where six or more in a row does not win.
+          </li>
+          <li>Undo, a move list, or replaying a finished game.</li>
+          <li>
+            A tap-to-preview, tap-again-to-place step for small touch screens.
+          </li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as Tic Tac Toe, Advanced Tic Tac Toe and
+          Chess, so a player who knows one knows them all. Clicking the "Gomoku"
+          button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a colour</strong> — whoever won the toss picks Black
+            or White. This screen takes the place of choosing X or O. If the
+            computer wins the toss, it always picks Black and this screen is
+            skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          This differs from Tic Tac Toe in the same way Chess does. In Tic Tac
+          Toe the toss winner moves first with whichever mark they pick. In
+          Gomoku, <strong>Black always moves first</strong> — that is a rule of
+          the game — so the toss winner choosing a colour is really choosing
+          whether to move first. Moving first is a large advantage in freestyle
+          Gomoku, and the colour screen should say so plainly ("Black moves
+          first and has the advantage"), so nobody picks White by accident.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button exactly as in Tic Tac Toe
+          (stepping back from the toss or the colour choice un-does the toss).
+          "Back to Menu" appears once the game has ended; starting Gomoku again
+          from the menu always begins this sequence from the top. "Play Again"
+          keeps the mode, difficulty and colours: whoever played Black plays
+          Black again.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games. Every level, when
+          it plays Black, opens on the centre point.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — places its stone on a random empty
+            point touching any stone already on the board (including
+            diagonally). It does not look for wins or blocks, so it will miss
+            its own five and ignore yours.
+          </li>
+          <li>
+            <strong>Easy</strong> — completes a five whenever it can; otherwise
+            blocks the player's five if the player could complete one next move;
+            otherwise places at random next to an existing stone. It does not
+            see threats any earlier than one move away, so an open four (four in
+            a row with both ends empty) beats it.
+          </li>
+          <li>
+            <strong>Medium</strong> — the same win and block checks, then scores
+            every empty point near the action by how much it would build its own
+            lines and how much it would spoil the player's, and plays one of the
+            best-scoring points, with a little randomness so games differ. It
+            reliably blocks an open three and extends its own lines, but it
+            judges each move on its own and does not plan sequences of threats.
+          </li>
+          <li>
+            <strong>Hard</strong> — the same win and block checks and the same
+            scoring, then for its most promising few moves it also considers the
+            player's strongest answer, and avoids moves that hand the player a
+            strong reply. It turns an open three into an open four when it can,
+            which wins on the next move. Its thinking is capped, so it always
+            answers promptly.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as Advanced Tic Tac Toe's and
+          Chess's: Tic Tac Toe's Hard plays <em>perfectly</em> because that
+          whole game can be examined to the end. Freestyle Gomoku on this board
+          has been proved, by a very large computer search, to be a win for
+          Black with perfect play — but that proof needed far more searching
+          than an app can do between moves, and is not something Hard
+          reproduces. Hard looks only two moves deep, so it is
+          <strong>strong but beatable</strong>: a player who builds two threats
+          at once, or plans a longer sequence of forcing moves, can beat it,
+          even as White. The difficulty screen must not suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The board and the start:</p>
+        <ul>
+          <li>
+            A board of fifteen by fifteen points (225 in all). Columns are
+            lettered A to O from the left, rows numbered 1 to 15 from the
+            bottom, so the centre point is H8.
+          </li>
+          <li>
+            The traditional board places stones on the crossings of the lines;
+            this app shows each point as a square of a grid instead. The two are
+            the same game — only the drawing differs.
+          </li>
+          <li>
+            The board starts empty. Black moves first; then turns alternate.
+          </li>
+        </ul>
+        <p>Moving:</p>
+        <ul>
+          <li>
+            On your turn you place exactly one stone of your colour on any empty
+            point. Passing is not allowed — there is always an empty point while
+            the game is in progress.
+          </li>
+          <li>
+            Stones never move, are never captured, and are never removed until
+            the game ends.
+          </li>
+          <li>
+            Choosing a point that already holds a stone does nothing: the stone
+            stays, and the turn does not pass.
+          </li>
+          <li>
+            There are no restricted points for either colour. Black may make any
+            shape, including two threats at once.
+          </li>
+        </ul>
+        <p>Winning and drawing:</p>
+        <ul>
+          <li>
+            A player wins the moment they make an unbroken line of
+            <strong>five or more</strong> of their own stones across, down, or
+            along either diagonal. Lines of six, seven or more also win — that
+            is what "freestyle" means.
+          </li>
+          <li>
+            "Unbroken" means every point in the line holds that player's stone:
+            a gap, or an opponent's stone, breaks it. Five stones with one empty
+            point among them are not a win.
+          </li>
+          <li>
+            Lines run only within the board — a row does not continue from the
+            right-hand edge onto the next row, and a line touching the edge
+            counts like any other.
+          </li>
+          <li>
+            Only the player who just moved can make a line, so there is never
+            any doubt who won. If a single stone completes lines in two
+            directions at once, it is still one win, and every stone in each
+            completed line is highlighted.
+          </li>
+          <li>
+            If the last empty point is filled and nobody has made a line, the
+            game is a draw. A line made by that very last stone is a win, not a
+            draw. (Draws are rare; most games end long before the board fills.)
+          </li>
+          <li>
+            There is no scoring beyond win, loss or draw, and no resigning — see
+            "Open questions".
+          </li>
+          <li>
+            Once the game ends the board accepts no more stones, and two options
+            appear: start again on an empty board with the same setup, or return
+            to the menu.
+          </li>
+        </ul>
+        <p>What the player sees:</p>
+        <ul>
+          <li>
+            Black stones are solid; White stones are light with a dark outline.
+            The stones keep the same lightness in both colour themes, so "Black"
+            and "White" never swap meaning when the theme changes.
+          </li>
+          <li>
+            The stone placed most recently carries a small square dot in the
+            opposite colour, so a player returning to the screen can see the
+            last move.
+          </li>
+          <li>
+            The winning line is shown with a tinted square <em>and</em> a heavy
+            frame around each of its stones.
+          </li>
+          <li>
+            The status line always says whose move it is (and the last move
+            played), or the result once the game has ended.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and the coin
+            toss is replaced by choosing Player 1's colour directly (Black
+            always moves first). Changing a control starts a fresh game,
+            standing in for "Back to Menu". The board uses the same sizing rule
+            as the app, so narrowing the window shows the real cell size. Click
+            or tap a square to place a stone; on the keyboard, Tab into the
+            board, move with the arrow keys and place with Enter or Space.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="p1">
+                <option value="B">Black (moves first)</option>
+                <option value="W">White</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="board15"
+              id="board"
+              role="group"
+              aria-label="Gomoku board, 15 by 15, columns A to O, rows 1 to 15"
+            ></div>
+            <p class="legend">
+              Solid stone: Black. Outlined stone: White. Square dot: last move.
+              Framed squares: the winning line.
+            </p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Positions are built by playing the
+              listed moves through the same rules as a real game, and the
+              computer's random choices are fixed, so each case plays out the
+              same way every time. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Gomoku" is currently a placeholder with a grayed-out "Coming soon"
+          label. It becomes a playable entry like the Tic Tac Toe games, leading
+          into the setup sequence above. Its title does not change. Because the
+          menu lists playable games first, it moves up to join them; the
+          remaining placeholders keep their relative order and behave exactly as
+          before.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other board game in
+          the app — square, centred, ninety percent of the window's width or
+          fifty-five percent of its height, whichever is smaller, and never more
+          than 420 pixels — so all the games share one number. Fifteen squares
+          across that size is where this game differs:
+        </p>
+        <ul>
+          <li>
+            In the default 600×900 window the board reaches its full 420 pixels,
+            so each square is about 27 pixels — a little smaller than Advanced
+            Tic Tac Toe's 39, and roughly half of Chess's 52.
+          </li>
+          <li>
+            At the 400×600 minimum the board is 330 pixels and each square about
+            21 pixels. On a typical phone held upright (around 390 pixels wide)
+            it is about 23 pixels.
+          </li>
+        </ul>
+        <p>
+          <strong
+            >This game strains the portrait window more than any game so
+            far.</strong
+          >
+          Twenty-one pixels is the smallest target in the app — smaller than
+          Advanced Tic Tac Toe's 29 at the same window size, which was already
+          called cramped — and well under a comfortable fingertip. With a mouse
+          or the keyboard it is fine; on a touch screen a stone can land one
+          square off, and because stones can't be taken back, that mistake is
+          permanent. The first version accepts this rather than breaking the
+          shared sizing rule, keeps the board free of anything that would shrink
+          it further (no coordinate labels around the edge), and plans a
+          confirm-before-placing step as a follow-up (see "Out-of-scope plans").
+          If that step is not built before a mobile release, this game should be
+          reconsidered for mobile.
+        </p>
+        <p>
+          All 225 squares must stay equally sized whatever lies on them: a stone
+          arriving, the last-move dot moving or the winning frame appearing must
+          never nudge a row or column. Both grid directions are fixed, every
+          square is allowed to shrink below its contents, and the stones and
+          marks are laid over the squares rather than sized into them. The
+          end-of-game buttons keep their space reserved throughout, as in the
+          other games, and the one-line legend under the board is always shown.
+        </p>
+        <p>
+          The stones, the board, the centre and corner guide points, and the
+          highlights are blends of the existing palette — no new colours. Black
+          and White differ in shape as well as lightness (solid against
+          outlined); the last move is a dot and the winning line a frame, so
+          neither depends on colour alone.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Line detection is the heart of the game and the easiest place to hide
+          a mistake — especially lines that run off one edge and "wrap" onto the
+          next row — so it gets thorough automated coverage in all four
+          directions and at the edges. The computer's move choice is covered at
+          every difficulty. The cases below should all be verified, by an
+          automated test or by hand; the mockup's test cases load a position for
+          each one that can be shown there.
+        </p>
+
+        <h3>Placing stones and turn order</h3>
+        <ul>
+          <li>Black moves first in a fresh game.</li>
+          <li>Turns strictly alternate — nobody places twice in a row.</li>
+          <li>
+            Placing a stone on an occupied point does nothing and does not pass
+            the turn.
+          </li>
+          <li>Once the game has ended, no more stones can be placed.</li>
+          <li>
+            When Player 1 chooses White in Player vs Player, the status starts
+            on Player 2 as Black.
+          </li>
+          <li>
+            In Player vs Computer with Player 1 as White, the computer opens as
+            Black, and clicks before it has moved are ignored.
+          </li>
+        </ul>
+
+        <h3>Winning lines</h3>
+        <ul>
+          <li>Five in a row across wins.</li>
+          <li>Five in a row down wins.</li>
+          <li>Five in a row on the falling diagonal wins.</li>
+          <li>Five in a row on the rising diagonal wins.</li>
+          <li>White wins with five just as Black does.</li>
+          <li>Six in a row wins in freestyle, and all six are highlighted.</li>
+          <li>Four in a row is not a win.</li>
+          <li>Five stones with a gap among them are not a win.</li>
+          <li>A line touching the board's edge wins.</li>
+          <li>
+            A row does not wrap from the right-hand edge onto the next row.
+          </li>
+        </ul>
+
+        <h3>Draws</h3>
+        <ul>
+          <li>
+            A board with one empty point left and no line is still in progress.
+          </li>
+          <li>Filling the last point without a line is a draw.</li>
+          <li>
+            A line made by the last stone on the board is a win, not a draw.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            The status names whose move it is and the last move, and updates
+            after every stone.
+          </li>
+          <li>
+            After a win, the status names the winner and no longer mentions a
+            turn.
+          </li>
+          <li>
+            Against the computer, the status says "Your move" or that the
+            computer is thinking.
+          </li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            "Play Again" and "Back to Menu" are hidden during play and appear
+            when the game ends.
+          </li>
+          <li>
+            "Play Again" empties the board, keeps the colours, and starts again
+            with Black.
+          </li>
+          <li>
+            "Back to Menu" and re-entering Gomoku starts from mode selection.
+          </li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>The computer, playing Black, opens on the centre point.</li>
+          <li>Very Easy places its stone next to an existing stone.</li>
+          <li>Easy completes its own five when it can.</li>
+          <li>Easy blocks the player's five.</li>
+          <li>Medium blocks an open three at one of its ends.</li>
+          <li>
+            Hard takes its own five rather than blocking the player's four.
+          </li>
+          <li>Hard turns its open three into an open four.</li>
+          <li>Hard blocks an open three directly next to it.</li>
+          <li>Hard can be beaten by a player who makes two threats at once.</li>
+          <li>
+            Every level answers within a second, even late in a crowded game.
+          </li>
+        </ul>
+
+        <h3>Keyboard and screen reader</h3>
+        <ul>
+          <li>The arrow keys move between points and stop at the edges.</li>
+          <li>Enter or Space places a stone on the focused point.</li>
+          <li>The whole board is a single Tab stop.</li>
+          <li>Each point is named with its coordinate and what lies on it.</li>
+          <li>
+            Black and White, the last move and the winning line are told apart
+            without colour.
+          </li>
+          <li>
+            A screen reader announces the status after every move, including the
+            computer's.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            In the default window the board is 420 pixels and every square is
+            the same size.
+          </li>
+          <li>
+            At 400×600 the board is square, all 225 squares are visible and
+            there is no sideways scroll.
+          </li>
+          <li>
+            Placing stones, the last-move dot and the winning frame never change
+            a square's size.
+          </li>
+          <li>
+            Stones, the last-move dot and the winning frame read clearly in both
+            the light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Opening restrictions for Black, as in the Renju rules.</h3>
+        <h4>Summary</h4>
+        <p>
+          Renju is the long-established tournament form of five-in-a-row. To
+          offset Black's first-move advantage it forbids Black from making
+          certain shapes. It was left out because the restrictions are hard to
+          explain, harder to spot during play, and need careful checking; the
+          freestyle game had to work first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Offered as a rule choice, "Freestyle" or "Renju", made once per
+            match. White's rules do not change at all.
+          </li>
+          <li>
+            Black wins only with <em>exactly</em> five. A line of six or more is
+            an "overline" and is forbidden for Black.
+          </li>
+          <li>
+            Black may not make, with one stone, two "fours" at once (two
+            separate lines each one stone short of five) or two "open threes" at
+            once (two lines each able to become a four with both ends open).
+          </li>
+          <li>
+            Exception: if the stone makes exactly five, it is a win even if it
+            also makes a forbidden shape.
+          </li>
+          <li>
+            A three only counts as "open" if it can really become an open four
+            without that move itself being forbidden. This recursive check is
+            the hardest part and must follow the published rules exactly.
+          </li>
+          <li>
+            White may make overlines, double fours and double threes, and wins
+            with five or more.
+          </li>
+          <li>
+            Forbidden points are refused rather than played: the stone is not
+            placed and Black must choose again. (Tournament rules instead make a
+            forbidden move a loss once White points it out; refusing is kinder
+            and avoids a "gotcha", and is stated as a difference.)
+          </li>
+          <li>
+            The computer at every level only considers legal points when it
+            plays Black. When it plays White, Medium and Hard may steer Black
+            towards forbidden points, since White's best defence often relies on
+            them. Hard's honest note stays: strong but beatable.
+          </li>
+          <li>
+            Draws work as before; a board where Black's only empty points are
+            forbidden is a draw if Black cannot move. (Extremely rare.)
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The setup flow gains one screen, "Choose rules", after the mode (and
+            before the difficulty), with a one-sentence explanation of each
+            choice.
+          </li>
+          <li>
+            On Black's turn, forbidden points carry a small cross mark (a shape,
+            not just a tint), and their screen-reader name adds "forbidden for
+            Black". Choosing one leaves the turn unchanged and the status line
+            explains why ("Forbidden for Black: double three").
+          </li>
+          <li>
+            The cross fits inside a 21-pixel square at 400×600 and is laid over
+            the square, so the grid does not move. Keyboard and touch work as
+            usual.
+          </li>
+          <li>The rule in use is shown in a short line under the board.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs the first version's line detection, extended to recognise
+            fours and threes by shape.
+          </li>
+          <li>
+            Changes Black's win condition, so the line tests must be repeated
+            under both rule sets.
+          </li>
+          <li>
+            Risk: the forbidden-shape check is subtle and errors are visible to
+            experienced players; it needs a body of known positions to test
+            against. The rule texts are freely available, so there is no
+            licensing concern.
+          </li>
+          <li>
+            Risk: scanning for forbidden points every turn must stay quick on
+            slow phones.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Under Renju, Black making exactly five wins.</li>
+          <li>
+            Under Renju, a Black stone that would make six in a row is refused
+            and the turn stays with Black.
+          </li>
+          <li>
+            A Black stone making two fours at once is refused; the same shape is
+            allowed for White.
+          </li>
+          <li>
+            A Black stone making two open threes is refused; the same shape is
+            allowed for White.
+          </li>
+          <li>
+            A three that cannot become an open four (blocked, or only through a
+            forbidden point) does not count towards a double three.
+          </li>
+          <li>
+            A Black stone that makes exactly five and a double four at once
+            wins.
+          </li>
+          <li>
+            Forbidden points show the cross on Black's turn only, and their
+            names say "forbidden for Black".
+          </li>
+          <li>
+            The computer playing Black never chooses a forbidden point at any
+            level.
+          </li>
+          <li>Under Freestyle, nothing changes from the first version.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Refuse forbidden moves, or let Black play them and lose? Assumed:
+            refuse, with an explanation.
+          </li>
+          <li>
+            Show forbidden points before Black tries one? Assumed: yes, always
+            marked on Black's turn.
+          </li>
+          <li>
+            Should Renju also bring its opening rules? Assumed: no — those are
+            covered by the separate swap plan below.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — the forbidden-shape check is a substantial piece of rules work
+          with many edge cases, plus a new setup screen and computer changes.
+        </p>
+
+        <h3>Balanced opening protocols such as swap and swap2.</h3>
+        <h4>Summary</h4>
+        <p>
+          Opening protocols that let the second player decide colours after
+          seeing the first stones, which removes most of Black's advantage
+          without forbidding any shapes. Left out because they change the start
+          of every game and make setup more complex, and the plain game had to
+          come first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Offered as an opening choice: "Standard" (as in the first version),
+            "Swap" or "Swap2".
+          </li>
+          <li>
+            <strong>Swap:</strong> the toss winner places three stones — two
+            Black, one White — anywhere. The other player then chooses to play
+            Black or White, and the game continues with White to move.
+          </li>
+          <li>
+            <strong>Swap2:</strong> the toss winner places three stones as
+            above. The other player then either takes Black, takes White, or
+            places two more stones (one of each colour) and hands the colour
+            choice back to the toss winner. Play then continues with whoever's
+            turn it is by count of stones (Black if the counts are equal,
+            otherwise White).
+          </li>
+          <li>
+            The coin toss now decides who places the opening stones, and the
+            "Choose a colour" screen is replaced by the choice made on the
+            board.
+          </li>
+          <li>
+            Opening stones that make five are impossible with three or five
+            stones, so no special case is needed; the opening stones are
+            otherwise ordinary stones for line detection.
+          </li>
+          <li>
+            The computer needs a way to place opening stones (a small set of
+            balanced openings, chosen at random) and a way to judge whether to
+            take Black or White (score the position and take the better side).
+            Very Easy and Easy choose a side at random.
+          </li>
+          <li>
+            "Play Again" repeats the opening protocol from the start, with a
+            fresh toss.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new setup screen "Choose opening", after the difficulty. During
+            the opening, the status line says what is being placed ("Place stone
+            2 of 3: Black").
+          </li>
+          <li>
+            The colour decision appears as buttons in the reserved space under
+            the board, so the board does not move. They are real buttons,
+            reachable by keyboard.
+          </li>
+          <li>
+            In hot-seat play nothing is hidden, so no "pass the device" screen
+            is needed.
+          </li>
+          <li>
+            Fits the 400×600 minimum, since it adds no rows above the board.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs the first version, plus a computer judgement of which colour
+            is better.
+          </li>
+          <li>
+            Changes the coin toss's meaning for this game and the colour screen,
+            which other games keep.
+          </li>
+          <li>
+            Risk: the computer's balanced openings must be original and checked
+            to be roughly fair.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            In Swap, the toss winner places exactly two Black and one White
+            stone before anything else.
+          </li>
+          <li>
+            After the three stones, the other player's choice of colour is
+            applied and White moves next.
+          </li>
+          <li>
+            In Swap2, choosing to add two stones places one of each colour and
+            returns the choice to the toss winner.
+          </li>
+          <li>After Swap2, the side to move follows the count of stones.</li>
+          <li>The computer placing an opening never makes four in a row.</li>
+          <li>
+            "Play Again" starts the opening protocol again from a new toss.
+          </li>
+          <li>
+            The colour choice buttons work by keyboard and never move the board.
+          </li>
+          <li>Under "Standard", nothing changes from the first version.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Offer both Swap and Swap2, or only one? Assumed: both, since Swap2
+            is the modern standard but Swap is easier to learn.
+          </li>
+          <li>
+            Can Swap combine with the Renju restrictions? Assumed: yes, as two
+            independent choices.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are short, but the setup flow, the in-game choice
+          and the computer's opening play all need work.
+        </p>
+
+        <h3>
+          The "exactly five" variant, where six or more in a row does not win.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Often called standard Gomoku: a line must be exactly five long to win,
+          for both players. Left out because freestyle is simpler to explain and
+          to check, and is what most casual players expect.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Offered as a rule choice alongside Freestyle (and Renju, if built).
+          </li>
+          <li>A line of exactly five wins, for either colour.</li>
+          <li>
+            A line of six or more does not win, but is allowed — the stone stays
+            and the game continues. Unlike Renju, this applies equally to both
+            players and nothing is forbidden.
+          </li>
+          <li>
+            If one stone makes an overline in one direction and exactly five in
+            another, it wins, and only the five is highlighted.
+          </li>
+          <li>
+            A five that later grows to six by a further stone has already won —
+            the game ended the moment the five was made.
+          </li>
+          <li>
+            The computer at every level stops counting overline-making points as
+            wins; Medium and Hard must also stop valuing shapes that can only
+            grow into overlines.
+          </li>
+          <li>Draws are unchanged.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The rule choice joins the "Choose rules" setup screen (shared with
+            the Renju plan).
+          </li>
+          <li>
+            When a stone makes an overline, the status line notes it ("Six in a
+            row doesn't win — exactly five needed").
+          </li>
+          <li>
+            No change to the board, so the 400×600 minimum, touch and keyboard
+            are unaffected.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs only the first version's line detection, which already
+            measures line length.
+          </li>
+          <li>
+            Shares the rule-choice screen with the Renju plan; whichever ships
+            first builds it.
+          </li>
+          <li>No content, licensing or networking risk.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Exactly five wins for Black and for White.</li>
+          <li>
+            Six in a row does not win for either, and the game continues with
+            the other player to move.
+          </li>
+          <li>
+            A stone making six in one direction and exactly five in another
+            wins, highlighting only the five.
+          </li>
+          <li>The status line explains an overline that didn't win.</li>
+          <li>
+            The computer at every level never treats an overline point as a
+            winning move.
+          </li>
+          <li>Under Freestyle, six in a row still wins.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the status line explain overlines every time? Assumed: yes,
+            briefly, since it surprises newcomers.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one rule switch in line detection, one setup choice and small
+          computer adjustments.
+        </p>
+
+        <h3>Undo, a move list, or replaying a finished game.</h3>
+        <h4>Summary</h4>
+        <p>
+          Taking back a move, seeing the moves played so far, and stepping
+          through a finished game. Left out because the first version is about
+          correct rules, and undo raises fairness questions against the
+          computer.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Undo</strong> removes the most recent stone. Against the
+            computer it removes the computer's reply and the player's move
+            together, so it is the player's turn again. Undo is allowed after
+            the game ends, re-opening it.
+          </li>
+          <li>
+            In hot-seat play, undo removes one stone; there is no consent step
+            between the two players — they are at the same screen.
+          </li>
+          <li>
+            Undo is available at every difficulty, and the end-of-game message
+            notes "with undos" if any were used, so a win is not overstated.
+          </li>
+          <li>
+            The <strong>move list</strong> shows each move in order with its
+            number, colour and coordinate (for example "17. Black H10").
+          </li>
+          <li>
+            <strong>Replay</strong>, after the game ends, steps forwards and
+            backwards through the moves without changing the result; "Play
+            Again" and "Back to Menu" still work from any step.
+          </li>
+          <li>Nothing is saved after leaving the game.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An "Undo" button in the reserved row under the board during play;
+            "Previous" and "Next" join it after the game ends.
+          </li>
+          <li>
+            The move list cannot fit beside the board in the portrait window, so
+            it sits below the buttons and the page scrolls to it. At 400×600 it
+            is collapsed to a "Show moves" button so the board stays fully
+            visible.
+          </li>
+          <li>
+            All the new buttons are real buttons with clear names; the left and
+            right arrow keys are already used on the board, so replay uses the
+            buttons only.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs the game to remember the order of moves, not just the board.
+          </li>
+          <li>
+            Changes the round end, since an ended game can be re-opened by undo.
+          </li>
+          <li>
+            Risk: a computer reply scheduled just before an undo must be
+            cancelled cleanly.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undo in hot-seat play removes exactly one stone and gives the turn
+            back.
+          </li>
+          <li>
+            Undo against the computer removes two stones and leaves it the
+            player's turn.
+          </li>
+          <li>
+            Undo straight after a win removes the winning stone, clears the
+            highlight and re-opens the game.
+          </li>
+          <li>Undo while the computer is thinking cancels its move.</li>
+          <li>Undo on an empty board is unavailable.</li>
+          <li>
+            The move list matches the stones on the board after every move and
+            undo.
+          </li>
+          <li>
+            Replay steps through every move and back without changing the
+            result.
+          </li>
+          <li>
+            At 400×600 the board is fully visible with the move list collapsed.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Limit undos against Hard? Assumed: no limit, but the result notes
+            that undos were used.
+          </li>
+          <li>
+            Show move numbers on the stones themselves? Assumed: no — they would
+            not fit in 21-pixel squares.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — undo is simple, but the move list, replay and their layout in
+          a tight window add up.
+        </p>
+
+        <h3>
+          A tap-to-preview, tap-again-to-place step for small touch screens.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A safety step so a mistaken tap on a tiny square does not place a
+          stone for good: the first tap shows where the stone would go, a second
+          tap on the same square places it. Left out of the first version to
+          keep input identical to the other games, but it is the main answer to
+          the small squares noted in "Layout notes".
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A setting, "Confirm each stone", on by default for touch screens and
+            off for mouse and keyboard.
+          </li>
+          <li>
+            When on, the first tap on an empty square shows a faint preview
+            stone there; tapping the same square places it; tapping a different
+            empty square moves the preview; tapping an occupied square clears
+            it.
+          </li>
+          <li>
+            The preview is not a move: the turn does not pass, the computer does
+            not answer, and no line is checked until the stone is placed.
+          </li>
+          <li>
+            The preview clears when the game ends, on "Play Again", and when
+            leaving the game.
+          </li>
+          <li>
+            Keyboard play is unchanged: Enter or Space places at once, since
+            keyboard focus is already precise.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The preview stone is drawn as a dashed outline in the mover's
+            colour, inside the square, so it reads as a shape and does not
+            resize anything.
+          </li>
+          <li>
+            The status line says "Tap again to place at H8", and the square's
+            screen-reader name adds "preview".
+          </li>
+          <li>
+            The setting sits on the colour choice screen and as a small toggle
+            in the game header beside the theme switch.
+          </li>
+          <li>Works at 400×600 and on phones; no change to board size.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs a way to tell a touch device apart, falling back to "off".
+          </li>
+          <li>Needs a remembered setting on the device.</li>
+          <li>
+            Could later serve Advanced Tic Tac Toe's small cells too, so it
+            should be designed for any board.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the setting on, one tap shows a preview and places nothing.
+          </li>
+          <li>
+            A second tap on the same square places the stone and passes the
+            turn.
+          </li>
+          <li>
+            Tapping another square moves the preview; tapping an occupied square
+            clears it.
+          </li>
+          <li>The computer never moves while only a preview is showing.</li>
+          <li>
+            With the setting off, one tap places a stone, exactly as in the
+            first version.
+          </li>
+          <li>Enter or Space places at once whatever the setting.</li>
+          <li>
+            The preview is visible in both palettes and never resizes a square.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>On by default on touch screens? Assumed: yes.</li>
+          <li>
+            Should the preview time out? Assumed: no, it stays until the next
+            tap.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one extra state for the board and a setting, with no rule
+          changes.
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          A record of wins, losses and draws kept on the device across games and
+          app launches. Left out because the Goal promises a fresh start each
+          time and because it needs saved data, which no game uses yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Kept separately for each difficulty against the computer, and as
+            Black and as White, since Black has the advantage. Hot-seat games
+            are counted once, as a total, since the two people are not named.
+          </li>
+          <li>
+            A game is counted when it ends; a game abandoned by closing the app
+            is not counted.
+          </li>
+          <li>A "Reset record" option clears it after a confirmation.</li>
+          <li>
+            Within a session, the per-match tally planned for Tic Tac Toe
+            applies here too.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen shows the record for each level beside it.
+          </li>
+          <li>
+            The game screen shows nothing extra, so the board keeps all its
+            height.
+          </li>
+          <li>
+            The reset option sits on the difficulty screen, reachable by
+            keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs saved data on the device, shared app-wide so every game
+            records the same way.
+          </li>
+          <li>Changes the Goal's "no score that survives leaving the game".</li>
+          <li>
+            Risk: saved data can be cleared by the browser; the record must cope
+            with being missing.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A win, a loss and a draw against the computer each count once under
+            the right difficulty and colour.
+          </li>
+          <li>The record survives a reload and an app restart.</li>
+          <li>Closing the app mid-game adds nothing.</li>
+          <li>"Reset record" asks first, then clears only Gomoku's record.</li>
+          <li>
+            Missing or damaged saved data shows an empty record rather than an
+            error.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Record hot-seat games at all? Assumed: yes, as a single total.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — little Gomoku-specific work, but the first use of saved data
+          in the app.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A soft click as each stone lands, a small settling motion, and a cue
+          for a win or a draw. Left out for the same reasons as in Tic Tac Toe:
+          the rules came first, and sound brings assets, licensing and
+          accessibility costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or timing: a stone counts the
+            instant it is placed.
+          </li>
+          <li>
+            A stone fades in over about a fifth of a second; the winning line's
+            frames appear one after another along the line.
+          </li>
+          <li>
+            The computer's stone appears after a short fixed pause, the same at
+            every level, during which the board ignores input as it already
+            does.
+          </li>
+          <li>
+            Sound is off until turned on and is remembered on the device;
+            reduced-motion settings replace motion with instant changes, keeping
+            the winning frames.
+          </li>
+          <li>
+            "Play Again" and leaving the game stop any motion or sound in
+            progress.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Uses the app-wide sound button planned in the Tic Tac Toe document;
+            no new screen.
+          </li>
+          <li>
+            Motion stays inside each square, so nothing moves at 400×600 or on
+            touch screens.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the app-wide sound setting and original or freely
+            licensed sounds.
+          </li>
+          <li>
+            Risk: 225 squares animating together (for example on "Play Again")
+            must stay smooth on slow phones; clearing the board is instant, not
+            animated.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A placed stone appears at once and the turn passes immediately.
+          </li>
+          <li>
+            The winning frames appear on exactly the winning stones, including
+            all six of a six-line.
+          </li>
+          <li>
+            With reduced motion, nothing animates but the winning frames still
+            show.
+          </li>
+          <li>
+            Sound is off on first launch and plays for stones, wins and draws
+            once turned on.
+          </li>
+          <li>
+            "Play Again" during an animation leaves no stray frame or stone.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Different click sounds for Black and White? Assumed: yes, slightly
+            different tones.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — once the app-wide sound setting exists, this game adds only a
+          few effects.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the computer always take Black when it wins the toss?
+            Assumed: yes — it is the stronger choice, and a toss winner choosing
+            the weaker side would look odd.
+          </li>
+          <li>
+            Should "Play Again" swap colours so each player gets the advantage
+            in turn? Assumed: no, matching the other games; players who want to
+            swap can go back through setup. Worth revisiting because the
+            first-move advantage is bigger here than in any other game.
+          </li>
+          <li>
+            Should coordinate letters and numbers be shown around the board?
+            Assumed: no in the first version — they would shrink the board
+            further; the coordinates are used in the status line and screen
+            reader names only.
+          </li>
+          <li>
+            Should a player be able to resign or leave mid-game? Assumed: not in
+            this scope, the same as the other games; this should be decided once
+            for all games.
+          </li>
+          <li>
+            Should the centre and corner guide points (the small tinted squares)
+            be shown? Assumed: yes — they help players find their way on a board
+            this size and carry no rule meaning.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- Rules -----------------------------------------------------------
+        const N = 15
+        const SIZE = N * N
+        const CENTRE = 7 * N + 7
+        const LETTERS = 'ABCDEFGHIJKLMNO'
+        const DIRS = [
+          [0, 1],
+          [1, 0],
+          [1, 1],
+          [1, -1],
+        ]
+        const NAMES = { B: 'Black', W: 'White' }
+        const other = (c) => (c === 'B' ? 'W' : 'B')
+        const rowOf = (i) => Math.floor(i / N)
+        const colOf = (i) => i % N
+        const inside = (r, c) => r >= 0 && r < N && c >= 0 && c < N
+        // Row 1 is at the bottom, so the top row of the grid is row 15.
+        const coord = (i) => LETTERS[colOf(i)] + (N - rowOf(i))
+        const parse = (s) =>
+          (N - Number(s.slice(1))) * N + LETTERS.indexOf(s[0])
+
+        // Every stone in a line of five or more through point i, in any
+        // direction. Empty when the stone at i completes no line.
+        function linesThrough(b, i) {
+          const v = b[i]
+          const out = []
+          if (!v) return out
+          const r = rowOf(i)
+          const c = colOf(i)
+          for (const [dr, dc] of DIRS) {
+            const run = [i]
+            for (const s of [1, -1]) {
+              let rr = r + dr * s
+              let cc = c + dc * s
+              while (inside(rr, cc) && b[rr * N + cc] === v) {
+                run.push(rr * N + cc)
+                rr += dr * s
+                cc += dc * s
+              }
+            }
+            if (run.length >= 5) out.push(...run)
+          }
+          return out
+        }
+
+        // Would placing colour at empty point i make five or more?
+        function wins(b, i, colour) {
+          b[i] = colour
+          const w = linesThrough(b, i).length > 0
+          b[i] = null
+          return w
+        }
+
+        // Empty points within two squares of any stone; the centre on an
+        // empty board.
+        function candidates(b, reach) {
+          const out = []
+          for (let i = 0; i < SIZE; i++) {
+            if (b[i]) continue
+            const r = rowOf(i)
+            const c = colOf(i)
+            let near = false
+            for (let dr = -reach; dr <= reach && !near; dr++)
+              for (let dc = -reach; dc <= reach && !near; dc++)
+                if (inside(r + dr, c + dc) && b[(r + dr) * N + c + dc])
+                  near = true
+            if (near) out.push(i)
+          }
+          return out.length ? out : b[CENTRE] ? [] : [CENTRE]
+        }
+
+        // Window scoring: every run of five points through i that the other
+        // colour has not touched is worth more the more of mine it holds.
+        const ATTACK = [0, 1, 8, 60, 1000, 100000]
+        const DEFEND = [0, 1, 6, 50, 5000, 0]
+        function score(b, i, me) {
+          const them = other(me)
+          const r = rowOf(i)
+          const c = colOf(i)
+          let attack = 0
+          let defend = 0
+          for (const [dr, dc] of DIRS) {
+            for (let k = -4; k <= 0; k++) {
+              const sr = r + dr * k
+              const sc = c + dc * k
+              if (!inside(sr, sc) || !inside(sr + dr * 4, sc + dc * 4)) continue
+              let mine = 0
+              let theirs = 0
+              for (let s = 0; s < 5; s++) {
+                const v = b[(sr + dr * s) * N + sc + dc * s]
+                if (v === me) mine++
+                else if (v === them) theirs++
+              }
+              if (!theirs) attack += ATTACK[mine + 1]
+              if (!mine) defend += DEFEND[theirs]
+            }
+          }
+          return { attack, defend, total: attack + 0.9 * defend }
+        }
+
+        function computerMove(b, me, level, rnd) {
+          const pick = (list) => list[Math.floor(rnd() * list.length)]
+          const near = candidates(b, 1)
+          if (level === 'very-easy') return pick(near)
+          const wide = candidates(b, 2)
+          const win = wide.find((i) => wins(b, i, me))
+          if (win !== undefined) return win
+          const block = wide.find((i) => wins(b, i, other(me)))
+          if (block !== undefined) return block
+          if (level === 'easy') return pick(near)
+
+          const ranked = wide
+            .map((i) => ({ i, s: score(b, i, me).total }))
+            .sort((a, z) => z.s - a.s)
+          if (level === 'medium') {
+            const best = ranked[0].s
+            return pick(ranked.filter((m) => m.s >= best * 0.9)).i
+          }
+          // Hard: for the best few moves, look at the opponent's strongest
+          // reply and avoid moves that leave a strong one. Bounded to eight
+          // moves by every reply, so it always answers promptly.
+          let bestMove = ranked[0].i
+          let bestValue = -Infinity
+          for (const { i, s } of ranked.slice(0, 8)) {
+            b[i] = me
+            let reply = 0
+            for (const j of candidates(b, 2)) {
+              const t = score(b, j, other(me))
+              reply = Math.max(reply, t.attack + 0.5 * t.defend)
+            }
+            b[i] = null
+            const value = s - 0.7 * reply + rnd() * 0.01
+            if (value > bestValue) {
+              bestValue = value
+              bestMove = i
+            }
+          }
+          return bestMove
+        }
+
+        // A small seeded generator, so test cases replay identically.
+        function seeded(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+        // --- End rules -------------------------------------------------------
+
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const STARS = ['D4', 'L4', 'D12', 'L12', 'H8'].map(parse)
+
+        let cells, turn, over, winLine, last, moves, setup, rnd
+        let focusI = CENTRE
+        let round = 0
+        let computerDelay = 400
+
+        function name(colour) {
+          if (setup.mode === 'pvc')
+            return colour === setup.p1 ? 'You' : `Computer (${NAMES[colour]})`
+          return `${colour === setup.p1 ? 'Player 1' : 'Player 2'} (${NAMES[colour]})`
+        }
+
+        function apply(i) {
+          if (over || cells[i]) throw new Error(`illegal move ${coord(i)}`)
+          cells[i] = turn
+          last = i
+          moves++
+          const line = linesThrough(cells, i)
+          if (line.length) {
+            winLine = new Set(line)
+            over = 'win'
+          } else if (moves === SIZE) {
+            over = 'draw'
+          } else {
+            turn = other(turn)
+          }
+        }
+
+        function render() {
+          const squares = boardEl.children
+          for (let i = 0; i < SIZE; i++) {
+            const sq = squares[i]
+            const v = cells[i]
+            sq.className = 'pt'
+            if (STARS.includes(i)) sq.classList.add('star')
+            if (v) sq.classList.add(v.toLowerCase())
+            if (i === last) sq.classList.add('last')
+            if (winLine.has(i)) sq.classList.add('win')
+            let label = `${coord(i)}, ${v ? `${NAMES[v]} stone` : 'empty'}`
+            if (i === last) label += ', last move'
+            if (winLine.has(i)) label += ', part of the winning line'
+            sq.setAttribute('aria-label', label)
+            sq.tabIndex = i === focusI ? 0 : -1
+          }
+          const lastText =
+            last === null
+              ? ''
+              : `${NAMES[cells[last]]} played ${coord(last)} — `
+          if (over === 'win') {
+            const who = name(turn)
+            statusEl.textContent =
+              who === 'You'
+                ? 'You win with five in a row!'
+                : `${who} wins with five in a row.`
+          } else if (over === 'draw') {
+            statusEl.textContent = "The board is full — it's a draw."
+          } else if (computersTurn()) {
+            statusEl.textContent = `${lastText}${name(turn)} is thinking…`
+          } else {
+            const who = name(turn)
+            statusEl.textContent =
+              lastText +
+              (who === 'You'
+                ? `Your move (${NAMES[turn]}).`
+                : `${who} to move.`)
+          }
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function place(i) {
+          if (over || cells[i]) return
+          apply(i)
+          render()
+          maybeComputer()
+        }
+
+        function computersTurn() {
+          return setup.mode === 'pvc' && turn !== setup.p1 && !over
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const scheduledFor = round
+          setTimeout(() => {
+            if (scheduledFor === round && computersTurn())
+              place(computerMove(cells, turn, setup.difficulty, rnd))
+          }, computerDelay)
+        }
+
+        function clearBoard() {
+          round++
+          cells = Array(SIZE).fill(null)
+          turn = 'B'
+          over = false
+          winLine = new Set()
+          last = null
+          moves = 0
+        }
+
+        function newRound() {
+          clearBoard()
+          render()
+          maybeComputer()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: $('p1').value,
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function restart() {
+          computerDelay = 400
+          rnd = seeded(Date.now())
+          clearCase()
+          readSetup()
+          newRound()
+        }
+
+        for (let i = 0; i < SIZE; i++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'pt'
+          btn.addEventListener('click', () => {
+            focusI = i
+            if (!computersTurn()) place(i)
+            else render()
+          })
+          btn.addEventListener('focus', () => {
+            if (focusI === i) return
+            boardEl.children[focusI].tabIndex = -1
+            focusI = i
+            btn.tabIndex = 0
+          })
+          boardEl.append(btn)
+        }
+
+        boardEl.addEventListener('keydown', (e) => {
+          const d = {
+            ArrowLeft: [0, -1],
+            ArrowRight: [0, 1],
+            ArrowUp: [-1, 0],
+            ArrowDown: [1, 0],
+          }[e.key]
+          if (!d) return
+          e.preventDefault()
+          const r = rowOf(focusI) + d[0]
+          const c = colOf(focusI) + d[1]
+          if (!inside(r, c)) return
+          boardEl.children[r * N + c].focus()
+        })
+
+        ;['mode', 'difficulty', 'p1'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', newRound)
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach((s) => (s.selectedIndex = s.id === 'difficulty' ? 2 : 0))
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ------------------------------------------------------
+        // Each preset is a list of moves played in order from an empty board,
+        // Black first, replayed through the same rules as a real game, so
+        // every position here is one the game can actually reach.
+
+        // Two full-board fillings with no line of five anywhere. In the
+        // second, the black stone on H8 completes F8 to J8.
+        const DRAW_BOARD =
+          'BWBBWWBBWWBBWWBBBWWBBWWBBWWBBWWWBBWWBBWWBBWWBBBWWBBWWBBWWBBWWWBBWWBBWWBBWWBBBWWBBWWBBWWBBWWWBBWWBBWWBBWWBBBWWBBWWBBWWBBWWWBBWWBBWWBBWWBBBWWBBWWBBWWBBWWWBBWWBBWWBBWWBBBWWBBWWBBWWBBWWWBBWWBBWWBBWWBBBWWBBWWBBWWBBWWWBBWWBBWWBBWWB'
+        const WIN_BOARD =
+          'BWBBWWBBWWBBWWBWBWWBWWWWBWWBBWWWBBWWBBWWBBWWBBBWBWBWWBBWWBBWWWBBWWBBWWBBBWBBWBWBBWWBBWWBBWWWBBWWBWWBBBWWBBBWBWBBBBBWWBBWWWBBWWBBWWWBWWBBWWWBBWBBBWWBBBWBWBWWBBWWBWWWBBBWWWBWWWBWBBWWWWBBBWBBWWBBWWBBBWWBBWWBBWWBBWBBWBWWBBBWBBWWB'
+        // Every stone of the filling except the one left for the player,
+        // alternating Black and White.
+        function fillExcept(board, leave) {
+          const skip = parse(leave)
+          const blacks = []
+          const whites = []
+          for (let i = 0; i < SIZE; i++) {
+            if (i === skip) continue
+            ;(board[i] === 'B' ? blacks : whites).push(coord(i))
+          }
+          const out = []
+          for (let k = 0; k < whites.length; k++) out.push(blacks[k], whites[k])
+          return out.join(' ')
+        }
+
+        const ACROSS = 'F8 F10 G8 H10 H8 K10 I8 M10'
+        const pvp = { mode: 'pvp', p1: 'B' }
+        const pvc = (difficulty) => ({ mode: 'pvc', p1: 'B', difficulty })
+
+        const CASES = [
+          {
+            group: 'Placing stones and turn order',
+            items: [
+              {
+                text: 'Black moves first in a fresh game',
+                setup: { ...pvp, moves: '' },
+                do: 'Read the status, then click any square.',
+                expect:
+                  'The status reads "Player 1 (Black) to move." and the first stone placed is solid (Black).',
+              },
+              {
+                text: 'Turns strictly alternate — nobody places twice in a row',
+                setup: { ...pvp, moves: '' },
+                do: 'Click three different empty squares one after another.',
+                expect:
+                  'The stones go Black (solid), White (outlined), Black, and the status switches player after every click.',
+              },
+              {
+                text: 'Placing a stone on an occupied point does nothing and does not pass the turn',
+                setup: { ...pvp, moves: 'H8' },
+                do: 'Click the centre square H8, which already holds a Black stone.',
+                expect:
+                  'Nothing changes. The Black stone stays and the status still reads "Black played H8 — Player 2 (White) to move."',
+              },
+              {
+                text: 'Once the game has ended, no more stones can be placed',
+                setup: { ...pvp, moves: `${ACROSS} J8` },
+                do: 'Click several empty squares.',
+                expect:
+                  'Nothing is placed, and the status still reads "Player 1 (Black) wins with five in a row."',
+              },
+              {
+                text: 'When Player 1 chooses White in Player vs Player, the status starts on Player 2 as Black',
+                setup: { mode: 'pvp', p1: 'W', moves: '' },
+                do: 'Read the status, then click any square.',
+                expect:
+                  'The status reads "Player 2 (Black) to move." and the stone placed is Black.',
+              },
+              {
+                text: 'In Player vs Computer with Player 1 as White, the computer opens as Black, and clicks before it has moved are ignored',
+                setup: {
+                  mode: 'pvc',
+                  p1: 'W',
+                  difficulty: 'medium',
+                  moves: '',
+                  delay: 2000,
+                },
+                do: 'Quickly click a few squares while the status says the computer is thinking, then wait two seconds.',
+                expect:
+                  'Your clicks place nothing. The computer then places a Black stone on H8, the centre, and the status reads "Black played H8 — Your move (White)."',
+              },
+            ],
+          },
+          {
+            group: 'Winning lines',
+            items: [
+              {
+                text: 'Five in a row across wins',
+                setup: { ...pvp, moves: ACROSS },
+                do: 'Click J8, just right of the four Black stones in row 8.',
+                expect:
+                  'Black wins: "Player 1 (Black) wins with five in a row." F8 to J8 are framed.',
+              },
+              {
+                text: 'Five in a row down wins',
+                setup: { ...pvp, moves: 'H5 J5 H6 J7 H7 K9 H8 L10' },
+                do: 'Click H9, just above the four Black stones in column H.',
+                expect: 'Black wins, and H5 to H9 are framed.',
+              },
+              {
+                text: 'Five in a row on the falling diagonal wins',
+                setup: { ...pvp, moves: 'E11 B2 F10 D2 G9 F2 H8 K2' },
+                do: 'Click I7, continuing the diagonal down and to the right.',
+                expect: 'Black wins, and E11, F10, G9, H8 and I7 are framed.',
+              },
+              {
+                text: 'Five in a row on the rising diagonal wins',
+                setup: { ...pvp, moves: 'E5 B13 F6 D13 G7 F13 H8 K13' },
+                do: 'Click I9, continuing the diagonal up and to the right.',
+                expect: 'Black wins, and E5, F6, G7, H8 and I9 are framed.',
+              },
+              {
+                text: 'White wins with five just as Black does',
+                setup: { ...pvp, moves: 'A1 H8 C1 H9 E1 H10 G1 H11' },
+                do: 'Click O15 (top-right corner) for Black, then H12 for White.',
+                expect:
+                  '"Player 2 (White) wins with five in a row." H8 to H12 are framed.',
+              },
+              {
+                text: 'Six in a row wins in freestyle, and all six are highlighted',
+                setup: { ...pvp, moves: 'D8 D10 E8 F10 F8 H10 H8 J10 I8 L12' },
+                do: "Click G8, the gap in Black's row.",
+                expect:
+                  'Black wins with six in a row, and all six, D8 to I8, are framed.',
+              },
+              {
+                text: 'Four in a row is not a win',
+                setup: { ...pvp, moves: 'F8 F10 G8 H10 H8 K10' },
+                do: 'Click I8, making four Black stones in a row.',
+                expect:
+                  'No win. The status reads "Black played I8 — Player 2 (White) to move."',
+              },
+              {
+                text: 'Five stones with a gap among them are not a win',
+                setup: { ...pvp, moves: 'E8 E10 F8 G10 H8 J10 I8 L10' },
+                do: 'Click J8, so Black has E8, F8, H8, I8 and J8 with G8 empty.',
+                expect:
+                  'No win. The status reads "Black played J8 — Player 2 (White) to move."',
+              },
+              {
+                text: "A line touching the board's edge wins",
+                setup: { ...pvp, moves: 'A1 C3 A2 E5 A3 G7 A4 J9' },
+                do: 'Click A5, above the four Black stones on the left edge.',
+                expect: 'Black wins, and A1 to A5 are framed.',
+              },
+              {
+                text: 'A row does not wrap from the right-hand edge onto the next row',
+                setup: { ...pvp, moves: 'N8 H1 O8 J1 A7 L1 B7 N1' },
+                do: 'Click C7. Black then has N8 and O8 at the right end of row 8, and A7, B7 and C7 at the left end of row 7.',
+                expect:
+                  'No win. The status reads "Black played C7 — Player 2 (White) to move."',
+              },
+            ],
+          },
+          {
+            group: 'Draws',
+            items: [
+              {
+                text: 'A board with one empty point left and no line is still in progress',
+                setup: { ...pvp, moves: fillExcept(DRAW_BOARD, 'I8') },
+                do: 'Read the status, and find the one empty square.',
+                expect:
+                  'The game is still on: the status ends "Player 1 (Black) to move." and the only empty square is I8. Play Again is not shown.',
+              },
+              {
+                text: 'Filling the last point without a line is a draw',
+                setup: { ...pvp, moves: fillExcept(DRAW_BOARD, 'I8') },
+                do: 'Click I8, the only empty square.',
+                expect:
+                  '"The board is full — it\'s a draw." Nothing is framed, and Play Again appears.',
+              },
+              {
+                text: 'A line made by the last stone on the board is a win, not a draw',
+                setup: { ...pvp, moves: fillExcept(WIN_BOARD, 'H8') },
+                do: 'Click H8, the only empty square.',
+                expect:
+                  '"Player 1 (Black) wins with five in a row." F8 to J8 are framed.',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'The status names whose move it is and the last move, and updates after every stone',
+                setup: { ...pvp, moves: 'H8' },
+                do: 'Read the status, then click I9.',
+                expect:
+                  'It changes from "Black played H8 — Player 2 (White) to move." to "White played I9 — Player 1 (Black) to move."',
+              },
+              {
+                text: 'After a win, the status names the winner and no longer mentions a turn',
+                setup: { ...pvp, moves: `${ACROSS} J8` },
+                do: 'Read the status.',
+                expect:
+                  '"Player 1 (Black) wins with five in a row." — with no "to move".',
+              },
+              {
+                text: 'Against the computer, the status says "Your move" or that the computer is thinking',
+                setup: { ...pvc('easy'), moves: '', delay: 1500 },
+                do: 'Click H8 and read the status at once, then again after the computer replies.',
+                expect:
+                  'First "Black played H8 — Computer (White) is thinking…", then, a moment later, "White played … — Your move (Black)."',
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: '"Play Again" and "Back to Menu" are hidden during play and appear when the game ends',
+                setup: { ...pvp, moves: ACROSS },
+                do: 'Check that no buttons show under the board, then click J8.',
+                expect:
+                  'Black wins, and Play Again and Back to Menu appear in the space that was already reserved — the board does not move.',
+              },
+              {
+                text: '"Play Again" empties the board, keeps the colours, and starts again with Black',
+                setup: { mode: 'pvp', p1: 'W', moves: `${ACROSS} J8` },
+                do: 'Player 2 (Black) has just won. Click Play Again.',
+                expect:
+                  'The board is empty, nothing is framed, and the status reads "Player 2 (Black) to move."',
+              },
+              {
+                text: '"Back to Menu" and re-entering Gomoku starts from mode selection',
+                manual:
+                  'the sketch has no setup screens, so "Back to Menu" only resets the controls — check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'The computer, playing Black, opens on the centre point',
+                setup: {
+                  mode: 'pvc',
+                  p1: 'W',
+                  difficulty: 'very-easy',
+                  moves: '',
+                },
+                do: 'Wait for the computer, then change Difficulty to each other level in turn.',
+                expect:
+                  'At every level the computer places its first Black stone on H8.',
+              },
+              {
+                text: 'Very Easy places its stone next to an existing stone',
+                setup: { ...pvc('very-easy'), moves: 'A1' },
+                do: 'Wait for the computer to reply to your stone in the corner.',
+                expect: 'The White stone lands on A2, B1 or B2 — touching A1.',
+              },
+              {
+                text: 'Easy completes its own five when it can',
+                setup: { ...pvc('easy'), moves: 'B2 H5 D2 H6 F2 H7 H9 H8' },
+                do: 'White has H5 to H8, blocked above at H9. Click O15 (top-right corner), ignoring the threat.',
+                expect:
+                  'The computer plays H4 and wins: "Computer (White) wins with five in a row." H4 to H8 are framed.',
+              },
+              {
+                text: "Easy blocks the player's five",
+                setup: { ...pvc('easy'), moves: 'G8 F8 H8 C3 I8 E3 J8' },
+                do: 'You have G8 to J8, blocked on the left. Wait for the computer.',
+                expect:
+                  'The computer plays K8, the only point that would have given you five.',
+              },
+              {
+                text: 'Medium blocks an open three at one of its ends',
+                setup: { ...pvc('medium'), moves: 'G8 B3 H8 N13 I8' },
+                do: 'You have an open three, G8 to I8. Wait for the computer.',
+                expect:
+                  'The computer plays F8 or J8, directly next to the three.',
+              },
+              {
+                text: "Hard takes its own five rather than blocking the player's four",
+                setup: {
+                  ...pvc('hard'),
+                  moves: 'F8 F10 G8 G10 H8 H10 I8 I10 M3',
+                },
+                do: 'Both sides have an open four. Wait for the computer.',
+                expect:
+                  'The computer plays E10 or J10 and wins, ignoring your four in row 8.',
+              },
+              {
+                text: 'Hard turns its open three into an open four',
+                setup: { ...pvc('hard'), moves: 'A15 G7 C15 H7 O1 I7 O3' },
+                do: 'White has an open three, G7 to I7. Wait for the computer, then block one end of its line.',
+                expect:
+                  'The computer plays F7 or J7, making four in a row with both ends empty. After you block one end it completes five at the other and wins.',
+              },
+              {
+                text: 'Hard blocks an open three directly next to it',
+                setup: { ...pvc('hard'), moves: 'G8 B3 H8 N13 I8' },
+                do: 'You have an open three, G8 to I8. Wait for the computer.',
+                expect:
+                  'The computer plays F8 or J8, directly next to the three.',
+              },
+              {
+                text: 'Hard can be beaten by a player who makes two threats at once',
+                manual:
+                  'depends on the player building a double threat over many moves — check in the app.',
+              },
+              {
+                text: 'Every level answers within a second, even late in a crowded game',
+                manual: 'a timing check on real devices — check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Keyboard and screen reader',
+            items: [
+              {
+                text: 'The arrow keys move between points and stop at the edges',
+                setup: { ...pvp, moves: '', focus: 'A15' },
+                do: 'Focus is on A15, the top-left square. Press Up and Left, then Right twice and Down once.',
+                expect:
+                  'Up and Left do nothing at the edge; focus ends on C14, shown by a thick outline.',
+              },
+              {
+                text: 'Enter or Space places a stone on the focused point',
+                setup: { ...pvp, moves: '', focus: 'H8' },
+                do: 'Focus is on H8. Press Enter, then Right, then Space.',
+                expect: 'A Black stone lands on H8 and a White stone on I8.',
+              },
+              {
+                text: 'The whole board is a single Tab stop',
+                setup: { ...pvp, moves: 'H8', focus: 'p1' },
+                do: 'Focus is on the "Player 1 plays" control. Press Tab, then Tab again.',
+                expect:
+                  'The first Tab lands on one square of the board (H8); the second leaves the board entirely, skipping the other 224 squares and the hidden end-of-game buttons.',
+              },
+              {
+                text: 'Each point is named with its coordinate and what lies on it',
+                setup: { ...pvp, moves: 'H8 I9', focus: 'H8' },
+                do: "With a screen reader or the browser's accessibility inspector, read the focused square, then arrow Right and Up to I9, then Left to H9.",
+                expect:
+                  '"H8, Black stone", then "I9, White stone, last move", then "H9, empty".',
+              },
+              {
+                text: 'Black and White, the last move and the winning line are told apart without colour',
+                setup: { ...pvp, moves: `${ACROSS} J8` },
+                do: 'Look at the board, or switch your system to greyscale.',
+                expect:
+                  'Black stones are solid, White stones outlined, J8 carries the last-move dot, and F8 to J8 have a heavy frame.',
+              },
+              {
+                text: "A screen reader announces the status after every move, including the computer's",
+                manual: 'needs a real screen reader — check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'In the default window the board is 420 pixels and every square is the same size',
+                manual: 'check in the app.',
+              },
+              {
+                text: 'At 400×600 the board is square, all 225 squares are visible and there is no sideways scroll',
+                manual: 'check in the app.',
+              },
+              {
+                text: "Placing stones, the last-move dot and the winning frame never change a square's size",
+                manual: 'check in the app.',
+              },
+              {
+                text: 'Stones, the last-move dot and the winning frame read clearly in both the light and dark palettes',
+                manual: 'check in the app.',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('p1').value = s.p1
+          readSetup()
+          rnd = seeded(7)
+          clearBoard()
+          s.moves.split(' ').filter(Boolean).map(parse).forEach(apply)
+          computerDelay = s.delay ?? 400
+          focusI =
+            s.focus && s.focus !== 'p1' ? parse(s.focus) : (last ?? CENTRE)
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+          if (s.focus === 'p1') $('p1').focus()
+          else if (s.focus) boardEl.children[focusI].focus()
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

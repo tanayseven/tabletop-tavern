@@ -1,6 +1,7 @@
 <script lang="ts">
   import { WIP_NOTE, type GameEntry } from '../lib/games'
   import { router } from '../lib/router.svelte'
+  import GamePreview from './GamePreview.svelte'
 
   let { game }: { game: GameEntry } = $props()
 
@@ -28,6 +29,9 @@
   {#if isWip}
     <span class="note" id={noteId}>{WIP_NOTE}</span>
   {/if}
+  <span class="preview">
+    <GamePreview id={game.id} />
+  </span>
   <span class="title">{game.title}</span>
 </button>
 
@@ -60,6 +64,16 @@
     margin-top: auto;
     text-align: center;
     overflow-wrap: anywhere;
+  }
+
+  /* Takes whatever height the note and title leave. `min-height: 0` lets it
+     shrink below the SVG's natural size instead of pushing the title out of
+     the card. */
+  .preview {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    padding-block: 4px;
   }
 
   .note {

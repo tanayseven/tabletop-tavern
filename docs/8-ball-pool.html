@@ -1,0 +1,4157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>8-Ball Pool — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 70%, var(--game-bg));
+        --rail: color-mix(in srgb, var(--game-x) 55%, var(--game-grid));
+        --pocket: color-mix(in srgb, var(--game-text) 80%, var(--game-grid));
+        --ball-cue: var(--game-bg);
+        --ball-solid: var(--game-x);
+        --ball-stripe: var(--game-win-highlight);
+        --ball-eight: var(--game-text);
+        --aim-line: var(--game-bg);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- 8-Ball Pool mockup --- */
+      .controls input[type='number'] {
+        width: 5em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn-small {
+        min-width: 0;
+        padding: 6px 12px;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .groups-line {
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+      }
+
+      .table-wrap {
+        margin-inline: auto;
+      }
+
+      .pool-table {
+        display: block;
+        height: min(70vh, 560px, 170vw);
+        aspect-ratio: 57 / 107;
+        max-width: 100%;
+        border-radius: 10px;
+        touch-action: none;
+        cursor: crosshair;
+      }
+
+      .pool-table:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 3px;
+      }
+
+      .probe {
+        display: none;
+      }
+
+      .shot-row,
+      .call-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        align-items: center;
+        justify-content: center;
+        font-size: 15px;
+      }
+
+      .shot-row label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .call-btn {
+        padding: 4px 8px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+
+      .call-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+        font-weight: 700;
+      }
+
+      .call-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>8-Ball Pool — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "8-Ball Pool" button in the menu's "Tabletop &amp;
+          sports" section: one rack of eight-ball on a six-pocket pool table
+          seen from above. Each player aims the cue ball, sets the power and
+          shoots; the balls then roll, rebound and drop in real time until
+          everything stops, and the rules decide what happens next. It is played
+          hot-seat against another person at the same screen, or against a
+          computer opponent at one of four difficulties. No networking, no
+          money, no purchases.
+        </p>
+        <p>
+          This is the first game in the app whose pieces move in real time, so
+          it differs from the earlier documents in three ways, each stated where
+          it matters: the coin-toss winner chooses who breaks rather than a mark
+          (Flow); the table is not sized by the shared board rule alone (Layout
+          notes); and the computer's Hard level is strong but beatable, never
+          perfect (Computer difficulty). Play is still turn by turn: once the
+          balls stop, nothing happens until the player whose turn it is shoots,
+          and there is no shot clock.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Player vs Player (hot-seat) or Player vs Computer, chosen through
+            the app's shared setup flow.
+          </li>
+          <li>Four computer difficulties — see "Computer difficulty" below.</li>
+          <li>
+            A coin toss, after which the winner chooses whether to break or to
+            let the other side break.
+          </li>
+          <li>
+            A standard six-pocket table with a playing surface twice as long as
+            it is wide, fifteen numbered object balls and a cue ball, racked as
+            the rules below require.
+          </li>
+          <li>
+            Aiming by dragging or tapping on the table, or with the keyboard; a
+            power control; a Shoot button. The cue ball is always struck in its
+            centre.
+          </li>
+          <li>
+            Real-time movement: rolling, slowing down, rebounding from the
+            cushions, ball-to-ball collisions and pockets, played at a fixed
+            rate so the same shot always gives the same result.
+          </li>
+          <li>
+            The full eight-ball rules as described under "Game rules": the
+            break, the open table and choosing groups, legal shots, fouls and
+            ball in hand, calling the pocket for the 8, every way to win or lose
+            the rack, and stalemates.
+          </li>
+          <li>
+            A status line that says what the last shot did and who shoots next,
+            a line showing each side's group and how many balls it has left, and
+            the called pocket marked on the table.
+          </li>
+          <li>
+            "Play Again" (a new rack, with the break passing to the other side)
+            and "Back to Menu" once the rack is decided.
+          </li>
+          <li>
+            Pausing automatically when the window is hidden, and respecting the
+            system's reduced-motion setting.
+          </li>
+          <li>
+            Automated tests for the rules on fixed layouts, for the movement
+            being repeatable, and for the computer's choices at every
+            difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Cue-ball spin: draw, follow and side.</li>
+          <li>Sound effects.</li>
+          <li>
+            Matches played as a race to several racks, with a running score.
+          </li>
+          <li>
+            Other pool games and rule sets, such as nine-ball or the British
+            blackball rules.
+          </li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          8-Ball Pool is a two-player game, so it reuses the app's shared setup
+          flow. Clicking its menu button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only).
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails, exactly
+            as in the other games.
+          </li>
+          <li>
+            <strong>Choose who breaks</strong> — where Tic Tac Toe's toss winner
+            picks a mark, here the toss winner picks "Break" or "Let them
+            break". There is nothing else to pick: which group each side plays
+            (solids or stripes) is decided on the table during play, not before
+            it. If the computer wins the toss it always chooses to break, and
+            this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the rack itself.</li>
+        </ol>
+        <p>
+          Each setup screen keeps its "Back" button, as in the other games.
+          "Play Again" racks the balls again with the same mode and difficulty
+          and gives the break to the side that did not break the last rack (the
+          usual alternating break); there is no new toss. "Back to Menu" returns
+          to the menu, and starting the game again always begins from the mode
+          screen. Leaving mid-rack abandons it; nothing is saved.
+        </p>
+        <p>
+          In Player vs Computer, Player 1 is the person and Player 2 the
+          computer. In Player vs Player the two people share the screen and pass
+          it between shots; there is no hidden information, so no "pass the
+          device" screen is needed.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Every level follows the rules exactly — it never takes an illegal
+          placement and always calls its pocket for the 8 — and differs only in
+          how it chooses and how accurately it aims. Its aim always carries a
+          small random wobble, so the same level can miss a shot it would
+          usually make.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks any ball it is allowed to hit and
+            rolls the cue ball straight at that ball's centre, with no pocket in
+            mind and a random amount of power. Its aim wobbles by up to six
+            degrees. With ball in hand it puts the cue ball down at a random
+            legal spot. It drops balls mostly by luck.
+          </li>
+          <li>
+            <strong>Easy</strong> — finds the easiest straight pot available (a
+            clear path from the cue ball to the object ball, and from the object
+            ball to a pocket, at a cut it can make) and plays it at a sensible
+            power. It gives no thought to where the cue ball goes afterwards, so
+            it scratches now and then. Aim wobble up to about two degrees. With
+            ball in hand, a random legal spot.
+          </li>
+          <li>
+            <strong>Medium</strong> — looks at its six easiest pots and tries
+            each one on a private copy of the table before choosing, so it
+            avoids shots that would scratch or foul. With ball in hand it places
+            the cue ball for a straight pot. Aim wobble up to about one degree.
+          </li>
+          <li>
+            <strong>Hard</strong> — tries its ten easiest pots at three
+            different powers each on a private copy of the table, and prefers
+            the one that drops a ball <em>and</em> leaves the cue ball where
+            another pot is on (position play). Ball in hand as Medium. Aim
+            wobble up to about a third of a degree.
+          </li>
+        </ul>
+        <p>
+          <strong>Hard is strong but beatable.</strong> Tic Tac Toe's Hard can
+          promise perfect play because that game can be searched to the end.
+          Pool cannot: the table is continuous, every shot has endless
+          variations, and the computer only ever plans one shot ahead. It also
+          only considers straight pots — it never plans banks, combinations or
+          deliberate safety shots — and its aim always carries a little wobble.
+          A good player will beat it, and the difficulty screen should not
+          suggest otherwise.
+        </p>
+        <p>
+          When no level can see a pot, it rolls the cue ball firmly into the
+          nearest ball it is allowed to hit, so the shot is at least legal. Its
+          thinking is bounded: at most thirty trial shots per turn at Hard, six
+          at Medium, so a turn never freezes the screen. It waits a moment
+          before shooting and shows its aim first, so the person can see what it
+          is about to do.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the standard eight-ball rules as standardised by the sport's
+          world governing body, with a short list of named simplifications given
+          at the end of this section. Where this page says "the world rules", it
+          means that standard.
+        </p>
+
+        <h3>Table and balls</h3>
+        <ul>
+          <li>
+            The table has six pockets: one in each corner and one in the middle
+            of each long side. It is drawn upright: the
+            <strong>head</strong> end, where the break is played from, is at the
+            bottom of the screen, and the <strong>foot</strong> end at the top.
+          </li>
+          <li>
+            The <strong>head string</strong> is an imaginary line across the
+            table a quarter of its length from the head end, drawn as a dashed
+            line. "Behind the head string" means the strip between that line and
+            the head cushion. The <strong>foot spot</strong> is the point a
+            quarter of the length from the foot end, in the middle, marked with
+            a dot.
+          </li>
+          <li>
+            There is one cue ball (plain, with no number) and fifteen object
+            balls: the <strong>solids</strong> 1 to 7 (one colour all over), the
+            <strong>stripes</strong> 9 to 15 (a coloured band on a plain ball)
+            and the <strong>8</strong> (its own dark colour). Every object ball
+            shows its number, so the groups never depend on colour alone.
+          </li>
+        </ul>
+
+        <h3>The rack</h3>
+        <ul>
+          <li>
+            The object balls are racked in a tight triangle with its point on
+            the foot spot, pointing towards the head end.
+          </li>
+          <li>
+            The 8 sits in the middle of the third row. The two back corners of
+            the triangle hold one solid and one stripe. Every other ball is
+            placed at random.
+          </li>
+        </ul>
+
+        <h3>The break</h3>
+        <ul>
+          <li>
+            The breaker has the cue ball
+            <strong>in hand behind the head string</strong>: they may place it
+            anywhere in that strip, then shoot it at the rack.
+          </li>
+          <li>
+            A <strong>legal break</strong> either drops at least one object
+            ball, or drives at least four different object balls to a cushion.
+          </li>
+          <li>
+            If the break is not legal, the balls are racked again and the
+            <em>other</em> player breaks.
+          </li>
+          <li>
+            After a legal break that drops a ball (and does not scratch), the
+            breaker shoots again. Otherwise the turn passes.
+          </li>
+          <li>
+            Groups are never decided on the break: the table is
+            <strong>open</strong> afterwards, whatever dropped.
+          </li>
+          <li>
+            <strong>Scratch on the break</strong> (the cue ball drops): a foul.
+            Object balls that dropped stay down. The other player gets the cue
+            ball in hand <em>behind the head string</em> only, and on that shot
+            may not hit a ball that lies behind the head string unless the cue
+            ball first crosses the head string and comes back to it. The table
+            is open.
+          </li>
+          <li>
+            <strong>The 8 dropping on the break</strong> is not a loss. It is
+            put back on the foot spot (or, if that is covered, on the lengthwise
+            centre line as close to the foot spot as possible, towards the foot
+            end first). If the breaker did not scratch they shoot again; if they
+            did, the scratch rule above applies.
+          </li>
+        </ul>
+
+        <h3>Open table and choosing groups</h3>
+        <ul>
+          <li>
+            While the table is open, the shooter may hit any solid or stripe
+            first. Hitting the 8 first on an open table is a foul.
+          </li>
+          <li>
+            The first legal shot after the break that drops an object ball
+            decides the groups: the shooter takes the group of the
+            <strong>first ball to drop</strong> on that shot, and the other
+            player has the other group. The ball hit first does not decide it.
+            The shooter then continues.
+          </li>
+          <li>
+            A foul never decides the groups: balls that drop on a foul stay
+            down, and the table stays open.
+          </li>
+        </ul>
+
+        <h3>Legal shots</h3>
+        <ul>
+          <li>
+            The cue ball must first hit a ball of the shooter's own group (on an
+            open table, any ball except the 8; once the shooter's group is all
+            down, the 8).
+          </li>
+          <li>
+            After that first contact, either a ball must drop, or some ball —
+            the cue ball or any object ball — must touch a cushion.
+          </li>
+        </ul>
+
+        <h3>Fouls and ball in hand</h3>
+        <ul>
+          <li>
+            Any of these is a foul: the cue ball drops (a scratch); the cue ball
+            hits nothing; the first ball hit is not one the shooter may hit
+            first; no ball drops and nothing touches a cushion after the first
+            contact; after a scratch on the break, the first ball hit started
+            behind the head string and the cue ball had not crossed it first.
+          </li>
+          <li>
+            After a foul the turn passes and the other player has
+            <strong>ball in hand</strong>: they may place the cue ball anywhere
+            on the table where it does not touch another ball or sit in a
+            pocket, then shoot in any direction.
+          </li>
+          <li>
+            Object balls that drop on a foul stay down — including the
+            opponent's — and do not count towards the shooter continuing.
+          </li>
+          <li>
+            There is no penalty for repeated fouls beyond ball in hand each
+            time; the world rules for eight-ball have no three-foul loss either.
+          </li>
+          <li>
+            Balls cannot leave the table in this game (there are no jump shots),
+            so the "ball off the table" foul never arises.
+          </li>
+        </ul>
+
+        <h3>Dropping balls and continuing</h3>
+        <ul>
+          <li>
+            Once groups are decided, the shooter continues as long as each shot
+            is legal and drops at least one ball of their own group.
+          </li>
+          <li>
+            Dropping only the opponent's ball on a legal shot ends the turn; the
+            ball stays down and counts for the opponent.
+          </li>
+          <li>
+            Only the 8 needs a called pocket. Any ball of the shooter's group
+            that drops on a legal shot counts, however it got there.
+          </li>
+        </ul>
+
+        <h3>The 8 and how the rack ends</h3>
+        <ul>
+          <li>
+            A player whose group is all down is <strong>on the 8</strong>.
+            Before shooting they must call a pocket for it, using the six pocket
+            buttons; Shoot stays unavailable until a pocket is called. The
+            called pocket is marked on the table and named in the status line.
+          </li>
+          <li>
+            The shooter <strong>wins</strong> by dropping the 8 in the called
+            pocket on a legal shot.
+          </li>
+          <li>
+            The shooter <strong>loses</strong> if the 8 drops in any of these
+            ways: on a foul (including a scratch on the same shot); in a pocket
+            other than the one called; before their group is all down — which
+            includes dropping the last ball of their group and the 8 on the same
+            shot; or at any time while the table is still open (the break
+            excepted, as above).
+          </li>
+          <li>
+            A foul while on the 8 that does not drop it — a scratch, say — is
+            only a foul: the opponent gets ball in hand, nothing more.
+          </li>
+          <li>
+            The status line names the winner and the reason; then "Play Again"
+            and "Back to Menu" become available.
+          </li>
+        </ul>
+
+        <h3>Stalemate</h3>
+        <ul>
+          <li>
+            If sixty shots in a row pass without any object ball dropping, the
+            rack is a stalemate: it is racked again and the player who broke it
+            breaks again. (In the world rules a referee declares a stalemate
+            when neither player is trying to win; this fixed count stands in for
+            the referee.)
+          </li>
+        </ul>
+
+        <h3>How the balls move</h3>
+        <ul>
+          <li>
+            The cue ball is struck in its centre at a speed set by the power
+            control. Balls slow down steadily as they roll, faster ones a little
+            more sharply, and stop once they are barely moving.
+          </li>
+          <li>
+            A cushion returns a ball at a little over three quarters of its
+            speed. Ball-to-ball collisions are almost perfectly elastic, so a
+            full-face hit stops the cue ball nearly dead and sends the object
+            ball on at almost the same speed; a cut sends the two apart at
+            roughly a right angle.
+          </li>
+          <li>
+            A ball drops when its centre crosses into a pocket's mouth. Corner
+            pockets are a little more generous than side pockets.
+          </li>
+          <li>
+            Movement is worked out in fixed small steps — sixty per second of
+            play, each split into eight — whatever the screen's frame rate, so
+            the same shot from the same position always ends the same way. A
+            shot ends when every ball has stopped, and the rules are applied
+            then.
+          </li>
+        </ul>
+
+        <h3>Differences from the full world rules</h3>
+        <p>
+          Each of these is a deliberate simplification, named here so nobody
+          mistakes it for an error:
+        </p>
+        <ul>
+          <li>
+            <strong>Only the 8 is called.</strong> The world rules require the
+            shooter to call ball and pocket on any shot that is not obvious;
+            this game counts any legally dropped ball of the shooter's group, as
+            most casual and on-screen versions do.
+          </li>
+          <li>
+            <strong>The first ball to drop decides the groups.</strong> In the
+            world rules the called ball decides; without calls, the first ball
+            to drop stands in for it.
+          </li>
+          <li>
+            <strong>An illegal break is always re-racked</strong> and broken by
+            the other player. The world rules let that player choose between
+            playing the table as it lies and a re-rack, and who breaks it.
+          </li>
+          <li>
+            <strong>The 8 on the break is always re-spotted.</strong> The world
+            rules also let the breaker choose a re-rack instead.
+          </li>
+          <li>
+            <strong>Hitting the 8 first on an open table is a foul</strong>, as
+            in most league rules.
+          </li>
+          <li>
+            <strong>No spin, no jumps.</strong> The cue ball is always struck in
+            the centre, and balls never leave the table.
+          </li>
+          <li>
+            <strong>A fixed stalemate count</strong> replaces the referee's
+            judgement.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen for trying the rules and the feel of the
+            shots. The setup screens are shortened to the first row of controls,
+            and the coin toss is replaced by choosing who breaks directly;
+            changing any of them racks again, standing in for "Back to Menu".
+            "Rack seed" exists only here, to make a rack repeatable. Pause, Slow
+            motion and Step one frame are here only so the test cases can be
+            checked by eye. The real game's table, controls and sizes are
+            described under "Layout notes", not here.
+          </p>
+          <div class="controls" role="group" aria-label="Setup">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Breaks first
+              <select id="breaker">
+                <option value="0">Player 1</option>
+                <option value="1">Player 2 / Computer</option>
+              </select>
+            </label>
+            <label
+              >Rack seed
+              <input id="seed" type="number" min="1" max="9999" value="1" />
+            </label>
+          </div>
+          <div class="controls" role="group" aria-label="Time">
+            <button
+              class="btn btn-small"
+              id="pause"
+              type="button"
+              aria-pressed="false"
+            >
+              Pause
+            </button>
+            <button
+              class="btn btn-small"
+              id="slow"
+              type="button"
+              aria-pressed="false"
+            >
+              Slow motion
+            </button>
+            <button class="btn btn-small" id="step" type="button">
+              Step one frame
+            </button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="groups-line" id="groups"></p>
+            <div class="table-wrap">
+              <canvas
+                class="pool-table"
+                id="table"
+                tabindex="0"
+                role="application"
+                aria-label="Pool table. Left and Right arrows turn the aim (hold Shift for fine turns), Up and Down change the power, Space or Enter shoots. With Place cue ball on, the arrows move the cue ball instead."
+              ></canvas>
+              <span class="probe" data-role="felt"></span>
+              <span class="probe" data-role="rail"></span>
+              <span class="probe" data-role="pocket"></span>
+              <span class="probe" data-role="ball-cue"></span>
+              <span class="probe" data-role="ball-solid"></span>
+              <span class="probe" data-role="ball-stripe"></span>
+              <span class="probe" data-role="ball-eight"></span>
+              <span class="probe" data-role="aim-line"></span>
+              <span class="probe" data-role="win"></span>
+              <span class="probe" data-role="game-ink"></span>
+            </div>
+            <div class="shot-row" role="group" aria-label="Shot">
+              <button
+                class="btn btn-small"
+                id="aim-left"
+                type="button"
+                aria-label="Turn the aim anticlockwise"
+              >
+                ↺
+              </button>
+              <button
+                class="btn btn-small"
+                id="aim-right"
+                type="button"
+                aria-label="Turn the aim clockwise"
+              >
+                ↻
+              </button>
+              <label
+                >Power
+                <input
+                  id="power"
+                  type="range"
+                  min="1"
+                  max="100"
+                  value="50"
+                  aria-label="Shot power"
+                />
+                <span id="power-value">50</span>
+              </label>
+              <button
+                class="btn btn-small"
+                id="shoot"
+                type="button"
+                aria-label="Shoot"
+              >
+                Shoot
+              </button>
+            </div>
+            <div class="shot-row" role="group" aria-label="Cue ball in hand">
+              <button
+                class="btn btn-small"
+                id="place"
+                type="button"
+                aria-pressed="false"
+              >
+                Place cue ball
+              </button>
+              <button
+                class="btn btn-small"
+                id="move-up"
+                type="button"
+                aria-label="Move the cue ball up"
+              >
+                ↑
+              </button>
+              <button
+                class="btn btn-small"
+                id="move-down"
+                type="button"
+                aria-label="Move the cue ball down"
+              >
+                ↓
+              </button>
+              <button
+                class="btn btn-small"
+                id="move-left"
+                type="button"
+                aria-label="Move the cue ball left"
+              >
+                ←
+              </button>
+              <button
+                class="btn btn-small"
+                id="move-right"
+                type="button"
+                aria-label="Move the cue ball right"
+              >
+                →
+              </button>
+            </div>
+            <div
+              class="call-row"
+              id="call-row"
+              role="group"
+              aria-label="Call a pocket for the 8"
+            >
+              <span>Call the 8:</span>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the table up,
+              then follow its instructions; where it says to shoot, leave the
+              aim and power as the case set them. Each case uses a fixed layout
+              or rack seed, and the computer a fixed random seed, so it plays
+              out the same way every time. Cases marked "check in the app" can't
+              be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          The "8-Ball Pool" button in the "Tabletop &amp; sports" section stops
+          showing "Coming soon" and leads into the setup flow above. Nothing
+          else about the menu or the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          <strong
+            >This game departs from the shared board rule, and says so
+            plainly.</strong
+          >
+          Every other game sizes its square board to the smallest of nine-tenths
+          of the window's width, a little over half (55 per cent of) its height,
+          and 420 pixels. A pool table is twice as long as it is wide; drawn
+          upright to suit the portrait window, its long side is the one that
+          matters. Applying the shared rule to that long side would give a table
+          about 225 by 420 pixels in the default window, with balls about 9
+          pixels across — too small to aim at comfortably. Instead the table's
+          <em>width</em>, cushions included, is the smallest of nine-tenths of
+          the window's width, three-eighths (37.5 per cent) of its height, and
+          420 pixels, and its height follows from the table's proportions (just
+          under twice the width). It still uses the same three limits — a share
+          of the width, a share of the height, a fixed cap — so it is the same
+          kind of rule, tuned for a 1-by-2 shape. The project notes anticipated
+          revisiting the shared rule if a game wanted a different shape; this is
+          that case.
+        </p>
+        <ul>
+          <li>
+            <strong>Default window (600×900):</strong> the table is about 337 by
+            633 pixels, cushions included; a ball is about 13 pixels across and
+            a corner pocket mouth about 30. That leaves about 265 pixels for the
+            header, status line, groups line and the controls — enough for one
+            row of shot controls, one row for ball in hand, one row of pocket
+            buttons and the end-of-game row.
+          </li>
+          <li>
+            <strong>Minimum window (400×600):</strong> the table shrinks to
+            about 225 by 422 pixels, a ball to about 9 pixels and a corner
+            pocket mouth to about 20. Nothing ever has to be tapped on a single
+            ball: aiming works by dragging anywhere on the table (the cue ball
+            turns to face the finger) and fine-tuning with the turn buttons, and
+            placing the cue ball accepts a tap anywhere legal, so 9-pixel balls
+            stay playable, if fiddly.
+            <strong>This is where the portrait window strains:</strong> only
+            about 175 pixels remain for everything else, so at this size the
+            shot row and the ball-in-hand row merge into one, the pocket-call
+            row and the end-of-game row share one slot (the pocket buttons are
+            never needed once the rack is over), and the groups line shortens to
+            "P1 solids 3 · P2 stripes 5". The screen must not scroll at the
+            minimum, and the app should carry an end-to-end test at exactly that
+            size to keep it so.
+          </li>
+          <li>
+            Wider windows only add empty margin either side of the table, as
+            with the other games; the portrait window suits an upright table
+            well. It is the minimum height, not the shape, that is tight.
+          </li>
+          <li>
+            Every control row is always rendered and keeps its space. Controls
+            that don't apply right now (the pocket buttons before a player is on
+            the 8, the cue-ball movement buttons without ball in hand, every
+            shot control while balls are moving or the computer is thinking) are
+            disabled rather than removed, so the table never jumps. The
+            end-of-game row is hidden and out of the focus order until the rack
+            ends, as in the other games.
+          </li>
+          <li>
+            <strong>Real time in a small window.</strong> Nothing in this game
+            needs a quick reaction: the balls move only after a shot, and the
+            next shot waits for the player. So a small table costs precision,
+            not reaction time. The movement is worked out in fixed steps
+            independent of the frame rate, so a slow device shows fewer frames
+            but the same outcome. The game pauses itself while the window is
+            hidden and resumes when it returns.
+          </li>
+          <li>
+            <strong>Touch, pointer and keyboard.</strong> Press and drag on the
+            table to aim (no hover is ever needed; the aim line follows the
+            finger or pointer while it is down). The table also takes focus:
+            Left and Right turn the aim by one degree (a tenth with Shift), Up
+            and Down change the power, and Space or Enter shoots. Every one of
+            these has a visible button as well. With ball in hand, "Place cue
+            ball" switches taps and arrow keys to moving the cue ball; it
+            switches on by itself when ball in hand begins.
+          </li>
+          <li>
+            <strong>Reduced motion.</strong> The balls still roll — that
+            movement is the game itself and carries the result — but when the
+            system asks for reduced motion the decorative movement goes: balls
+            vanish from a pocket at once instead of shrinking into it, and the
+            computer's aim line jumps to its final direction instead of sweeping
+            there.
+          </li>
+          <li>
+            <strong>Colour.</strong> Felt, cushions, pockets and balls all come
+            from the game palette, so both themes work. Solids and stripes are
+            told apart by shape (a full colour against a band) and by number,
+            never by colour alone; the called pocket carries an "8" label as
+            well as a highlight ring.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          The rules should be covered by automated tests that play fixed layouts
+          through the same movement and rules as the game, with no screen
+          involved — the movement is repeatable, so a layout and a shot always
+          give the same result. The computer's choices are tested the same way
+          with a fixed random seed. Everything below should be verified, by an
+          automated test or by hand; the Test cases panel in the mockup sets up
+          each case that a sketch can show.
+        </p>
+        <h3>Setup and the break</h3>
+        <ul>
+          <li>
+            The rack: the 8 in the middle of the third row, one solid and one
+            stripe in the back corners.
+          </li>
+          <li>The toss winner's choice decides who breaks.</li>
+          <li>
+            For the break, the cue ball can only go behind the head string.
+          </li>
+          <li>
+            A legal break that drops a ball: the breaker shoots again and the
+            table stays open.
+          </li>
+          <li>
+            A legal break that drops nothing: the turn passes and the table is
+            open.
+          </li>
+          <li>
+            A break that drops nothing and sends fewer than four balls to a
+            cushion is racked again.
+          </li>
+          <li>
+            Scratch on the break: a foul, dropped balls stay down, cue ball
+            behind the head string.
+          </li>
+          <li>
+            The 8 dropping on the break is put back on the foot spot, not a
+            loss.
+          </li>
+          <li>
+            After a break scratch, hitting a ball behind the head string first
+            is a foul.
+          </li>
+        </ul>
+        <h3>Open table and choosing groups</h3>
+        <ul>
+          <li>Hitting the 8 first on an open table is a foul.</li>
+          <li>Dropping a solid on an open table gives the shooter solids.</li>
+          <li>
+            The first ball to drop decides the groups, not the first ball hit.
+          </li>
+          <li>A foul on an open table leaves it open.</li>
+        </ul>
+        <h3>Legal shots and fouls</h3>
+        <ul>
+          <li>Hitting the other group's ball first is a foul.</li>
+          <li>Hitting nothing is a foul.</li>
+          <li>
+            Nothing dropped and no cushion touched after the hit is a foul.
+          </li>
+          <li>A scratch is a foul even when the shooter's own ball drops.</li>
+          <li>Dropping only the other group's ball ends the turn.</li>
+          <li>Dropping one of your own balls keeps the turn.</li>
+          <li>Ball in hand goes anywhere that is free.</li>
+        </ul>
+        <h3>The 8 and the end of the rack</h3>
+        <ul>
+          <li>On the 8, Shoot waits for a called pocket.</li>
+          <li>The 8 in the called pocket wins.</li>
+          <li>The 8 in a pocket that wasn't called loses.</li>
+          <li>The 8 dropping before the shooter's group is cleared loses.</li>
+          <li>Dropping the 8 with a scratch loses.</li>
+          <li>A scratch on the 8 that doesn't drop it is only a foul.</li>
+          <li>Dropping your last ball and the 8 on the same shot loses.</li>
+          <li>Sixty shots in a row without a ball dropping is a stalemate.</li>
+        </ul>
+        <h3>Computer opponent</h3>
+        <ul>
+          <li>Very Easy rolls straight at a ball, with no pocket in mind.</li>
+          <li>Hard finds a pot and keeps shooting.</li>
+          <li>The computer calls its pocket for the 8.</li>
+          <li>With ball in hand, Hard places the cue ball for a pot.</li>
+          <li>The computer breaks when it won the toss.</li>
+          <li>During the computer's turn every shot control is unavailable.</li>
+        </ul>
+        <h3>Real-time controls</h3>
+        <ul>
+          <li>Pause freezes a shot; Resume carries on to the same result.</li>
+          <li>Step one frame moves exactly one frame.</li>
+          <li>Slow motion changes the speed, not the outcome.</li>
+          <li>The keyboard aims, sets the power and shoots.</li>
+          <li>Dragging on the table aims, and nothing needs hover.</li>
+          <li>
+            Reduced motion removes the decorative movement but not the rolling
+            (check in the app).
+          </li>
+        </ul>
+        <h3>Physics</h3>
+        <ul>
+          <li>
+            The same shot from the same position always ends the same way.
+          </li>
+          <li>A full hit stops the cue ball almost dead.</li>
+          <li>
+            Balls never overlap when they stop, and every shot comes to rest
+            (check in the app).
+          </li>
+        </ul>
+        <h3>Round end</h3>
+        <ul>
+          <li>
+            The end-of-game buttons are hidden and skipped by Tab until the rack
+            ends.
+          </li>
+          <li>Play Again racks again and passes the break.</li>
+          <li>Back to Menu resets the setup.</li>
+        </ul>
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 600×900 the table, status and controls fit without scrolling
+            (check in the app).
+          </li>
+          <li>
+            At 400×600 nothing scrolls, the rows merge as described, and the
+            table keeps its shape (check in the app).
+          </li>
+          <li>
+            In both palettes the felt, pockets, balls and numbers stay legible
+            (check in the app).
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>Cue-ball spin: draw, follow and side.</h3>
+        <h4>Summary</h4>
+        <p>
+          Letting the player strike the cue ball above, below or to one side of
+          centre, so it rolls on after the hit (follow), comes back (draw) or
+          bends its path off a cushion (side). It is the main tool real players
+          use to control where the cue ball ends up. It was left out because it
+          changes the movement of every ball, needs a second aiming control that
+          is hard to fit at the 400×600 minimum, and the first version's job is
+          to get the rules and the basic feel right.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The player chooses a striking point on the cue ball within a disc
+            covering the middle half of its radius. Centre is the default and
+            gives exactly today's behaviour, so nothing changes for a player who
+            ignores spin.
+          </li>
+          <li>
+            Follow (above centre): after a full hit the cue ball, instead of
+            stopping, rolls on along the same line at a share of its speed that
+            grows with how high it was struck. Draw (below centre): it comes
+            back towards the player instead. Both fade with distance travelled
+            before the hit: a long shot loses most of the spin before it
+            arrives.
+          </li>
+          <li>
+            Side: changes the angle at which the cue ball leaves a cushion —
+            wider on one side, narrower on the other — and very slightly bends
+            the cue ball's path before the first contact. Object balls take
+            almost none of it.
+          </li>
+          <li>
+            The rules do not change at all. Spin only changes where balls go;
+            fouls, groups, calling the 8 and winning are judged exactly as now.
+            A draw shot that brings the cue ball back into a pocket is a scratch
+            like any other.
+          </li>
+          <li>
+            Movement stays repeatable: the same aim, power and striking point
+            from the same position always ends the same way.
+          </li>
+          <li>
+            The computer: Very Easy and Easy always strike centre. Medium uses
+            follow or draw only to avoid a scratch it can see in its trial
+            shots. Hard adds three striking points (centre, follow, draw) to its
+            trials, tripling their number, so its trial budget rises from thirty
+            to about ninety; this must still finish well under a second on a
+            slow phone, or Hard drops to fewer candidate pots.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A small round "cue ball" control beside the Power slider shows the
+            striking point as a dot; dragging or tapping inside it moves the
+            dot, and a "Centre" button resets it. It is a real control with a
+            label announcing the position in words ("high left", "centre").
+          </li>
+          <li>
+            Keyboard: with the control focused, the arrow keys move the dot in
+            small steps; Home re-centres it.
+          </li>
+          <li>
+            The aim line on the table gains a short second segment showing
+            roughly where the cue ball heads after the first contact, so the
+            effect can be learned by eye.
+          </li>
+          <li>
+            At 400×600 the control is about 44 pixels across and sits in the
+            merged shot row, replacing the two turn buttons' labels with icons
+            only; if that does not fit on one row, the control opens as a small
+            panel over the bottom of the table and closes when the shot is
+            played.
+          </li>
+          <li>No change to the setup flow.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Needs a richer ball model: each ball carries a spin as well as a
+            speed, and the sliding-then-rolling change has to be worked out
+            every step. That is the riskiest part, and the place repeatability
+            could break; it needs its own automated tests before anything else
+            is built on it.
+          </li>
+          <li>
+            Every fixed test layout in this plan must give the same result with
+            the striking point at centre, which the automated tests should pin.
+          </li>
+          <li>
+            Makes each trial shot slower to work out, which affects the
+            computer's budget.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the striking point at centre, every test case in this plan
+            gives exactly its current result.
+          </li>
+          <li>
+            A full, straight hit with maximum follow sends the cue ball on along
+            the same line after the object ball.
+          </li>
+          <li>
+            A full, straight hit with maximum draw brings the cue ball back
+            towards where it started.
+          </li>
+          <li>
+            The same shot with side leaves a cushion at a visibly different
+            angle from the same shot without it.
+          </li>
+          <li>
+            A draw shot that brings the cue ball back into a pocket is a
+            scratch, judged as any other.
+          </li>
+          <li>
+            The same aim, power and striking point from the same position always
+            ends the same way.
+          </li>
+          <li>
+            The control works by drag, tap and keyboard, announces its position,
+            and resets with Centre.
+          </li>
+          <li>
+            Hard still finishes its turn without a visible pause on a slow
+            device.
+          </li>
+          <li>
+            At 400×600 the spin control fits without the screen scrolling.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the striking point reset to centre after every shot? Assumed:
+            yes, so a forgotten setting never spoils the next shot.
+          </li>
+          <li>
+            Should the predicted path after contact be shown at all
+            difficulties? Assumed: yes, it is a learning aid, not a cheat, since
+            the computer doesn't use the display.
+          </li>
+          <li>
+            Should massé and jump shots follow? Assumed: no; balls stay on the
+            table and paths stay straight between contacts apart from side's
+            slight bend.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — it reworks the movement model every shot depends on, adds a
+          new control that strains the minimum window, and multiplies the
+          computer's work.
+        </p>
+
+        <h3>Sound effects.</h3>
+        <h4>Summary</h4>
+        <p>
+          Short sounds for the cue striking the ball, balls clicking together, a
+          ball hitting a cushion and a ball dropping, plus a short cue for a
+          win. Left out because the first version is about correct rules and
+          movement, and because sound needs original recordings or generated
+          tones, a mute setting, and care not to overwhelm during the break.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Sounds never change the rules or the timing of play; they follow the
+            movement as it is shown, so in slow motion they play at the moments
+            the contacts appear, and while paused nothing plays.
+          </li>
+          <li>
+            Each collision's loudness follows how hard the balls met, so a soft
+            touch is quiet and the break is a burst. During the break, no more
+            than a handful of collision sounds play at once; the rest are
+            dropped rather than queued.
+          </li>
+          <li>
+            A ball dropping makes a short "pocket" sound; a scratch makes the
+            same sound, followed by the status line's announcement as now.
+          </li>
+          <li>
+            The win sound plays once when the rack ends with a winner; a
+            stalemate or an illegal break plays no special sound.
+          </li>
+          <li>
+            A mute toggle is on the Play screen; it starts unmuted and lasts
+            only while the game screen is open (keeping it between visits needs
+            saved settings, which this plan does not add).
+          </li>
+          <li>The computer's shots make the same sounds as a person's.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One "Sound on / Sound off" toggle button, with a pressed state,
+            beside the Pause button in the real game's header area. It needs no
+            new row, so the 400×600 layout is unchanged.
+          </li>
+          <li>
+            Nothing depends on hearing the sounds: everything they signal is
+            already on screen and in the status line.
+          </li>
+          <li>Keyboard: the toggle is a normal button in the focus order.</li>
+        </ul>
+        <ul>
+          <li>
+            Touch: the toggle is at least 44 pixels square, the same size as the
+            other header buttons.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Original sounds — made for the app or generated from simple tones —
+            never recordings from another game.
+          </li>
+          <li>
+            Browsers only allow sound after the player has interacted with the
+            page; the first shot counts, so nothing is lost.
+          </li>
+          <li>
+            Risk: many simultaneous sounds on the break can crackle on slow
+            devices, which is why the number at once is capped.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each kind of contact (cue strike, ball on ball, cushion, pocket)
+            makes its sound at the moment it is shown.
+          </li>
+          <li>A soft collision is quieter than a hard one.</li>
+          <li>
+            The break never plays more than the capped number of sounds at once.
+          </li>
+          <li>
+            While paused nothing plays; in slow motion sounds follow the slowed
+            movement.
+          </li>
+          <li>
+            The win sound plays once on a win and not on a stalemate or an
+            illegal break.
+          </li>
+          <li>
+            Mute silences everything at once and stays muted through Play Again.
+          </li>
+          <li>Returning to the menu and back starts unmuted.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a scratch have its own sound? Assumed: no; the status line
+            already says so, and one pocket sound is clearer.
+          </li>
+          <li>
+            Should sound start muted on phones? Assumed: no; the system's own
+            silent switch already covers that.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — the contacts are already known to the movement code, so this
+          is mostly making the sounds and one toggle.
+        </p>
+
+        <h3>
+          Matches played as a race to several racks, with a running score.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          A match of several racks — first to win a chosen number of them — with
+          the score shown between racks. Real pool is almost always played this
+          way. It was left out because the first version proves a single rack
+          end to end, and because a match raises questions (who breaks, what a
+          stalemate counts as) best settled once one rack is solid.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The setup flow gains one step after the difficulty: "Single rack"
+            (today's game, the default) or "Race to 3", "Race to 5" or "Race to
+            7".
+          </li>
+          <li>
+            Each rack is played exactly as now. The winner of a rack scores one
+            point; the first side to reach the race number wins the match.
+          </li>
+          <li>
+            The break alternates rack by rack, starting with the side chosen
+            after the coin toss, as "Play Again" already does.
+          </li>
+          <li>
+            A stalemate or an illegal break is not a rack result: the rack is
+            simply played again, with the break given exactly as the rules
+            already say, and the score is unchanged.
+          </li>
+          <li>
+            Between racks the end-of-rack row offers "Next rack" instead of
+            "Play Again"; after the match is decided it offers "New match" (same
+            settings, score back to zero) and "Back to Menu".
+          </li>
+          <li>
+            "Back to Menu" mid-match ends the match; nothing is kept. Nothing is
+            saved between visits.
+          </li>
+          <li>
+            The computer plays each rack as now; difficulty does not change
+            between racks.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The groups line becomes "You 2 · Computer 1 (race to 3)" followed by
+            the groups once decided. It stays one line; at the minimum width it
+            shortens to "2–1 of 3".
+          </li>
+          <li>
+            The race choice is one more setup screen of four large buttons, with
+            a Back button like the others, so it fits any window.
+          </li>
+          <li>
+            The match result is announced in the status line ("You win the match
+            3–1"), and the end row appears only then — it is always rendered and
+            hidden, as today.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            Keyboard and touch: the race screen's buttons are in the focus order
+            and at least 44 pixels tall; play controls are unchanged.
+          </li>
+          <li>
+            At 400 by 600 the shortened score shares the groups line, so no row
+            is added and the 225-pixel-wide table keeps its size.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends only on the existing end-of-rack handling and the
+            alternating break.
+          </li>
+          <li>
+            Changes the setup flow, which is shared with the other games; the
+            new step belongs to this game alone and must not appear in theirs.
+          </li>
+          <li>
+            Risk: a long match is long on a phone; leaving loses it. Saving a
+            match in progress would need saved data and is not planned here.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Single rack behaves exactly as the first version, with no score
+            shown.
+          </li>
+          <li>
+            In a race to 3, the score rises by one for the winner of each rack
+            and the match ends at 3.
+          </li>
+          <li>
+            The break alternates every rack, starting with the side chosen after
+            the toss.
+          </li>
+          <li>
+            A stalemate or an illegal break replays the rack without changing
+            the score.
+          </li>
+          <li>
+            "Next rack" appears between racks; "New match" and "Back to Menu"
+            appear only when the match is decided.
+          </li>
+          <li>"New match" keeps the settings and resets the score to zero.</li>
+          <li>
+            Back to Menu mid-match and returning starts from the mode screen
+            with no score.
+          </li>
+          <li>At 400×600 the score and groups stay on one line.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Winner breaks or alternate breaks? Assumed: alternate, which is
+            fairer between unequal players and matches "Play Again" today.
+          </li>
+          <li>Should a match score be kept between visits? Assumed: no.</li>
+          <li>
+            Should Hard get harder as the match goes on? Assumed: no; the
+            difficulty is fixed for the match.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rack rules don't change, but it adds a setup step, a
+          score, new end-of-rack states and their tests.
+        </p>
+
+        <h3>
+          Other pool games and rule sets, such as nine-ball or the British
+          blackball rules.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Further games on the same table: nine-ball (balls 1 to 9, always hit
+          the lowest first, the 9 wins), and the British blackball rules for
+          eight-ball (seven reds and seven yellows on a smaller table, two shots
+          after a foul). They were left out because each is a game of its own
+          with its own rules to get right, and the first version should prove
+          the table, the movement and one rule set first.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Each rule set is chosen on a setup screen after the mode, and has
+            its own document with its rules written out in full, as this one
+            does. They share the table, the movement and the controls; only the
+            rack, the rules and the computer's choice of target change.
+          </li>
+          <li>
+            Nine-ball, in outline: a diamond rack of nine balls with the 1 at
+            the front and the 9 in the middle; the cue ball must always hit the
+            lowest-numbered ball first; any ball dropped on a legal shot lets
+            the shooter continue; dropping the 9 on a legal shot wins at any
+            time; a foul gives ball in hand anywhere; three fouls in a row lose
+            the rack; the shot after the break may be a "push out".
+          </li>
+          <li>
+            Blackball, in outline: fourteen coloured balls in two colours and
+            the black; a foul gives the opponent two shots or, in later editions
+            of the rules, ball in hand; the black must be potted last; the
+            details differ between rule books, so the document must name the
+            edition it follows.
+          </li>
+          <li>
+            The computer's difficulty levels carry over in meaning; only "what
+            may I hit first" and "what wins" change.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Rules" setup screen offering Eight-ball (the default), Nine-ball
+            and Blackball, as large buttons with a one-line description each.
+          </li>
+          <li>
+            Blackball balls are told apart by number or a printed letter as well
+            as colour, since two colours are not enough on their own.
+          </li>
+          <li>
+            Nine-ball's push out needs one extra button, shown only on the shot
+            after the break and disabled otherwise so it never shifts the
+            layout.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The rules screen is a normal setup screen: large buttons, a Back
+            button, reachable by keyboard.
+          </li>
+          <li>
+            At 400 by 600 the push-out button shares the slot used by the
+            ball-in-hand controls, which are never needed on the same shot, so
+            no row is added. Nine-ball's lowest-ball marker is a ring drawn
+            round the ball, not a colour change.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The rules engine must be split so the rack and rules can vary while
+            the table and movement stay shared.
+          </li>
+          <li>
+            Blackball is normally played on a smaller table with smaller
+            pockets; supporting that means making the table size a setting,
+            which affects the layout numbers above.
+          </li>
+          <li>
+            Risk: the menu holds one button per game; whether these appear as
+            options inside 8-Ball Pool or as separate menu entries is a product
+            decision (see the open question).
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Eight-ball, the default, behaves exactly as in this plan.</li>
+          <li>
+            Nine-ball: hitting any ball other than the lowest first is a foul.
+          </li>
+          <li>
+            Nine-ball: dropping the 9 on a legal shot wins, including on the
+            break.
+          </li>
+          <li>
+            Nine-ball: three fouls in a row by the same player lose the rack.
+          </li>
+          <li>
+            Nine-ball: a push out is offered only on the shot after the break.
+          </li>
+          <li>
+            Blackball: after a foul the opponent gets the stated penalty of the
+            named edition.
+          </li>
+          <li>
+            Blackball: the balls can be told apart without relying on colour.
+          </li>
+          <li>
+            Each new rule set has its own test cases panel in its own document.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Options inside this game, or separate menu entries? Assumed: options
+            inside this game, since they share everything but the rules.
+          </li>
+          <li>
+            Which blackball edition? Assumed: the most recent international one,
+            named in its own document.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — each rule set is a game's worth of rules, tests and computer
+          logic, plus splitting the engine so they can share the table.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should every shot be called, as the world rules require, instead of
+            only the 8? Assumed: no — only the 8 — because calling every shot
+            adds a step to every turn on a small screen.
+          </li>
+          <li>
+            When balls of both groups drop on the shot that decides the groups,
+            should the shooter choose instead of the first ball to drop
+            deciding? Assumed: the first to drop decides; it needs no extra
+            screen and is easy to explain.
+          </li>
+          <li>
+            Should an illegal break and the 8 on the break offer the world
+            rules' choices (play on or re-rack)? Assumed: no; the fixed outcomes
+            above keep the break quick, and the difference is stated plainly.
+          </li>
+          <li>
+            Is sixty shots without a drop the right stalemate count? Assumed:
+            yes; it is far beyond any normal safety battle and only catches
+            genuinely stuck racks, mostly between two very weak computer
+            players.
+          </li>
+          <li>
+            Should there be a shot clock? Assumed: no; the game is turn-based
+            between shots and nothing should hurry the player.
+          </li>
+          <li>
+            Should the aim line extend past the first contact to show the object
+            ball's path? Assumed: no in the first version; it is a strong aid
+            that makes Easy shots trivial. The spin plan above adds a short
+            cue-ball path only.
+          </li>
+          <li>
+            Should "Play Again" give the break to the loser or alternate it?
+            Assumed: alternate, as stated under Flow.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        // --- core: rules and physics (no page access) ---
+        // Units are inches and seconds. The table is drawn upright: the head
+        // rail (where the break is played from) is at the bottom, the foot
+        // rail at the top. Everything here is deterministic: only square
+        // roots and plain arithmetic are used, so a preset replays the same
+        // way in every browser.
+        const W = 50
+        const H = 100
+        const R = 1.125
+        const D = 2 * R
+        const HEAD_Y = 75
+        const FOOT = { x: 25, y: 25 }
+        const CUE_SPOT = { x: 25, y: 87.5 }
+        const TICK = 1 / 60
+        const SUB = 8
+        const CUSHION = 0.78
+        const BALL_E = 0.95
+        const FR_A = 16
+        const FR_B = 0.4
+        const STOP = 1.2
+        const DRY_LIMIT = 60
+        const MAX_TICKS = 60 * 40
+        const POCKETS = [
+          { x: 0, y: 0, r: 2.6, name: 'top left' },
+          { x: W, y: 0, r: 2.6, name: 'top right' },
+          { x: 0, y: H / 2, r: 2.3, name: 'left side' },
+          { x: W, y: H / 2, r: 2.3, name: 'right side' },
+          { x: 0, y: H, r: 2.6, name: 'bottom left' },
+          { x: W, y: H, r: 2.6, name: 'bottom right' },
+        ]
+
+        function mulberry32(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // Small-angle rotation from a short series, so it is identical in
+        // every engine (built-in sine and cosine may differ in the last bit).
+        function rotate(v, a) {
+          const a2 = a * a
+          const c = 1 - a2 / 2 + (a2 * a2) / 24 - (a2 * a2 * a2) / 720
+          const s = a * (1 - a2 / 6 + (a2 * a2) / 120 - (a2 * a2 * a2) / 5040)
+          return unit(v.x * c - v.y * s, v.x * s + v.y * c)
+        }
+        const DEG = Math.PI / 180
+
+        function unit(x, y) {
+          const l = Math.sqrt(x * x + y * y) || 1
+          return { x: x / l, y: y / l }
+        }
+
+        const groupOf = (id) =>
+          id === 0 ? 'cue' : id === 8 ? 'eight' : id < 8 ? 'solids' : 'stripes'
+        const other = (g) => (g === 'solids' ? 'stripes' : 'solids')
+
+        // Rack slots, apex on the foot spot, rows running towards the foot
+        // rail. Slot 4 is the middle of the third row; 10 and 14 are the two
+        // back corners.
+        function rackSlots() {
+          const dy = Math.sqrt(3) * R + 0.01
+          const out = []
+          for (let k = 0; k < 5; k++)
+            for (let j = 0; j <= k; j++)
+              out.push({
+                x: FOOT.x + (j - k / 2) * (D + 0.01),
+                y: FOOT.y - k * dy,
+              })
+          return out
+        }
+
+        function rackBalls(seed) {
+          const rnd = mulberry32(seed)
+          const pick = (arr) => arr.splice(Math.floor(rnd() * arr.length), 1)[0]
+          const solids = [1, 2, 3, 4, 5, 6, 7]
+          const stripes = [9, 10, 11, 12, 13, 14, 15]
+          const corners = [pick(solids), pick(stripes)]
+          if (rnd() < 0.5) corners.reverse()
+          const rest = solids.concat(stripes)
+          const order = []
+          while (rest.length) order.push(pick(rest))
+          const slots = rackSlots()
+          const ids = []
+          for (let i = 0; i < 15; i++)
+            ids.push(
+              i === 4
+                ? 8
+                : i === 10
+                  ? corners[0]
+                  : i === 14
+                    ? corners[1]
+                    : order.shift(),
+            )
+          const balls = []
+          for (let id = 0; id < 16; id++)
+            balls.push({ id, x: 0, y: 0, vx: 0, vy: 0, down: false })
+          ids.forEach((id, i) => Object.assign(balls[id], slots[i]))
+          Object.assign(balls[0], CUE_SPOT)
+          return balls
+        }
+
+        function newRack(seed, breaker) {
+          return {
+            balls: rackBalls(seed),
+            seed,
+            turn: breaker,
+            breaker,
+            isBreak: true,
+            groups: null,
+            inHand: 'kitchen',
+            kitchenRule: false,
+            called: null,
+            dry: 0,
+            over: null,
+            msg: '',
+            last: null,
+          }
+        }
+
+        const clone = (s) => JSON.parse(JSON.stringify(s))
+        const live = (s) => s.balls.filter((b) => !b.down)
+        const remaining = (s, group) =>
+          s.balls.filter((b) => !b.down && groupOf(b.id) === group).length
+        const onEight = (s, who) =>
+          !!s.groups && remaining(s, s.groups[who]) === 0
+
+        function canPlace(s, x, y) {
+          if (x < R || x > W - R || y < R || y > H - R) return false
+          if (s.inHand === 'kitchen' && y < HEAD_Y) return false
+          for (const p of POCKETS)
+            if ((x - p.x) ** 2 + (y - p.y) ** 2 < (p.r + 0.5) ** 2) return false
+          for (const b of s.balls)
+            if (b.id && !b.down && (x - b.x) ** 2 + (y - b.y) ** 2 < D * D)
+              return false
+          return true
+        }
+
+        function findSpot(s) {
+          for (let ring = 0; ring < 60; ring++)
+            for (let k = -ring; k <= ring; k++)
+              for (const [dx, dy] of [
+                [k, -ring],
+                [k, ring],
+                [-ring, k],
+                [ring, k],
+              ]) {
+                const x = CUE_SPOT.x + dx * 0.75
+                const y = CUE_SPOT.y + dy * 0.75
+                if (canPlace(s, x, y)) return { x, y }
+              }
+          return { x: CUE_SPOT.x, y: CUE_SPOT.y }
+        }
+
+        function placeCue(s, x, y) {
+          Object.assign(s.balls[0], { x, y, vx: 0, vy: 0, down: false })
+        }
+
+        function respotEight(s) {
+          const e = s.balls[8]
+          e.down = false
+          for (let k = 0; k < 400; k++) {
+            const y = k < 100 ? FOOT.y - k * 0.2 : FOOT.y + (k - 100) * 0.2
+            if (y < R) continue
+            const clear = s.balls.every(
+              (b) =>
+                b.id === 8 ||
+                b.down ||
+                (b.x - FOOT.x) ** 2 + (b.y - y) ** 2 >= D * D,
+            )
+            if (clear) return Object.assign(e, { x: FOOT.x, y, vx: 0, vy: 0 })
+          }
+        }
+
+        // --- Physics ---
+        function newShot(s) {
+          return {
+            first: null,
+            firstBehind: false,
+            cueCrossed: false,
+            railAfter: false,
+            rails: [],
+            pots: [],
+            behind: s.balls.map((b) => b.y >= HEAD_Y),
+            ticks: 0,
+          }
+        }
+
+        function strike(s, aim, power) {
+          const v = unit(aim.x, aim.y)
+          const speed = 20 + power * 3.6
+          s.balls[0].vx = v.x * speed
+          s.balls[0].vy = v.y * speed
+          return newShot(s)
+        }
+
+        function touchRail(shot, id) {
+          if (shot.first !== null) shot.railAfter = true
+          if (id !== 0 && !shot.rails.includes(id)) shot.rails.push(id)
+        }
+
+        // One fixed tick (a sixtieth of a second) in eight substeps.
+        // Returns true while anything is still moving.
+        function tick(balls, shot) {
+          const h = TICK / SUB
+          for (let sub = 0; sub < SUB; sub++) {
+            for (const b of balls) {
+              if (b.down || (b.vx === 0 && b.vy === 0)) continue
+              b.x += b.vx * h
+              b.y += b.vy * h
+              for (let pi = 0; pi < POCKETS.length; pi++) {
+                const p = POCKETS[pi]
+                if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 < p.r * p.r) {
+                  b.down = true
+                  b.vx = b.vy = 0
+                  shot.pots.push({ id: b.id, pocket: pi, tick: shot.ticks })
+                  break
+                }
+              }
+              if (b.down) continue
+              let hit = false
+              if (b.x < R) {
+                b.x = R
+                b.vx = Math.abs(b.vx) * CUSHION
+                hit = true
+              }
+              if (b.x > W - R) {
+                b.x = W - R
+                b.vx = -Math.abs(b.vx) * CUSHION
+                hit = true
+              }
+              if (b.y < R) {
+                b.y = R
+                b.vy = Math.abs(b.vy) * CUSHION
+                hit = true
+              }
+              if (b.y > H - R) {
+                b.y = H - R
+                b.vy = -Math.abs(b.vy) * CUSHION
+                hit = true
+              }
+              if (hit) touchRail(shot, b.id)
+            }
+            for (let i = 0; i < balls.length; i++) {
+              const a = balls[i]
+              if (a.down) continue
+              for (let j = i + 1; j < balls.length; j++) {
+                const b = balls[j]
+                if (b.down) continue
+                if (a.vx === 0 && a.vy === 0 && b.vx === 0 && b.vy === 0)
+                  continue
+                const dx = b.x - a.x
+                const dy = b.y - a.y
+                const d2 = dx * dx + dy * dy
+                if (d2 >= D * D) continue
+                const d = Math.sqrt(d2) || 1e-6
+                const nx = dx / d
+                const ny = dy / d
+                const push = (D - d) / 2
+                a.x -= nx * push
+                a.y -= ny * push
+                b.x += nx * push
+                b.y += ny * push
+                const approach = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+                if (approach > 0) {
+                  const imp = (approach * (1 + BALL_E)) / 2
+                  a.vx -= imp * nx
+                  a.vy -= imp * ny
+                  b.vx += imp * nx
+                  b.vy += imp * ny
+                }
+                if (shot.first === null && (a.id === 0 || b.id === 0)) {
+                  shot.first = a.id === 0 ? b.id : a.id
+                  shot.firstBehind = shot.behind[shot.first]
+                }
+              }
+            }
+            for (const b of balls) {
+              if (b.down || (b.vx === 0 && b.vy === 0)) continue
+              const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy)
+              const dec = (FR_A + FR_B * sp) * h
+              if (sp < STOP || dec >= sp) b.vx = b.vy = 0
+              else {
+                b.vx *= (sp - dec) / sp
+                b.vy *= (sp - dec) / sp
+              }
+            }
+            if (shot.first === null && !balls[0].down && balls[0].y < HEAD_Y)
+              shot.cueCrossed = true
+          }
+          shot.ticks++
+          return balls.some((b) => !b.down && (b.vx !== 0 || b.vy !== 0))
+        }
+
+        function runToRest(s, shot) {
+          while (shot.ticks < MAX_TICKS && tick(s.balls, shot));
+          for (const b of s.balls) b.vx = b.vy = 0
+          return shot
+        }
+
+        // --- Rules ---
+        // Applies the outcome of a finished shot. s.balls hold the final
+        // positions; balls dropped during the shot are listed in shot.pots.
+        function resolve(s, shot, names) {
+          const me = s.turn
+          const opp = 1 - me
+          const ME = names[me]
+          const OPP = names[opp]
+          const v = (n, third, base) => (n === 'You' ? base : third)
+          const potIds = shot.pots.map((p) => p.id)
+          const cueDown = potIds.includes(0)
+          const eight = shot.pots.find((p) => p.id === 8)
+          const obj = potIds.filter((id) => id !== 0 && id !== 8)
+          const called = s.called
+          const kitchen = s.kitchenRule
+          s.called = null
+          s.kitchenRule = false
+          s.dry = obj.length ? 0 : s.dry + 1
+          const last = {
+            foul: null,
+            kept: false,
+            potted: potIds,
+            illegalBreak: false,
+            stalemate: false,
+          }
+          s.last = last
+
+          if (s.isBreak) {
+            const legal =
+              potIds.some((id) => id !== 0) || shot.rails.length >= 4
+            if (!legal) {
+              const n = newRack(s.seed + 1, opp)
+              n.last = { ...last, illegalBreak: true }
+              n.msg = `Not a legal break: nothing dropped and only ${shot.rails.length} object ball${shot.rails.length === 1 ? '' : 's'} reached a cushion (four needed). Re-racked; ${OPP} ${v(OPP, 'breaks', 'break')}.`
+              return n
+            }
+            s.isBreak = false
+            const notes = []
+            if (eight) {
+              respotEight(s)
+              notes.push(
+                'The 8 dropped on the break and is back on the foot spot.',
+              )
+            }
+            if (cueDown) {
+              last.foul = 'scratch on the break'
+              s.turn = opp
+              s.inHand = 'kitchen'
+              s.kitchenRule = true
+              placeCue(s, ...Object.values(findSpot(s)))
+              notes.push(
+                `Scratch on the break: foul. ${OPP} ${v(OPP, 'has', 'have')} the cue ball behind the head string and must play out past it. The table is open.`,
+              )
+            } else if (potIds.length) {
+              last.kept = true
+              s.inHand = null
+              notes.push(
+                `${ME} dropped ${potIds
+                  .filter((id) => id)
+                  .map((id) => 'the ' + id)
+                  .join(
+                    ' and ',
+                  )} on the break and ${v(ME, 'shoots', 'shoot')} again. The table is open.`,
+              )
+            } else {
+              s.inHand = null
+              s.turn = opp
+              notes.push(
+                `Legal break, nothing dropped. ${OPP} to shoot; the table is open.`,
+              )
+            }
+            s.msg = notes.join(' ')
+            return s
+          }
+
+          const was8 = onEight(
+            {
+              ...s,
+              balls: s.balls.map((b) => ({
+                ...b,
+                down: b.down && !potIds.includes(b.id),
+              })),
+            },
+            me,
+          )
+          const myGroup = s.groups ? s.groups[me] : null
+          let foul = null
+          if (cueDown) foul = 'the cue ball dropped (scratch)'
+          else if (shot.first === null) foul = 'the cue ball hit nothing'
+          else if (!s.groups && shot.first === 8)
+            foul = 'the 8 was hit first on an open table'
+          else if (s.groups && was8 && shot.first !== 8)
+            foul = 'the 8 had to be hit first'
+          else if (s.groups && !was8 && groupOf(shot.first) !== myGroup)
+            foul =
+              shot.first === 8
+                ? 'the 8 was hit first'
+                : `a ball of the other group was hit first`
+          else if (kitchen && shot.firstBehind && !shot.cueCrossed)
+            foul = 'the first ball hit started behind the head string'
+          else if (!potIds.length && !shot.railAfter)
+            foul = 'no ball reached a cushion after the hit'
+          last.foul = foul
+
+          if (eight) {
+            if (was8 && !foul && eight.pocket === called) {
+              s.over = {
+                winner: me,
+                text: `${ME} ${v(ME, 'wins', 'win')}: the 8 dropped in the called ${POCKETS[called].name} pocket.`,
+              }
+            } else {
+              const why = foul
+                ? `the 8 dropped on a foul (${foul})`
+                : !was8
+                  ? s.groups
+                    ? `the 8 dropped before ${ME === 'You' ? 'your' : ME + "'s"} group was cleared`
+                    : 'the 8 dropped while the table was still open'
+                  : called === null
+                    ? 'the 8 dropped with no pocket called'
+                    : `the 8 dropped in the ${POCKETS[eight.pocket].name} pocket, not the called ${POCKETS[called].name}`
+              s.over = {
+                winner: opp,
+                text: `${OPP} ${v(OPP, 'wins', 'win')}: ${why}.`,
+              }
+            }
+            s.inHand = null
+            s.msg = s.over.text
+            return s
+          }
+
+          if (foul) {
+            s.turn = opp
+            s.inHand = 'anywhere'
+            if (cueDown) placeCue(s, ...Object.values(findSpot(s)))
+            s.msg = `Foul: ${foul}.${obj.length ? ' The ball' + (obj.length > 1 ? 's stay' : ' stays') + ' down.' : ''} ${OPP} ${v(OPP, 'has', 'have')} ball in hand.`
+          } else {
+            s.inHand = null
+            if (!s.groups && obj.length) {
+              const g = groupOf(obj[0])
+              s.groups = me === 0 ? [g, other(g)] : [other(g), g]
+              last.kept = true
+              s.msg = `${ME} dropped the ${obj[0]} first and ${v(ME, 'takes', 'take')} ${g}. ${ME} ${v(ME, 'shoots', 'shoot')} again.`
+            } else if (s.groups && obj.some((id) => groupOf(id) === myGroup)) {
+              last.kept = true
+              s.msg = `${ME} dropped the ${obj.filter((id) => groupOf(id) === myGroup).join(' and the ')} and ${v(ME, 'shoots', 'shoot')} again.`
+            } else {
+              s.turn = opp
+              s.msg = obj.length
+                ? `${ME} dropped only ${obj.map((id) => 'the ' + id).join(' and ')}, from the other group; ${obj.length > 1 ? 'they stay' : 'it stays'} down. ${OPP} to shoot.`
+                : `Nothing dropped. ${OPP} to shoot.`
+            }
+          }
+
+          if (s.dry >= DRY_LIMIT) {
+            const n = newRack(s.seed + 1, s.breaker)
+            n.last = { ...last, stalemate: true }
+            n.msg = `Stalemate: ${DRY_LIMIT} shots in a row without an object ball dropping. Re-racked; ${names[s.breaker]} ${v(names[s.breaker], 'breaks', 'break')} again.`
+            return n
+          }
+          return s
+        }
+
+        // --- Computer ---
+        function legalTargets(s) {
+          const me = s.turn
+          if (!s.groups) return live(s).filter((b) => b.id && b.id !== 8)
+          if (onEight(s, me)) return [s.balls[8]]
+          return live(s).filter((b) => groupOf(b.id) === s.groups[me])
+        }
+
+        function pathClear(s, ax, ay, bx, by, skip) {
+          const vx = bx - ax
+          const vy = by - ay
+          const l2 = vx * vx + vy * vy || 1
+          for (const b of s.balls) {
+            if (b.down || skip.includes(b.id)) continue
+            let t = ((b.x - ax) * vx + (b.y - ay) * vy) / l2
+            t = Math.max(0, Math.min(1, t))
+            const px = ax + vx * t - b.x
+            const py = ay + vy * t - b.y
+            if (px * px + py * py < D * D * 0.98) return false
+          }
+          return true
+        }
+
+        function candidates(s, restrictBehind) {
+          const cue = s.balls[0]
+          const out = []
+          for (const t of legalTargets(s)) {
+            if (restrictBehind && t.y >= HEAD_Y) continue
+            POCKETS.forEach((p, pi) => {
+              const u = unit(p.x - t.x, p.y - t.y)
+              const dist2 = Math.sqrt((p.x - t.x) ** 2 + (p.y - t.y) ** 2)
+              const gx = t.x - u.x * D
+              const gy = t.y - u.y * D
+              if (gx < R || gx > W - R || gy < R || gy > H - R) return
+              const a = unit(gx - cue.x, gy - cue.y)
+              const cos = a.x * u.x + a.y * u.y
+              if (cos < 0.3) return
+              if (!pathClear(s, t.x, t.y, p.x, p.y, [t.id, 0])) return
+              if (!pathClear(s, cue.x, cue.y, gx, gy, [0, t.id])) return
+              const dist1 = Math.sqrt((gx - cue.x) ** 2 + (gy - cue.y) ** 2)
+              const power = Math.max(
+                18,
+                Math.min(85, 14 + (dist1 + dist2 / cos) * 0.45),
+              )
+              out.push({
+                target: t.id,
+                pocket: pi,
+                aim: a,
+                power,
+                score: dist1 + dist2 * 1.5 + (1 - cos) * 120,
+              })
+            })
+          }
+          return out.sort((a, b) => a.score - b.score)
+        }
+
+        function trial(s, aim, power, names) {
+          const t = clone(s)
+          const shot = runToRest(t, strike(t, aim, power))
+          return { state: resolve(t, shot, names), shot }
+        }
+
+        function placeForPot(s, restrict) {
+          let best = null
+          for (const t of legalTargets(s)) {
+            if (restrict && t.y >= HEAD_Y) continue
+            POCKETS.forEach((p) => {
+              const u = unit(p.x - t.x, p.y - t.y)
+              for (const back of [6, 10, 14, 20]) {
+                const x = t.x - u.x * (D + back)
+                const y = t.y - u.y * (D + back)
+                if (!canPlace(s, x, y)) continue
+                const s2 = clone(s)
+                placeCue(s2, x, y)
+                if (!pathClear(s2, t.x, t.y, p.x, p.y, [t.id, 0])) continue
+                if (!pathClear(s2, x, y, t.x, t.y, [0, t.id])) continue
+                const score =
+                  back + Math.sqrt((p.x - t.x) ** 2 + (p.y - t.y) ** 2)
+                if (!best || score < best.score) best = { x, y, score }
+              }
+            })
+          }
+          return best
+        }
+
+        function randomSpot(s, rnd) {
+          for (let i = 0; i < 200; i++) {
+            const x = R + rnd() * (W - D)
+            const y =
+              s.inHand === 'kitchen'
+                ? HEAD_Y + rnd() * (H - R - HEAD_Y)
+                : R + rnd() * (H - D)
+            if (canPlace(s, x, y)) return { x, y }
+          }
+          return findSpot(s)
+        }
+
+        const NOISE = { 'very-easy': 6, easy: 2.2, medium: 0.9, hard: 0.3 }
+
+        // Plans the computer's whole turn: where to put the cue ball (when it
+        // has ball in hand), which pocket to call, the aim and the power. The
+        // work is bounded: Hard simulates at most 30 shots, Medium 6.
+        function planShot(s0, level, rnd, names) {
+          const s = clone(s0)
+          const plan = { place: null, call: null, aim: null, power: 60 }
+          const noise = (v) => rotate(v, (rnd() * 2 - 1) * NOISE[level] * DEG)
+          if (s.isBreak) {
+            plan.place = { x: CUE_SPOT.x + (rnd() * 2 - 1) * 4, y: CUE_SPOT.y }
+            placeCue(s, plan.place.x, plan.place.y)
+            const apex = s.balls.reduce(
+              (a, b) => (b.id && b.y > a.y ? b : a),
+              s.balls[1],
+            )
+            plan.aim = noise(unit(apex.x - plan.place.x, apex.y - plan.place.y))
+            plan.power = level === 'very-easy' ? 70 : 100
+            return plan
+          }
+          const restrict = s.kitchenRule
+          if (s.inHand) {
+            const smart = level === 'medium' || level === 'hard'
+            plan.place =
+              (smart && placeForPot(s, restrict)) || randomSpot(s, rnd)
+            placeCue(s, plan.place.x, plan.place.y)
+          }
+          const cue = s.balls[0]
+          let cands = candidates(s, restrict)
+          let pick = null
+          if (level === 'very-easy') {
+            const ts = legalTargets(s).filter((t) => !restrict || t.y < HEAD_Y)
+            const t = ts[Math.floor(rnd() * ts.length)] || s.balls[8]
+            pick = {
+              aim: unit(t.x - cue.x, t.y - cue.y),
+              power: 30 + rnd() * 50,
+              pocket: cands.find((c) => c.target === t.id)?.pocket ?? null,
+            }
+          } else if (level === 'easy') {
+            pick = cands[0]
+          } else if (cands.length) {
+            const tries = []
+            const pool =
+              level === 'hard' ? cands.slice(0, 10) : cands.slice(0, 6)
+            const powers = level === 'hard' ? [0.8, 1, 1.3] : [1]
+            for (const c of pool)
+              for (const f of powers) {
+                const t = clone(s)
+                t.called = c.pocket
+                const { state, shot } = trial(
+                  t,
+                  c.aim,
+                  Math.min(100, c.power * f),
+                  names,
+                )
+                let score = -c.score
+                if (state.over)
+                  score += state.over.winner === s.turn ? 1000 : -1000
+                else if (state.last.foul) score -= 300
+                else if (state.last.kept) {
+                  score += 200
+                  if (level === 'hard')
+                    score += Math.min(5, candidates(state, false).length) * 15
+                }
+                tries.push({
+                  ...c,
+                  power: Math.min(100, c.power * f),
+                  score2: score,
+                })
+                void shot
+              }
+            tries.sort((a, b) => b.score2 - a.score2)
+            pick = tries[0]
+          }
+          if (!pick) {
+            // No pot on: roll into the nearest legal ball hard enough to
+            // reach a cushion.
+            const ts = legalTargets(s).filter((t) => !restrict || t.y < HEAD_Y)
+            let t = ts[0] || s.balls[8]
+            let bestD = Infinity
+            for (const b of ts) {
+              const d = (b.x - cue.x) ** 2 + (b.y - cue.y) ** 2
+              const clear = pathClear(s, cue.x, cue.y, b.x, b.y, [0, b.id])
+              if (clear && d < bestD) {
+                bestD = d
+                t = b
+              }
+            }
+            pick = {
+              aim: unit(t.x - cue.x, t.y - cue.y),
+              power: 55,
+              pocket: null,
+            }
+          }
+          plan.aim = noise(pick.aim)
+          plan.power = pick.power
+          if (onEight(s, s.turn)) {
+            let pk = pick.pocket
+            if (pk === null || pk === undefined) {
+              const e = s.balls[8]
+              pk = 0
+              POCKETS.forEach((p, i) => {
+                if (
+                  (p.x - e.x) ** 2 + (p.y - e.y) ** 2 <
+                  (POCKETS[pk].x - e.x) ** 2 + (POCKETS[pk].y - e.y) ** 2
+                )
+                  pk = i
+              })
+            }
+            plan.call = pk
+          }
+          return plan
+        }
+
+        // Builds a fixed layout: the listed balls on the table, every other
+        // object ball already down.
+        function layout(o) {
+          const s = newRack(o.seed ?? 1, o.breaker ?? 0)
+          s.isBreak = !!o.isBreak
+          s.turn = o.turn ?? 0
+          s.groups = o.groups ?? null
+          s.inHand = o.inHand ?? null
+          s.kitchenRule = !!o.kitchenRule
+          s.dry = o.dry ?? 0
+          if (o.balls) {
+            for (const b of s.balls) if (b.id) b.down = true
+            for (const [id, [x, y]] of Object.entries(o.balls))
+              Object.assign(s.balls[+id], { x, y, down: false })
+          }
+          placeCue(s, o.cue[0], o.cue[1])
+          return s
+        }
+        // --- Presets for the test cases ---
+        // Each is a fixed, reachable position. "aim" is the point the cue
+        // ball is aimed at; "power" is the slider value. "check" states what
+        // the Expected text says, so the page's own rules can be replayed
+        // against it.
+        const SOL = ['solids', 'stripes']
+        const STR = ['stripes', 'solids']
+        const pots = (shot) => shot.pots.map((p) => p.id)
+        const PARK = [
+          [4, 58],
+          [4, 63],
+          [8.5, 60.5],
+          [4, 68],
+          [8.5, 65.5],
+          [13, 63],
+        ]
+        const park = (ids) =>
+          Object.fromEntries(ids.map((id, i) => [id, PARK[i]]))
+        const BREAK = (x, off, power) => ({
+          cue: [x, 87.5],
+          aim: [25 + off, 25],
+          power,
+        })
+        const PRESETS = {
+          rack: { build: () => newRack(1, 0), check: null },
+          p2Breaks: { build: () => newRack(1, 1), check: null },
+          breakPot: {
+            build: () => newRack(1, 0),
+            ...BREAK(10, -0.5, 100),
+            check: (s, sh) =>
+              !s.isBreak &&
+              s.turn === 0 &&
+              !s.groups &&
+              !s.last.foul &&
+              pots(sh).length > 0 &&
+              !pots(sh).includes(0) &&
+              !pots(sh).includes(8),
+          },
+          breakNoPot: {
+            build: () => newRack(1, 0),
+            ...BREAK(10, -2.5, 70),
+            check: (s, sh) =>
+              !s.isBreak &&
+              s.turn === 1 &&
+              !s.groups &&
+              sh.pots.length === 0 &&
+              sh.rails.length >= 4 &&
+              !s.inHand,
+          },
+          weakBreak: {
+            build: () => newRack(1, 0),
+            ...BREAK(10, -3, 40),
+            check: (s, sh) =>
+              s.isBreak &&
+              s.last.illegalBreak &&
+              s.turn === 1 &&
+              s.breaker === 1 &&
+              sh.rails.length < 4,
+          },
+          breakScratch: {
+            build: () => newRack(1, 0),
+            ...BREAK(10, -3, 100),
+            check: (s, sh) =>
+              s.turn === 1 &&
+              s.inHand === 'kitchen' &&
+              s.kitchenRule &&
+              !s.groups &&
+              s.balls[3].down &&
+              pots(sh).join() === '0,3',
+          },
+          breakEight: {
+            build: () => newRack(1, 0),
+            ...BREAK(18, -1.5, 100),
+            check: (s, sh) =>
+              pots(sh).join() === '8' &&
+              !s.over &&
+              !s.balls[8].down &&
+              s.balls[8].x === 25 &&
+              s.turn === 0 &&
+              !s.groups,
+          },
+          kitchenFoul: {
+            build: () =>
+              layout({
+                cue: [25, 92],
+                balls: {
+                  3: [25, 80],
+                  12: [25, 40],
+                  6: [10, 20],
+                  14: [40, 30],
+                  8: [40, 12],
+                  ...park([1, 4, 7, 9, 10, 15]),
+                },
+                turn: 1,
+                inHand: 'kitchen',
+                kitchenRule: true,
+              }),
+            aim: [25, 80],
+            power: 30,
+            check: (s) =>
+              /behind the head string/.test(s.last.foul || '') &&
+              s.turn === 0 &&
+              s.inHand === 'anywhere',
+          },
+          eightFirstOpen: {
+            build: () =>
+              layout({
+                cue: [25, 70],
+                balls: {
+                  8: [25, 50],
+                  2: [10, 20],
+                  12: [40, 20],
+                  6: [15, 85],
+                  ...park([1, 4, 7, 9, 10, 15]),
+                },
+              }),
+            aim: [25, 50],
+            power: 25,
+            check: (s, sh) =>
+              /8 was hit first on an open table/.test(s.last.foul || '') &&
+              !s.over &&
+              !s.balls[8].down &&
+              s.turn === 1,
+          },
+          solidGivesSolids: {
+            build: () =>
+              layout({
+                cue: [30, 20],
+                balls: {
+                  3: [44, 6],
+                  12: [40, 60],
+                  5: [10, 80],
+                  14: [8, 40],
+                  8: [44, 88],
+                  ...park([1, 4, 7, 9, 10, 15]),
+                },
+              }),
+            aim: [44, 6],
+            power: 35,
+            check: (s, sh) =>
+              pots(sh).join() === '3' &&
+              s.groups &&
+              s.groups[0] === 'solids' &&
+              s.turn === 0,
+          },
+          firstDrop: {
+            build: () =>
+              layout({
+                cue: [25, 63],
+                balls: {
+                  3: [25 - R - 0.01, 38],
+                  11: [25 + R + 0.01, 38],
+                  12: [40, 90],
+                  8: [10, 88],
+                  ...park([1, 4, 7, 9, 10, 15]),
+                },
+              }),
+            aim: [24.7, 38],
+            power: 70,
+            check: (s, sh) =>
+              pots(sh).join() === '11,3' &&
+              s.groups &&
+              s.groups[0] === groupOf(sh.pots[0].id) &&
+              s.turn === 0,
+          },
+          foulOpen: {
+            build: () =>
+              layout({
+                cue: [24, 32],
+                balls: {
+                  3: [31, 6],
+                  13: [25, 50],
+                  8: [44, 88],
+                  ...park([1, 4, 7, 9, 10, 15]),
+                },
+              }),
+            aim: [32.207, 6.325],
+            power: 70,
+            check: (s, sh) =>
+              pots(sh).join() === '0,3' &&
+              !s.groups &&
+              s.turn === 1 &&
+              s.inHand === 'anywhere' &&
+              s.balls[3].down,
+          },
+          wrongFirst: {
+            build: () =>
+              layout({
+                cue: [25, 70],
+                balls: {
+                  10: [25, 50],
+                  2: [10, 20],
+                  5: [40, 30],
+                  13: [12, 88],
+                  8: [44, 88],
+                },
+                groups: SOL,
+              }),
+            aim: [25, 50],
+            power: 30,
+            check: (s) =>
+              /other group/.test(s.last.foul || '') &&
+              s.turn === 1 &&
+              s.inHand === 'anywhere',
+          },
+          missAll: {
+            build: () =>
+              layout({
+                cue: [25, 70],
+                balls: { 2: [10, 20], 10: [40, 20], 5: [40, 45], 8: [44, 88] },
+                groups: SOL,
+              }),
+            aim: [0, 70],
+            power: 20,
+            check: (s) => /hit nothing/.test(s.last.foul || '') && s.turn === 1,
+          },
+          noRail: {
+            build: () =>
+              layout({
+                cue: [25, 60],
+                balls: { 3: [25, 50], 10: [40, 20], 5: [8, 85], 8: [44, 88] },
+                groups: SOL,
+              }),
+            aim: [25, 50],
+            power: 3,
+            check: (s, sh) =>
+              /cushion/.test(s.last.foul || '') &&
+              sh.pots.length === 0 &&
+              s.turn === 1,
+          },
+          scratchPot: {
+            build: () =>
+              layout({
+                cue: [24, 32],
+                balls: { 3: [31, 6], 13: [25, 50], 6: [10, 90], 8: [44, 88] },
+                groups: SOL,
+              }),
+            aim: [32.207, 6.325],
+            power: 70,
+            check: (s, sh) =>
+              pots(sh).join() === '0,3' &&
+              /scratch/.test(s.last.foul || '') &&
+              s.balls[3].down &&
+              s.turn === 1 &&
+              s.inHand === 'anywhere',
+          },
+          onlyTheirs: {
+            build: () =>
+              layout({
+                cue: [28, 22],
+                balls: {
+                  3: [36, 14],
+                  12: [44, 6],
+                  5: [10, 80],
+                  14: [8, 40],
+                  8: [44, 88],
+                },
+                groups: SOL,
+              }),
+            aim: [36, 14],
+            power: 40,
+            check: (s, sh) =>
+              pots(sh).join() === '12' &&
+              !s.last.foul &&
+              s.turn === 1 &&
+              !s.inHand,
+          },
+          ownKeeps: {
+            build: () =>
+              layout({
+                cue: [30, 20],
+                balls: {
+                  3: [44, 6],
+                  12: [40, 60],
+                  5: [10, 80],
+                  14: [8, 40],
+                  8: [44, 88],
+                },
+                groups: SOL,
+              }),
+            aim: [44, 6],
+            power: 35,
+            check: (s, sh) =>
+              pots(sh).join() === '3' && s.turn === 0 && !s.last.foul,
+          },
+          inHand: {
+            build: () =>
+              layout({
+                cue: [25, 87.5],
+                balls: {
+                  3: [30, 30],
+                  5: [12, 70],
+                  12: [40, 75],
+                  14: [20, 20],
+                  8: [44, 88],
+                },
+                groups: SOL,
+                inHand: 'anywhere',
+              }),
+            check: null,
+          },
+          mustCall: {
+            build: () =>
+              layout({
+                cue: [30, 20],
+                balls: { 8: [44, 6], 12: [40, 60], 14: [8, 40] },
+                groups: SOL,
+              }),
+            check: null,
+          },
+          eightWin: {
+            build: () =>
+              layout({
+                cue: [30, 20],
+                balls: { 8: [44, 6], 12: [40, 60], 14: [8, 40] },
+                groups: SOL,
+              }),
+            aim: [44, 6],
+            power: 35,
+            call: 1,
+            check: (s) => s.over && s.over.winner === 0,
+          },
+          eightWrong: {
+            build: () =>
+              layout({
+                cue: [30, 20],
+                balls: { 8: [44, 6], 12: [40, 60], 14: [8, 40] },
+                groups: SOL,
+              }),
+            aim: [44, 6],
+            power: 35,
+            call: 0,
+            check: (s) =>
+              s.over &&
+              s.over.winner === 1 &&
+              /not the called/.test(s.over.text),
+          },
+          eightEarly: {
+            build: () =>
+              layout({
+                cue: [28, 22],
+                balls: { 3: [36, 14], 8: [44, 6], 5: [10, 80], 14: [8, 40] },
+                groups: SOL,
+              }),
+            aim: [36, 14],
+            power: 40,
+            check: (s, sh) =>
+              pots(sh).includes(8) &&
+              s.over &&
+              s.over.winner === 1 &&
+              /before/.test(s.over.text),
+          },
+          eightScratch: {
+            build: () =>
+              layout({
+                cue: [24, 32],
+                balls: { 8: [31, 6], 13: [25, 50], 10: [10, 90] },
+                groups: SOL,
+              }),
+            aim: [32.207, 6.325],
+            power: 70,
+            call: 2,
+            check: (s, sh) =>
+              pots(sh).join() === '0,8' &&
+              s.over &&
+              s.over.winner === 1 &&
+              /foul/.test(s.over.text),
+          },
+          scratchOnEight: {
+            build: () =>
+              layout({
+                cue: [14, 61],
+                balls: { 8: [33, 75], 13: [25, 50], 10: [40, 15] },
+                groups: SOL,
+              }),
+            aim: [34.186, 73.39],
+            power: 50,
+            call: 1,
+            check: (s, sh) =>
+              pots(sh).join() === '0' &&
+              !s.over &&
+              s.turn === 1 &&
+              s.inHand === 'anywhere',
+          },
+          lastAndEight: {
+            build: () =>
+              layout({
+                cue: [25, 63],
+                balls: {
+                  3: [25 - R - 0.01, 38],
+                  8: [25 + R + 0.01, 38],
+                  12: [40, 90],
+                },
+                groups: SOL,
+              }),
+            aim: [25, 38],
+            power: 60,
+            call: 1,
+            check: (s, sh) =>
+              pots(sh).join() === '3,8' &&
+              s.over &&
+              s.over.winner === 1 &&
+              /before/.test(s.over.text),
+          },
+          stalemate: {
+            build: () =>
+              layout({
+                cue: [25, 70],
+                balls: {
+                  3: [25, 50],
+                  10: [40, 20],
+                  5: [8, 85],
+                  12: [12, 30],
+                  8: [44, 88],
+                },
+                groups: SOL,
+                dry: DRY_LIMIT - 1,
+                breaker: 1,
+              }),
+            aim: [25, 50],
+            power: 30,
+            check: (s, sh) =>
+              sh.pots.length === 0 &&
+              s.last.stalemate &&
+              s.isBreak &&
+              s.turn === 1,
+          },
+          veMisses: {
+            build: () =>
+              layout({
+                cue: [10, 60],
+                balls: {
+                  12: [38, 12],
+                  3: [40, 80],
+                  5: [20, 30],
+                  9: [30, 50],
+                  8: [44, 88],
+                },
+                groups: SOL,
+                turn: 1,
+              }),
+            level: 'very-easy',
+            seed: 4,
+            check: (s, sh) => !pots(sh).includes(12) && s.turn === 0,
+          },
+          hardPots: {
+            build: () =>
+              layout({
+                cue: [10, 60],
+                balls: {
+                  12: [38, 12],
+                  3: [40, 80],
+                  5: [20, 30],
+                  9: [30, 50],
+                  8: [44, 88],
+                },
+                groups: SOL,
+                turn: 1,
+              }),
+            level: 'hard',
+            seed: 4,
+            check: (s, sh) => s.last.kept && s.turn === 1 && !s.last.foul,
+          },
+          compEight: {
+            build: () =>
+              layout({
+                cue: [24, 40],
+                balls: { 8: [38, 16], 2: [10, 20], 6: [42, 85] },
+                groups: SOL,
+                turn: 1,
+              }),
+            level: 'hard',
+            seed: 4,
+            check: (s) => s.over && s.over.winner === 1,
+          },
+          compInHand: {
+            build: () =>
+              layout({
+                cue: [25, 87.5],
+                balls: {
+                  10: [30, 30],
+                  13: [12, 70],
+                  2: [40, 80],
+                  4: [20, 20],
+                  8: [44, 92],
+                },
+                groups: SOL,
+                turn: 1,
+                inHand: 'anywhere',
+              }),
+            level: 'hard',
+            seed: 4,
+            check: (s) => s.last.kept && !s.last.foul && s.turn === 1,
+          },
+          compBreaks: {
+            build: () => newRack(1, 1),
+            level: 'hard',
+            seed: 4,
+            check: (s) => !s.last.illegalBreak && !s.isBreak,
+          },
+        }
+        // --- end core ---
+
+        // --- Page ---
+        const $ = (id) => document.getElementById(id)
+        const canvas = $('table')
+        const ctx = canvas.getContext('2d')
+        const statusEl = $('status')
+        const groupsEl = $('groups')
+        const endgameEl = $('endgame')
+        const powerEl = $('power')
+        const MARGIN = 3.5
+        const TW = W + 2 * MARGIN
+        const TH = H + 2 * MARGIN
+        const reduceMotion = () =>
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+        let s = null
+        let shot = null
+        let mode = 'pvc'
+        let level = 'medium'
+        let names = ['You', 'Computer']
+        let aim = { x: 0, y: -1 }
+        let aimAnim = null
+        let paused = false
+        let slow = false
+        let placing = false
+        let gen = 0
+        let compRnd = mulberry32(1)
+        let computerDelay = 900
+        let note = ''
+        let drops = []
+        let acc = 0
+        let lastTime = null
+        let dragging = false
+
+        const callBtns = POCKETS.map((p, i) => {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'call-btn'
+          b.textContent = p.name[0].toUpperCase() + p.name.slice(1)
+          b.setAttribute('aria-label', `Call the ${p.name} pocket for the 8`)
+          b.setAttribute('aria-pressed', 'false')
+          b.addEventListener('click', () => {
+            if (!humanCanAct() || !onEight(s, s.turn)) return
+            s.called = i
+            note = ''
+            render()
+          })
+          $('call-row').append(b)
+          return b
+        })
+
+        const isComputer = (who) => mode === 'pvc' && who === 1
+        const humanCanAct = () => s && !s.over && !shot && !isComputer(s.turn)
+        const canShoot = () =>
+          humanCanAct() && (!onEight(s, s.turn) || s.called !== null)
+
+        function groupWord(g) {
+          return g === 'solids' ? 'solids (1–7)' : 'stripes (9–15)'
+        }
+
+        function turnLine() {
+          if (s.over) return s.over.text + ' Play Again or Back to Menu.'
+          if (isComputer(s.turn))
+            return note || `${s.msg} Computer is thinking…`.trim()
+          let t = note || s.msg
+          if (!t) {
+            t = `${names[s.turn]} to ${s.isBreak ? 'break' : 'shoot'}.`
+            if (s.inHand)
+              t +=
+                s.inHand === 'kitchen'
+                  ? ' Cue ball in hand behind the head string.'
+                  : ' Ball in hand: put the cue ball anywhere free.'
+          }
+          if (onEight(s, s.turn))
+            t +=
+              s.called === null
+                ? ` ${names[s.turn]} ${names[s.turn] === 'You' ? 'are' : 'is'} on the 8: call a pocket, then shoot.`
+                : ` Called pocket for the 8: ${POCKETS[s.called].name}.`
+          return t
+        }
+
+        function render() {
+          const text = shot ? 'Balls rolling…' : turnLine()
+          if (statusEl.textContent !== text) statusEl.textContent = text
+          groupsEl.textContent = s.groups
+            ? names
+                .map(
+                  (n, i) =>
+                    `${n}: ${groupWord(s.groups[i])}, ${remaining(s, s.groups[i])} left`,
+                )
+                .join(' · ')
+            : 'Table open — no groups yet.'
+          const act = humanCanAct()
+          for (const id of ['aim-left', 'aim-right', 'power'])
+            $(id).disabled = !act
+          $('shoot').disabled = !canShoot()
+          const hand = act && !!s.inHand
+          if (!hand) placing = false
+          $('place').disabled = !hand
+          $('place').setAttribute('aria-pressed', String(placing))
+          for (const id of ['move-up', 'move-down', 'move-left', 'move-right'])
+            $(id).disabled = !(hand && placing)
+          const calling = act && onEight(s, s.turn)
+          callBtns.forEach((b, i) => {
+            b.disabled = !calling
+            b.setAttribute('aria-pressed', String(s.called === i))
+          })
+          const over = !!s.over
+          endgameEl.classList.toggle('hidden', !over)
+          if (!over) endgameEl.setAttribute('inert', '')
+          else endgameEl.removeAttribute('inert')
+          powerEl.value = String(Math.round(currentPower))
+          $('power-value').textContent = String(Math.round(currentPower))
+          $('pause').textContent = paused ? 'Resume' : 'Pause'
+          $('pause').setAttribute('aria-pressed', String(paused))
+          $('slow').setAttribute('aria-pressed', String(slow))
+        }
+
+        let currentPower = 50
+
+        function shoot() {
+          if (shot || s.over) return
+          if (onEight(s, s.turn) && s.called === null) return
+          placing = false
+          aimAnim = null
+          note = ''
+          shot = strike(s, aim, currentPower)
+          acc = 0
+          render()
+        }
+
+        function finishShot() {
+          for (const b of s.balls) b.vx = b.vy = 0
+          s = resolve(s, shot, names)
+          shot = null
+          note = ''
+          if (s.inHand && !isComputer(s.turn)) placing = true
+          render()
+          maybeComputer()
+        }
+
+        function advance() {
+          const before = shot.pots.length
+          const moving = tick(s.balls, shot)
+          for (const p of shot.pots.slice(before))
+            drops.push({ id: p.id, pocket: p.pocket, t0: now() })
+          if (!moving || shot.ticks >= MAX_TICKS) finishShot()
+        }
+
+        const now = () =>
+          typeof performance !== 'undefined' ? performance.now() : Date.now()
+
+        function maybeComputer() {
+          if (!s || s.over || shot || !isComputer(s.turn)) return
+          const g = gen
+          render()
+          setTimeout(() => {
+            if (g !== gen || shot || s.over) return
+            const plan = planShot(s, level, compRnd, names)
+            if (plan.place) placeCue(s, plan.place.x, plan.place.y)
+            s.called = plan.call
+            currentPower = plan.power
+            const to = unit(plan.aim.x, plan.aim.y)
+            aimAnim = reduceMotion() ? null : { from: aim, to, t0: now() }
+            aim = to
+            note =
+              plan.call !== null
+                ? `Computer calls the ${POCKETS[plan.call].name} pocket.`
+                : ''
+            render()
+            setTimeout(
+              () => {
+                if (g !== gen || shot || s.over) return
+                shoot()
+              },
+              reduceMotion() ? 300 : 700,
+            )
+          }, computerDelay)
+        }
+
+        // --- Drawing ---
+        const probes = {}
+        document.querySelectorAll('.probe').forEach((p) => {
+          probes[p.dataset.role] = p
+          p.style.color = `var(--${p.dataset.role})`
+        })
+        function colours() {
+          const c = {}
+          for (const k in probes) c[k] = getComputedStyle(probes[k]).color || ''
+          return c
+        }
+
+        function circle(x, y, r) {
+          ctx.beginPath()
+          ctx.arc(x, y, r, 0, Math.PI * 2)
+        }
+
+        function drawBall(b, c, scale = 1) {
+          const r = R * scale
+          if (b.id === 0) {
+            ctx.fillStyle = c['ball-cue']
+            circle(b.x, b.y, r)
+            ctx.fill()
+            ctx.strokeStyle = c['game-ink']
+            ctx.lineWidth = 0.15
+            ctx.stroke()
+            return
+          }
+          const g = groupOf(b.id)
+          ctx.fillStyle =
+            g === 'stripes'
+              ? c['ball-cue']
+              : g === 'eight'
+                ? c['ball-eight']
+                : c['ball-solid']
+          circle(b.x, b.y, r)
+          ctx.fill()
+          if (g === 'stripes') {
+            ctx.save()
+            circle(b.x, b.y, r)
+            ctx.clip()
+            ctx.fillStyle = c['ball-stripe']
+            ctx.fillRect(b.x - r, b.y - r * 0.55, 2 * r, r * 1.1)
+            ctx.restore()
+          }
+          ctx.strokeStyle = c['game-ink']
+          ctx.lineWidth = 0.1
+          circle(b.x, b.y, r)
+          ctx.stroke()
+          if (scale < 0.6) return
+          ctx.fillStyle = c['ball-cue']
+          circle(b.x, b.y, r * 0.55)
+          ctx.fill()
+          ctx.fillStyle = c['game-ink']
+          ctx.font = `bold ${(r * 0.8).toFixed(2)}px system-ui, sans-serif`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(String(b.id), b.x, b.y + r * 0.05)
+        }
+
+        // Where the aim line first meets a ball or a cushion.
+        function rayEnd(from, dir) {
+          let best = Infinity
+          let hit = null
+          for (const b of s.balls) {
+            if (!b.id || b.down) continue
+            const fx = from.x - b.x
+            const fy = from.y - b.y
+            const bq = fx * dir.x + fy * dir.y
+            const cq = fx * fx + fy * fy - D * D
+            const disc = bq * bq - cq
+            if (disc < 0) continue
+            const t = -bq - Math.sqrt(disc)
+            if (t > 0 && t < best) {
+              best = t
+              hit = b
+            }
+          }
+          for (const [v, lo, hi] of [
+            [dir.x, from.x, 'x'],
+            [dir.y, from.y, 'y'],
+          ]) {
+            if (v === 0) continue
+            const edge = v > 0 ? (hi === 'x' ? W : H) - R : R
+            const t = (edge - lo) / v
+            if (t > 0 && t < best) {
+              best = t
+              hit = null
+            }
+          }
+          return {
+            x: from.x + dir.x * best,
+            y: from.y + dir.y * best,
+            ball: hit,
+          }
+        }
+
+        function draw() {
+          const rect = canvas.getBoundingClientRect()
+          const cssW = rect.width || 280
+          const dpr = window.devicePixelRatio || 1
+          const pw = Math.max(1, Math.round(cssW * dpr))
+          const ph = Math.max(1, Math.round((cssW * TH * dpr) / TW))
+          if (canvas.width !== pw || canvas.height !== ph) {
+            canvas.width = pw
+            canvas.height = ph
+          }
+          const k = pw / TW
+          const c = colours()
+          ctx.setTransform(k, 0, 0, k, MARGIN * k, MARGIN * k)
+          ctx.fillStyle = c.rail
+          ctx.fillRect(-MARGIN, -MARGIN, TW, TH)
+          ctx.fillStyle = c.felt
+          ctx.fillRect(0, 0, W, H)
+          ctx.strokeStyle = c['aim-line']
+          ctx.globalAlpha = 0.6
+          ctx.lineWidth = 0.2
+          ctx.setLineDash([1, 1])
+          ctx.beginPath()
+          ctx.moveTo(0, HEAD_Y)
+          ctx.lineTo(W, HEAD_Y)
+          ctx.stroke()
+          ctx.setLineDash([])
+          ctx.fillStyle = c['aim-line']
+          circle(FOOT.x, FOOT.y, 0.35)
+          ctx.fill()
+          ctx.globalAlpha = 1
+          POCKETS.forEach((p, i) => {
+            ctx.fillStyle = c.pocket
+            circle(p.x, p.y, p.r)
+            ctx.fill()
+            if (s.called === i) {
+              ctx.strokeStyle = c.win
+              ctx.lineWidth = 0.6
+              circle(p.x, p.y, p.r + 0.6)
+              ctx.stroke()
+              ctx.fillStyle = c.win
+              ctx.font = 'bold 2.6px system-ui, sans-serif'
+              ctx.textAlign = 'center'
+              ctx.textBaseline = 'middle'
+              const lx = p.x === 0 ? 4.5 : p.x === W ? W - 4.5 : p.x
+              const ly = p.y === 0 ? 4.5 : p.y === H ? H - 4.5 : p.y
+              ctx.fillText('8', lx, ly)
+            }
+          })
+          const t = now()
+          drops = drops.filter((d) => t - d.t0 < 250 && !reduceMotion())
+          for (const d of drops) {
+            const p = POCKETS[d.pocket]
+            drawBall({ id: d.id, x: p.x, y: p.y }, c, 1 - (t - d.t0) / 250)
+          }
+          const cue = s.balls[0]
+          const showAim = !shot && !s.over && !cue.down
+          if (showAim) {
+            let dir = aim
+            if (aimAnim) {
+              const f = Math.min(1, (t - aimAnim.t0) / 500)
+              dir = unit(
+                aimAnim.from.x + (aimAnim.to.x - aimAnim.from.x) * f,
+                aimAnim.from.y + (aimAnim.to.y - aimAnim.from.y) * f,
+              )
+              if (f >= 1) aimAnim = null
+            }
+            const end = rayEnd(cue, dir)
+            ctx.strokeStyle = c['aim-line']
+            ctx.lineWidth = 0.25
+            ctx.setLineDash([0.8, 0.6])
+            ctx.beginPath()
+            ctx.moveTo(cue.x, cue.y)
+            ctx.lineTo(end.x, end.y)
+            ctx.stroke()
+            ctx.setLineDash([])
+            if (end.ball) {
+              circle(end.x, end.y, R)
+              ctx.stroke()
+            }
+          }
+          for (const b of s.balls) if (!b.down) drawBall(b, c)
+          if (showAim && s.inHand && !isComputer(s.turn)) {
+            ctx.strokeStyle = c.win
+            ctx.lineWidth = 0.3
+            ctx.setLineDash([0.6, 0.4])
+            circle(cue.x, cue.y, R + 0.8)
+            ctx.stroke()
+            ctx.setLineDash([])
+          }
+        }
+
+        function frame(time) {
+          const dt =
+            lastTime === null ? 0 : Math.min(0.1, (time - lastTime) / 1000)
+          lastTime = time
+          if (shot && !paused) {
+            acc += dt * (slow ? 0.25 : 1)
+            let n = 0
+            while (shot && acc >= TICK && n < 12) {
+              acc -= TICK
+              advance()
+              n++
+            }
+          }
+          try {
+            draw()
+          } catch (e) {
+            // A canvas that can't draw must not stop the game.
+          }
+          requestAnimationFrame(frame)
+        }
+
+        // --- Input ---
+        function tablePoint(ev) {
+          const rect = canvas.getBoundingClientRect()
+          const k = (rect.width || 280) / TW
+          return {
+            x: (ev.clientX - rect.left) / k - MARGIN,
+            y: (ev.clientY - rect.top) / k - MARGIN,
+          }
+        }
+
+        function tryPlace(x, y) {
+          if (!humanCanAct() || !s.inHand) return
+          if (s.inHand === 'kitchen' && y < HEAD_Y)
+            note =
+              'The cue ball must go behind the head string (below the dashed line) for this shot.'
+          else if (
+            POCKETS.some(
+              (p) => (x - p.x) ** 2 + (y - p.y) ** 2 < (p.r + 0.5) ** 2,
+            )
+          )
+            note = 'That spot is in a pocket.'
+          else if (!canPlace(s, x, y))
+            note =
+              'The cue ball has to sit on the table without touching another ball.'
+          else {
+            placeCue(s, x, y)
+            note = ''
+          }
+          render()
+        }
+
+        function pointerAt(ev) {
+          if (!humanCanAct()) return
+          const p = tablePoint(ev)
+          if (placing && s.inHand) tryPlace(p.x, p.y)
+          else {
+            const cue = s.balls[0]
+            if ((p.x - cue.x) ** 2 + (p.y - cue.y) ** 2 > 0.01)
+              aim = unit(p.x - cue.x, p.y - cue.y)
+            aimAnim = null
+          }
+        }
+
+        canvas.addEventListener('pointerdown', (ev) => {
+          dragging = true
+          try {
+            canvas.setPointerCapture(ev.pointerId)
+          } catch (e) {}
+          pointerAt(ev)
+        })
+        canvas.addEventListener('pointermove', (ev) => {
+          if (dragging && !(placing && s.inHand)) pointerAt(ev)
+        })
+        const stopDrag = () => (dragging = false)
+        canvas.addEventListener('pointerup', stopDrag)
+        canvas.addEventListener('pointercancel', stopDrag)
+
+        function turn(deg) {
+          if (!humanCanAct()) return
+          aim = rotate(aim, deg * DEG)
+          aimAnim = null
+        }
+        function move(dx, dy) {
+          if (!humanCanAct() || !s.inHand) return
+          const cue = s.balls[0]
+          tryPlace(cue.x + dx, cue.y + dy)
+        }
+        function setPower(p) {
+          if (!humanCanAct()) return
+          currentPower = Math.max(1, Math.min(100, p))
+          render()
+        }
+
+        canvas.addEventListener('keydown', (ev) => {
+          const fine = ev.shiftKey
+          const step = fine ? 0.1 : 0.5
+          const keys = {
+            ArrowLeft: () =>
+              placing ? move(-step, 0) : turn(fine ? -0.1 : -1),
+            ArrowRight: () => (placing ? move(step, 0) : turn(fine ? 0.1 : 1)),
+            ArrowUp: () =>
+              placing
+                ? move(0, -step)
+                : setPower(currentPower + (fine ? 1 : 5)),
+            ArrowDown: () =>
+              placing ? move(0, step) : setPower(currentPower - (fine ? 1 : 5)),
+            ' ': () => canShoot() && shoot(),
+            Enter: () => canShoot() && shoot(),
+          }
+          if (keys[ev.key]) {
+            ev.preventDefault()
+            keys[ev.key]()
+          }
+        })
+
+        $('aim-left').addEventListener('click', () => turn(-1))
+        $('aim-right').addEventListener('click', () => turn(1))
+        powerEl.addEventListener('input', () => setPower(Number(powerEl.value)))
+        $('shoot').addEventListener('click', () => canShoot() && shoot())
+        $('place').addEventListener('click', () => {
+          placing = !placing
+          render()
+        })
+        $('move-up').addEventListener('click', () => move(0, -0.5))
+        $('move-down').addEventListener('click', () => move(0, 0.5))
+        $('move-left').addEventListener('click', () => move(-0.5, 0))
+        $('move-right').addEventListener('click', () => move(0.5, 0))
+
+        $('pause').addEventListener('click', () => {
+          paused = !paused
+          render()
+        })
+        $('slow').addEventListener('click', () => {
+          slow = !slow
+          render()
+        })
+        $('step').addEventListener('click', () => {
+          if (shot && paused) advance()
+          render()
+        })
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden && shot) {
+            paused = true
+            render()
+          }
+        })
+
+        // --- Setup ---
+        function readSetup() {
+          mode = $('mode').value
+          level = $('difficulty').value
+          names =
+            mode === 'pvc' ? ['You', 'Computer'] : ['Player 1', 'Player 2']
+          $('difficulty').disabled = mode !== 'pvc'
+        }
+
+        function startRack(seed, breaker) {
+          gen++
+          shot = null
+          drops = []
+          note = ''
+          s = newRack(seed, breaker)
+          aim = { x: 0, y: -1 }
+          aimAnim = null
+          currentPower = 50
+          placing = !isComputer(breaker)
+          compRnd = mulberry32(seed * 31 + 7)
+          render()
+          maybeComputer()
+        }
+
+        function restart() {
+          clearCase()
+          computerDelay = 900
+          paused = false
+          slow = false
+          readSetup()
+          startRack(
+            Math.max(1, Number($('seed').value) || 1),
+            Number($('breaker').value),
+          )
+        }
+
+        ;['mode', 'difficulty', 'breaker', 'seed'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', () => {
+          if (!s.over) return
+          clearCase()
+          startRack(s.seed + 1, 1 - s.breaker)
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('breaker').value = '0'
+          $('seed').value = '1'
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---
+        const CASES = [
+          {
+            group: 'Setup and the break',
+            items: [
+              {
+                text: 'The rack: the 8 in the middle of the third row, one solid and one stripe in the back corners',
+                preset: 'rack',
+                do: 'Look at the rack (rack seed 1).',
+                expect:
+                  'The 15 sits on the foot spot at the point of the triangle. The 8 is in the middle of the third row. The back corners hold the 5 (a solid) on the left and the 9 (a stripe) on the right.',
+              },
+              {
+                text: "The toss winner's choice decides who breaks",
+                preset: 'p2Breaks',
+                do: 'Read the status line.',
+                expect:
+                  'It says Player 2 to break, with the cue ball in hand behind the head string.',
+              },
+              {
+                text: 'For the break, the cue ball can only go behind the head string',
+                preset: 'rack',
+                do: 'Place cue ball is on. Tap the table above the dashed head string, then below it.',
+                expect:
+                  "After the first tap the status says the cue ball must go behind the head string, and it doesn't move. After the second it moves to where you tapped.",
+              },
+              {
+                text: 'A legal break that drops a ball: the breaker shoots again and the table stays open',
+                preset: 'breakPot',
+                do: 'Press Shoot.',
+                expect:
+                  'The 11 drops in the left side pocket. The status says Player 1 shoots again, and the groups line says the table is open.',
+              },
+              {
+                text: 'A legal break that drops nothing: the turn passes and the table is open',
+                preset: 'breakNoPot',
+                do: 'Press Shoot.',
+                expect:
+                  'Nothing drops, but at least four balls reach a cushion. Player 2 to shoot, the table is open, and nobody has ball in hand.',
+              },
+              {
+                text: 'A break that drops nothing and sends fewer than four balls to a cushion is racked again',
+                preset: 'weakBreak',
+                do: 'Press Shoot.',
+                expect:
+                  'The status says it was not a legal break (only 3 object balls reached a cushion). The balls are racked again and Player 2 breaks.',
+              },
+              {
+                text: 'Scratch on the break: a foul, dropped balls stay down, cue ball behind the head string',
+                preset: 'breakScratch',
+                do: 'Press Shoot.',
+                expect:
+                  'The cue ball drops in the top left pocket and the 3 in the left side pocket. The 3 stays down, the table is open, and Player 2 has the cue ball in hand behind the head string.',
+              },
+              {
+                text: 'The 8 dropping on the break is put back on the foot spot, not a loss',
+                preset: 'breakEight',
+                do: 'Press Shoot.',
+                expect:
+                  'The 8 drops in the left side pocket, reappears on the foot spot, and Player 1 shoots again.',
+              },
+              {
+                text: 'After a break scratch, hitting a ball behind the head string first is a foul',
+                preset: 'kitchenFoul',
+                do: 'Player 2 has the cue ball behind the head string after a break scratch, and the 3 is behind it too. Press Shoot (aimed straight at the 3).',
+                expect:
+                  'Foul: the first ball hit started behind the head string. Player 1 has ball in hand anywhere.',
+              },
+            ],
+          },
+          {
+            group: 'Open table and choosing groups',
+            items: [
+              {
+                text: 'Hitting the 8 first on an open table is a foul',
+                preset: 'eightFirstOpen',
+                do: 'Press Shoot.',
+                expect:
+                  'Foul: the 8 was hit first on an open table. The 8 does not drop, the rack goes on, and Player 2 has ball in hand.',
+              },
+              {
+                text: 'Dropping a solid on an open table gives the shooter solids',
+                preset: 'solidGivesSolids',
+                do: 'Press Shoot.',
+                expect:
+                  'The 3 drops in the top right pocket. Player 1 takes solids and shoots again; the groups line shows Player 1 on solids and Player 2 on stripes.',
+              },
+              {
+                text: 'The first ball to drop decides the groups, not the first ball hit',
+                preset: 'firstDrop',
+                do: 'The cue ball will hit the 3 first. Press Shoot.',
+                expect:
+                  'The 11 drops first (top right), then the 3 (bottom right). Player 1 takes stripes and shoots again.',
+              },
+              {
+                text: 'A foul on an open table leaves it open',
+                preset: 'foulOpen',
+                do: 'Press Shoot.',
+                expect:
+                  'The cue ball drops in the top right pocket and the 3 in the left side pocket. Foul (scratch): the 3 stays down, the table is still open, and Player 2 has ball in hand.',
+              },
+            ],
+          },
+          {
+            group: 'Legal shots and fouls',
+            items: [
+              {
+                text: "Hitting the other group's ball first is a foul",
+                preset: 'wrongFirst',
+                do: 'Player 1 has solids. Press Shoot (aimed at the 10).',
+                expect:
+                  'Foul: a ball of the other group was hit first. Player 2 has ball in hand.',
+              },
+              {
+                text: 'Hitting nothing is a foul',
+                preset: 'missAll',
+                do: 'The aim points at the left cushion, away from every ball. Press Shoot.',
+                expect:
+                  'Foul: the cue ball hit nothing. Player 2 has ball in hand.',
+              },
+              {
+                text: 'Nothing dropped and no cushion touched after the hit is a foul',
+                preset: 'noRail',
+                do: 'Power is 3. Press Shoot.',
+                expect:
+                  'The cue ball nudges the 3, which rolls a short way and stops short of every cushion. Foul: no ball reached a cushion after the hit. Player 2 has ball in hand.',
+              },
+              {
+                text: "A scratch is a foul even when the shooter's own ball drops",
+                preset: 'scratchPot',
+                do: 'Player 1 has solids. Press Shoot.',
+                expect:
+                  'The cue ball drops in the top right pocket and the 3 in the left side pocket. Foul: the 3 stays down (Player 1 has one solid fewer left) and Player 2 has ball in hand.',
+              },
+              {
+                text: "Dropping only the other group's ball ends the turn",
+                preset: 'onlyTheirs',
+                do: 'The cue ball hits the 3, which knocks the 12 in. Press Shoot.',
+                expect:
+                  'The 12 drops in the top right pocket and stays down. No foul: Player 2 to shoot, without ball in hand.',
+              },
+              {
+                text: 'Dropping one of your own balls keeps the turn',
+                preset: 'ownKeeps',
+                do: 'Press Shoot.',
+                expect:
+                  'The 3 drops in the top right pocket and Player 1 shoots again.',
+              },
+              {
+                text: 'Ball in hand goes anywhere that is free',
+                preset: 'inHand',
+                do: 'Player 1 has ball in hand. Tap on top of the 3, then on the top left pocket, then on empty felt above the head string.',
+                expect:
+                  'The first two taps are refused, with the reason in the status line. The third moves the cue ball there.',
+              },
+            ],
+          },
+          {
+            group: 'The 8 and the end of the rack',
+            items: [
+              {
+                text: 'On the 8, Shoot waits for a called pocket',
+                preset: 'mustCall',
+                do: "Player 1's solids are all down. Try Shoot, then press the Top right pocket button.",
+                expect:
+                  'Shoot is unavailable until a pocket is called. After calling, the top right pocket is ringed and labelled 8 on the table, its button shows as pressed, the status names it, and Shoot becomes available.',
+              },
+              {
+                text: 'The 8 in the called pocket wins',
+                preset: 'eightWin',
+                do: 'Top right is called. Press Shoot.',
+                expect:
+                  'The 8 drops in the top right pocket. The status says Player 1 wins, and Play Again and Back to Menu appear.',
+              },
+              {
+                text: "The 8 in a pocket that wasn't called loses",
+                preset: 'eightWrong',
+                do: 'Top left is called, but the shot is lined up for the top right. Press Shoot.',
+                expect:
+                  'The 8 drops in the top right pocket. Player 2 wins: not the called pocket.',
+              },
+              {
+                text: "The 8 dropping before the shooter's group is cleared loses",
+                preset: 'eightEarly',
+                do: 'Player 1 still has the 3. The cue ball hits the 3 into the 8. Press Shoot.',
+                expect:
+                  "The 8 drops in the top right pocket. Player 2 wins: the 8 dropped before Player 1's group was cleared.",
+              },
+              {
+                text: 'Dropping the 8 with a scratch loses',
+                preset: 'eightScratch',
+                do: 'Left side is called. Press Shoot.',
+                expect:
+                  'The 8 drops in the left side pocket, but the cue ball drops too (top right). Player 2 wins: the 8 dropped on a foul.',
+              },
+              {
+                text: "A scratch on the 8 that doesn't drop it is only a foul",
+                preset: 'scratchOnEight',
+                do: 'Top right is called. Press Shoot.',
+                expect:
+                  'The 8 stays up and the cue ball drops in the bottom right pocket. Only a foul: Player 2 has ball in hand and the rack goes on.',
+              },
+              {
+                text: 'Dropping your last ball and the 8 on the same shot loses',
+                preset: 'lastAndEight',
+                do: "The 3, Player 1's last solid, sits beside the 8. Press Shoot.",
+                expect:
+                  "The 3 drops (top left), then the 8 (top right). Player 2 wins: the 8 dropped before Player 1's group was cleared.",
+              },
+              {
+                text: 'Sixty shots in a row without a ball dropping is a stalemate',
+                preset: 'stalemate',
+                do: 'The count stands at 59 shots without a drop, and Player 2 broke this rack. Press Shoot.',
+                expect:
+                  'Nothing drops. The status announces a stalemate, the balls are racked again, and Player 2 breaks again.',
+              },
+            ],
+          },
+          {
+            group: 'Computer opponent',
+            items: [
+              {
+                text: 'Very Easy rolls straight at a ball, with no pocket in mind',
+                preset: 'veMisses',
+                do: "Watch the computer's shot (it is Player 2, on stripes).",
+                expect:
+                  'It drives straight into the 9 and nothing drops. Then it is your turn.',
+              },
+              {
+                text: 'Hard finds a pot and keeps shooting',
+                preset: 'hardPots',
+                do: 'Watch the computer.',
+                expect:
+                  'It drops the 9 in the right side pocket and shoots again. With this seed it then drops the 12 and wins with the 8 in its called pocket (bottom right).',
+              },
+              {
+                text: 'The computer calls its pocket for the 8',
+                preset: 'compEight',
+                do: 'Watch the computer; its stripes are all down.',
+                expect:
+                  'Before it shoots, the status names the called pocket (top right) and that pocket is ringed. The 8 drops there: Computer wins.',
+              },
+              {
+                text: 'With ball in hand, Hard places the cue ball for a pot',
+                preset: 'compInHand',
+                do: 'Watch the computer.',
+                expect:
+                  'The cue ball moves to a spot lined up behind the 13, and the 13 drops in the left side pocket. The computer shoots again; with this seed its next shot drops nothing, and it is your turn.',
+              },
+              {
+                text: 'The computer breaks when it won the toss',
+                preset: 'compBreaks',
+                do: 'Watch the computer.',
+                expect:
+                  'It places the cue ball behind the head string and breaks. The 11 drops in the bottom right pocket and it shoots again, with the table open; with this seed that shot drops nothing, and it is your turn.',
+              },
+              {
+                text: "During the computer's turn every shot control is unavailable",
+                preset: 'compBreaks',
+                delay: 3000,
+                do: 'The computer waits 3 seconds here. Try dragging on the table, the turn buttons, Power and Shoot.',
+                expect:
+                  'None of them does anything until the computer has shot and the balls have stopped.',
+              },
+            ],
+          },
+          {
+            group: 'Real-time controls',
+            items: [
+              {
+                text: 'Pause freezes a shot; Resume carries on to the same result',
+                preset: 'ownKeeps',
+                advance: true,
+                do: 'The shot is paused one frame before the cue ball meets the 3. Wait, then press Resume.',
+                expect:
+                  'Nothing moves while paused. After Resume the 3 drops in the top right pocket and Player 1 shoots again, exactly as without the pause.',
+              },
+              {
+                text: 'Step one frame moves exactly one frame',
+                preset: 'ownKeeps',
+                advance: true,
+                do: 'While paused, press Step one frame once, then a few more times.',
+                expect:
+                  'The first press brings the cue ball into contact and the 3 starts to move; each press after that moves the balls one small step and nothing else.',
+              },
+              {
+                text: 'Slow motion changes the speed, not the outcome',
+                preset: 'breakPot',
+                slow: true,
+                do: 'Slow motion is on. Press Shoot.',
+                expect:
+                  'The break plays out at a quarter of the speed, and the 11 still drops in the left side pocket.',
+              },
+              {
+                text: 'The keyboard aims, sets the power and shoots',
+                preset: 'ownKeeps',
+                do: 'Click the table to focus it. Press Right three times and Left three times, then Up twice and Down twice, then Space.',
+                expect:
+                  'The aim line turns and comes back, the power goes to 45 and back to 35, and Space shoots: the 3 drops.',
+              },
+              {
+                text: 'Dragging on the table aims, and nothing needs hover',
+                preset: 'ownKeeps',
+                do: 'Press and drag on the table, let go, then press Shoot.',
+                expect:
+                  'The aim line follows the pointer or finger while it is pressed and stays where you let go. Shoot plays along it.',
+              },
+              {
+                text: 'Reduced motion removes the decorative movement but not the rolling',
+                manual:
+                  "Turn on the system setting and check that pocketed balls vanish at once and the computer's aim jumps rather than sweeps — check in the app.",
+              },
+            ],
+          },
+          {
+            group: 'Physics',
+            items: [
+              {
+                text: 'The same shot from the same position always ends the same way',
+                preset: 'breakPot',
+                do: 'Press Shoot and note where the balls stop. Load this case again and shoot again.',
+                expect:
+                  'Both times the 11 drops in the left side pocket and every ball stops in the same place.',
+              },
+              {
+                text: 'A full hit stops the cue ball almost dead',
+                preset: 'ownKeeps',
+                do: 'Press Shoot.',
+                expect:
+                  'The cue ball stops just short of where the 3 was, and the 3 runs on into the top right pocket.',
+              },
+              {
+                text: 'Balls never overlap when they stop, and every shot comes to rest',
+                manual:
+                  'Covered by automated tests over many random shots — check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Round end',
+            items: [
+              {
+                text: 'The end-of-game buttons are hidden and skipped by Tab until the rack ends',
+                preset: 'ownKeeps',
+                do: 'Look below the table, then press Tab through the controls.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is reserved, and Tab skips past it.',
+              },
+              {
+                text: 'Play Again racks again and passes the break',
+                preset: 'eightWin',
+                do: 'Press Shoot to win, then Play Again.',
+                expect:
+                  'A fresh rack, and the status says Player 2 to break, with the cue ball in hand behind the head string.',
+              },
+              {
+                text: 'Back to Menu resets the setup',
+                preset: 'eightWin',
+                do: 'Press Shoot, then Back to Menu.',
+                expect:
+                  'Every setup control returns to its default, focus moves to Mode, and a fresh rack is ready for you to break.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 600×900 the table, status and controls fit without scrolling',
+                manual: 'Check in the real window — check in the app.',
+              },
+              {
+                text: 'At 400×600 nothing scrolls, the rows merge as described, and the table keeps its shape',
+                manual: 'Check at exactly the minimum size — check in the app.',
+              },
+              {
+                text: 'In both palettes the felt, pockets, balls and numbers stay legible',
+                manual:
+                  'Switch the theme mid-rack and let the colours settle before judging — check in the app.',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const p = PRESETS[item.preset]
+          $('mode').value = p.level ? 'pvc' : 'pvp'
+          $('difficulty').value = p.level || 'medium'
+          $('seed').value = '1'
+          readSetup()
+          gen++
+          shot = null
+          drops = []
+          note = ''
+          paused = false
+          slow = !!item.slow
+          s = p.build()
+          $('breaker').value = String(s.breaker)
+          if (p.cue) placeCue(s, p.cue[0], p.cue[1])
+          compRnd = mulberry32(p.seed || 1)
+          computerDelay = item.delay || 900
+          const cue = s.balls[0]
+          aim = p.aim
+            ? unit(p.aim[0] - cue.x, p.aim[1] - cue.y)
+            : { x: 0, y: -1 }
+          aimAnim = null
+          currentPower = p.power || 50
+          s.called = p.call ?? null
+          placing = !!s.inHand && !isComputer(s.turn)
+          if (item.advance) {
+            // Play the shot on a copy to find the frame of first contact,
+            // then stop the real one a frame before it.
+            const copy = clone(s)
+            const probe = strike(copy, aim, currentPower)
+            while (
+              probe.first === null &&
+              probe.ticks < MAX_TICKS &&
+              tick(copy.balls, probe)
+            );
+            shot = strike(s, aim, currentPower)
+            for (let i = 0; i < probe.ticks - 1; i++) tick(s.balls, shot)
+            paused = true
+          }
+          render()
+          maybeComputer()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+        requestAnimationFrame(frame)
+      })()
+    </script>
+  </body>
+</html>

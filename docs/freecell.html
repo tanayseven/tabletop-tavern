@@ -1,0 +1,2823 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FreeCell — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --card-face: var(--tavern-bg);
+        --suit-red: var(--game-x);
+        --suit-black: var(--game-text);
+        --slot-line: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- FreeCell --- */
+      .controls .btn {
+        min-width: 0;
+      }
+
+      .controls input {
+        width: 7.5em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .controls input:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      .moves {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .table {
+        --gap: 5px;
+        --card-w: calc((100cqw - 7 * var(--gap)) / 8);
+        --card-h: calc(var(--card-w) * 1.4);
+        width: min(100%, 600px);
+        container-type: inline-size;
+        padding: 8px;
+        background: var(--felt);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+
+      .top-row,
+      .tableau {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+        gap: var(--gap);
+      }
+
+      .top-row {
+        grid-template-rows: var(--card-h);
+        margin-bottom: 12px;
+      }
+
+      .tableau {
+        grid-template-rows: auto;
+        align-items: start;
+      }
+
+      .pile,
+      .column {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .pile {
+        height: var(--card-h);
+      }
+
+      .card {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: var(--card-w);
+        height: var(--card-h);
+        padding: 0;
+        border: 1px solid var(--grid);
+        border-radius: calc(var(--card-w) * 0.08);
+        background: var(--card-face);
+        font-size: calc(var(--card-w) * 0.26);
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .card.red {
+        color: var(--suit-red);
+      }
+
+      .card.black {
+        color: var(--suit-black);
+      }
+
+      .card .idx {
+        position: absolute;
+        top: 4%;
+        left: 6%;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .card .pip {
+        position: absolute;
+        inset: 25% 0 0;
+        display: grid;
+        place-items: center;
+        font-size: calc(var(--card-w) * 0.48);
+      }
+
+      @container (max-width: 400px) {
+        .card .pip {
+          display: none;
+        }
+      }
+
+      .card.selected {
+        outline: 3px solid var(--win);
+        outline-offset: -2px;
+        transform: translateX(calc(var(--card-w) * 0.1));
+      }
+
+      .card.slot {
+        display: grid;
+        place-items: center;
+        border: 2px dashed var(--slot-line);
+        background: transparent;
+        color: var(--slot-line);
+        font-size: calc(var(--card-w) * 0.36);
+      }
+
+      .card.slot.cell-slot {
+        border-style: solid;
+        font-size: calc(var(--card-w) * 0.2);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>FreeCell — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A "FreeCell" entry in the menu's Card games: the patience game in
+          which every card is dealt face up from the start, so nothing is hidden
+          and nearly every deal can be won with enough thought. All 52 cards lie
+          in eight columns; four free cells each hold one card for a while; and
+          four foundations are built up from Ace to King, one per suit. It is
+          played alone, with a mouse, a finger or a keyboard. No networking, no
+          score kept between games.
+        </p>
+        <p>
+          Where Klondike (the "Solitaire" entry) is partly luck — face-down
+          cards and a stock — FreeCell is a puzzle: the whole deal is visible,
+          and a deal can be replayed by its number.
+        </p>
+        <p>
+          <strong>This differs from the Solitaire document.</strong> That page
+          planned FreeCell as a later game behind the Solitaire button, with no
+          difficulty choice. FreeCell is instead its own menu entry, with its
+          own options screen, and offers fewer free cells as a harder setting.
+          The card display, select-then-place moves, undo and status line follow
+          the Solitaire page so the two games feel the same in the hand; the
+          differences in the rules are called out below where they occur.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Standard FreeCell with one 52-card deck, eight columns, four free
+            cells and four foundations, as described below.
+          </li>
+          <li>A choice of four, three or two free cells (see "Difficulty").</li>
+          <li>
+            Numbered deals: every deal has a number from 1 to 1,000,000, shown
+            on screen, and the same number always gives the same layout. A
+            random deal, or a deal chosen by typing its number.
+          </li>
+          <li>
+            Moving cards by selecting a card and then selecting where it should
+            go; a second click or tap on a selected card sends it to its
+            foundation, or else to a free cell.
+          </li>
+          <li>
+            Moving an ordered run of cards between columns in one go, as far as
+            the free cells and empty columns allow.
+          </li>
+          <li>
+            Sending "safe" cards to the foundations automatically, with a
+            setting to turn this off.
+          </li>
+          <li>Undo, back to the start of the deal, and Restart Deal.</li>
+          <li>A move counter.</li>
+          <li>
+            The game finishing itself once it can no longer be lost (a
+            consequence of auto-move, below).
+          </li>
+          <li>
+            A status line describing what is selected, why a move was refused,
+            and the win.
+          </li>
+          <li>"Deal Again" and "Back to Menu" once the game is won.</li>
+          <li>Automated tests for the rules.</li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Dragging cards with a mouse or finger.</li>
+          <li>Hints, and detecting that no moves are left.</li>
+          <li>A solver that says whether a deal can be won.</li>
+          <li>Statistics and win streaks across games.</li>
+          <li>Related games: Baker's Game and Eight Off.</li>
+          <li>Animations of cards flying, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >FreeCell does not use the setup flow the two Tic Tac Toe games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark). It
+          is a one-player game with no opponent, nobody to toss against and no
+          mark to choose. There are no computer players. The sequence is the
+          same shape as Solitaire's:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose options</strong> — the number of free cells (see
+            "Difficulty"), whether safe cards go up on their own, and either
+            "Random Deal" or a deal number typed in. The choices are remembered
+            for next time within the session; a typed number is not.
+          </li>
+          <li>
+            <strong>Deal</strong> — all 52 cards are laid out at once, face up;
+            there is no separate screen.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          The options screen has a "Back" button to the menu. During play, "New
+          Deal" abandons the game and returns to the options screen, and
+          "Restart Deal" puts the same deal back as it was dealt. As with
+          Solitaire, leaving mid-game is allowed without a confirmation: a
+          FreeCell game can run into a dead end, and making the player finish it
+          first would trap them.
+        </p>
+        <p>
+          The "Auto-move" setting can also be changed during play, from a switch
+          beside the move counter; it takes effect at once. The number of free
+          cells cannot be changed mid-game — changing it on the options screen
+          always starts the deal again from the beginning.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There is no opponent, so "difficulty" is the rule that most changes
+          how often a deal can be won: how many free cells there are. Three
+          choices, not the four levels the Tic Tac Toe games use, because there
+          is no computer to make weaker or stronger:
+        </p>
+        <ul>
+          <li>
+            <strong>Four free cells</strong> (standard, the default) — the usual
+            game. Nearly every deal can be won; the few that cannot are rare
+            enough that most players will never meet one.
+          </li>
+          <li>
+            <strong>Three free cells</strong> (harder) — one fewer place to park
+            a card, and the longest run that can move at once shrinks (see
+            "Moving runs"). Most deals can still be won, but they take more
+            planning.
+          </li>
+          <li>
+            <strong>Two free cells</strong> (hardest) — a real test. Many deals
+            can no longer be won at all, and the game says so honestly on the
+            options screen: "With two free cells, some deals cannot be won."
+          </li>
+        </ul>
+        <p>
+          Fewer than two free cells, or more than four, are not offered. With
+          one free cell a large share of deals are lost before they start, which
+          feels like bad luck rather than a challenge.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The deal:</p>
+        <ul>
+          <li>One shuffled deck of 52 cards: four suits, Ace (low) to King.</li>
+          <li>
+            The cards are dealt face up, left to right, into eight
+            <strong>columns</strong>: the first four columns get seven cards and
+            the last four get six. Every card is visible; each column is fanned
+            downwards so that only the card at its foot is fully shown, and that
+            card is the only one free to move on its own.
+          </li>
+          <li>
+            Above the columns, on the left, are the <strong>free cells</strong>
+            (four, three or two), empty to begin with. On the right are the four
+            <strong>foundations</strong>, one for each suit, marked with that
+            suit's symbol and empty to begin with.
+          </li>
+          <li>
+            The deal number decides the shuffle. The app uses its own shuffle,
+            so its numbers do not match any other program's, but within the app
+            a number always gives the same layout, on every device and in every
+            later version.
+          </li>
+        </ul>
+        <p>The free cells:</p>
+        <ul>
+          <li>Each free cell holds exactly one card, of any rank or suit.</li>
+          <li>
+            Any card at the foot of a column can be moved to an empty free cell.
+          </li>
+          <li>
+            A card in a free cell can move to the foot of a column (if it fits
+            there), to an empty column, to its foundation, or to another empty
+            free cell.
+          </li>
+        </ul>
+        <p>Building on the columns:</p>
+        <ul>
+          <li>
+            A card can go on the card at the foot of a column if it is
+            <strong>one rank lower and the opposite colour</strong> — a red 7 on
+            a black 8, a black Jack on a red Queen.
+          </li>
+          <li>
+            <strong>Any card</strong>, of any rank, can go into an empty column.
+            <em>This differs from Solitaire</em>, where only a King may start an
+            empty column.
+          </li>
+        </ul>
+        <p id="runs-rule">Moving runs:</p>
+        <ul>
+          <li>
+            An <strong>ordered run</strong> is a card at the foot of a column
+            together with cards above it that each go one rank up and alternate
+            in colour — for example a black 9, red 8, black 7, with the 7 at the
+            foot.
+          </li>
+          <li>
+            Strictly, only one card moves at a time. But a run can be moved one
+            card at a time through the free cells and empty columns, so the game
+            lets the player move it in one go, as long as there is room to have
+            done it card by card. The longest run that can move at once is
+            <strong
+              >(empty free cells + 1), doubled once for every empty
+              column</strong
+            >. With four empty free cells and no empty column that is five
+            cards; with one empty free cell and one empty column it is four.
+          </li>
+          <li>
+            When the run is going <strong>into</strong> an empty column, that
+            column cannot also be used as a parking space, so it does not count
+            towards the doubling. With four empty free cells and only that one
+            empty column, at most five cards can move into it.
+          </li>
+          <li>
+            The first card of the run must fit where it goes (one lower and
+            opposite colour, or anything into an empty column). A run cannot go
+            to a free cell or to a foundation — those take one card at a time.
+          </li>
+          <li>
+            A run that is too long is refused with the current limit ("At most 2
+            cards can move right now"). The game never moves part of a run on
+            its own initiative; the player can select a shorter run instead.
+          </li>
+        </ul>
+        <p>The foundations:</p>
+        <ul>
+          <li>
+            Each foundation takes one suit, starting with its Ace and going up
+            in order to the King.
+          </li>
+          <li>
+            Only one card at a time goes to a foundation — the card at the foot
+            of a column or a card in a free cell.
+          </li>
+          <li>
+            <strong>Cards on a foundation stay there.</strong> They cannot be
+            brought back down to a column or a free cell. This is the standard
+            FreeCell rule, and <em>differs from Solitaire</em>, where a
+            foundation's top card can come back down. Undo still takes back a
+            card sent up by mistake.
+          </li>
+        </ul>
+        <p>Auto-move (on by default):</p>
+        <ul>
+          <li>
+            After every move, and straight after the deal, any card that is
+            <strong>safe</strong> goes up to its foundation by itself, one after
+            another until none is left. A card is safe if it is the next card
+            for its foundation and either it is an Ace or a 2, or both
+            foundations of the opposite colour already hold the card one rank
+            below it. (Then no card could ever need to be placed on it, so
+            keeping it in play can never help.)
+          </li>
+          <li>
+            Cards that fit a foundation but are not safe stay where they are;
+            the player can still send them up by hand.
+          </li>
+          <li>
+            Cards that go up on their own do not count as moves, and are undone
+            together with the move that set them off.
+          </li>
+          <li>
+            With auto-move off, nothing goes up unless the player sends it, and
+            the game does not finish itself either (see "Winning"). Turning it
+            back on mid-game applies it at once.
+          </li>
+          <li>
+            Cards that go up on their own are listed on the status line ("2♦
+            went up on its own"), so the player can see what changed.
+          </li>
+        </ul>
+        <p>Selecting and moving:</p>
+        <ul>
+          <li>
+            Click (or tap) a card to select it, together with every card below
+            it in its column. That is only allowed if those cards form an
+            ordered run; otherwise the click is refused with a reason ("Those
+            cards are not in order, so they can't move together").
+          </li>
+          <li>
+            Then click where it should go: the foot of another column (any card
+            in that column will do), an empty column, an empty free cell, or a
+            foundation.
+          </li>
+          <li>
+            Clicking the selected card again sends it to its foundation if it
+            fits; if not, and it came from a column, to the first empty free
+            cell; if neither, it is deselected and the status says why. A
+            double-click or double-tap on a card is exactly that. Clicking a
+            selected run of more than one card again just deselects it.
+          </li>
+          <li>
+            Clicking a different card in the same column changes the selection
+            to that card.
+          </li>
+          <li>
+            A move that breaks the rules does nothing except clear the selection
+            and say why on the status line.
+          </li>
+        </ul>
+        <p>Undo, restart and the move counter:</p>
+        <ul>
+          <li>
+            Every move the player makes counts as one move — a single card or a
+            whole run alike. Automatic moves do not count.
+          </li>
+          <li>
+            Undo takes back the last move, any automatic moves it set off, and
+            the counter. It can be repeated back to the deal, and is not
+            available once the game is won.
+          </li>
+          <li>
+            Restart Deal puts the deal back exactly as dealt and the counter to
+            zero; the settings stay as they are.
+          </li>
+        </ul>
+        <p>Winning:</p>
+        <ul>
+          <li>The game is won when all 52 cards are on the foundations.</li>
+          <li>
+            Once no card in any column lies on top of a card of lower rank, the
+            game can no longer be lost: the lowest card still needed is always
+            at the foot of a column or in a free cell, and it is always safe in
+            the sense above. So with auto-move on, the game finishes itself
+            straight after that move, with no separate "finish" step or button.
+            With auto-move off the player sends the last cards up by hand (or
+            turns auto-move on, which finishes it at once).
+            <em>This differs from Solitaire</em>, which has a separate
+            auto-complete that waits for every card to be face up.
+          </li>
+          <li>
+            The status line announces the win and the number of moves, and the
+            "Deal Again" and "Back to Menu" buttons appear. Deal Again starts a
+            new random deal with the same settings.
+          </li>
+          <li>
+            There is no losing screen. A deal that has run out of moves simply
+            stays on screen until the player undoes, restarts or deals again
+            (detecting this is out of scope).
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A playable sketch of the Play screen. The options screen is
+            shortened to the first row of controls; changing the number of free
+            cells starts the current deal again. Deal numbers use this sketch's
+            own shuffle, not the app's. Cards cannot be dragged and nothing is
+            animated: cards that go up on their own simply appear on the
+            foundations. The test cases below load fixed, prepared deals, replay
+            any moves through the same rules, and say what to click.
+          </p>
+          <div class="controls">
+            <label
+              >Free cells
+              <select id="cells">
+                <option value="4">Four (standard)</option>
+                <option value="3">Three</option>
+                <option value="2">Two</option>
+              </select>
+            </label>
+            <label
+              >Auto-move
+              <select id="auto">
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label
+              >Deal number
+              <input
+                id="deal-no"
+                type="number"
+                min="1"
+                max="1000000"
+                value="1"
+              />
+            </label>
+            <button class="btn" id="deal" type="button">Deal</button>
+            <button class="btn" id="random" type="button">Random Deal</button>
+            <button class="btn" id="restart" type="button">Restart Deal</button>
+            <button class="btn" id="undo" type="button">Undo</button>
+            <span class="moves" id="moves">Moves: 0</span>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="table" id="table">
+              <div
+                class="top-row"
+                role="group"
+                aria-label="Free cells and foundations"
+              >
+                <div class="pile" id="cell0"></div>
+                <div class="pile" id="cell1"></div>
+                <div class="pile" id="cell2"></div>
+                <div class="pile" id="cell3"></div>
+                <div class="pile" id="f0"></div>
+                <div class="pile" id="f1"></div>
+                <div class="pile" id="f2"></div>
+                <div class="pile" id="f3"></div>
+              </div>
+              <div
+                class="tableau"
+                id="tableau"
+                role="group"
+                aria-label="Columns"
+              ></div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Deal Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the table up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          FreeCell is a new entry in the menu's Card games, next to Solitaire.
+          It leads to the options screen described under "Flow", whose "Back"
+          button returns to the menu. The menu's search finds it like any other
+          entry, by its name or by its category ("card"). Nothing about the
+          other games changes, and the Solitaire entry keeps leading to Klondike
+          only.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          Like Solitaire, FreeCell is a table of cards rather than a square
+          board, and the question is whether eight columns fit the tall, narrow
+          window (600 by 900 by default, no smaller than 400 by 600). Working it
+          through:
+        </p>
+        <ul>
+          <li>
+            <strong>Width at the default 600 pixels.</strong> Allowing a margin
+            either side and a small gap between columns, each card is about 64
+            pixels wide and 90 tall — the rank and suit in the corner and a
+            large suit symbol in the middle. The top row holds the free cells
+            and foundations, eight places across, exactly the width of the
+            columns below.
+          </li>
+          <li>
+            <strong>Width at the 400-pixel minimum.</strong> Each card is about
+            39 pixels wide and 55 tall. The middle symbol is dropped and the
+            corner index grows to fill the card's top, which is all a fanned
+            card shows anyway. That is noticeably smaller than Solitaire's cards
+            at the same size (about 50 pixels), because there are eight columns
+            instead of seven.
+          </li>
+          <li>
+            <strong>Height.</strong> The longest column possible is seven dealt
+            cards with a run from Queen to Ace on top: 19 cards. Each covered
+            card shows a strip about a third of a card's width — about 23 pixels
+            at the default size, 14 at the minimum. That column is about 500
+            pixels tall at the default size and about 305 at the minimum. With
+            the top row, status line and buttons, the screen fits in 900 pixels
+            and, just, in 600. If a column would run off the bottom, its cards
+            squeeze closer together rather than the screen scrolling.
+          </li>
+          <li>
+            <strong>Width beyond 600.</strong> Cards stop growing at about 75
+            pixels wide; a wider window just gets empty margin either side.
+          </li>
+        </ul>
+        <p>
+          <strong
+            >Conclusion: FreeCell does not strain the portrait window's
+            shape</strong
+          >
+          — eight columns are narrower than they sound, and the whole deal is
+          face up, so there is no stock or waste to find room for. Like
+          Solitaire, it cannot use the square-board rule (a square no larger
+          than 420 pixels): it is sized by the width available, up to its own
+          cap.
+        </p>
+        <p>
+          <strong
+            >It does strain touch at the minimum size, and this should be stated
+            plainly.</strong
+          >
+          At 400 by 600 a covered card's visible strip is about 14 pixels tall
+          and 39 wide, well below a comfortable finger target. Three things
+          soften it: only a run's top card needs clicking (clicking any card
+          selects everything below it); a column of fewer than about ten cards
+          is not squeezed, so most strips stay at their full height; and a whole
+          column is a target when placing, so the second click can land anywhere
+          in it. The cards at the foot of each column — the ones moved most —
+          are full size.
+        </p>
+        <p>
+          Everything else the other games learned still applies: the eight
+          columns and the eight places of the top row are fixed, equal tracks
+          that never resize as cards arrive; with three or two free cells the
+          unused places stay as blank space, so the foundations never shift; the
+          end-of-game buttons keep their space reserved; nothing depends on
+          hover. Red and black suits use the palette's mark colours, but every
+          card also shows its suit symbol, so nothing relies on colour alone. A
+          selected card is marked by an outline <em>and</em> a small sideways
+          shift, and named on the status line.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — legal moves, the run limit, auto-move, undo and the win —
+          are the real logic and should be covered by automated tests that do
+          not need the screen, using fixed deals rather than random ones so
+          every test sees the same cards. The cases below should all be
+          verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Dealing</h3>
+        <ul>
+          <li>
+            A deal lays out eight columns of 7, 7, 7, 7, 6, 6, 6 and 6 face-up
+            cards, with the free cells and foundations empty.
+          </li>
+          <li>The same deal number always gives the same layout.</li>
+          <li>Different deal numbers give different layouts.</li>
+          <li>Safe cards showing at the deal go up straight away.</li>
+          <li>Every deal uses each of the 52 cards exactly once.</li>
+        </ul>
+
+        <h3>Free cells</h3>
+        <ul>
+          <li>
+            Any card at the foot of a column can go into an empty free cell.
+          </li>
+          <li>A free cell that holds a card refuses another, with a reason.</li>
+          <li>A card in a free cell can move to the foot of a column.</li>
+          <li>A card in a free cell can go to its foundation.</li>
+        </ul>
+
+        <h3>Building on the columns</h3>
+        <ul>
+          <li>A card goes on one rank higher of the opposite colour.</li>
+          <li>A card of the same colour is refused, with a reason.</li>
+          <li>A card of the wrong rank is refused, with a reason.</li>
+          <li>Any card, not only a King, can go into an empty column.</li>
+        </ul>
+
+        <h3>Moving runs</h3>
+        <ul>
+          <li>An ordered run within the limit moves together as one move.</li>
+          <li>Clicking a card mid-run moves it and the cards below it only.</li>
+          <li>Cards that are not in order cannot be picked up together.</li>
+          <li>
+            A run longer than the limit is refused, and the limit is named.
+          </li>
+          <li>Each empty column doubles the length of run that can move.</li>
+          <li>A run going into an empty column does not count that column.</li>
+        </ul>
+
+        <h3>Foundations and auto-move</h3>
+        <ul>
+          <li>An Ace goes to its empty foundation.</li>
+          <li>
+            Only the next card of the same suit is accepted, with a reason.
+          </li>
+          <li>Cards on a foundation cannot come back down.</li>
+          <li>A safe card uncovered by a move goes up on its own.</li>
+          <li>A card that may still be needed in play stays down.</li>
+          <li>A card held back by auto-move can still be sent up by hand.</li>
+          <li>With auto-move off, nothing goes up on its own.</li>
+        </ul>
+
+        <h3>Selecting and moving</h3>
+        <ul>
+          <li>
+            Clicking a selected card again sends it to its foundation if it
+            fits.
+          </li>
+          <li>Otherwise it goes to the first empty free cell.</li>
+          <li>With no room for it anywhere, it is deselected with a reason.</li>
+          <li>Clicking a selected run again just deselects it.</li>
+        </ul>
+
+        <h3>Undo, restart and the move counter</h3>
+        <ul>
+          <li>Undo reverses the last move and takes the counter back.</li>
+          <li>Undo also reverses the automatic moves that followed.</li>
+          <li>Undo can be repeated back to the deal, and no further.</li>
+          <li>Restart Deal returns to the deal with the counter at zero.</li>
+          <li>Automatic moves are not counted.</li>
+        </ul>
+
+        <h3>Winning and finishing</h3>
+        <ul>
+          <li>
+            Putting the 52nd card up wins; the move count is announced and the
+            end-of-game buttons appear.
+          </li>
+          <li>
+            Once no card lies on a lower card, the game finishes itself and is
+            won (with auto-move on).
+          </li>
+          <li>
+            The game does not finish itself while any card lies on a lower one.
+          </li>
+        </ul>
+
+        <h3>Number of free cells</h3>
+        <ul>
+          <li>
+            With three free cells, three are shown and the run limit is four.
+          </li>
+          <li>With two free cells, the run limit is three.</li>
+          <li>Changing the number of free cells starts the same deal again.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every card announces its rank, suit and column; free cells and
+            foundations announce what they hold.
+          </li>
+          <li>
+            A whole game can be played with the keyboard alone, using the same
+            select-then-place moves.
+          </li>
+          <li>Refused moves and automatic moves are announced.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 600 by 900 the table fits without scrolling, cards about 64 wide.
+          </li>
+          <li>
+            At 400 by 600 the table fits without sideways scrolling, and cards
+            show their corner index only.
+          </li>
+          <li>The longest possible column, 19 cards, fits at both sizes.</li>
+          <li>
+            With three or two free cells, the foundations stay in the same
+            place.
+          </li>
+          <li>Red and black suits read clearly in both palettes.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          is written so it could be picked up on its own once the first version
+          has shipped; none of them changes the rules above unless it says so.
+        </p>
+
+        <h3>Dragging cards with a mouse or finger.</h3>
+        <h4>Summary</h4>
+        <p>
+          Picking a card or run up and dropping it where it should go, as a
+          second way of making the same moves. Left out because
+          select-then-place works identically with a mouse, a finger, a keyboard
+          and a screen reader, while dragging works well only with a mouse and
+          is fiddly on the small cards FreeCell has at the minimum window size.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Pressing on a card and moving more than a few pixels picks up that
+            card and every card below it, but only if they form an ordered run;
+            otherwise nothing lifts and the status line gives the same reason a
+            click would.
+          </li>
+          <li>
+            Dropping over a column, an empty column, a free cell or a foundation
+            makes exactly the move the second click would have made, with the
+            same refusals and the same run limit. A refused drop sends the cards
+            back where they came from.
+          </li>
+          <li>
+            Dropping anywhere else, or pressing Escape mid-drag, cancels with no
+            move counted.
+          </li>
+          <li>
+            A press that does not move far enough is an ordinary click, so
+            select-then-place and double-tap keep working unchanged.
+          </li>
+          <li>
+            Auto-move, undo and the move counter behave exactly as for a clicked
+            move.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The lifted cards follow the pointer, slightly offset so the finger
+          does not hide them, and the place they would land on is outlined.
+          Nothing moves in the layout. At 400 by 600 the drop targets are the
+          whole column and the whole free cell or foundation, not just the card
+          at the foot, so a drop does not need to be precise. The keyboard keeps
+          select-then-place; dragging adds nothing there. There is no change to
+          the options screen.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's move rules, which dragging only calls into. Risks:
+          on a touch screen a drag must not also scroll the page, and a press
+          meant as a tap must never turn into a tiny drag; both need tuning on
+          real phones rather than an emulator.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Dragging a single card onto a legal column moves it, counting one
+            move.
+          </li>
+          <li>Dragging an ordered run within the limit moves the whole run.</li>
+          <li>
+            Pressing on cards that are not in order lifts nothing and says why.
+          </li>
+          <li>
+            A drop on an illegal place returns the cards and gives the reason.
+          </li>
+          <li>Escape mid-drag cancels, with no move counted.</li>
+          <li>
+            A short press still selects, and a double-tap still sends a card
+            home.
+          </li>
+          <li>Dragging on a phone does not scroll the page.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a drop that lands between two columns snap to the nearer one?
+            Assumed <strong>yes</strong>, if it is within half a card's width.
+          </li>
+          <li>
+            Should dragging be optional in a setting? Assumed
+            <strong>no</strong>; it never gets in the way of clicking.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are already there, but pointer handling across
+          mouse, touch and pen needs careful work and real-device testing.
+        </p>
+
+        <h3>Hints, and detecting that no moves are left.</h3>
+        <h4>Summary</h4>
+        <p>
+          A "Hint" button that points out a useful move, and a message when no
+          legal move remains. Left out because a good hint needs search, and "no
+          legal move" is rarely the real dead end in FreeCell — usually moves
+          remain but none of them helps.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Hint highlights one card and its destination for a few seconds and
+            describes it on the status line. It prefers, in order: a card that
+            can go to its foundation; a move that empties a column or frees a
+            free cell; a move that uncovers a low card; any other legal move
+            that is not just undoing the last one.
+          </li>
+          <li>
+            Hint never makes the move, and asking for one does not count as a
+            move. Pressing it again shows the next suggestion.
+          </li>
+          <li>
+            "No moves left" appears only when there is truly no legal move: no
+            card can go to a column, an empty column, a free cell or a
+            foundation. Moves that merely shuffle a card between free cells or
+            empty columns count as moves, so this message is rare; the status
+            then offers Undo, Restart Deal and New Deal.
+          </li>
+          <li>Neither changes any rule or the auto-move behaviour.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Hint" button joins Undo and Restart Deal in the button row; at 400
+          pixels wide the row wraps to two lines, with its space reserved so the
+          table does not move. The highlight uses an outline and a short
+          sideways nudge, the same as a selection, plus the status line text, so
+          it does not rely on colour. Keyboard: the button is in the normal tab
+          order.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's move rules. Risk: weak hints are worse than none,
+          because players trust them; the preference order should be tested on
+          many deals before shipping.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>With a card free to go up, Hint suggests that card first.</li>
+          <li>Hint never suggests reversing the move just made.</li>
+          <li>Asking for a hint does not change the move counter.</li>
+          <li>
+            A layout with no legal move shows "No moves left" and the three
+            options.
+          </li>
+          <li>A layout with only pointless moves left does not show it.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should hints be limited per game? Assumed <strong>no</strong>.
+          </li>
+          <li>
+            Should a game won with hints be marked differently in statistics?
+            Assumed <strong>yes</strong>, once statistics exist.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium — "no moves" is simple; a hint worth having needs a
+          few rounds of tuning.
+        </p>
+
+        <h3>A solver that says whether a deal can be won.</h3>
+        <h4>Summary</h4>
+        <p>
+          A search that works out, for the current position, whether the game
+          can still be won, and can show a winning line. Left out because a
+          search over FreeCell positions can take a long time on hard deals, and
+          has to run without freezing the screen or draining a phone's battery.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            "Can I still win?" runs a search from the current position with a
+            time limit (about five seconds). It answers "Yes", "No" or "Not sure
+            — it took too long"; the last is an honest answer, not a failure.
+          </li>
+          <li>
+            When the answer is yes, "Show me" plays the winning line one move at
+            a time; the player can stop at any point and carry on alone. Moves
+            played by the solver are counted and can be undone like any other.
+          </li>
+          <li>
+            On the options screen, "Winnable deals only" picks random deal
+            numbers until one is proven winnable at the chosen number of free
+            cells, giving up after a bounded number of tries and saying so.
+          </li>
+          <li>
+            The solver uses the same rules, including the run limit and the
+            chosen number of free cells; auto-move is applied as the setting
+            says.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Can I still win?" button in the button row, and a check box on the
+          options screen. While it searches, the button reads "Thinking…" and
+          the game stays playable; making a move cancels the search. Fits at 400
+          by 600 in the same wrapped button row as hints.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The rules must be fast to copy and compare, and the search must run in
+          the background so the screen never stalls. Risk: some deals are slow
+          to decide; the time limit and the "not sure" answer are what keep that
+          honest.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A known winnable deal is answered "Yes" within the time limit.
+          </li>
+          <li>A position with no way forward is answered "No".</li>
+          <li>
+            A search that hits the time limit says "Not sure", never "No".
+          </li>
+          <li>"Show me" reaches a win from a "Yes" position.</li>
+          <li>
+            Making a move during the search cancels it, and the screen never
+            freezes.
+          </li>
+          <li>
+            "Winnable deals only" never hands out a deal proven unwinnable.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should "Winnable deals only" be on by default with two free cells?
+            Assumed <strong>yes</strong>, since many such deals are lost from
+            the start.
+          </li>
+          <li>
+            Should "Show me" be offered at all, or only the yes/no answer?
+            Assumed <strong>offered</strong>, behind a second button.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — a good search with a time limit, running in the background, is
+          a project of its own.
+        </p>
+
+        <h3>Statistics and win streaks across games.</h3>
+        <h4>Summary</h4>
+        <p>
+          Games played, games won, the current and best winning streak, and the
+          fewest moves for each deal number won. Left out because it needs saved
+          data, and the app has no saved data for games yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A game counts as played once the first move is made; abandoning it
+            (New Deal, Back to Menu, closing the app) counts as a loss and ends
+            the streak. Restart Deal on the same deal does not count a new game.
+          </li>
+          <li>
+            Each number of free cells keeps its own figures, so a two-cell loss
+            does not spoil a four-cell streak.
+          </li>
+          <li>
+            Fewest moves is recorded per deal number and number of free cells.
+          </li>
+          <li>
+            A "Reset statistics" button clears them, after a confirmation.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A short statistics panel on the options screen, and one line under the
+          win message ("Best for this deal: 87 moves"). No change to the playing
+          screen during play, so the 400 by 600 layout is untouched.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Saved data on every platform — the web build, the desktop app and,
+          later, mobile — and a decision on whether it is shared between them
+          (assumed not). Risk: saved data must survive app updates, so its
+          format needs a version number from the start.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>Winning adds one to played, won and the streak.</li>
+          <li>
+            Abandoning after a move adds one to played and ends the streak.
+          </li>
+          <li>Restart Deal does not count a new game.</li>
+          <li>Figures for each number of free cells are kept apart.</li>
+          <li>Statistics survive closing and reopening the app.</li>
+          <li>Reset asks first, then clears everything.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should leaving before the first move count as played? Assumed
+            <strong>no</strong>.
+          </li>
+          <li>
+            Should statistics be shared with Solitaire's, if those are built?
+            Assumed <strong>no</strong>; separate games, separate figures.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the counting is small, but the app's first saved data needs
+          care on every platform.
+        </p>
+
+        <h3>Related games: Baker's Game and Eight Off.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two traditional relatives of FreeCell, offered from its options
+          screen. Left out to keep the first version to one game whose rules are
+          well known.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Baker's Game</strong> — identical to FreeCell except that
+            cards build down <em>in the same suit</em> (a 7 of hearts on the 8
+            of hearts), and runs must be of one suit. The run limit, free cells,
+            foundations and auto-move are as in FreeCell, except for which cards
+            are safe: since the only card that could ever go on a card is the
+            one below it in its own suit, and that card is already on the
+            foundation by the time this one fits, every card that fits its
+            foundation is safe and goes up. Noticeably harder; fewer deals can
+            be won.
+          </li>
+          <li>
+            <strong>Eight Off</strong> — eight free cells, four of which start
+            filled with the last four cards of the deal; the other 48 cards go
+            into eight columns of six. Cards build down in the same suit, and
+            only a King may go into an empty column. The run limit uses the same
+            rule as FreeCell with eight cells.
+          </li>
+          <li>
+            Each keeps FreeCell's controls, undo, move counter, numbered deals
+            and auto-move (with its own safe-card rule, as above).
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Game" choice at the top of the options screen: FreeCell (default),
+          Baker's Game, Eight Off. Eight Off's eight free cells need their own
+          row above the foundations, which costs one card's height; at 400 by
+          600 that leaves about 240 pixels for columns, which fits because its
+          columns start at six cards and grow less, but it is tight and must be
+          checked. Baker's Game looks identical to FreeCell.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's rules, made flexible about how cards build and how
+          many cells there are. No licensing risk: both are traditional games.
+          It changes the options screen and the menu search text.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            In Baker's Game a red 7 on a black 8 is refused; a 7 on the 8 of its
+            own suit is allowed.
+          </li>
+          <li>In Baker's Game a run of mixed suits cannot be picked up.</li>
+          <li>
+            Eight Off deals 48 cards in eight columns of six and fills four free
+            cells.
+          </li>
+          <li>In Eight Off only a King may go into an empty column.</li>
+          <li>
+            Each game's auto-move never sends up a card that may still be
+            needed.
+          </li>
+          <li>Eight Off fits at 400 by 600 without sideways scrolling.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should these be separate menu entries? Assumed <strong>no</strong>;
+            they live behind FreeCell's options.
+          </li>
+          <li>
+            Should Eight Off's free-cell count be adjustable? Assumed
+            <strong>no</strong>; eight is the game.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules differ in a few well-defined places, but Eight Off
+          brings a new layout to check.
+        </p>
+
+        <h3>Animations of cards flying, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Cards gliding from where they were to where they land, a short
+          flourish at the win, and quiet sounds for moves. Left out because the
+          game is complete without them, and motion needs care so it never slows
+          a fast player down.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A move animates in about a fifth of a second; a run moves as one
+            group. Automatic moves animate one after another. A new click
+            finishes any animation instantly before acting, so nothing ever
+            waits for motion.
+          </li>
+          <li>
+            When a move sets off many automatic moves — most of all at the end
+            of a game — the cards fly up one after another, lowest first, fast
+            enough to be over in a few seconds.
+          </li>
+          <li>
+            Sounds: a soft card sound for a move, a different one for a card
+            reaching a foundation, nothing for a refusal except the status line.
+            Sounds are off by default and follow the app's setting if one
+            exists.
+          </li>
+          <li>
+            With the system's reduced-motion setting on, cards appear in place
+            without flying.
+          </li>
+          <li>No rule, count or undo behaviour changes.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          Nothing new on screen except a sound switch next to Auto-move.
+          Animations happen inside the table's existing space, so the layout at
+          400 by 600 is unchanged.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A decision for the whole app about sound (a shared switch, and whether
+          the desktop app plays sound when unfocused). Sounds must be original
+          or properly licensed. Risk: a slow phone dropping frames during a long
+          run of automatic moves at the end of a game.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>A move animates and ends with the card in the right place.</li>
+          <li>
+            Clicking during an animation finishes it at once and then acts.
+          </li>
+          <li>With reduced motion on, nothing flies.</li>
+          <li>
+            Sounds are off until switched on, and the switch is remembered.
+          </li>
+          <li>Undo during or after an animation leaves the layout correct.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should undo animate backwards? Assumed <strong>yes</strong>, at the
+            same speed.
+          </li>
+          <li>
+            Should the win flourish be skippable? Assumed <strong>yes</strong>,
+            by any click.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the motion itself is simple, but sound needs an app-wide
+          decision first.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should cards on a foundation be allowed back down, as in Solitaire?
+            Assumed <strong>no</strong> — the standard FreeCell rule. Undo
+            covers mistakes.
+          </li>
+          <li>
+            Should deal numbers match another FreeCell program's? Assumed
+            <strong>no</strong>. The app uses its own shuffle, and promises only
+            that its own numbers stay the same across versions.
+          </li>
+          <li>
+            Should auto-move be on by default? Assumed <strong>yes</strong>; it
+            only ever moves cards that can never be needed in play.
+          </li>
+          <li>
+            Should a run that is too long move as many cards as it can? Assumed
+            <strong>no</strong>. It is refused with the limit, and the player
+            picks a shorter run — moving a different set of cards from the one
+            selected would be a surprise.
+          </li>
+          <li>
+            Should one free cell be offered as an even harder setting? Assumed
+            <strong>no</strong>; too many deals are lost from the start.
+          </li>
+          <li>
+            Should leaving mid-game ask for confirmation? Assumed
+            <strong>no</strong>, as in Solitaire.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ENGINE-START
+        const SUITS = ['♠', '♥', '♦', '♣']
+        const SUIT_NAMES = ['spades', 'hearts', 'diamonds', 'clubs']
+        const SUIT_LETTERS = 'SHDC'
+        const RANKS = [
+          'A',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'J',
+          'Q',
+          'K',
+        ]
+        const RANK_NAMES = [
+          'Ace',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'Jack',
+          'Queen',
+          'King',
+        ]
+        const LENGTHS = [7, 7, 7, 7, 6, 6, 6, 6]
+
+        const suitOf = (c) => Math.floor(c / 13)
+        const rankOf = (c) => (c % 13) + 1
+        const isRed = (c) => suitOf(c) === 1 || suitOf(c) === 2
+        const short = (c) => RANKS[rankOf(c) - 1] + SUITS[suitOf(c)]
+        const longName = (c) =>
+          `${RANK_NAMES[rankOf(c) - 1]} of ${SUIT_NAMES[suitOf(c)]}`
+        const parseCard = (s) => {
+          const suit = SUIT_LETTERS.indexOf(s.slice(-1))
+          const r = s.slice(0, -1)
+          const rank = { A: 1, J: 11, Q: 12, K: 13 }[r] ?? Number(r)
+          if (suit < 0 || !(rank >= 1 && rank <= 13))
+            throw new Error(`bad card ${s}`)
+          return suit * 13 + rank - 1
+        }
+
+        function mulberry32(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // A numbered deal: shuffle, then deal left to right, row by row.
+        function dealNumber(n) {
+          const deck = [...Array(52).keys()]
+          const rnd = mulberry32(n * 2654435761)
+          for (let i = 51; i > 0; i--) {
+            const j = Math.floor(rnd() * (i + 1))
+            ;[deck[i], deck[j]] = [deck[j], deck[i]]
+          }
+          const cols = [[], [], [], [], [], [], [], []]
+          deck.forEach((c, i) => cols[i % 8].push(c))
+          return cols
+        }
+
+        // A fixed deal for a test case. "tops" gives the cards nearest the
+        // foot of some columns (top of the list is deepest); every other card
+        // fills the columns from the bottom up, lowest ranks deepest, so each
+        // column still holds 7, 7, 7, 7, 6, 6, 6, 6 cards and every card is
+        // used once. Any such layout is a possible shuffle.
+        function fixedDeal(tops) {
+          const spec = LENGTHS.map((_, i) => (tops[i] || []).map(parseCard))
+          const used = new Set()
+          for (const col of spec)
+            for (const c of col) {
+              if (used.has(c)) throw new Error(`card used twice: ${short(c)}`)
+              used.add(c)
+            }
+          const rest = [...Array(52).keys()]
+            .filter((c) => !used.has(c))
+            .sort((a, b) => rankOf(a) - rankOf(b) || a - b)
+          const filler = LENGTHS.map((n, i) => n - spec[i].length)
+          if (filler.some((f) => f < 0)) throw new Error('column too long')
+          const cols = LENGTHS.map(() => [])
+          for (let layer = 0; layer < 7; layer++)
+            for (let i = 0; i < 8; i++)
+              if (layer < filler[i]) cols[i].push(rest.shift())
+          return cols.map((col, i) => col.concat(spec[i]))
+        }
+
+        // A deal in which no card lies on a lower one: Kings deepest.
+        function orderedDeal() {
+          const deck = [...Array(52).keys()].sort(
+            (a, b) => rankOf(b) - rankOf(a) || a - b,
+          )
+          const cols = [[], [], [], [], [], [], [], []]
+          deck.forEach((c, i) => cols[i % 8].push(c))
+          return cols
+        }
+
+        function newGame(cols, nCells, auto) {
+          const s = {
+            start: cols.map((c) => c.slice()),
+            nCells,
+            auto,
+            cols: [],
+            cells: [],
+            found: [0, 0, 0, 0],
+            moves: 0,
+            history: [],
+            sel: null,
+            won: false,
+          }
+          reset(s)
+          return s
+        }
+
+        function reset(s) {
+          s.cols = s.start.map((c) => c.slice())
+          s.cells = Array(s.nCells).fill(null)
+          s.found = [0, 0, 0, 0]
+          s.moves = 0
+          s.history = []
+          s.sel = null
+          s.won = false
+          s.lastAuto = s.auto ? autoMoves(s) : []
+        }
+
+        const snapshot = (s) => ({
+          cols: s.cols.map((c) => c.slice()),
+          cells: s.cells.slice(),
+          found: s.found.slice(),
+          moves: s.moves,
+        })
+
+        function restore(s, snap) {
+          s.cols = snap.cols
+          s.cells = snap.cells
+          s.found = snap.found
+          s.moves = snap.moves
+          s.sel = null
+        }
+
+        const isRun = (cards) =>
+          cards.every(
+            (c, k) =>
+              k === 0 ||
+              (rankOf(cards[k - 1]) === rankOf(c) + 1 &&
+                isRed(cards[k - 1]) !== isRed(c)),
+          )
+        const freeCells = (s) => s.cells.filter((c) => c === null).length
+        const emptyCols = (s) => s.cols.filter((c) => c.length === 0).length
+        const runLimit = (s, intoEmpty) =>
+          (freeCells(s) + 1) * 2 ** (emptyCols(s) - (intoEmpty ? 1 : 0))
+        const fitsFoundation = (s, c) => s.found[suitOf(c)] === rankOf(c) - 1
+        const isSafe = (s, c) => {
+          if (rankOf(c) <= 2) return true
+          const opp = isRed(c) ? [0, 3] : [1, 2]
+          return opp.every((u) => s.found[u] >= rankOf(c) - 1)
+        }
+
+        // Safe cards go up, one at a time, until none is left.
+        function autoMoves(s) {
+          const sent = []
+          for (let guard = 0; guard < 52; guard++) {
+            let moved = false
+            for (const col of s.cols) {
+              const c = col[col.length - 1]
+              if (c !== undefined && fitsFoundation(s, c) && isSafe(s, c)) {
+                col.pop()
+                s.found[suitOf(c)]++
+                sent.push(c)
+                moved = true
+                break
+              }
+            }
+            if (!moved)
+              for (let i = 0; i < s.cells.length; i++) {
+                const c = s.cells[i]
+                if (c !== null && fitsFoundation(s, c) && isSafe(s, c)) {
+                  s.cells[i] = null
+                  s.found[suitOf(c)]++
+                  sent.push(c)
+                  moved = true
+                  break
+                }
+              }
+            if (!moved) break
+          }
+          checkWon(s)
+          return sent
+        }
+
+        function checkWon(s) {
+          if (s.found.every((n) => n === 13)) {
+            s.won = true
+            s.sel = null
+          }
+        }
+
+        // No card in any column lies on a card of lower rank. Then the lowest
+        // card still needed is always free and always safe, so auto-move
+        // alone carries the game to the end.
+        const settled = (s) =>
+          s.cols.every((col) =>
+            col.every((c, k) => k === 0 || rankOf(c) <= rankOf(col[k - 1])),
+          )
+
+        const selCards = (s) =>
+          s.sel.t === 'col'
+            ? s.cols[s.sel.i].slice(s.sel.k)
+            : [s.cells[s.sel.i]]
+
+        function takeSel(s) {
+          const cards = selCards(s)
+          if (s.sel.t === 'col') s.cols[s.sel.i].splice(s.sel.k)
+          else s.cells[s.sel.i] = null
+          return cards
+        }
+
+        // Make a player's move: record it, count it, then let auto-move run.
+        function commit(s, place, what) {
+          s.history.push(snapshot(s))
+          place(takeSel(s))
+          s.sel = null
+          s.moves++
+          checkWon(s)
+          s.lastAuto = s.auto && !s.won ? autoMoves(s) : []
+          const up = s.lastAuto.length
+            ? ` ${s.lastAuto.map(short).join(', ')} went up on ${s.lastAuto.length > 1 ? 'their' : 'its'} own.`
+            : ''
+          return { ok: true, msg: what + up }
+        }
+
+        const refuse = (s, msg) => {
+          s.sel = null
+          return { ok: false, msg }
+        }
+
+        function toFoundation(s) {
+          const c = selCards(s)[0]
+          return commit(
+            s,
+            () => s.found[suitOf(c)]++,
+            `${short(c)} went up to its foundation.`,
+          )
+        }
+
+        function toCell(s, i) {
+          const c = selCards(s)[0]
+          return commit(
+            s,
+            () => (s.cells[i] = c),
+            `${short(c)} went to free cell ${i + 1}.`,
+          )
+        }
+
+        // Clicking a selected card again: foundation, else a free cell.
+        function sendHome(s) {
+          const cards = selCards(s)
+          if (cards.length > 1) return refuse(s, 'Deselected.')
+          const c = cards[0]
+          if (fitsFoundation(s, c)) return toFoundation(s)
+          const free = s.cells.indexOf(null)
+          if (s.sel.t === 'col' && free >= 0) return toCell(s, free)
+          return refuse(
+            s,
+            s.sel.t === 'cell'
+              ? `${short(c)} can't go up yet. Deselected.`
+              : `No room for ${short(c)}: it can't go up yet and every free cell is full.`,
+          )
+        }
+
+        function columnRefusal(c, top) {
+          if (rankOf(top) !== rankOf(c) + 1)
+            return `${short(c)} can't go on ${short(top)}: it needs a ${isRed(c) ? 'black' : 'red'} ${RANKS[rankOf(c)]}.`
+          if (isRed(c) === isRed(top))
+            return `${short(c)} can't go on ${short(top)}: colours must alternate, red on black or black on red.`
+          return null
+        }
+
+        // The whole interface is clicks on three kinds of place:
+        //   { t: 'col', i, k }  column i, card k (k = -1 for an empty column)
+        //   { t: 'cell', i }    free cell i
+        //   { t: 'found', u }   the foundation of suit u
+        function click(s, target) {
+          if (s.won) return { ok: false, msg: '' }
+          const { t } = target
+          if (t === 'found') {
+            if (!s.sel)
+              return {
+                ok: false,
+                msg: s.found[target.u]
+                  ? 'Cards on a foundation stay there.'
+                  : 'Select a card first.',
+              }
+            const cards = selCards(s)
+            if (cards.length > 1)
+              return refuse(
+                s,
+                'Only one card at a time can go to a foundation.',
+              )
+            const c = cards[0]
+            if (suitOf(c) !== target.u)
+              return refuse(
+                s,
+                `${short(c)} belongs on the ${SUIT_NAMES[suitOf(c)]} foundation.`,
+              )
+            if (!fitsFoundation(s, c))
+              return refuse(
+                s,
+                `The ${SUIT_NAMES[target.u]} foundation needs the ${RANKS[s.found[target.u]]}${SUITS[target.u]} next.`,
+              )
+            return toFoundation(s)
+          }
+          if (t === 'cell') {
+            const i = target.i
+            if (!s.sel) {
+              if (s.cells[i] === null)
+                return { ok: false, msg: 'Select a card first.' }
+              s.sel = { t: 'cell', i }
+              return { ok: true, msg: `Selected ${short(s.cells[i])}.` }
+            }
+            if (s.sel.t === 'cell' && s.sel.i === i) return sendHome(s)
+            if (s.cells[i] !== null)
+              return refuse(s, 'That free cell already holds a card.')
+            if (selCards(s).length > 1)
+              return refuse(s, 'A free cell holds only one card.')
+            return toCell(s, i)
+          }
+          // Column.
+          const { i, k } = target
+          const col = s.cols[i]
+          if (!s.sel || (s.sel.t === 'col' && s.sel.i === i && s.sel.k !== k)) {
+            s.sel = null
+            if (k < 0) return { ok: false, msg: 'Select a card first.' }
+            const run = col.slice(k)
+            if (!isRun(run))
+              return {
+                ok: false,
+                msg: `Those cards are not in order, so ${short(col[k])} can't move with the cards below it.`,
+              }
+            s.sel = { t: 'col', i, k }
+            return {
+              ok: true,
+              msg:
+                run.length > 1
+                  ? `Selected ${run.length} cards, ${short(run[0])} down to ${short(run[run.length - 1])}.`
+                  : `Selected ${short(run[0])}.`,
+            }
+          }
+          if (s.sel.t === 'col' && s.sel.i === i) return sendHome(s)
+          const cards = selCards(s)
+          const intoEmpty = col.length === 0
+          if (!intoEmpty) {
+            const why = columnRefusal(cards[0], col[col.length - 1])
+            if (why) return refuse(s, why)
+          }
+          const limit = runLimit(s, intoEmpty)
+          if (cards.length > limit)
+            return refuse(
+              s,
+              `Not enough room to move ${cards.length} cards${intoEmpty ? ' into an empty column' : ''}: at most ${limit} can move right now.`,
+            )
+          const what =
+            cards.length > 1
+              ? `Moved ${cards.length} cards to column ${i + 1}.`
+              : `${short(cards[0])} moved to ${intoEmpty ? 'empty ' : ''}column ${i + 1}.`
+          return commit(s, (moved) => col.push(...moved), what)
+        }
+
+        function undo(s) {
+          if (s.won || !s.history.length) return false
+          restore(s, s.history.pop())
+          return true
+        }
+
+        function setAuto(s, on) {
+          s.auto = on
+          s.lastAuto = on ? autoMoves(s) : []
+        }
+
+        // Replays a move written as "c0>c3", "c0:4>c3", "c0>x" (first empty
+        // free cell), "x1>c2", or "c0>f" (its foundation), through click().
+        function play(s, move) {
+          const [from, to] = move.split('>')
+          let src
+          if (from[0] === 'x') src = { t: 'cell', i: Number(from.slice(1)) }
+          else {
+            const [ci, ck] = from.slice(1).split(':')
+            const i = Number(ci)
+            src = {
+              t: 'col',
+              i,
+              k: ck === undefined ? s.cols[i].length - 1 : Number(ck),
+            }
+          }
+          const a = click(s, src)
+          if (!a.ok) throw new Error(`replay ${move}: ${a.msg}`)
+          let dst
+          if (to === 'f') dst = { t: 'found', u: suitOf(selCards(s)[0]) }
+          else if (to === 'x') dst = { t: 'cell', i: s.cells.indexOf(null) }
+          else if (to[0] === 'x') dst = { t: 'cell', i: Number(to.slice(1)) }
+          else {
+            const i = Number(to.slice(1))
+            dst = { t: 'col', i, k: s.cols[i].length - 1 }
+          }
+          const b = click(s, dst)
+          if (!b.ok) throw new Error(`replay ${move}: ${b.msg}`)
+          return b
+        }
+
+        // Sends the lowest card that fits up by hand, until n cards are up.
+        function playUpTo(s, n) {
+          while (s.found.reduce((a, b) => a + b, 0) < n) {
+            let best = null
+            s.cols.forEach((col, i) => {
+              const c = col[col.length - 1]
+              if (
+                c !== undefined &&
+                fitsFoundation(s, c) &&
+                (!best || rankOf(c) < rankOf(best.c))
+              )
+                best = { c, i }
+            })
+            if (!best) throw new Error('playUpTo: stuck')
+            play(s, `c${best.i}>f`)
+          }
+        }
+
+        function buildCase(setup) {
+          const cols = setup.ordered
+            ? orderedDeal()
+            : setup.tops
+              ? fixedDeal(setup.tops)
+              : dealNumber(setup.deal)
+          if (setup.lift) {
+            // Move the deepest card of a column to its foot before play: still
+            // just a deal, laid out in a particular order.
+            const col = cols[setup.lift]
+            col.push(col.shift())
+          }
+          const auto = setup.auto ?? true
+          const s = newGame(cols, setup.cells ?? 4, setup.autoDuring ?? auto)
+          for (const m of setup.moves ?? []) play(s, m)
+          if (setup.upTo) playUpTo(s, setup.upTo)
+          if (s.auto !== auto) setAuto(s, auto)
+          return s
+        }
+        // ENGINE-END
+
+        const $ = (id) => document.getElementById(id)
+        let game = null
+        let dealNo = 1
+        let message = ''
+
+        function cardButton(c, label) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = `card ${isRed(c) ? 'red' : 'black'}`
+          b.setAttribute('aria-label', label)
+          const idx = document.createElement('span')
+          idx.className = 'idx'
+          idx.textContent = short(c)
+          const pip = document.createElement('span')
+          pip.className = 'pip'
+          pip.setAttribute('aria-hidden', 'true')
+          pip.textContent = SUITS[suitOf(c)]
+          b.append(idx, pip)
+          return b
+        }
+
+        function slotButton(text, label, extra) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = `card slot ${extra || ''}`
+          b.setAttribute('aria-label', label)
+          b.textContent = text
+          return b
+        }
+
+        function onClick(target) {
+          const r = click(game, target)
+          if (r.msg) message = r.msg
+          after()
+        }
+
+        function after() {
+          render()
+        }
+
+        function render() {
+          const s = game
+          for (let i = 0; i < 4; i++) {
+            const pile = $(`cell${i}`)
+            pile.replaceChildren()
+            if (i >= s.nCells) continue
+            const c = s.cells[i]
+            const b =
+              c === null
+                ? slotButton('free', `Free cell ${i + 1}, empty`, 'cell-slot')
+                : cardButton(c, `${longName(c)}, in free cell ${i + 1}`)
+            const sel = s.sel && s.sel.t === 'cell' && s.sel.i === i
+            if (c !== null) {
+              b.setAttribute('aria-pressed', String(!!sel))
+              if (sel) b.classList.add('selected')
+            }
+            b.addEventListener('click', () => onClick({ t: 'cell', i }))
+            pile.append(b)
+          }
+          for (let u = 0; u < 4; u++) {
+            const pile = $(`f${u}`)
+            pile.replaceChildren()
+            const n = s.found[u]
+            const b = n
+              ? cardButton(
+                  u * 13 + n - 1,
+                  `${SUIT_NAMES[u]} foundation, up to the ${RANK_NAMES[n - 1]}`,
+                )
+              : slotButton(SUITS[u], `${SUIT_NAMES[u]} foundation, empty`)
+            b.addEventListener('click', () => onClick({ t: 'found', u }))
+            pile.append(b)
+          }
+          const tableau = $('tableau')
+          tableau.replaceChildren()
+          s.cols.forEach((col, i) => {
+            const div = document.createElement('div')
+            div.className = 'column'
+            div.setAttribute('role', 'group')
+            div.setAttribute(
+              'aria-label',
+              `Column ${i + 1}, ${col.length} cards`,
+            )
+            const squeeze = col.length > 10 ? 9 / (col.length - 1) : 1
+            const step = 0.36 * squeeze
+            div.style.height = `calc(var(--card-h) + var(--card-w) * ${(step * Math.max(0, col.length - 1)).toFixed(3)})`
+            if (!col.length) {
+              const b = slotButton('', `Column ${i + 1}, empty`)
+              b.addEventListener('click', () => onClick({ t: 'col', i, k: -1 }))
+              div.append(b)
+            }
+            col.forEach((c, k) => {
+              const foot = k === col.length - 1
+              const b = cardButton(
+                c,
+                `${longName(c)}, column ${i + 1}${foot ? ', at the foot' : ''}`,
+              )
+              b.style.top = `calc(var(--card-w) * ${(step * k).toFixed(3)})`
+              const sel =
+                s.sel && s.sel.t === 'col' && s.sel.i === i && k >= s.sel.k
+              b.setAttribute('aria-pressed', String(!!sel))
+              if (sel) b.classList.add('selected')
+              b.addEventListener('click', () => onClick({ t: 'col', i, k }))
+              div.append(b)
+            })
+            tableau.append(div)
+          })
+          $('moves').textContent = `Moves: ${s.moves}`
+          $('undo').disabled = s.won || !s.history.length
+          $('status').textContent = s.won
+            ? `You won in ${s.moves} move${s.moves === 1 ? '' : 's'}!`
+            : message
+          const end = $('endgame')
+          end.classList.toggle('hidden', !s.won)
+          if (s.won) end.removeAttribute('inert')
+          else end.setAttribute('inert', '')
+        }
+
+        function startDeal(n) {
+          dealNo = n
+          $('deal-no').value = String(n)
+          game = newGame(
+            dealNumber(n),
+            Number($('cells').value),
+            $('auto').value === 'on',
+          )
+          message = `Deal ${n}. Select a card, then where it should go.`
+          if (game.lastAuto.length)
+            message += ` ${game.lastAuto.map(short).join(', ')} went up on their own.`
+          clearCase()
+          after()
+        }
+
+        const randomNo = () => 1 + Math.floor(Math.random() * 1000000)
+
+        $('deal').addEventListener('click', () => {
+          const n = Math.round(Number($('deal-no').value))
+          startDeal(n >= 1 && n <= 1000000 ? n : 1)
+        })
+        $('random').addEventListener('click', () => startDeal(randomNo()))
+        $('again').addEventListener('click', () => startDeal(randomNo()))
+        $('restart').addEventListener('click', () => {
+          reset(game)
+          message = 'The deal is back as it was dealt.'
+          after()
+        })
+        $('undo').addEventListener('click', () => {
+          if (undo(game)) message = 'Undone.'
+          after()
+        })
+        $('cells').addEventListener('change', () => {
+          game.nCells = Number($('cells').value)
+          reset(game)
+          message = `Same deal again, with ${game.nCells} free cells.`
+          after()
+        })
+        $('auto').addEventListener('change', () => {
+          setAuto(game, $('auto').value === 'on')
+          message = game.auto
+            ? `Auto-move is on.${game.lastAuto.length ? ` ${game.lastAuto.map(short).join(', ')} went up.` : ''}`
+            : 'Auto-move is off.'
+          after()
+        })
+        $('menu').addEventListener('click', () => {
+          $('cells').value = '4'
+          $('auto').value = 'on'
+          startDeal(randomNo())
+          $('cells').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Every preset is a deal (a numbered one, or a fixed layout of all 52
+        // cards, which is just a particular shuffle) followed by moves replayed
+        // through the same rules as real play, so each position is reachable.
+
+        const DEAL = 21
+        // Column 8 holds all four Aces and two 2s: with auto-move on they go up
+        // at the deal and leave column 8 empty.
+        const EMPTY8 = ['2H', '2D', 'AD', 'AH', '2C', 'AC']
+        const FULL_CELLS = {
+          tops: { 0: ['9C'], 1: ['9D'], 2: ['QH'], 3: ['QS'], 4: ['KD'] },
+          moves: ['c0>x', 'c1>x', 'c2>x', 'c3>x'],
+        }
+        const AUTO_2D = { tops: { 0: ['2D', '9C'], 1: ['10H'], 2: ['AD'] } }
+        const HOLD = {
+          autoDuring: false,
+          auto: true,
+          tops: {
+            0: ['AS'],
+            1: ['2S'],
+            2: ['3S'],
+            3: ['AH'],
+            4: ['2H'],
+            5: ['4S', 'AD'],
+            6: ['2D'],
+            7: ['3D'],
+          },
+          moves: [
+            'c0>f',
+            'c1>f',
+            'c2>f',
+            'c3>f',
+            'c4>f',
+            'c5>f',
+            'c6>f',
+            'c7>f',
+          ],
+        }
+        const FINISH = { ordered: true, lift: 7 }
+
+        const CASES = [
+          {
+            group: 'Dealing',
+            items: [
+              {
+                id: 'deal-layout',
+                text: 'A deal lays out 7, 7, 7, 7, 6, 6, 6, 6 face-up cards',
+                setup: { deal: DEAL },
+                do: 'Count the cards in each column, and look at the free cells and foundations.',
+                expect:
+                  'Columns 1 to 4 hold seven cards and columns 5 to 8 hold six, all face up. The four free cells and four foundations are empty, and Moves is 0.',
+              },
+              {
+                id: 'deal-same',
+                text: 'The same deal number always gives the same layout',
+                setup: { deal: DEAL },
+                do: `Note the cards at the foot of columns 1 and 8, make any move, then click Deal (the number still says ${DEAL}).`,
+                expect: 'The very same layout comes back, with Moves at 0.',
+              },
+              {
+                id: 'deal-diff',
+                text: 'Different deal numbers give different layouts',
+                setup: { deal: DEAL },
+                do: `Note the cards at the foot of each column, change the deal number to ${DEAL + 1} and click Deal.`,
+                expect:
+                  'A different layout appears, still 7, 7, 7, 7, 6, 6, 6, 6 cards.',
+              },
+              {
+                id: 'deal-safe',
+                text: 'Safe cards showing at the deal go up straight away',
+                setup: { tops: { 2: ['9H', '2S', 'AS'] } },
+                do: 'Look at column 3 and the spades foundation; do not click anything.',
+                expect:
+                  'A♠ and then 2♠ went up as the cards were dealt: the spades foundation shows 2♠, column 3 has five cards ending in 9♥, and Moves is 0.',
+              },
+              {
+                text: 'Every deal uses each of the 52 cards exactly once',
+                manual:
+                  'an automated test over many deal numbers — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Free cells',
+            items: [
+              {
+                id: 'fc-to-cell',
+                text: 'Any card at the foot of a column can go into an empty free cell',
+                setup: { tops: { 0: ['9C'] } },
+                do: 'Click 9♣ at the foot of column 1, then the first free cell.',
+                expect:
+                  '9♣ sits in free cell 1, column 1 is one card shorter, and Moves is 1.',
+              },
+              {
+                id: 'fc-occupied',
+                text: 'A free cell that holds a card refuses another, with a reason',
+                setup: { tops: { 0: ['9C'], 2: ['QH'] }, moves: ['c0>x'] },
+                do: 'Click Q♥ at the foot of column 3, then free cell 1, which holds 9♣.',
+                expect:
+                  'Nothing moves. The status says "That free cell already holds a card." and Moves stays 1.',
+              },
+              {
+                id: 'fc-to-col',
+                text: 'A card in a free cell can move to the foot of a column',
+                setup: { tops: { 0: ['7H'], 1: ['8C'] }, moves: ['c0>x'] },
+                do: 'Click 7♥ in free cell 1, then 8♣ at the foot of column 2.',
+                expect:
+                  '7♥ now lies on 8♣, free cell 1 is empty, and Moves is 2.',
+              },
+              {
+                id: 'fc-to-found',
+                text: 'A card in a free cell can go to its foundation',
+                setup: {
+                  auto: false,
+                  tops: { 0: ['2H'], 1: ['AH'] },
+                  moves: ['c1>f', 'c0>x'],
+                },
+                do: 'Auto-move is off. Click 2♥ in free cell 1, then the hearts foundation (♥).',
+                expect:
+                  'The hearts foundation shows 2♥, the free cell is empty, and Moves is 3.',
+              },
+            ],
+          },
+          {
+            group: 'Building on the columns',
+            items: [
+              {
+                id: 'b-ok',
+                text: 'A card goes on one rank higher of the opposite colour',
+                setup: { tops: { 0: ['7H'], 1: ['8S'] } },
+                do: 'Click 7♥ at the foot of column 1, then 8♠ at the foot of column 2.',
+                expect: '7♥ lies on 8♠ in column 2, and Moves is 1.',
+              },
+              {
+                id: 'b-colour',
+                text: 'A card of the same colour is refused, with a reason',
+                setup: { tops: { 0: ['7H'], 1: ['8D'] } },
+                do: 'Click 7♥ at the foot of column 1, then 8♦ at the foot of column 2.',
+                expect:
+                  'Nothing moves and the selection clears. The status says colours must alternate. Moves stays 0.',
+              },
+              {
+                id: 'b-rank',
+                text: 'A card of the wrong rank is refused, with a reason',
+                setup: { tops: { 0: ['7H'], 1: ['9S'] } },
+                do: 'Click 7♥ at the foot of column 1, then 9♠ at the foot of column 2.',
+                expect:
+                  'Nothing moves. The status says 7♥ needs a black 8. Moves stays 0.',
+              },
+              {
+                id: 'b-empty',
+                text: 'Any card, not only a King, can go into an empty column',
+                setup: { tops: { 0: ['9D'], 7: EMPTY8 } },
+                do: 'Column 8 emptied itself at the deal (its Aces and 2s went up). Click 9♦ at the foot of column 1, then the empty column 8.',
+                expect:
+                  '9♦ moves into column 8. In Solitaire only a King could do this.',
+              },
+            ],
+          },
+          {
+            group: 'Moving runs',
+            items: [
+              {
+                id: 'r-ok',
+                text: 'An ordered run within the limit moves together as one move',
+                setup: { tops: { 0: ['9S', '8H', '7C'], 1: ['10D'] } },
+                do: 'Click 9♠ in column 1 (the three cards 9♠, 8♥, 7♣ are selected), then 10♦ at the foot of column 2.',
+                expect:
+                  'All three cards move onto 10♦ in their order, and Moves is 1. With four empty free cells the limit is five.',
+              },
+              {
+                id: 'r-middle',
+                text: 'Clicking a card mid-run moves it and the cards below it only',
+                setup: { tops: { 0: ['9S', '8H', '7C'], 2: ['9C'] } },
+                do: 'Click 8♥ in column 1, then 9♣ at the foot of column 3.',
+                expect:
+                  '8♥ and 7♣ move onto 9♣; 9♠ stays at the foot of column 1.',
+              },
+              {
+                id: 'r-order',
+                text: 'Cards that are not in order cannot be picked up together',
+                setup: { tops: { 0: ['9S', '8H', '7H'], 1: ['10D'] } },
+                do: 'Click 9♠ in column 1.',
+                expect:
+                  'Nothing is selected. The status says the cards are not in order (7♥ cannot sit on 8♥).',
+              },
+              {
+                id: 'r-limit',
+                text: 'A run longer than the limit is refused, and the limit is named',
+                setup: {
+                  tops: {
+                    0: ['9S', '8H', '7C'],
+                    1: ['10D'],
+                    2: ['QH'],
+                    3: ['QS'],
+                    4: ['KD'],
+                  },
+                  moves: ['c2>x', 'c3>x', 'c4>x'],
+                },
+                do: 'Three free cells are full. Click 9♠ in column 1, then 10♦ at the foot of column 2.',
+                expect:
+                  'Refused: at most 2 cards can move right now (one empty free cell plus one). Nothing moves; Moves stays 3.',
+              },
+              {
+                id: 'r-double',
+                text: 'Each empty column doubles the length of run that can move',
+                setup: {
+                  tops: {
+                    0: ['JS', '10H', '9C', '8D'],
+                    1: ['QD'],
+                    2: ['KH'],
+                    3: ['KS'],
+                    4: ['KC'],
+                    7: EMPTY8,
+                  },
+                  moves: ['c2>x', 'c3>x', 'c4>x'],
+                },
+                do: 'One free cell is empty and column 8 is empty. Click J♠ in column 1, then Q♦ at the foot of column 2.',
+                expect:
+                  'All four cards move onto Q♦: (1 + 1) doubled for the empty column is 4. Moves is 4.',
+              },
+              {
+                id: 'r-into-empty',
+                text: 'A run going into an empty column does not count that column',
+                setup: {
+                  tops: { 0: ['QD', 'JS', '10H', '9C', '8H', '7S'], 7: EMPTY8 },
+                },
+                do: 'Click Q♦ in column 1 (six cards), then the empty column 8. Then click J♠ and the empty column 8.',
+                expect:
+                  'The six-card run is refused: at most 5 can move into an empty column. The five cards from J♠ then move into column 8.',
+              },
+            ],
+          },
+          {
+            group: 'Foundations and auto-move',
+            items: [
+              {
+                id: 'o-ace',
+                text: 'An Ace goes to its empty foundation',
+                setup: { auto: false, tops: { 0: ['AH'] } },
+                do: 'Auto-move is off. Click A♥ at the foot of column 1, then the hearts foundation (♥).',
+                expect: 'The hearts foundation shows A♥, and Moves is 1.',
+              },
+              {
+                id: 'o-next',
+                text: 'Only the next card of the same suit is accepted, with a reason',
+                setup: {
+                  auto: false,
+                  tops: { 0: ['3H'], 1: ['AH'] },
+                  moves: ['c1>f'],
+                },
+                do: 'Click 3♥ at the foot of column 1, then the hearts foundation, which shows A♥.',
+                expect:
+                  'Refused: the hearts foundation needs the 2♥ next. 3♥ stays put.',
+              },
+              {
+                id: 'o-stay',
+                text: 'Cards on a foundation cannot come back down',
+                setup: {
+                  auto: false,
+                  tops: { 0: ['AH'], 1: ['2C'] },
+                  moves: ['c0>f'],
+                },
+                do: 'Click A♥ on the hearts foundation, then 2♣ at the foot of column 2.',
+                expect:
+                  'A♥ stays up; the status says cards on a foundation stay there. The second click just selects 2♣.',
+              },
+              {
+                id: 'o-auto',
+                text: 'A safe card uncovered by a move goes up on its own',
+                setup: AUTO_2D,
+                do: 'A♦ went up at the deal. Click 9♣ at the foot of column 1, then 10♥ at the foot of column 2.',
+                expect:
+                  '9♣ lies on 10♥, and the 2♦ it uncovered goes straight up to the diamonds foundation. Moves is 1.',
+              },
+              {
+                id: 'o-hold',
+                text: 'A card that may still be needed in play stays down',
+                setup: HOLD,
+                do: 'Spades are up to 3♠, hearts to 2♥, diamonds to 3♦, and auto-move has just been turned on. Look at 4♠ at the foot of column 6, then move any card to a free cell.',
+                expect:
+                  '4♠ stays in column 6, even though it fits: a red 3 (3♥) might still need to go on it.',
+              },
+              {
+                id: 'o-by-hand',
+                text: 'A card held back by auto-move can still be sent up by hand',
+                setup: HOLD,
+                do: 'Click 4♠ at the foot of column 6 twice.',
+                expect:
+                  '4♠ goes up to the spades foundation. Moves goes from 8 to 9.',
+              },
+              {
+                id: 'o-off',
+                text: 'With auto-move off, nothing goes up on its own',
+                setup: {
+                  auto: false,
+                  tops: { 0: ['AS'], 1: ['9C'], 2: ['10H'] },
+                },
+                do: 'Auto-move is off. Look at A♠ at the foot of column 1, then move 9♣ onto 10♥.',
+                expect: 'A♠ stays in column 1 until you send it up yourself.',
+              },
+            ],
+          },
+          {
+            group: 'Selecting and moving',
+            items: [
+              {
+                id: 's-home',
+                text: 'Clicking a selected card again sends it to its foundation if it fits',
+                setup: { auto: false, tops: { 0: ['AC'] } },
+                do: 'Auto-move is off. Click A♣ at the foot of column 1 twice.',
+                expect: 'A♣ goes up to the clubs foundation, and Moves is 1.',
+              },
+              {
+                id: 's-cell',
+                text: 'Otherwise it goes to the first empty free cell',
+                setup: { tops: { 0: ['9C'] } },
+                do: 'Click 9♣ at the foot of column 1 twice.',
+                expect: '9♣ goes to free cell 1, and Moves is 1.',
+              },
+              {
+                id: 's-none',
+                text: 'With no room for it anywhere, it is deselected with a reason',
+                setup: FULL_CELLS,
+                do: 'Every free cell is full. Click K♦ at the foot of column 5 twice.',
+                expect:
+                  'K♦ stays and is no longer selected. The status says it can’t go up yet and every free cell is full. Moves stays 4.',
+              },
+              {
+                id: 's-run-again',
+                text: 'Clicking a selected run again just deselects it',
+                setup: { tops: { 0: ['9S', '8H', '7C'] } },
+                do: 'Click 9♠ in column 1, then click 9♠ again.',
+                expect:
+                  'The three cards are deselected and nothing moves. Moves stays 0.',
+              },
+            ],
+          },
+          {
+            group: 'Undo, restart and the move counter',
+            items: [
+              {
+                id: 'u-one',
+                text: 'Undo reverses the last move and takes the counter back',
+                setup: { tops: { 0: ['7H'], 1: ['8S'] }, moves: ['c0>c1'] },
+                do: '7♥ has been moved onto 8♠. Click Undo.',
+                expect: '7♥ is back at the foot of column 1, and Moves is 0.',
+              },
+              {
+                id: 'u-auto',
+                text: 'Undo also reverses the automatic moves that followed',
+                setup: { ...AUTO_2D, moves: ['c0>c1'] },
+                do: '9♣ was moved onto 10♥ and 2♦ went up on its own. Click Undo.',
+                expect:
+                  '9♣ is back at the foot of column 1 with 2♦ under it again; the diamonds foundation shows A♦ only. Moves is 0.',
+              },
+              {
+                id: 'u-repeat',
+                text: 'Undo can be repeated back to the deal, and no further',
+                setup: {
+                  tops: { 0: ['7H'], 1: ['8S'] },
+                  moves: ['c0>x', 'c1>x'],
+                },
+                do: 'Two cards are in free cells. Click Undo twice, then try it a third time.',
+                expect:
+                  'After two clicks the deal is back as dealt with Moves 0, and Undo is then greyed out and does nothing.',
+              },
+              {
+                id: 'u-restart',
+                text: 'Restart Deal returns to the deal with the counter at zero',
+                setup: {
+                  tops: { 0: ['7H'], 1: ['8S'] },
+                  moves: ['c0>c1', 'c1>x'],
+                },
+                do: 'Click Restart Deal.',
+                expect:
+                  '7♥ and 8♠ are back at the foot of columns 1 and 2, the free cells are empty, Moves is 0 and Undo is greyed out.',
+              },
+              {
+                id: 'u-count',
+                text: 'Automatic moves are not counted',
+                setup: AUTO_2D,
+                do: 'Click 9♣ at the foot of column 1, then 10♥ at the foot of column 2.',
+                expect:
+                  'Two cards changed place (9♣ moved, 2♦ went up), but Moves is 1.',
+              },
+            ],
+          },
+          {
+            group: 'Winning and finishing',
+            items: [
+              {
+                id: 'w-last',
+                text: 'Putting the 52nd card up wins',
+                setup: { ordered: true, auto: false, upTo: 51 },
+                do: 'Auto-move is off and 51 cards are up. Click K♣, the last card, twice.',
+                expect:
+                  'The status says "You won in 52 moves!", Undo is greyed out, and Deal Again and Back to Menu appear. Deal Again lays out a fresh random deal.',
+              },
+              {
+                id: 'w-finish',
+                text: 'Once no card lies on a lower card, the game finishes itself',
+                setup: FINISH,
+                do: 'Only Q♣, at the foot of column 8, lies on lower cards. Click Q♣, then the first free cell.',
+                expect:
+                  'Now no card lies on a lower one, so every remaining card goes up by itself and the game is won in 1 move.',
+              },
+              {
+                id: 'w-wait',
+                text: 'The game does not finish itself while any card lies on a lower one',
+                setup: FINISH,
+                do: 'Wait a few seconds without clicking.',
+                expect:
+                  'Nothing more goes up while Q♣ sits on the lower cards of column 8.',
+              },
+            ],
+          },
+          {
+            group: 'Number of free cells',
+            items: [
+              {
+                id: 'k-three',
+                text: 'With three free cells, three are shown and the run limit is four',
+                setup: {
+                  cells: 3,
+                  tops: { 0: ['JC', '10D', '9S', '8H', '7C'], 1: ['QH'] },
+                },
+                do: 'Count the free cells. Click J♣ in column 1 (five cards), then Q♥ at the foot of column 2.',
+                expect:
+                  'Three free cells, with a blank space where the fourth would be. The move is refused: at most 4 cards can move.',
+              },
+              {
+                id: 'k-two',
+                text: 'With two free cells, the run limit is three',
+                setup: {
+                  cells: 2,
+                  tops: { 0: ['JC', '10D', '9S', '8H', '7C'], 1: ['QH'] },
+                },
+                do: 'Click J♣ in column 1, then Q♥ at the foot of column 2.',
+                expect: 'Refused: at most 3 cards can move right now.',
+              },
+              {
+                id: 'k-change',
+                text: 'Changing the number of free cells starts the same deal again',
+                setup: { deal: DEAL, moves: ['c0>x', 'c1>x'] },
+                do: 'Two moves have been made. Change Free cells to Three.',
+                expect:
+                  'The same deal is back as dealt, with three free cells, Moves 0 and nothing in the cells.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Every card announces its rank, suit and column',
+                manual: 'with a screen reader — check in the app',
+              },
+              {
+                text: 'A whole game can be played with the keyboard alone',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Refused moves and automatic moves are announced',
+                manual: 'with a screen reader — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 600 by 900 the table fits without scrolling',
+                manual: 'check in the app',
+              },
+              {
+                text: 'At 400 by 600 the table fits without sideways scrolling, corner index only',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The longest possible column, 19 cards, fits at both sizes',
+                manual: 'check in the app',
+              },
+              {
+                text: 'With three or two free cells, the foundations stay in place',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Red and black suits read clearly in both palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('cells').value = String(s.cells ?? 4)
+          $('auto').value = (s.auto ?? true) ? 'on' : 'off'
+          if (s.deal) $('deal-no').value = String(s.deal)
+          game = buildCase(s)
+          message = 'Test case loaded.'
+          after()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = /^check/.test(item.manual)
+                ? `${item.text} — ${item.manual}`
+                : `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        startDeal(DEAL)
+      })()
+    </script>
+  </body>
+</html>

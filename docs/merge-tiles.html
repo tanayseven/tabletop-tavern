@@ -1,0 +1,2084 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Merge Tiles — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --tile-cool: color-mix(
+          in srgb,
+          var(--game-win-highlight) 22%,
+          var(--game-bg)
+        );
+        --tile-hot: color-mix(
+          in srgb,
+          var(--game-x) 85%,
+          var(--game-win-highlight)
+        );
+        --tile-ink-hot: color-mix(
+          in srgb,
+          var(--game-bg) 92%,
+          var(--game-text)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      /* --- Merge Tiles mockup --- */
+      .score-line {
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+      }
+
+      .rig-note {
+        margin: 0;
+        min-height: 1.4em;
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+
+      .tiles {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-rows: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+        padding: 6px;
+        background: var(--grid);
+        border-radius: 8px;
+        touch-action: none;
+      }
+
+      .tiles:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 3px;
+      }
+
+      .tile {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 4px;
+        background: var(--muted-cell);
+        color: var(--game-ink);
+        font-weight: 700;
+        line-height: 1;
+        font-size: 28px;
+        overflow: hidden;
+        transition: background-color 120ms;
+      }
+
+      .tile.d3 {
+        font-size: 24px;
+      }
+
+      .tile.d4 {
+        font-size: 20px;
+      }
+
+      .tile.d5 {
+        font-size: 16px;
+      }
+
+      .tile.d6 {
+        font-size: 13px;
+      }
+
+      .tile.lv1 {
+        background: var(--tile-cool);
+      }
+      .tile.lv2 {
+        background: color-mix(in srgb, var(--tile-hot) 10%, var(--tile-cool));
+      }
+      .tile.lv3 {
+        background: color-mix(in srgb, var(--tile-hot) 20%, var(--tile-cool));
+      }
+      .tile.lv4 {
+        background: color-mix(in srgb, var(--tile-hot) 30%, var(--tile-cool));
+      }
+      .tile.lv5 {
+        background: color-mix(in srgb, var(--tile-hot) 40%, var(--tile-cool));
+      }
+      .tile.lv6 {
+        background: color-mix(in srgb, var(--tile-hot) 50%, var(--tile-cool));
+      }
+      .tile.lv7 {
+        background: color-mix(in srgb, var(--tile-hot) 60%, var(--tile-cool));
+      }
+      .tile.lv8 {
+        background: color-mix(in srgb, var(--tile-hot) 70%, var(--tile-cool));
+      }
+      .tile.lv9 {
+        background: color-mix(in srgb, var(--tile-hot) 80%, var(--tile-cool));
+      }
+      .tile.lv10 {
+        background: color-mix(in srgb, var(--tile-hot) 90%, var(--tile-cool));
+      }
+      .tile.lv11,
+      .tile.lv12 {
+        background: var(--tile-hot);
+      }
+
+      .tile.hot {
+        color: var(--tile-ink-hot);
+      }
+
+      /* Shape, not colour, marks what just happened. */
+      .tile.new {
+        outline: 3px dashed var(--game-ink);
+        outline-offset: -5px;
+      }
+
+      .tile.merged {
+        box-shadow: inset 0 0 0 4px var(--win);
+      }
+
+      .dpad {
+        width: min(80vw, 320px);
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-rows: minmax(0, 1fr);
+        gap: 6px;
+      }
+
+      .dpad .btn {
+        min-width: 0;
+        min-height: 0;
+        padding: 8px 4px;
+      }
+
+      .endgame {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .endgame .btn.gone {
+        visibility: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Merge Tiles — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Merge Tiles" menu button: a solo logic puzzle on
+          a 4 by 4 board of numbered tiles. Every move slides all the tiles in
+          one direction at once; two tiles with the same number that run into
+          each other merge into one tile worth their sum, and a new small tile
+          appears after every move. The aim is to build a tile worth 2048 before
+          the board fills up with no merges left. It is played with the arrow
+          keys, by swiping on a touch screen, or with four on-screen direction
+          buttons. There is no opponent, no networking and nothing kept between
+          sessions — each game starts from a fresh board.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>A 4 by 4 board that starts with two tiles in random cells.</li>
+          <li>
+            Sliding in four directions — up, down, left, right — with merging,
+            as set out in "Game rules".
+          </li>
+          <li>
+            One new tile after every move that changes the board: a 2 nine times
+            in ten, a 4 otherwise, in a random empty cell.
+          </li>
+          <li>A running score and a move count.</li>
+          <li>
+            Winning on the first 2048 tile, with a choice to keep going on the
+            same board.
+          </li>
+          <li>Game over when the board is full and nothing can merge.</li>
+          <li>
+            Three ways to move: arrow keys (and W, A, S, D), swipes on a touch
+            screen, and four always-visible direction buttons.
+          </li>
+          <li>
+            A status line that says what each move did, for screen readers as
+            much as for sighted players.
+          </li>
+          <li>
+            A Restart button during play; Keep Going, Play Again and Back to
+            Menu at the end.
+          </li>
+          <li>
+            Automated tests for sliding and merging in every direction, the
+            new-tile rule, scoring, and the win and game-over checks.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Undo the last move.</li>
+          <li>Best score kept between sessions.</li>
+          <li>Other board sizes (3 by 3, 5 by 5, 6 by 6).</li>
+          <li>Sliding, merging and appearing animations, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          This game does <strong>not</strong> use the pre-game flow the two Tic
+          Tac Toe games share. There is no mode to pick, no opponent, no coin
+          toss and no mark to choose — none of those questions mean anything for
+          a game played alone. It also has no difficulty screen, which sets it
+          apart from Minesweeper and Sudoku: there is one board size and one set
+          of rules, and the challenge comes entirely from where the new tiles
+          land. Clicking the "Merge Tiles" button therefore goes straight to
+          play:
+        </p>
+        <ol>
+          <li>
+            <strong>Play</strong> — a fresh board with two tiles, score 0, moves
+            0.
+          </li>
+        </ol>
+        <p>
+          Restart, above the board, throws the current game away and deals a
+          fresh one at any time, without asking. "Play Again" at the end does
+          the same. "Back to Menu" (offered once the game has been won or lost)
+          returns to the menu, and opening Merge Tiles again always starts a
+          fresh game. As in Minesweeper, there is no way back to the menu in the
+          middle of a game other than finishing it or using the app's own back
+          control.
+        </p>
+        <p>
+          Because there is no computer opponent and nothing to set up, this page
+          has no "Difficulty" or "Computer players" section.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The board and the tiles</h3>
+        <ul>
+          <li>
+            The board is 4 by 4. Each cell is either empty or holds one tile.
+          </li>
+          <li>
+            Every tile shows a power of two: 2, 4, 8, 16 and so on. Tiles only
+            ever appear as 2 or 4; everything larger is made by merging.
+          </li>
+          <li>
+            A new game starts with two tiles in two different random empty
+            cells, each following the new-tile rule below. Score and move count
+            start at 0.
+          </li>
+        </ul>
+
+        <h3>Making a move</h3>
+        <ul>
+          <li>
+            A move picks one of four directions. Every tile on the board slides
+            in that direction as far as it can, until it meets the edge of the
+            board or another tile. Rows move independently for left and right;
+            columns move independently for up and down.
+          </li>
+          <li>
+            When a sliding tile meets a tile of the <strong>same</strong> value,
+            the two merge into a single tile of double the value (two 8s make a
+            16), in the cell nearer the edge being slid towards. The gap left
+            behind closes up as the rest of the line keeps sliding.
+          </li>
+          <li>
+            <strong>Each tile merges at most once per move.</strong> A tile made
+            by a merge cannot merge again in the same move, even with a tile of
+            its new value right beside it: a row of 4, 4, 8 slid left becomes 8,
+            8 — not 16.
+          </li>
+          <li>
+            <strong>Merging starts from the edge being slid towards.</strong>
+            With three equal tiles in a line, the two nearest that edge merge
+            and the third one simply slides: 2, 2, 2 slid left becomes 4, 2;
+            slid right it becomes 2, 4 (reading left to right).
+          </li>
+          <li>
+            Four equal tiles in a line make two pairs: 2, 2, 2, 2 becomes 4, 4
+            in either direction.
+          </li>
+          <li>
+            <strong>A move that changes nothing is not a move.</strong> If no
+            tile can slide or merge in the chosen direction, nothing happens: no
+            new tile, no score, no move counted. The status line says so, and
+            the player picks again.
+          </li>
+        </ul>
+
+        <h3>New tiles</h3>
+        <ul>
+          <li>
+            After every move that changes the board, exactly one new tile
+            appears in an empty cell. Each empty cell is equally likely.
+          </li>
+          <li>
+            The new tile is a 2 nine times in ten and a 4 one time in ten.
+          </li>
+          <li>
+            A move always leaves at least one empty cell — a tile slid or merged
+            means a cell opened up — so there is always room for the new tile.
+          </li>
+          <li>
+            The new tile is marked (a dashed ring in the app) until the next
+            move, so the player can see where it landed; tiles that merged on
+            the last move carry a solid ring. Both are shapes, not colours.
+          </li>
+        </ul>
+
+        <h3>Scoring</h3>
+        <ul>
+          <li>
+            Each merge adds the value of the tile it creates to the score: two
+            4s merging into an 8 add 8. A move with several merges adds them
+            all.
+          </li>
+          <li>Sliding without merging adds nothing. New tiles add nothing.</li>
+          <li>
+            The move count goes up by one for every move that changes the board,
+            and not for ignored moves.
+          </li>
+        </ul>
+
+        <h3>Winning and keeping going</h3>
+        <ul>
+          <li>
+            The first time a 2048 tile appears, the player has won. The status
+            line says so and the end row appears with
+            <strong>Keep Going</strong>, <strong>Play Again</strong> and
+            <strong>Back to Menu</strong>. Until one is chosen, moves are
+            paused.
+          </li>
+          <li>
+            Keep Going hides the end row and carries on with the same board,
+            score and move count. Tiles keep growing past 2048 (4096, 8192, …)
+            with no further announcements — later 2048 tiles are not a second
+            win.
+          </li>
+          <li>
+            If the move that makes 2048 also leaves no possible move (see
+            below), the game is both won and over: the status says both, and the
+            end row offers only Play Again and Back to Menu.
+          </li>
+        </ul>
+
+        <h3>Game over</h3>
+        <ul>
+          <li>
+            After each move and its new tile, the game checks whether any move
+            is possible. A move is possible if any cell is empty, or if any two
+            side-by-side tiles (left–right or up–down) have the same value.
+            Diagonal neighbours do not count.
+          </li>
+          <li>
+            If no move is possible, the game is over. The status line says "No
+            moves left" with the final score, and the end row offers Play Again
+            and Back to Menu. A full board with even one equal pair is not over.
+          </li>
+          <li>
+            Once the game is over, the direction controls do nothing until a new
+            game starts.
+          </li>
+        </ul>
+
+        <h3>Controls</h3>
+        <ul>
+          <li>
+            <strong>Keyboard:</strong> the arrow keys, or W, A, S and D, slide
+            up, left, down and right. They work anywhere on the play screen and
+            do not scroll the page.
+          </li>
+          <li>
+            <strong>Touch:</strong> a swipe across the board in one of the four
+            directions. A swipe must travel at least a short distance (about a
+            fifth of a cell) and is read by whichever of its horizontal or
+            vertical travel is larger; anything shorter is ignored as a tap.
+          </li>
+          <li>
+            <strong>Buttons:</strong> four buttons below the board, labelled
+            with an arrow and the word (Up, Left, Down, Right), always visible,
+            so the game is playable with a mouse alone, with a switch device, or
+            on a screen where swipes are awkward.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. Tiles snap
+            into place rather than sliding. "New tiles" picks where new tiles
+            come from: truly random, or one of three fixed seeds so the same
+            game can be replayed. Back to Menu stands in by starting a new game.
+            Arrow keys and W, A, S, D work while the board or a direction button
+            has focus; swipes work on the board with a touch screen or mouse
+            drag.
+          </p>
+          <div class="controls">
+            <label
+              >New tiles
+              <select id="seed">
+                <option value="random">Random</option>
+                <option value="1" selected>Seed 1</option>
+                <option value="2">Seed 2</option>
+                <option value="3">Seed 3</option>
+              </select>
+            </label>
+            <button class="btn" id="restart" type="button">Restart</button>
+          </div>
+          <div class="play-area" id="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="score-line" id="score-line"></p>
+            <div
+              class="tiles"
+              id="tiles"
+              role="group"
+              tabindex="0"
+              aria-label="Board, 4 by 4. Use the arrow keys to slide the tiles."
+            ></div>
+            <p class="rig-note" id="rig-note"></p>
+            <div class="dpad" role="group" aria-label="Slide the tiles">
+              <button
+                class="btn"
+                type="button"
+                data-dir="up"
+                aria-label="Slide up"
+              >
+                ↑ Up
+              </button>
+              <button
+                class="btn"
+                type="button"
+                data-dir="left"
+                aria-label="Slide left"
+              >
+                ← Left
+              </button>
+              <button
+                class="btn"
+                type="button"
+                data-dir="down"
+                aria-label="Slide down"
+              >
+                ↓ Down
+              </button>
+              <button
+                class="btn"
+                type="button"
+                data-dir="right"
+                aria-label="Slide right"
+              >
+                → Right
+              </button>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="keep" type="button">Keep Going</button>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up —
+              its next new tiles are rigged, and the line under the board says
+              where they will land — then follow its instructions. Cases marked
+              "check in the app" can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Merge Tiles" sits among the logic puzzles. While it is a placeholder
+          its button shows the grayed-out "Coming soon" label like the other
+          unbuilt entries; once built it leads straight to the Play screen
+          (there is no setup screen to go through first). Nothing about the
+          menu's overall look, order or the other entries changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the sizing rule every game shares: as large as fits
+          within nine-tenths of the window's width and a little over half its
+          height, never more than the shared maximum of 420 pixels. In the
+          default 600 by 900 window that is the full 420, giving cells of
+          roughly 95 pixels. At the smallest supported window, 400 by 600, the
+          board is about 330 pixels across and each cell about 72 pixels. With
+          only sixteen cells these are the largest cells in the app, so this
+          game does
+          <strong>not</strong> strain the portrait window; it is height-bound at
+          the minimum like every square board, and comfortable everywhere else.
+        </p>
+        <p>
+          The tightest thing is the text inside a tile. A 4 by 4 board can in
+          principle reach six-digit tiles (the largest possible is 131072), so
+          the number's size steps down with its digit count; a six-digit value
+          must still fit on one line inside a 72-pixel cell without spilling. No
+          tile changes the size of its cell, whatever it holds: both grid axes
+          are fixed to four equal tracks, and every tile is allowed to shrink
+          below its text.
+        </p>
+        <p>
+          The screen stacks, top to bottom: the status line and score with
+          Restart, the board, the four direction buttons in a single row, and
+          the end row. At 400 by 600 that is about 50 pixels of header, 60 of
+          status and score, 330 of board, 44 of direction buttons and 44 of end
+          row, which fits with a little to spare. The end row is always
+          reserved, hidden until it is needed, so the board does not move when
+          the game is won or lost. The four direction buttons share the board's
+          width and must not wrap onto a second line.
+        </p>
+        <p>
+          Nothing depends on hovering or on colour alone. Tiles deepen in shade
+          as their values grow, drawn from the game palette in both light and
+          dark themes, but the number is always written on the tile and is what
+          carries the meaning. The marks for "new" and "just merged" are a
+          dashed and a solid ring, different shapes, not different tints. The
+          game brings in no new colours of its own.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — sliding and merging in each direction, the new-tile rule,
+          scoring, and the win and game-over checks — should be covered by
+          automated tests independent of the screen, with the new-tile choice
+          made from a fixed seed so every test is repeatable. Everything else is
+          thin wiring, best checked by playing. The cases below should all be
+          verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Sliding and merging</h3>
+        <ul>
+          <li>Tiles slide as far as they can in the chosen direction.</li>
+          <li>Two equal tiles merge into one tile of their sum.</li>
+          <li>A tile made by a merge does not merge again in the same move.</li>
+          <li>
+            With three equal tiles in a line, the two nearest the edge merge.
+          </li>
+          <li>Four equal tiles in a line merge into two pairs.</li>
+          <li>Up and Down slide and merge columns the same way.</li>
+          <li>A move that changes nothing is ignored.</li>
+        </ul>
+
+        <h3>New tiles</h3>
+        <ul>
+          <li>
+            Exactly one new tile appears after every move that changes the
+            board.
+          </li>
+          <li>A new game starts with exactly two tiles.</li>
+          <li>A new tile lands only on an empty cell.</li>
+          <li>
+            New tiles are a 2 about nine times in ten and a 4 otherwise, and
+            land evenly across the empty cells — check in the app (an automated
+            test over many new tiles).
+          </li>
+        </ul>
+
+        <h3>Score</h3>
+        <ul>
+          <li>Each merge adds the new tile's value to the score.</li>
+          <li>A move with no merge adds nothing to the score.</li>
+          <li>Restart resets the score and move count to 0.</li>
+        </ul>
+
+        <h3>Winning</h3>
+        <ul>
+          <li>Making a 2048 tile wins and offers Keep Going.</li>
+          <li>While the win message shows, moves wait for a choice.</li>
+          <li>Keep Going continues the same game with the same score.</li>
+          <li>A later 2048 tile is not announced as a second win.</li>
+          <li>
+            Making 2048 on a move that leaves no moves ends the game as a win.
+          </li>
+        </ul>
+
+        <h3>Game over</h3>
+        <ul>
+          <li>A full board with no equal neighbours ends the game.</li>
+          <li>A full board with one equal pair is not over.</li>
+          <li>Nothing moves after the game ends.</li>
+          <li>Play Again after game over starts a fresh game.</li>
+        </ul>
+
+        <h3>Controls</h3>
+        <ul>
+          <li>Arrow keys slide the tiles.</li>
+          <li>W, A, S and D work like the arrow keys.</li>
+          <li>The on-screen direction buttons slide the tiles.</li>
+          <li>
+            A swipe on a touch screen slides the tiles; a short tap does
+            nothing.
+          </li>
+          <li>Arrow keys do not scroll the page during play.</li>
+        </ul>
+
+        <h3>Status line and accessibility</h3>
+        <ul>
+          <li>
+            The status line names the direction, the merges and the new tile.
+          </li>
+          <li>A move that changes nothing says so in the status line.</li>
+          <li>
+            Every cell reads its row, column and value (or "empty") to a screen
+            reader.
+          </li>
+          <li>
+            Tile values, the new-tile mark and the merged mark are all readable
+            without colour, in both palettes.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            The board stays square with sixteen equal cells from 400 by 600 up
+            to full screen, whatever the tiles hold.
+          </li>
+          <li>A six-digit tile fits inside its cell at 400 by 600.</li>
+          <li>The board does not move when the end row appears.</li>
+          <li>The four direction buttons stay on one line at 400 by 600.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each item
+          from the "Out of scope" list is worked out here in enough detail to
+          build later, and each plan keeps to the rules, flow and layout above
+          unless it says plainly what it changes and why.
+        </p>
+
+        <h3>Undo the last move.</h3>
+        <h4>Summary</h4>
+        <p>
+          A button that takes back the most recent move: the board, score and
+          move count return to how they were before it, and the new tile that
+          move produced disappears. It was left out because it changes the
+          character of the puzzle — the standard game has no undo, and the
+          tension comes from every move being final — and because it needs a
+          decision about whether undoing re-rolls the new tile.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One level only: Undo restores the position before the last move that
+            changed the board. Pressing it twice in a row does nothing the
+            second time; it becomes available again after the next move.
+          </li>
+          <li>
+            Undo restores the board, score, move count and the "new" and
+            "merged" marks exactly as they were.
+          </li>
+          <li>
+            The new tile is <strong>not</strong> re-rolled. The random sequence
+            is rewound with the board, so repeating the same move produces the
+            same new tile in the same place. Without this, Undo becomes a way to
+            fish for a better tile.
+          </li>
+          <li>
+            Ignored moves (nothing changed) are not undoable, because they never
+            happened.
+          </li>
+          <li>
+            Undo works after game over: the "No moves left" result is lifted,
+            the end row hides, and play continues from the earlier position.
+          </li>
+          <li>
+            Undo after a win: if the move being undone made the first 2048, the
+            win is taken back too, so making 2048 again announces it again. Once
+            Keep Going has been chosen, the win stays.
+          </li>
+          <li>Restart and Play Again clear the undo history.</li>
+          <li>
+            Games played with Undo are marked as such ("Undo used") in the final
+            status, so a best score (see the next plan) can tell them apart if
+            it ever wants to.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An Undo button sits beside Restart above the board, disabled (and
+            labelled as unavailable to screen readers) when there is nothing to
+            undo. It does not go in the direction row, so a quick tap meant for
+            a direction can't hit it.
+          </li>
+          <li>
+            Keyboard: Z (and the usual undo shortcut for the platform) presses
+            it. Touch: the button only — no gesture, since a mistaken gesture
+            undoing a move is worse than no gesture.
+          </li>
+          <li>
+            The header row gains one button of about 80 pixels; at 400 by 600 it
+            still fits on one line next to Restart and the score.
+          </li>
+          <li>The status line says "Move undone." when it is used.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The rules must keep a copy of the previous position, including the
+            state of the random sequence. The first version should already pick
+            new tiles from a seedable sequence (its tests need one), so this is
+            a small addition.
+          </li>
+          <li>
+            Changes the first version's "moves are final" promise; nothing else
+            in the rules moves.
+          </li>
+          <li>
+            Risk: players may want unlimited undo. Starting with one level keeps
+            the decision reversible.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undo after a move restores the board, score and move count exactly.
+          </li>
+          <li>Undo twice in a row only undoes one move.</li>
+          <li>Undo is unavailable at the start of a game and after Restart.</li>
+          <li>
+            Repeating the undone move produces the same new tile in the same
+            cell.
+          </li>
+          <li>Undo after game over lifts the result and hides the end row.</li>
+          <li>
+            Undoing the move that first made 2048 takes back the win; redoing it
+            announces it again.
+          </li>
+          <li>Undo after Keep Going does not take back the win.</li>
+          <li>An ignored move does not become the move Undo takes back.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Undo be unlimited? Assumed <strong>no</strong>: one level, as
+            above.
+          </li>
+          <li>
+            Should Undo be optional, switched on in a setting? Assumed
+            <strong>no</strong>; it is always there once built, and the final
+            status notes it was used.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — one saved copy of the previous position and
+          one button, on top of rules that are already pure and seedable.
+        </p>
+
+        <h3>Best score kept between sessions.</h3>
+        <h4>Summary</h4>
+        <p>
+          The highest score reached, remembered on this device and shown next to
+          the current score. Left out because no game in the app keeps anything
+          between sessions yet, and that should be decided once for every game
+          rather than first by accident here.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            "Best" is the highest final or running score seen on this device. It
+            updates live as soon as the current score passes it, not only at
+            game over, so quitting mid-game does not lose a record.
+          </li>
+          <li>
+            Best also records the highest tile ever made, shown as "Best tile".
+          </li>
+          <li>
+            Undo (if built) can lower the current score below a best it had just
+            set; the best stays where it was.
+          </li>
+          <li>
+            A "Reset best" control clears both, after a confirmation, since it
+            cannot be taken back.
+          </li>
+          <li>
+            If saved data is missing, unreadable or from a future version, Best
+            shows 0 and the game plays normally.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The score line becomes "Score 1,204 · Best 9,880 · Moves 311". At
+            400 by 600 that wraps to two short lines, which the header has room
+            for; the board does not move as the numbers grow, because the score
+            line's height is reserved for two lines.
+          </li>
+          <li>
+            When the current score passes the best, the status line says "New
+            best!" once, in words.
+          </li>
+          <li>
+            Reset best lives on the end row as a small text button, not in the
+            header, so it is never pressed by accident during play.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Somewhere to keep data on the device that works on the web, in the
+            desktop app and on mobile. This is a shared app decision, and the
+            same store would serve Minesweeper's best times and any other
+            records.
+          </li>
+          <li>
+            Risk: private browsing or cleared site data loses the best score;
+            the game must not fail when that happens.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A first game on a fresh device shows Best 0.</li>
+          <li>Best follows the score up live once the score passes it.</li>
+          <li>Best survives closing and reopening the app.</li>
+          <li>Restart does not change Best.</li>
+          <li>Reset best asks first, then sets both best values to 0.</li>
+          <li>Unreadable saved data shows Best 0 without an error.</li>
+          <li>"New best!" is announced once per game, not on every move.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should games that used Undo count towards Best? Assumed
+            <strong>yes</strong>, with the final status noting Undo was used.
+          </li>
+          <li>
+            Should a game in progress be saved and resumed too? Assumed
+            <strong>no</strong> for this item; it is a bigger change and would
+            be planned separately.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the game side is small, but it depends on
+          the app's first shared on-device store being agreed and built.
+        </p>
+
+        <h3>Other board sizes (3 by 3, 5 by 5, 6 by 6).</h3>
+        <h4>Summary</h4>
+        <p>
+          Smaller and larger boards: 3 by 3 is a short, hard game; 5 by 5 and 6
+          by 6 are long, gentle ones. Left out so the first version has one
+          board to balance and test, and because the larger sizes need their own
+          winning tile.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every rule above applies unchanged at every size: sliding, merging
+            once per move from the edge being slid towards, one new tile per
+            move, the same 2-or-4 odds, scoring, game over.
+          </li>
+          <li>
+            The winning tile scales with the board: 256 on 3 by 3, 2048 on 4 by
+            4, 4096 on 5 by 5, 8192 on 6 by 6. Keep Going works the same way.
+          </li>
+          <li>
+            The size is chosen before play and fixed for the game; Play Again
+            keeps it.
+          </li>
+          <li>Undo and best score (if built) are kept separately per size.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The flow gains a "Choose a board" screen before Play, like
+            Minesweeper's difficulty screen, offering the four sizes with 4 by 4
+            pre-selected. Back returns to the menu.
+          </li>
+          <li>
+            The board keeps the shared sizing rule. At 400 by 600 cells are
+            about 100 pixels on 3 by 3, 72 on 4 by 4, 57 on 5 by 5 and 47 on 6
+            by 6 — all comfortably tappable. Six-digit tiles on 6 by 6 at the
+            minimum need a smaller number size, about 11 pixels, which is the
+            one tight spot; that size is still legible.
+          </li>
+          <li>
+            Swipes and keys work the same; the board-size screen is a list of
+            real buttons reachable by Tab.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The rules must take the board size as a setting rather than assume
+            four. Worth doing in the first version anyway, even with only one
+            size offered.
+          </li>
+          <li>
+            Adds a setup screen where the first version has none, so the Flow
+            section and menu behaviour change.
+          </li>
+          <li>Risk: none beyond the small-number legibility above.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Each size starts with exactly two tiles.</li>
+          <li>
+            Sliding and merging cases from the main Testing section pass on
+            every size.
+          </li>
+          <li>
+            Each size's winning tile triggers the win, and only that tile.
+          </li>
+          <li>
+            Game over is detected on a full 3 by 3 board with no equal
+            neighbours.
+          </li>
+          <li>
+            Play Again keeps the chosen size; Back to Menu then reopening resets
+            to 4 by 4.
+          </li>
+          <li>Six-digit tiles fit inside a 6 by 6 cell at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the size screen remember the last choice? Assumed
+            <strong>no</strong> while nothing is kept between sessions; it
+            always offers 4 by 4 first.
+          </li>
+          <li>
+            Should 8 by 8 be offered? Assumed <strong>no</strong>; games become
+            very long and cells drop to about 35 pixels at the minimum window.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — the rules already work line by line; the new
+          work is one setup screen and per-size winning tiles.
+        </p>
+
+        <h3>Sliding, merging and appearing animations, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Tiles gliding to their new cells, a short pulse when two merge, a pop
+          when a new tile appears, and quiet sounds for slides and merges. Left
+          out because the first version is about getting the rules right, and
+          the app has no sound or shared animation approach yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations show what the rules already decided; they never change
+            the outcome. The new position is settled the instant the move is
+            made.
+          </li>
+          <li>
+            A slide takes about a tenth of a second. If the player moves again
+            before it finishes, the running animation jumps to its end and the
+            next move starts at once — input is never queued behind animation or
+            dropped.
+          </li>
+          <li>
+            Merged tiles pulse slightly larger and back; new tiles grow in from
+            small. Both happen after the slide.
+          </li>
+          <li>
+            Sounds: a soft slide, a brighter merge note that rises with the
+            merged value, a chime for the win and a low note for game over.
+            Ignored moves make a faint "bump" so a keyboard player knows the key
+            was heard.
+          </li>
+          <li>
+            With the system's reduced-motion setting on, tiles appear in place
+            with no sliding or pulsing. Sound has its own on/off switch and is
+            off by default.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Animated tiles move above the board without ever resizing its
+            tracks, so the board's square layout is untouched.
+          </li>
+          <li>
+            A sound toggle joins the header row. At 400 by 600 it is an icon
+            button with an aria-label, to keep the row on one line.
+          </li>
+          <li>Nothing about the controls or setup changes.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A shared way to play sounds across web, desktop and mobile, likely
+            useful to every game; and original sound effects — nothing taken
+            from any commercial product.
+          </li>
+          <li>
+            Risk: animation that blocks input makes fast play feel sluggish; the
+            "jump to the end" rule above exists to prevent it.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The board after an animated move is identical to the board without
+            animation.
+          </li>
+          <li>
+            Pressing a direction mid-animation finishes the animation and makes
+            the move.
+          </li>
+          <li>
+            Holding an arrow key for a second plays every move without dropping
+            one.
+          </li>
+          <li>With reduced motion on, nothing slides or pulses.</li>
+          <li>Sound is off by default and the toggle turns it on and off.</li>
+          <li>The board never changes size during an animation.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should merge sounds rise in pitch with the tile value? Assumed
+            <strong>yes</strong>, capped so very large tiles do not become
+            shrill.
+          </li>
+          <li>
+            Should sound default to on? Assumed <strong>no</strong>, to match
+            the rest of the app.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the animation itself is modest, but making
+          it interruptible and adding the app's first sound support take care.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Is 2048 the right winning tile on a 4 by 4 board? Assumed
+            <strong>yes</strong>: it is the standard target, reachable with care
+            but not guaranteed.
+          </li>
+          <li>
+            Should Restart ask for confirmation in the middle of a long game?
+            Assumed <strong>no</strong> for the first version, matching
+            Minesweeper's Restart; it sits away from the direction buttons so it
+            is not hit by accident. Revisit if players lose games to it.
+          </li>
+          <li>
+            Should moves be paused while the win message shows? Assumed
+            <strong>yes</strong>, so the win is seen; Keep Going resumes.
+          </li>
+          <li>
+            Should the arrow keys work anywhere on the play screen, or only when
+            the board has focus? Assumed <strong>anywhere</strong> in the app,
+            since nothing else on that screen uses them. The mockup only listens
+            while the board or a direction button has focus, so it doesn't
+            hijack scrolling on this page.
+          </li>
+          <li>
+            Should the move count be shown? Assumed <strong>yes</strong>; it
+            costs one short line and gives a second measure of a game.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+        const N = 4
+        const TARGET = 2048
+        const DIR_WORD = {
+          up: 'up',
+          down: 'down',
+          left: 'left',
+          right: 'right',
+        }
+
+        // --- Rules ---------------------------------------------------------
+        // The cells of each line, listed from the edge being slid towards.
+        function lineIndices(dir) {
+          const lines = []
+          for (let i = 0; i < N; i++) {
+            const line = []
+            for (let j = 0; j < N; j++) {
+              if (dir === 'left') line.push(i * N + j)
+              else if (dir === 'right') line.push(i * N + (N - 1 - j))
+              else if (dir === 'up') line.push(j * N + i)
+              else line.push((N - 1 - j) * N + i)
+            }
+            lines.push(line)
+          }
+          return lines
+        }
+
+        function slide(board, dir) {
+          const next = board.slice()
+          const merged = []
+          let gained = 0
+          for (const idx of lineIndices(dir)) {
+            const vals = idx.map((k) => board[k]).filter((v) => v)
+            const out = []
+            const outMerged = []
+            for (let i = 0; i < vals.length; i++) {
+              if (i + 1 < vals.length && vals[i] === vals[i + 1]) {
+                out.push(vals[i] * 2)
+                outMerged.push(true)
+                gained += vals[i] * 2
+                i++
+              } else {
+                out.push(vals[i])
+                outMerged.push(false)
+              }
+            }
+            idx.forEach((k, j) => {
+              next[k] = out[j] || 0
+              if (outMerged[j]) merged.push(k)
+            })
+          }
+          const changed = next.some((v, k) => v !== board[k])
+          return { next, merged, gained, changed }
+        }
+
+        function canMove(board) {
+          for (let r = 0; r < N; r++)
+            for (let c = 0; c < N; c++) {
+              const v = board[r * N + c]
+              if (!v) return true
+              if (c + 1 < N && board[r * N + c + 1] === v) return true
+              if (r + 1 < N && board[(r + 1) * N + c] === v) return true
+            }
+          return false
+        }
+
+        function makeRng(seed) {
+          if (seed === 'random') return Math.random
+          let a = Number(seed) * 2654435761
+          return () => {
+            a = (a + 0x6d2b79f5) | 0
+            let t = Math.imul(a ^ (a >>> 15), 1 | a)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // Score and move count a position implies if every tile was built
+        // from 2s: a tile of value v took v times (log2 v - 1) points.
+        function impliedScore(board) {
+          return board.reduce(
+            (s, v) => (v >= 4 ? s + v * (Math.log2(v) - 1) : s),
+            0,
+          )
+        }
+
+        const where = (k) =>
+          `row ${Math.floor(k / N) + 1}, column ${(k % N) + 1}`
+
+        // --- State -----------------------------------------------------------
+        let board = []
+        let score = 0
+        let moves = 0
+        let won = false
+        let keepGoing = false
+        let over = false
+        let rng = makeRng('1')
+        let rig = []
+        let lastNew = -1
+        let lastMerged = []
+        let status = ''
+
+        function spawn() {
+          const empties = []
+          board.forEach((v, k) => {
+            if (!v) empties.push(k)
+          })
+          if (!empties.length) return null
+          let k
+          let v
+          if (rig.length) {
+            ;[k, v] = rig.shift()
+            if (board[k]) k = empties[0]
+          } else {
+            k = empties[Math.floor(rng() * empties.length)]
+            v = rng() < 0.9 ? 2 : 4
+          }
+          board[k] = v
+          return [k, v]
+        }
+
+        function newGame() {
+          board = new Array(N * N).fill(0)
+          score = 0
+          moves = 0
+          won = false
+          keepGoing = false
+          over = false
+          rig = []
+          rng = makeRng($('seed').value)
+          spawn()
+          lastNew = spawn()[0]
+          lastMerged = []
+          status =
+            'New game. Slide the tiles with the arrow keys, a swipe or the buttons below.'
+          render()
+        }
+
+        function act(dir) {
+          if (over || (won && !keepGoing)) return
+          const r = slide(board, dir)
+          if (!r.changed) {
+            status = `Nothing can slide ${DIR_WORD[dir]}. No new tile.`
+            render()
+            return
+          }
+          board = r.next
+          score += r.gained
+          moves++
+          lastMerged = r.merged
+          const s = spawn()
+          lastNew = s ? s[0] : -1
+          let msg = `Slid ${DIR_WORD[dir]}.`
+          if (r.merged.length)
+            msg += ` ${r.merged.length} merge${r.merged.length > 1 ? 's' : ''}, +${r.gained}.`
+          if (s) msg += ` New ${s[1]} at ${where(s[0])}.`
+          const justWon = !won && board.some((v) => v >= TARGET)
+          if (justWon) won = true
+          over = !canMove(board)
+          if (justWon && over)
+            msg = `You made ${TARGET} — and no moves are left. Final score ${score}.`
+          else if (justWon)
+            msg = `You made ${TARGET}! Keep going, or start again. Score ${score}.`
+          else if (over) msg = `No moves left. Final score ${score}.`
+          status = msg
+          render()
+        }
+
+        // --- Rendering -------------------------------------------------------
+        function render() {
+          const grid = $('tiles')
+          grid.textContent = ''
+          board.forEach((v, k) => {
+            const cell = document.createElement('div')
+            cell.setAttribute('role', 'img')
+            let cls = 'tile'
+            let label = `Row ${Math.floor(k / N) + 1}, column ${(k % N) + 1}: `
+            if (v) {
+              const lv = Math.min(12, Math.log2(v))
+              cls += ` lv${lv} d${String(v).length}`
+              if (lv >= 6) cls += ' hot'
+              cell.textContent = String(v)
+              label += String(v)
+              if (k === lastNew) {
+                cls += ' new'
+                label += ', new'
+              }
+              if (lastMerged.includes(k)) {
+                cls += ' merged'
+                label += ', just merged'
+              }
+            } else label += 'empty'
+            cell.className = cls
+            cell.setAttribute('aria-label', label)
+            grid.append(cell)
+          })
+          $('status').textContent = status
+          $('score-line').textContent = `Score ${score} · Moves ${moves}`
+          $('rig-note').textContent = rig.length
+            ? 'Rigged next new tile' +
+              (rig.length > 1 ? 's' : '') +
+              ': ' +
+              rig.map(([k, v]) => `${v} at ${where(k)}`).join(', then ') +
+              '.'
+            : ''
+          const showEnd = over || (won && !keepGoing)
+          const end = $('endgame')
+          end.classList.toggle('hidden', !showEnd)
+          end.toggleAttribute('inert', !showEnd)
+          const keep = $('keep')
+          const showKeep = won && !keepGoing && !over
+          keep.classList.toggle('gone', !showKeep)
+          keep.toggleAttribute('inert', !showKeep)
+        }
+
+        // --- Input -----------------------------------------------------------
+        const KEYS = {
+          ArrowUp: 'up',
+          ArrowDown: 'down',
+          ArrowLeft: 'left',
+          ArrowRight: 'right',
+          w: 'up',
+          W: 'up',
+          a: 'left',
+          A: 'left',
+          s: 'down',
+          S: 'down',
+          d: 'right',
+          D: 'right',
+        }
+        function onKey(e) {
+          const dir = KEYS[e.key]
+          if (!dir) return
+          e.preventDefault()
+          act(dir)
+        }
+        $('tiles').addEventListener('keydown', onKey)
+        document.querySelectorAll('.dpad button').forEach((b) => {
+          b.addEventListener('keydown', onKey)
+          b.addEventListener('click', () => act(b.dataset.dir))
+        })
+
+        let swipeStart = null
+        $('tiles').addEventListener('pointerdown', (e) => {
+          swipeStart = { x: e.clientX, y: e.clientY }
+        })
+        $('tiles').addEventListener('pointerup', (e) => {
+          if (!swipeStart) return
+          const dx = e.clientX - swipeStart.x
+          const dy = e.clientY - swipeStart.y
+          swipeStart = null
+          const cell = $('tiles').clientWidth / N || 60
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < cell / 5) return
+          if (Math.abs(dx) > Math.abs(dy)) act(dx > 0 ? 'right' : 'left')
+          else act(dy > 0 ? 'down' : 'up')
+        })
+
+        $('seed').addEventListener('change', () => {
+          clearCase()
+          newGame()
+        })
+        $('restart').addEventListener('click', newGame)
+        $('again').addEventListener('click', newGame)
+        $('menu').addEventListener('click', newGame)
+        $('keep').addEventListener('click', () => {
+          if (!won || over) return
+          keepGoing = true
+          status = `Keep going. Score ${score}.`
+          render()
+          $('tiles').focus()
+        })
+
+        // --- Test cases ------------------------------------------------------
+        // Rows read top to bottom, cells left to right; "." is empty. "rig"
+        // lists the next new tiles as [cell, value], cells numbered 0 to 15
+        // row by row. Every rigged tile is a 2 or a 4 on a cell that is empty
+        // when it lands.
+        const EMPTY = ['. . . .', '. . . .', '. . . .', '. . . .']
+        const FULL_STUCK_SOON = [
+          '. 2 4 8',
+          '4 8 16 32',
+          '8 16 32 64',
+          '16 32 64 128',
+        ]
+        const WIN_ROWS = ['1024 1024 . .', '2 4 8 16', '. . . .', '. . . .']
+        const CTRL_ROWS = ['. . . .', '. . 2 .', '. . . .', '. . . 2']
+        const CASES = [
+          {
+            group: 'Sliding and merging',
+            items: [
+              {
+                text: 'Tiles slide as far as they can in the chosen direction.',
+                rows: ['. 2 . 4', '. . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'The top row reads empty, 2, empty, 4. Press Left (the Left button, or the left arrow with the board focused).',
+                expect:
+                  'The top row reads 2, 4, empty, empty — both tiles ran to the left edge without merging. The score stays 4. A new 2 appears in the bottom-right corner with a dashed ring.',
+              },
+              {
+                text: 'Two equal tiles merge into one tile of their sum.',
+                rows: ['2 . 2 .', '. . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'The top row reads 2, empty, 2, empty. Press Left.',
+                expect:
+                  'The top row reads 4, empty, empty, empty, and the 4 has a solid ring. Score goes from 0 to 4, moves from 0 to 1. A new 2 appears bottom-right.',
+              },
+              {
+                text: 'A tile made by a merge does not merge again in the same move.',
+                rows: ['4 4 8 .', '2 . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'The top row reads 4, 4, 8, empty. Press Left.',
+                expect:
+                  'The top row reads 8, 8, empty, empty — not 16. Only the left 8 has the solid "merged" ring. Score rises by 8, from 24 to 32.',
+              },
+              {
+                text: 'With three equal tiles in a line, the two nearest the edge merge.',
+                rows: ['2 2 2 .', '. . . .', '. . . .', '. . . .'],
+                rig: [[12, 2]],
+                do: 'The top row reads 2, 2, 2, empty. Press Right.',
+                expect:
+                  'The top row reads empty, empty, 2, 4: the two 2s nearest the right edge merged and the leftmost 2 just slid. Score 0 to 4. A new 2 appears bottom-left.',
+              },
+              {
+                text: 'Four equal tiles in a line merge into two pairs.',
+                rows: ['2 2 2 2', '. . . .', '. . . .', '. . . .'],
+                rig: [[12, 2]],
+                do: 'The top row reads 2, 2, 2, 2. Press Left.',
+                expect:
+                  'The top row reads 4, 4, empty, empty, both 4s ringed as merged. Score 0 to 8. A new 2 appears bottom-left.',
+              },
+              {
+                text: 'Up and Down slide and merge columns the same way.',
+                rows: ['2 . . .', '2 . . .', '4 . . .', '. . . .'],
+                rig: [[3, 2]],
+                do: 'The left column reads 2, 2, 4, empty from top to bottom. Press Down.',
+                expect:
+                  'The left column reads empty, empty, 4, 4: the 4 slid to the bottom and the two 2s merged into the 4 above it, which does not merge again. Score 4 to 8. A new 2 appears top-right.',
+              },
+              {
+                text: 'A move that changes nothing is ignored.',
+                rows: ['2 4 . .', '8 . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'Press Left, then press Up.',
+                expect:
+                  'Nothing changes either time: no tile moves, no new tile, score stays 20 and moves stays the same. The status line says "Nothing can slide left. No new tile.", then the same for up.',
+              },
+            ],
+          },
+          {
+            group: 'New tiles',
+            items: [
+              {
+                text: 'Exactly one new tile appears after every move that changes the board.',
+                rows: ['. . . .', '. 2 . .', '. . 4 .', '. . . .'],
+                rig: [
+                  [12, 2],
+                  [15, 4],
+                ],
+                do: 'Two tiles are on the board. Press Up, then Left.',
+                expect:
+                  'After Up: top row empty, 2, 4, empty, and one new 2 bottom-left — three tiles. After Left: top row 2, 4, empty, empty, bottom row 2, empty, empty, 4 — four tiles, the new one a 4 bottom-right.',
+              },
+              {
+                text: 'A new game starts with exactly two tiles.',
+                newGame: true,
+                do: 'This pressed Restart with New tiles set to Seed 1. Look at the board, then press Restart again.',
+                expect:
+                  'Exactly two tiles, each a 2 or a 4, in different cells; score 0, moves 0. With Seed 1, Restart deals the same two tiles in the same cells every time; with Random it varies.',
+              },
+              {
+                text: 'A new tile lands only on an empty cell.',
+                rows: ['2 2 4 8', '4 8 16 32', '8 16 32 64', '16 32 64 128'],
+                rig: [],
+                do: 'The board is full; only the top row can move. Press Left. (New tiles come from Seed 1, not a rig.)',
+                expect:
+                  'The top row becomes 4, 4, 8 and the new tile (a 2 or 4) lands in the top-right corner — the only empty cell. The two 4s do not merge in the same move, so the game is not over.',
+              },
+              {
+                text: 'New tiles are a 2 about nine times in ten and a 4 otherwise, and land evenly across the empty cells.',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Score',
+            items: [
+              {
+                text: "Each merge adds the new tile's value to the score.",
+                rows: ['2 2 4 4', '. . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'The top row reads 2, 2, 4, 4 and the score is 8. Press Left.',
+                expect:
+                  'The top row reads 4, 8, empty, empty. Two merges: +4 and +8, so the score goes from 8 to 20.',
+              },
+              {
+                text: 'A move with no merge adds nothing to the score.',
+                rows: ['. . . 8', '. . 4 .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'The score is 20. Press Left.',
+                expect:
+                  'The 8 and the 4 slide to the left edge without merging. The score stays 20; moves goes up by one.',
+              },
+              {
+                text: 'Restart resets the score and move count to 0.',
+                rows: ['2 2 4 4', '. . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'Press Left (score 20), then press Restart.',
+                expect:
+                  'A fresh board with exactly two tiles, score 0 and moves 0.',
+              },
+            ],
+          },
+          {
+            group: 'Winning',
+            items: [
+              {
+                text: 'Making a 2048 tile wins and offers Keep Going.',
+                rows: WIN_ROWS,
+                rig: [[15, 2]],
+                do: 'The top row reads 1024, 1024. Press Left.',
+                expect:
+                  'The top row reads 2048, empty, empty, empty. The status says "You made 2048!" and the row below shows Keep Going, Play Again and Back to Menu.',
+              },
+              {
+                text: 'While the win message shows, moves wait for a choice.',
+                rows: WIN_ROWS,
+                rig: [[15, 2]],
+                do: 'Press Left to make 2048, then press Down before choosing anything.',
+                expect:
+                  'Down does nothing: the board, score and status stay exactly as they were after the win.',
+              },
+              {
+                text: 'Keep Going continues the same game with the same score.',
+                rows: WIN_ROWS,
+                rig: [
+                  [15, 2],
+                  [0, 2],
+                ],
+                do: 'Press Left to make 2048, then Keep Going, then Down.',
+                expect:
+                  'Keep Going hides the end row. Down then works: the third row reads 2048, empty, empty, 16 and the bottom row 2, 4, 8, 2; a new 2 appears top-left. The score carries on from the win.',
+              },
+              {
+                text: 'A later 2048 tile is not announced as a second win.',
+                rows: ['2048 . . .', '1024 1024 . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'A 2048 is already on the board (the player chose Keep Going earlier). Press Left.',
+                expect:
+                  'The second row becomes 2048 and the score rises by 2048, but the status is an ordinary move report and the end row stays hidden.',
+              },
+              {
+                text: 'Making 2048 on a move that leaves no moves ends the game as a win.',
+                rows: ['1024 1024 2 4', '2 4 8 16', '4 8 16 32', '8 16 32 64'],
+                rig: [[3, 2]],
+                do: 'Press Left.',
+                expect:
+                  'The top row becomes 2048, 2, 4 and the new 2 fills the last cell, leaving no equal neighbours. The status says you made 2048 and no moves are left; the end row shows Play Again and Back to Menu but not Keep Going.',
+              },
+            ],
+          },
+          {
+            group: 'Game over',
+            items: [
+              {
+                text: 'A full board with no equal neighbours ends the game.',
+                rows: FULL_STUCK_SOON,
+                rig: [[3, 2]],
+                do: 'One cell is empty. Press Left.',
+                expect:
+                  'The top row becomes 2, 4, 8 and the new 2 fills the top-right cell. No two side-by-side tiles match, so the status says "No moves left. Final score …" and Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'A full board with one equal pair is not over.',
+                rows: ['. 2 4 8', '4 8 16 4', '8 16 32 64', '16 32 64 128'],
+                rig: [
+                  [3, 4],
+                  [15, 2],
+                ],
+                do: 'Press Left; the new 4 fills the top-right cell above another 4. Then press Up.',
+                expect:
+                  'After Left the board is full but the game goes on — the two 4s in the right column can merge. After Up the right column reads 8, 64, 128 and a new 2 at the bottom.',
+              },
+              {
+                text: 'Nothing moves after the game ends.',
+                rows: FULL_STUCK_SOON,
+                rig: [[3, 2]],
+                do: 'Press Left to end the game, then press each direction button and arrow key.',
+                expect:
+                  'Nothing changes: board, score and status stay as they were at game over.',
+              },
+              {
+                text: 'Play Again after game over starts a fresh game.',
+                rows: FULL_STUCK_SOON,
+                rig: [[3, 2]],
+                do: 'Press Left to end the game, then Play Again.',
+                expect:
+                  'A fresh board with exactly two tiles, score 0, moves 0; the end row hides again and the board has not moved on the page.',
+              },
+            ],
+          },
+          {
+            group: 'Controls',
+            items: [
+              {
+                text: 'Arrow keys slide the tiles.',
+                rows: CTRL_ROWS,
+                rig: [[15, 4]],
+                do: 'Click the board (or Tab to it), then press the left arrow key.',
+                expect:
+                  'The two 2s run to the left edge: second row 2, empty, empty, empty; bottom row 2, empty, empty, 4 with the new 4.',
+              },
+              {
+                text: 'W, A, S and D work like the arrow keys.',
+                rows: CTRL_ROWS,
+                rig: [[0, 2]],
+                do: 'Click the board, then press S.',
+                expect:
+                  'Tiles slide down: bottom row empty, empty, 2, 2. A new 2 appears top-left.',
+              },
+              {
+                text: 'The on-screen direction buttons slide the tiles.',
+                rows: CTRL_ROWS,
+                rig: [[0, 2]],
+                do: 'Press the Right button below the board.',
+                expect:
+                  'The 2 in the second row slides to the right edge; the bottom-right 2 stays. A new 2 appears top-left.',
+              },
+              {
+                text: 'A swipe on a touch screen slides the tiles; a short tap does nothing.',
+                manual: true,
+              },
+              {
+                text: 'Arrow keys do not scroll the page during play.',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Status line and accessibility',
+            items: [
+              {
+                text: 'The status line names the direction, the merges and the new tile.',
+                rows: ['2 2 4 4', '. . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'Press Left.',
+                expect:
+                  'The status line reads "Slid left. 2 merges, +12. New 2 at row 4, column 4."',
+              },
+              {
+                text: 'A move that changes nothing says so in the status line.',
+                rows: ['2 4 . .', '8 . . .', '. . . .', '. . . .'],
+                rig: [[15, 2]],
+                do: 'Press Left.',
+                expect:
+                  'The status line reads "Nothing can slide left. No new tile." and nothing else changes.',
+              },
+              {
+                text: 'Every cell reads its row, column and value (or "empty") to a screen reader.',
+                manual: true,
+              },
+              {
+                text: 'Tile values, the new-tile mark and the merged mark are all readable without colour, in both palettes.',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'The board stays square with sixteen equal cells from 400 by 600 up to full screen, whatever the tiles hold.',
+                manual: true,
+              },
+              {
+                text: 'A six-digit tile fits inside its cell at 400 by 600.',
+                manual: true,
+              },
+              {
+                text: 'The board does not move when the end row appears.',
+                manual: true,
+              },
+              {
+                text: 'The four direction buttons stay on one line at 400 by 600.',
+                manual: true,
+              },
+            ],
+          },
+        ]
+
+        function parseRows(rows) {
+          const out = []
+          for (const row of rows)
+            for (const t of row.trim().split(/\s+/))
+              out.push(t === '.' ? 0 : Number(t))
+          return out
+        }
+
+        function loadPreset(item) {
+          if (item.newGame) {
+            $('seed').value = '1'
+            newGame()
+            return
+          }
+          $('seed').value = '1'
+          rng = makeRng('1')
+          board = parseRows(item.rows)
+          score = impliedScore(board)
+          const sum = board.reduce((s, v) => s + v, 0)
+          moves = Math.max(0, sum / 2 - 2)
+          won = board.some((v) => v >= TARGET)
+          keepGoing = won
+          over = !canMove(board)
+          rig = item.rig.map((p) => p.slice())
+          lastNew = -1
+          lastMerged = []
+          status = 'Test position set up. Follow the instructions below.'
+          render()
+        }
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          loadPreset(item)
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        newGame()
+      })()
+    </script>
+  </body>
+</html>

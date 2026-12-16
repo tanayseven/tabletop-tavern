@@ -1,0 +1,3368 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snakes and Ladders — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      /* Roles for this page only, built from the palette above. */
+      :root {
+        --square-a: var(--game-bg);
+        --square-b: color-mix(in srgb, var(--game-bg) 82%, var(--game-grid));
+        --ladder: color-mix(
+          in srgb,
+          var(--tavern-primary) 70%,
+          var(--game-grid)
+        );
+        --snake: color-mix(in srgb, var(--game-o) 70%, var(--game-grid));
+        --p1: var(--game-x);
+        --p2: var(--game-o);
+        --p3: var(--tavern-primary);
+        --p4: var(--tavern-text-primary);
+        --token-ink: var(--game-bg);
+        --case-bg: color-mix(
+          in srgb,
+          var(--game-win-highlight) 22%,
+          var(--tavern-bg)
+        );
+        --case-border: var(--game-win-highlight);
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        position: relative;
+        isolation: isolate;
+        width: min(100%, 55vh, 420px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(10, 1fr);
+        grid-template-rows: repeat(10, 1fr);
+        gap: 1px;
+        background: var(--grid);
+        border: 2px solid var(--grid);
+        border-radius: 6px;
+        container-type: inline-size;
+      }
+
+      .square {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        background: var(--square-a);
+        color: var(--game-ink);
+      }
+
+      .square.alt {
+        background: var(--square-b);
+      }
+
+      .square.win {
+        background: var(--win);
+      }
+
+      .num,
+      .link {
+        position: absolute;
+        top: 3%;
+        z-index: 2;
+        font-size: 2.3cqi;
+        line-height: 1;
+      }
+
+      .num {
+        left: 6%;
+      }
+
+      .link {
+        right: 6%;
+        font-weight: 700;
+      }
+
+      .link.up {
+        color: var(--ladder);
+      }
+
+      .link.down {
+        color: var(--snake);
+      }
+
+      .overlay {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 1;
+        pointer-events: none;
+      }
+
+      .overlay .ladder {
+        color: var(--ladder);
+      }
+
+      .overlay .snake {
+        color: var(--snake);
+      }
+
+      .tokens {
+        position: absolute;
+        inset: 30% 6% 6%;
+        z-index: 3;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr 1fr;
+        place-items: center;
+      }
+
+      .token {
+        min-width: 0;
+        min-height: 0;
+        height: 100%;
+        max-width: 100%;
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1px var(--token-ink);
+        color: var(--token-ink);
+        font-size: 2.1cqi;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .token.p1 {
+        background: var(--p1);
+      }
+
+      .token.p2 {
+        background: var(--p2);
+      }
+
+      .token.p3 {
+        background: var(--p3);
+      }
+
+      .token.p4 {
+        background: var(--p4);
+      }
+
+      .seats {
+        width: min(100%, 55vh, 420px);
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px 12px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 15px;
+      }
+
+      .seats li {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin: 0;
+      }
+
+      .seats li.current {
+        font-weight: 700;
+      }
+
+      .seats .token {
+        width: 22px;
+        height: 22px;
+        font-size: 13px;
+        flex: none;
+      }
+
+      .roll-row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .die {
+        width: 48px;
+        height: 48px;
+        display: grid;
+        place-items: center;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+        font-size: 26px;
+        font-weight: 700;
+      }
+
+      .btn:disabled {
+        cursor: not-allowed;
+        color: var(--text-muted);
+        background: var(--btn);
+      }
+
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      .seats li.unused {
+        visibility: hidden;
+      }
+
+      input[type='number'] {
+        width: 7em;
+        padding: 2px 6px;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+      }
+
+      input:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .group-label {
+        font-weight: 600;
+      }
+
+      .roll-row {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .die.off,
+      .choice.off {
+        visibility: hidden;
+      }
+
+      .choice {
+        display: flex;
+        gap: 8px;
+      }
+
+      .choice .btn,
+      .roll-row .btn {
+        min-width: 0;
+      }
+
+      .btn[aria-pressed='false'] {
+        color: var(--text-muted);
+      }
+
+      .results {
+        min-height: 1.6em;
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases panel --- */
+      .case-box {
+        margin: 0 0 12px;
+        padding: 8px 12px;
+        min-height: 4.8em;
+        background: var(--case-bg);
+        border: 2px solid var(--case-border);
+        border-radius: 8px;
+        font-size: 15px;
+      }
+
+      .case-box p {
+        margin: 0;
+      }
+
+      .case-box p + p {
+        margin-top: 4px;
+      }
+
+      .cases {
+        margin-top: 20px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h3 {
+        font-size: 16px;
+        margin: 16px 0 6px;
+      }
+
+      .cases ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .cases li + li {
+        margin-top: 4px;
+      }
+
+      .case-btn {
+        width: 100%;
+        padding: 6px 10px;
+        text-align: left;
+        font-size: 15px;
+        line-height: 1.4;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .case-btn:active {
+        background: var(--btn-active);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .case-btn:hover {
+          background: var(--btn-hover);
+        }
+      }
+
+      .manual {
+        padding: 4px 10px;
+        font-size: 15px;
+        color: var(--text-muted);
+        border: 1px dashed var(--border);
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Snakes and Ladders — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Snakes and Ladders" menu button: two to four
+          players race their tokens up a numbered board of 100 squares, moving
+          by the roll of a die, climbing ladders and sliding down snakes. Any
+          seat after the first can be another person at the same screen or the
+          computer. No networking.
+        </p>
+        <p>
+          The plain game is pure chance: nobody ever has a choice to make. It
+          stays that way by default, because that is the game people know.
+          Around it sit options a group can switch on: several board layouts and
+          random ones, the house rules families argue about, playing on to
+          decide every place, and one rule — "choose your die" — that gives
+          players a real decision, and so gives the computer something to be
+          good or bad at. A running tally of wins and a few short sounds round
+          it off.
+        </p>
+        <p>
+          This changes a good deal of what the two Tic Tac Toe games set up —
+          the pre-game screens, what a computer difficulty means, and the
+          assumption of exactly two players. This document says plainly where
+          each of those differs.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Two, three or four players. Player 1 is always a person; each other
+            seat is a person or the computer.
+          </li>
+          <li>
+            A 10 by 10 board numbered 1 to 100, winding back and forth from the
+            bottom-left corner.
+          </li>
+          <li>
+            Three named board layouts designed for this app, and random layouts
+            that follow stated rules, each with a seed shown on screen so it can
+            be played again.
+          </li>
+          <li>
+            One six-sided die by default; two dice under the "choose your die"
+            rule.
+          </li>
+          <li>
+            Tokens moving one square at a time, then up a ladder or down a snake
+            if they land on one.
+          </li>
+          <li>
+            The exact-roll rule for reaching 100, with bounce-back by default
+            and "stay put" as an option.
+          </li>
+          <li>
+            House rules, each off by default: another roll on a six (three sixes
+            in a row forfeit the turn), and sending a token back to the start
+            when another lands on it.
+          </li>
+          <li>
+            An option to play on after the first finisher, until every place is
+            decided.
+          </li>
+          <li>
+            Computer difficulty — Easy, Medium, Hard — which applies only under
+            "choose your die".
+          </li>
+          <li>
+            A tally of wins per player, kept for as long as the game screen
+            stays open.
+          </li>
+          <li>
+            Short sounds for a roll, a ladder, a snake and a win, with a mute
+            toggle.
+          </li>
+          <li>
+            A status line naming who rolled, what they rolled, where they went,
+            and whose turn it is next; win detection; "Play Again" and "Back to
+            Menu" once the game ends.
+          </li>
+          <li>
+            Automated tests for movement, the exact-roll rules, snakes and
+            ladders, every house rule, places, the computer's choices, turn
+            order, and the layouts themselves — including the random ones.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Online play, or play across more than one device.</li>
+          <li>
+            Keeping anything between visits — tallies, the mute setting, or the
+            last options chosen. See "Wins tally".
+          </li>
+          <li>Drawing your own layout by hand.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          This game does <strong>not</strong> use the pre-game flow the two Tic
+          Tac Toe games share. There is no choice between two modes, no coin
+          toss and no mark to pick: the questions here are how many people are
+          playing, who each of them is, and which board and rules they want.
+          Clicking the "Snakes and Ladders" button starts this sequence:
+        </p>
+        <ol>
+          <li><strong>Choose the number of players</strong> — 2, 3 or 4.</li>
+          <li>
+            <strong>Choose who each player is</strong> — one row per seat.
+            Player 1 is fixed as a person (somebody is holding the device); each
+            of the other seats toggles between Person and Computer. Each row
+            shows that seat's token, so players know which is theirs before the
+            game starts.
+          </li>
+          <li>
+            <strong>Choose the board and rules</strong> — the layout (a named
+            one, or Random with its seed and a "New random layout" button), the
+            house rules, playing on for places, "choose your die", and the
+            computer difficulty. Everything on this screen starts at the plain
+            game's setting, so a group that just wants to play presses Start
+            without changing anything.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          Each setup screen has a "Back" button to the one before it (the first
+          goes back to the menu). "Play Again" starts a fresh game with the same
+          seats, board and rules, and keeps the wins tally. "Back to Menu"
+          returns to the menu, which ends the tally; starting the game again
+          always begins from the number of players.
+        </p>
+        <p>
+          <strong>Turn order is fixed by seat:</strong> Player 1 goes first,
+          then Player 2, and so on, wrapping back to Player 1 after the last
+          seat. There is no roll to decide who starts. "Play Again" also starts
+          from Player 1.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          An honest note first. In the plain game every move is decided by the
+          die, so there is nothing for a computer player to be better or worse
+          at: it just rolls. Offering Easy, Medium and Hard there would be a
+          promise the game can't keep — and the same is true with any of the
+          house rules, none of which involves a choice.
+        </p>
+        <p>
+          The <strong>"choose your die"</strong> rule changes that. Each turn
+          the player rolls two dice and moves by <em>either</em> one, so there
+          is a real decision, and difficulty finally means something. It applies
+          to every computer seat alike:
+        </p>
+        <ul>
+          <li><strong>Easy</strong> — picks one of the two dice at random.</li>
+          <li>
+            <strong>Medium</strong> — takes a die that finishes the game if
+            there is one; otherwise takes a ladder reachable this turn (the
+            higher one, if both dice reach a ladder); otherwise avoids a snake's
+            head; otherwise moves the further of the two.
+          </li>
+          <li>
+            <strong>Hard</strong> — takes a die that finishes the game if there
+            is one; otherwise, for each die, works out where the token would end
+            up this turn and then how far, on average, it could expect to get
+            with its best choice on the turn after, and picks the die with the
+            better expectation. So it will sometimes take the shorter move
+            because it puts a ladder within reach next time. It always gives the
+            same answer for the same position. It plans its own token only, and
+            ignores the six and send-back house rules when it plans.
+          </li>
+        </ul>
+        <p>
+          Without "choose your die", the difficulty control is shown but
+          unavailable, with a note saying it only applies when players choose
+          their die. It is also unavailable when no seat is the computer. Even
+          Hard is far from unbeatable: the dice still decide most of the game.
+          That is the nature of this game, and the difficulty screen should not
+          suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The board</h3>
+        <ul>
+          <li>
+            Ten rows of ten squares, numbered 1 to 100. Square 1 is the
+            bottom-left corner; the bottom row counts left to right to 10, the
+            next row up counts right to left from 11 to 20, the next left to
+            right again, and so on, so the path snakes back and forth and ends
+            at 100 in the top-left corner.
+          </li>
+          <li>
+            Each ladder joins a lower square (its foot) to a higher one (its
+            top). Each snake joins a higher square (its head) to a lower one
+            (its tail). Only the foot of a ladder and the head of a snake do
+            anything.
+          </li>
+        </ul>
+
+        <h3>Layouts</h3>
+        <p>Three named layouts, all designed for this app:</p>
+        <ul>
+          <li>
+            <strong>Classic-style</strong> (the default) — a balanced board.
+            Ladders: 4 to 25, 9 to 31, 21 to 42, 28 to 76, 36 to 57, 50 to 67,
+            71 to 92, 80 to 99. Snakes: 32 to 10, 47 to 26, 62 to 18, 74 to 53,
+            88 to 24, 95 to 56, 98 to 79.
+          </li>
+          <li>
+            <strong>Long ladders</strong> — a quick, forgiving game: five long
+            ladders and six short snakes. Ladders: 2 to 38, 7 to 53, 15 to 64,
+            33 to 84, 41 to 96. Snakes: 23 to 12, 45 to 34, 59 to 47, 77 to 66,
+            92 to 83, 99 to 88.
+          </li>
+          <li>
+            <strong>Snake pit</strong> — a long, cruel game: four ladders and
+            eleven snakes, several of them guarding the last rows. Ladders: 6 to
+            27, 19 to 40, 52 to 73, 68 to 89. Snakes: 17 to 3, 31 to 8, 44 to
+            22, 49 to 11, 58 to 35, 63 to 42, 79 to 57, 86 to 65, 91 to 70, 94
+            to 51, 97 to 76.
+          </li>
+          <li>
+            <strong>Random</strong> — a new layout made from a seed number,
+            following the rules below.
+          </li>
+        </ul>
+        <p>
+          The layout rules. Every layout, named or random, keeps the first
+          three; random layouts keep all of them:
+        </p>
+        <ol>
+          <li>No square is the start of more than one snake or ladder.</li>
+          <li>
+            Nothing starts or ends on square 1 or square 100. In particular
+            square 100 is never a snake's head, so a token that lands there has
+            always won.
+          </li>
+          <li>
+            No chains: no snake or ladder ends on a square where another one
+            starts, so a single move never triggers two.
+          </li>
+          <li>
+            A random layout has between 6 and 9 ladders and between 6 and 9
+            snakes.
+          </li>
+          <li>
+            Every snake and ladder in a random layout spans at least 10 squares
+            and at most 40 — long enough to always change rows, short enough
+            that no single snake undoes a whole game.
+          </li>
+          <li>
+            In a random layout, no square is used by more than one snake or
+            ladder at all, at either end. This is stricter than rule 3, and
+            keeps the drawing readable.
+          </li>
+        </ol>
+        <p>
+          The <strong>seed</strong> is a whole number from 1 to 999,999, shown
+          on screen beside the layout while a random layout is in use. The same
+          seed always produces the same layout, so a group can note a board they
+          liked and play it again by typing the seed back in. "New random
+          layout" picks a fresh seed. The die rolls are not tied to the seed —
+          only the board is.
+        </p>
+
+        <h3>Moving</h3>
+        <ul>
+          <li>
+            Every token starts off the board, before square 1. A first roll of 3
+            moves a token to square 3.
+          </li>
+          <li>
+            On their turn a player rolls and moves their token forward that many
+            squares, along the winding path.
+          </li>
+          <li>
+            Only the square a token finishes on counts. Passing over a ladder's
+            foot or a snake's head on the way does nothing.
+          </li>
+          <li>
+            If the token finishes on a ladder's foot it climbs to the top; if it
+            finishes on a snake's head it slides to the tail. Finishing on a
+            ladder's top or a snake's tail does nothing.
+          </li>
+          <li>
+            Unless the send-back house rule is on, any number of tokens can
+            share a square, and nobody is bumped.
+          </li>
+          <li>
+            Unless the six house rule is on, the turn then passes to the next
+            seat.
+          </li>
+        </ul>
+
+        <h3>Reaching 100</h3>
+        <ul>
+          <li>
+            A token must land on 100 exactly. What happens to a roll that would
+            carry it past 100 is a setup option:
+            <ul>
+              <li>
+                <strong>Bounce back</strong> (the default): the token counts up
+                to 100 and then back down for the rest of the roll. From 97, a
+                roll of 4 goes 98, 99, 100, and back to 99. A bounce can finish
+                on a snake's head, and the snake applies as usual — on the
+                Classic-style board, from 97 a roll of 5 bounces back to 98 and
+                slides down to 79.
+              </li>
+              <li>
+                <strong>Stay put</strong>: the roll is lost and the token stays
+                where it is. From 97, any roll above 3 leaves it on 97.
+              </li>
+            </ul>
+          </li>
+          <li>
+            The first token to land on 100 wins. Unless "play on for places" is
+            switched on, the game ends at once.
+          </li>
+        </ul>
+
+        <h3>House rules</h3>
+        <p>
+          Each is off by default and switched on from the board-and-rules
+          screen. They can be combined freely.
+        </p>
+        <ul>
+          <li>
+            <strong>Another roll on a six.</strong> A player who moves by a six
+            rolls again straight away. A third six in a row forfeits the turn:
+            that six is not moved, the token goes back to the square it stood on
+            when the turn began, and the turn passes on. A six that lands the
+            token on 100 finishes it, with no further roll. Under "choose your
+            die", it is the die the player moves by that counts, not the other
+            one.
+          </li>
+          <li>
+            <strong>Send back on landing.</strong> When a token finishes its
+            move on a square where other tokens stand, <em>those</em> tokens go
+            back to the start; the token that arrived stays. "Finishes" means
+            after any ladder or snake, so climbing a ladder onto an occupied top
+            sends the occupant back. Tokens that have already finished on 100
+            are never sent back.
+          </li>
+        </ul>
+
+        <h3>Playing on for places</h3>
+        <ul>
+          <li>
+            Off by default: the first player to reach 100 wins and the game
+            ends.
+          </li>
+          <li>
+            When on, the first to reach 100 takes 1st place and leaves the turn
+            order; play carries on among the rest, who take 2nd and 3rd as they
+            finish. When only one player is left, they take last place
+            automatically, without rolling, and the game ends.
+          </li>
+          <li>
+            A list of places fills in as they are decided, and the final status
+            line repeats it in full.
+          </li>
+        </ul>
+
+        <h3>Choose your die</h3>
+        <ul>
+          <li>
+            Off by default. When on, each roll is of two dice. A person then
+            picks one with a button labelled with its number, and moves by that;
+            the other is discarded. Until they pick, the Roll button is
+            unavailable. If both dice show the same number, either button does
+            the same thing.
+          </li>
+          <li>
+            A computer seat picks for itself after a short pause, using the
+            chosen difficulty (see "Difficulty").
+          </li>
+          <li>
+            Everything else — exact finish, the house rules, places — applies to
+            the die that was chosen.
+          </li>
+        </ul>
+
+        <h3>Wins tally</h3>
+        <ul>
+          <li>
+            Each player has a count of games won, shown beside their name. A win
+            means 1st place; with "play on for places", lower places don't add
+            to it.
+          </li>
+          <li>
+            The tally lasts for as long as the game screen stays open: "Play
+            Again" keeps it. Leaving to the menu ends it, and the next visit
+            starts every count at zero. Nothing is saved between visits — this
+            game shouldn't be the first in the app to keep data by accident, and
+            a tally for "Player 2" means nothing once the seats change.
+          </li>
+        </ul>
+
+        <h3>Sound</h3>
+        <ul>
+          <li>
+            Four short sounds, each well under a second: a roll, a ladder (a
+            rising sweep), a snake (a falling sweep), and a win (a little rising
+            tune). Computer moves make the same sounds as people's.
+          </li>
+          <li>
+            Sound is on by default. A mute toggle on the game screen turns it
+            off and on, says which it is in words, and is remembered for the
+            rest of the visit — through "Play Again" and back to the menu — but
+            not saved after the app closes.
+          </li>
+          <li>
+            No sound plays until the player has pressed something on the game
+            screen, so opening the game is always silent.
+          </li>
+          <li>
+            Sound never carries information that isn't also on screen: the
+            status line says everything a sound does. So muting, or playing on a
+            device with its volume off, loses nothing.
+          </li>
+          <li>
+            Sounds play once per event, never once per square, so a long move is
+            not a burst of noise. A player who has asked their device to reduce
+            motion sees the token jump straight to its square and hears the same
+            single sounds; the mute toggle is the control for anyone who wants
+            less sound, since devices offer no common "reduce sound" setting for
+            the app to follow.
+          </li>
+        </ul>
+
+        <h3>Turns, the computer, and the screen</h3>
+        <ul>
+          <li>
+            On a person's turn, the Roll button is available. On a computer's
+            turn it is not; the computer rolls by itself after a short pause, so
+            people can follow what happened.
+          </li>
+          <li>
+            A token moves one square at a time, so players can follow it along
+            the winding path, then climbs or slides. The Roll button is
+            unavailable until the move has finished. For a player who has asked
+            their device to reduce motion, the token goes straight to where it
+            ends up.
+          </li>
+          <li>
+            The die (or both dice) show the latest roll. The status line names
+            whose turn it is, and after each roll says who rolled what, where
+            they went, whether they climbed, slid, bounced, stayed put, sent
+            someone back or rolled again. Once the game ends it names the
+            winner, or the places, and no longer mentions turns.
+          </li>
+          <li>
+            Each player's token carries their seat number as well as a colour. A
+            list beside the board names each player, whether they are a person
+            or the computer, the square they are on, their wins tally and any
+            place they've taken, and marks whose turn it is.
+          </li>
+          <li>
+            Once the game ends, two options: a fresh game with the same seats,
+            board and rules, or back to the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The three setup screens are shortened
+            to the controls below; changing any of them starts a fresh game and
+            clears the tally, standing in for "Back to Menu". "Rigged dice"
+            exists only in this mockup, to make rolls predictable — the real
+            game's dice are always random. Use the test cases under the board to
+            load a known position. Sound needs a browser that allows it.
+          </p>
+          <div class="controls" role="group" aria-label="Players">
+            <span class="group-label">Players</span>
+            <label
+              >How many
+              <select id="players">
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label
+              >Player 2
+              <select id="seat-2">
+                <option value="computer">Computer</option>
+                <option value="human">Person</option>
+              </select>
+            </label>
+            <label
+              >Player 3
+              <select id="seat-3">
+                <option value="computer">Computer</option>
+                <option value="human">Person</option>
+              </select>
+            </label>
+            <label
+              >Player 4
+              <select id="seat-4">
+                <option value="computer">Computer</option>
+                <option value="human">Person</option>
+              </select>
+            </label>
+          </div>
+          <div class="controls" role="group" aria-label="Board">
+            <span class="group-label">Board</span>
+            <label
+              >Layout
+              <select id="layout">
+                <option value="classic">Classic-style</option>
+                <option value="long">Long ladders</option>
+                <option value="pit">Snake pit</option>
+                <option value="random">Random</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input id="seed" type="number" min="1" max="999999" value="1" />
+            </label>
+            <button
+              class="btn"
+              id="new-layout"
+              type="button"
+              aria-label="New random layout"
+            >
+              New random layout
+            </button>
+          </div>
+          <div class="controls" role="group" aria-label="Rules">
+            <span class="group-label">Rules</span>
+            <label
+              ><input id="rule-six" type="checkbox" /> Another roll on a
+              six</label
+            >
+            <label
+              ><input id="rule-stay" type="checkbox" /> Stay put on an
+              overshoot</label
+            >
+            <label
+              ><input id="rule-bump" type="checkbox" /> Send back on
+              landing</label
+            >
+            <label
+              ><input id="rule-places" type="checkbox" /> Play on for
+              places</label
+            >
+            <label
+              ><input id="rule-choose" type="checkbox" /> Choose your die</label
+            >
+            <label
+              >Computer
+              <select id="level" aria-describedby="level-note">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <span id="level-note" class="mockup-note"></span>
+          </div>
+          <div class="controls" role="group" aria-label="Mockup tools">
+            <span class="group-label">Mockup only</span>
+            <label
+              >Rigged die
+              <select id="rigged">
+                <option value="random">random</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+              </select>
+            </label>
+            <label
+              >Rigged second die
+              <select id="rigged-2">
+                <option value="random">random</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+              </select>
+            </label>
+          </div>
+          <div class="case-box" id="case-box" aria-live="polite"></div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="roll-row">
+              <span class="die" id="die" aria-hidden="true">–</span>
+              <span class="die off" id="die-2" aria-hidden="true">–</span>
+              <button
+                class="btn"
+                id="roll"
+                type="button"
+                aria-label="Roll the die"
+              >
+                Roll
+              </button>
+              <span class="choice off" id="choice">
+                <button class="btn" id="pick-0" type="button">Move –</button>
+                <button class="btn" id="pick-1" type="button">Move –</button>
+              </span>
+              <button
+                class="btn"
+                id="sound"
+                type="button"
+                aria-pressed="true"
+                aria-label="Sound"
+              >
+                Sound: on
+              </button>
+            </div>
+            <div class="board" id="board" role="list" aria-label="Board"></div>
+            <p class="results" id="results"></p>
+            <ul class="seats" id="seats" aria-label="Players"></ul>
+            <div class="endgame hidden" id="endgame" inert>
+              <button
+                class="btn"
+                id="again"
+                type="button"
+                aria-label="Play again"
+              >
+                Play Again
+              </button>
+              <button
+                class="btn"
+                id="menu"
+                type="button"
+                aria-label="Back to menu"
+              >
+                Back to Menu
+              </button>
+            </div>
+          </div>
+          <div class="cases" id="cases" aria-label="Test cases"></div>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Snakes and Ladders" is currently a placeholder, like seven of the
+          other nine entries: its button shows a grayed-out "Coming soon" label
+          and does nothing. It becomes a playable game, leading into the number
+          of players screen instead of that label. Nothing about the menu's
+          overall look or the remaining placeholders changes, and the menu keeps
+          ten entries in the same order.
+        </p>
+        <p>
+          Two things here are firsts for the app, and both stop at the edge of
+          this game: it is the first game with sound, and the first with a
+          running tally. Neither is shown on the menu, and leaving to the menu
+          ends the tally.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other game: square,
+          centred, as large as fits within nine-tenths of the window's width and
+          a little over half its height, and never more than the shared maximum.
+          That gives squares of about 42 pixels at the maximum and about 33 at
+          the smallest window the app supports — roomier than Advanced Tic Tac
+          Toe, so this game puts no new pressure on the window's shape. Nothing
+          on the board is clicked, which makes small squares less of a problem
+          here than in any other game.
+        </p>
+        <p>
+          Each square must show its number and, on a snake's head or a ladder's
+          foot, where it leads — as a short label as well as the drawing, so the
+          board reads correctly even where a snake crosses a ladder. That
+          matters most on Snake pit and on random layouts, where drawings cross
+          often. The snakes and ladders are drawn over the squares and must
+          never hide a square's number, and every layout is drawn the same way
+          from its list of snakes and ladders. Snakes and ladders differ in
+          shape, not just in colour.
+        </p>
+        <p>
+          Up to four tokens can stand on one square, and all four must stay
+          visible and distinguishable — each carries its seat number, so tokens
+          never rely on colour alone. Tokens sit on top of the squares without
+          taking part in sizing them: no square changes size when a token
+          arrives or leaves. Both directions of the grid are fixed, so every
+          square stays the same size.
+        </p>
+        <p>
+          Nothing on the play screen may appear mid-game and push the board
+          about. The second die and the two "move by" buttons keep their space
+          even when "choose your die" is off or no choice is pending, the list
+          of places keeps a line reserved before anyone has finished, and the
+          board does not move when the end-of-game buttons appear.
+        </p>
+        <p>
+          The board-and-rules setup screen is the longest of any game's. It must
+          fit the smallest window without sideways scrolling; scrolling down is
+          acceptable there, because nothing on it is time-sensitive.
+        </p>
+        <p>
+          Nothing depends on hovering. Snakes, ladders, numbers and all four
+          tokens stay legible in both the light and dark palettes, and the game
+          brings in no new colours of its own: the four token colours are drawn
+          from the existing palette.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Movement, the exact-roll rules, snakes and ladders, the house rules,
+          places, the computer's choices and turn order are the real logic here,
+          and should be covered by automated tests independent of the on-screen
+          game, with the dice replaced by fixed rolls so each test is
+          repeatable. The layouts get tests of their own: each named layout
+          against the layout rules, and random layouts from many seeds against
+          all of them. The cases below should all be verified, whether by an
+          automated test or by hand. The mockup above can load most of them.
+        </p>
+
+        <h3>Setup and turn order</h3>
+        <ul>
+          <li>
+            Player 1 is always a person; any other seat can be a person or the
+            computer.
+          </li>
+          <li>Turns go in seat order and wrap round after the last seat.</li>
+          <li>
+            Computer seats roll by themselves after a short pause, and the Roll
+            button is unavailable on their turn.
+          </li>
+          <li>
+            Only the seats in play have tokens, all starting off the board.
+          </li>
+          <li>
+            Every board and rules option starts at the plain game's setting.
+          </li>
+        </ul>
+
+        <h3>Board layouts</h3>
+        <ul>
+          <li>The Classic-style layout loads and is drawn as listed.</li>
+          <li>The Long ladders layout loads and is drawn as listed.</li>
+          <li>The Snake pit layout loads and is drawn as listed.</li>
+          <li>A random layout follows every layout rule, whatever the seed.</li>
+          <li>The same seed always produces the same layout.</li>
+          <li>"New random layout" picks a new seed and redraws the board.</li>
+          <li>Each named layout keeps the first three layout rules.</li>
+        </ul>
+
+        <h3>Movement</h3>
+        <ul>
+          <li>
+            A first roll moves a token from the start to the square of that
+            number.
+          </li>
+          <li>
+            A token counts squares along the winding path, one at a time, and
+            the Roll button waits until it finishes.
+          </li>
+          <li>
+            Passing over a ladder's foot or a snake's head without stopping on
+            it does nothing.
+          </li>
+          <li>
+            With send-back off, tokens can share a square; nobody is bumped.
+          </li>
+        </ul>
+
+        <h3>Snakes and ladders</h3>
+        <ul>
+          <li>Finishing on a ladder's foot climbs to its top.</li>
+          <li>Finishing on a snake's head slides to its tail.</li>
+          <li>Finishing on a ladder's top or a snake's tail does nothing.</li>
+        </ul>
+
+        <h3>Reaching 100</h3>
+        <ul>
+          <li>
+            An exact roll onto 100 wins and ends the game at once; "Play Again"
+            keeps the seats and puts every token back at the start.
+          </li>
+          <li>
+            With bounce-back, a roll past 100 bounces back by the amount left
+            over.
+          </li>
+          <li>A bounce that finishes on a snake's head takes the snake.</li>
+          <li>With stay put, a roll past 100 leaves the token where it is.</li>
+          <li>
+            A computer player can win, and the game stops for everyone when it
+            does.
+          </li>
+        </ul>
+
+        <h3>House rules</h3>
+        <ul>
+          <li>
+            With the six rule off, a six passes the turn like any other roll.
+          </li>
+          <li>With the six rule on, a six earns another roll at once.</li>
+          <li>
+            A third six in a row forfeits the turn and puts the token back where
+            the turn began.
+          </li>
+          <li>
+            With send-back on, landing on an occupied square sends the tokens
+            already there back to the start.
+          </li>
+          <li>
+            Send-back applies to the square a token finishes on, after a ladder
+            or snake.
+          </li>
+          <li>A token that has finished on 100 is never sent back.</li>
+        </ul>
+
+        <h3>Playing on for places</h3>
+        <ul>
+          <li>
+            With playing on, a finished token leaves the turn order and the
+            others carry on.
+          </li>
+          <li>
+            Places are decided in order, the last player takes last place
+            without rolling, and the list shows every place.
+          </li>
+        </ul>
+
+        <h3>Choose your die and computer difficulty</h3>
+        <ul>
+          <li>
+            Without "choose your die", the difficulty control is unavailable and
+            says why.
+          </li>
+          <li>
+            With "choose your die", a person rolls two dice and picks which one
+            to move by.
+          </li>
+          <li>Easy picks either die at random.</li>
+          <li>Medium takes a ladder over a snake.</li>
+          <li>Medium avoids a snake's head when the other die is safe.</li>
+          <li>
+            Medium, with no ladder or snake in reach, moves the further die.
+          </li>
+          <li>
+            Hard takes a shorter move when it puts a ladder better within reach
+            next turn.
+          </li>
+          <li>
+            Every difficulty only ever picks one of the two dice rolled, and
+            Hard always picks the same die in the same position.
+          </li>
+          <li>
+            Under the six rule, the die moved by is the one that counts as a
+            six.
+          </li>
+        </ul>
+
+        <h3>Wins tally</h3>
+        <ul>
+          <li>
+            A win adds one to the winner's tally, and "Play Again" keeps it.
+          </li>
+          <li>Leaving to the menu clears the tally.</li>
+          <li>Nothing is kept after the app is closed and reopened.</li>
+        </ul>
+
+        <h3>Sound</h3>
+        <ul>
+          <li>
+            A roll, a ladder, a snake and a win each make their own short sound.
+          </li>
+          <li>
+            Mute silences every sound, and stays muted through "Play Again".
+          </li>
+          <li>
+            Sound is on by default, and nothing plays before the player has
+            pressed something.
+          </li>
+        </ul>
+
+        <h3>The die and the status line</h3>
+        <ul>
+          <li>
+            The status line names who rolled, what they rolled, where they went,
+            and whose turn is next.
+          </li>
+          <li>
+            Every face of the die comes up about equally often over many rolls.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each square announces its number, any snake or ladder starting on
+            it, and which tokens are there.
+          </li>
+          <li>
+            The end-of-game buttons are out of the keyboard order while the game
+            is in progress.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>Four tokens on one square stay visible and distinguishable.</li>
+          <li>
+            All 100 squares stay visible, equally sized and square at every
+            supported window size; at the smallest (400 by 600) there's no
+            sideways scroll.
+          </li>
+          <li>
+            No square changes size when a token arrives, and the board doesn't
+            move when the end-of-game buttons, the second die, the move buttons
+            or the list of places appear.
+          </li>
+          <li>
+            The board-and-rules screen fits the smallest window without sideways
+            scrolling.
+          </li>
+          <li>
+            Snakes, ladders, square numbers and tokens stay legible in both
+            palettes, on every layout.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each item
+          from the "Out of scope" list is worked through here so that it can be
+          picked up later without reopening the decisions above; where the first
+          version deliberately rejects something, the plan says why and what
+          would have to change.
+        </p>
+
+        <h3>Online play, or play across more than one device.</h3>
+        <h4>Summary</h4>
+        <p>
+          Letting players on different devices join one game, each rolling on
+          their own screen. The first version is deliberately one screen with no
+          networking: every game in the app so far is played at one device, and
+          the app has nowhere for devices to meet. Snakes and Ladders is the
+          most natural candidate of the ten, because nobody's decision depends
+          on hidden information and a turn is a single button press.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One device <strong>hosts</strong>: it goes through the same three
+            setup screens and owns the game. On the "who is each player" screen
+            each seat after the first gains a third choice besides Person and
+            Computer: <strong>Remote</strong>. Player 1 stays the host's own
+            seat, so the rule that Player 1 is a person still holds.
+          </li>
+          <li>
+            Choosing Remote gives the seat a short join code. Another device
+            opens Snakes and Ladders, chooses "Join a game" and types the code;
+            the seat then shows that it is taken. Start stays unavailable until
+            every Remote seat is filled.
+          </li>
+          <li>
+            Every rule is decided on the host — the dice included. A joining
+            device only asks to roll or, under "choose your die", which die it
+            wants; it never rolls for itself. This keeps every screen in
+            agreement and makes cheating by a modified device pointless.
+          </li>
+          <li>
+            Every device shows the same board, tokens, dice, status line, list
+            of places and wins tally. Only the device whose seat is on turn has
+            an available Roll button; everyone else sees whose turn it is,
+            exactly as at one screen.
+          </li>
+          <li>
+            The computer seats, the difficulty and all the house rules work
+            unchanged, because they all run on the host. Several people can
+            still share the host's device, so a table can mix local, remote and
+            computer seats.
+          </li>
+          <li>
+            Sound and the mute toggle stay local to each device; muting one
+            phone does not mute the others.
+          </li>
+          <li>
+            <strong>Disconnects.</strong> If a remote player drops out, the game
+            pauses with a message naming them and waits for them to come back
+            with the same code. After a minute the host can choose to let the
+            computer take the seat (at the chosen difficulty) or to end the
+            game. A seat the computer took over is marked as such in the list of
+            players and its wins still count to the seat.
+          </li>
+          <li>
+            If the host leaves or drops out, the game ends on every device with
+            a message saying so. There is no handing the game over to another
+            device in this plan.
+          </li>
+          <li>
+            "Play Again" is the host's choice and keeps every seat, including
+            who is remote. "Back to Menu" on the host ends the game for
+            everyone; on a joining device it gives up that seat, which is
+            handled like a disconnect that never comes back.
+          </li>
+          <li>
+            The wins tally works as now: it lasts while the host's game screen
+            stays open, and is never saved.
+          </li>
+          <li>
+            No chat, no accounts, no matchmaking with strangers: a game is only
+            ever joined by someone who was given its code.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A new first choice before "number of players": "Play here" or "Join
+            a game". Play here is the existing flow; Join a game is a single
+            screen with a code field and a Join button.
+          </li>
+          <li>
+            The seat rows gain the Remote choice and, once chosen, the code in
+            large type with a "Copy" button, so it can be read aloud or sent. At
+            400 wide the row wraps the code onto its own line rather than
+            scrolling sideways.
+          </li>
+          <li>
+            On the play screen the list of players marks remote seats and shows
+            a connected or waiting state in words, not colour alone. The pause
+            message for a disconnect sits in the status line's reserved space,
+            so nothing pushes the board about.
+          </li>
+          <li>
+            A joining device sees the ordinary play screen with its own seat
+            highlighted. Everything stays keyboard and touch operable as now;
+            the code field accepts typing and pasting.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Some way for devices to reach each other. The web build is served as
+            static files and the desktop app forbids outside connections by
+            default, so this needs either a small relay service the project
+            runs, or direct device-to-device connections that still need a
+            meeting point. Either one is new infrastructure with a running cost
+            and someone to look after it.
+          </li>
+          <li>
+            The desktop app's security settings would have to allow connections
+            to that service, and nothing else.
+          </li>
+          <li>
+            It changes the first version's setup flow (the new first screen and
+            the Remote choice) and its turn handling (waiting on another device
+            as well as on the computer's pause).
+          </li>
+          <li>
+            Risks: devices on different versions of the app disagreeing about
+            rules (the host should refuse a joiner on a different version);
+            privacy, since codes and moves pass through a service; abuse if
+            codes are guessable; and testing, which needs more than one device.
+          </li>
+          <li>
+            It would likely become the pattern for every other game, so it
+            should be designed once for the app rather than inside this game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A remote seat cannot start until its code has been used.</li>
+          <li>
+            A wrong or expired code is refused with a message, and nothing
+            joins.
+          </li>
+          <li>
+            Every device shows the same board, dice, status line and tally after
+            every move.
+          </li>
+          <li>
+            Only the device whose seat is on turn can roll; a roll request from
+            anyone else is ignored.
+          </li>
+          <li>
+            Under "choose your die", a remote person picks a die and the host
+            moves by that die.
+          </li>
+          <li>
+            A remote player who drops out pauses the game, and rejoining with
+            the same code resumes it where it stopped.
+          </li>
+          <li>
+            After a minute, the host can hand a dropped seat to the computer,
+            and the computer then plays it at the chosen difficulty.
+          </li>
+          <li>
+            The host leaving ends the game on every device with a message.
+          </li>
+          <li>Muting one device leaves every other device's sound on.</li>
+          <li>
+            A joiner on a different app version is refused with a message.
+          </li>
+          <li>
+            The join and seat screens fit 400 by 600 with no sideways scroll.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Relay service or direct connections? Assumed
+            <strong>a small relay service</strong>: it works across networks
+            that block direct connections, at the price of running it.
+          </li>
+          <li>
+            Should a game survive the host dropping out? Assumed
+            <strong>no</strong>: handing the game to another device doubles the
+            hard cases for a game that takes a few minutes.
+          </li>
+          <li>
+            Should a joining device be able to host its own local seats too?
+            Assumed <strong>no</strong>: one remote seat per joining device
+            keeps codes and seats one to one.
+          </li>
+          <li>
+            Should there be a turn timer? Assumed <strong>no</strong>: a turn is
+            one press, and the disconnect pause already covers players who walk
+            away.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Large</strong> — it needs new infrastructure, a new setup
+          path, disconnect handling and multi-device testing, and its design
+          should be shared by the whole app rather than this one game.
+        </p>
+
+        <h3>
+          Keeping anything between visits — tallies, the mute setting, or the
+          last options chosen. See "Wins tally".
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Remembering things after the app is closed: the mute setting, the
+          options last chosen on the setup screens, and possibly the wins tally.
+          The first version deliberately keeps nothing: this game shouldn't be
+          the first to keep data by accident, and a tally for "Player 2" means
+          nothing once the seats change. Saving is a choice to make on purpose,
+          so this plan treats the three things separately, because they are not
+          equally sensible.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Mute setting.</strong> The easy one. Whatever the mute
+            toggle was last set to is remembered across visits and app restarts.
+            Opening the game is still silent until the player presses something,
+            exactly as now — remembering "sound on" never means a sound plays on
+            arrival.
+          </li>
+          <li>
+            <strong>Last options chosen.</strong> Starting the game begins, as
+            now, at the number of players — but each setup screen opens with the
+            choices from the last game that was actually started, rather than
+            the plain game's settings: the number of players, who each seat is,
+            the layout (with its seed, if Random), the house rules, the
+            exact-roll option, playing on for places, "choose your die" and the
+            difficulty. A "Reset to plain game" button on the board-and-rules
+            screen puts every option back to its default in one press, so a
+            group that wants the plain game still gets it without hunting.
+          </li>
+          <li>
+            Options only count once a game has started: changing a setting and
+            backing out to the menu does not save it.
+          </li>
+          <li>
+            <strong>Wins tally — still rejected as it stands.</strong> A count
+            against a seat number is meaningless once different people sit down,
+            so saving it unchanged would mislead. It only becomes worth keeping
+            if seats get names: an optional name per person seat on the "who is
+            each player" screen, with tallies kept against names. Then the tally
+            for "Asha" follows Asha whichever seat she takes. Computer seats
+            keep one shared "Computer" tally per difficulty. Without names, the
+            tally stays exactly as now: per visit, gone at the menu.
+          </li>
+          <li>
+            A saved name tally shows on the play screen beside the player, as
+            now; a "Clear tallies" button on the who-is-each-player screen
+            empties all of them after a confirmation.
+          </li>
+          <li>
+            If saved data can't be read — damaged, or from an older version
+            whose options no longer exist — the game quietly uses the plain
+            game's settings and carries on; nothing is ever shown as an error
+            mid-setup.
+          </li>
+          <li>
+            A game in progress is never saved. Closing the app mid-game loses
+            that game, as now; resuming a half-played race is a separate idea
+            not planned here.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Mute: no visible change; the toggle just starts in the remembered
+            state.
+          </li>
+          <li>
+            Last options: one new "Reset to plain game" button at the top of the
+            board-and-rules screen, so it is reachable without scrolling at 400
+            by 600. The seat and player-count screens show the remembered
+            choices pre-selected.
+          </li>
+          <li>
+            Names: an optional text field in each person seat's row. At 400
+            wide, the row puts the field on its own line below the seat's token
+            and Person/Computer toggle. Names are cut short on the play screen
+            where space is tight, with the full name still read out to screen
+            readers.
+          </li>
+          <li>
+            Every new control is a normal button or text field, reachable by
+            keyboard and by touch, with no hover-only parts.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A place on the device to keep small settings: the browser's own
+            storage for the web build, and the app's own storage on desktop and
+            mobile. Nothing leaves the device.
+          </li>
+          <li>
+            An app-wide decision on what games may save, so every game follows
+            the same rule and there is one place a player can clear it all. This
+            game should not invent its own.
+          </li>
+          <li>
+            It changes the first version's promise that every option starts at
+            the plain game's setting, and the "Wins tally" and "Sound" rules
+            that nothing is kept after the app closes. Those sections, and their
+            tests, would be rewritten when this lands.
+          </li>
+          <li>
+            Risks: names are personal data, however small, so they stay on the
+            device and are easy to delete; saved options can outlive the options
+            themselves when rules change, which the fallback above covers; and
+            browsers may clear storage without warning, which is harmless here
+            because nothing saved is essential.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Muting, closing the app and reopening it leaves sound muted.</li>
+          <li>
+            With a remembered "sound on", opening the game is still silent until
+            something is pressed.
+          </li>
+          <li>
+            After a game is started with non-default options, reopening the game
+            shows those options pre-selected on every setup screen.
+          </li>
+          <li>
+            Changing options and backing out to the menu without starting does
+            not change what is remembered.
+          </li>
+          <li>
+            A remembered random layout reopens with the same seed and the same
+            board.
+          </li>
+          <li>"Reset to plain game" returns every option to its default.</li>
+          <li>
+            Without names, the tally still clears on leaving to the menu and is
+            not kept after the app closes.
+          </li>
+          <li>
+            With names, a named player's tally survives closing the app and
+            follows them to a different seat.
+          </li>
+          <li>"Clear tallies" empties every saved tally after confirming.</li>
+          <li>
+            Damaged or out-of-date saved data falls back to the plain game's
+            settings without an error.
+          </li>
+          <li>
+            The board-and-rules screen, with the new button, still fits 400 by
+            600 without sideways scrolling.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the mute setting be shared by every game in the app rather
+            than kept per game? Assumed <strong>yes</strong>, once a second game
+            has sound: one switch is what players expect.
+          </li>
+          <li>
+            Should named tallies be built at all? Assumed
+            <strong>not at first</strong>: ship the mute setting and last
+            options, and add names only if players ask for a lasting tally.
+          </li>
+          <li>
+            Should the remembered options include the number of players and the
+            seats, or only the board and rules? Assumed
+            <strong>all of them</strong>: the same group usually plays again the
+            same way.
+          </li>
+          <li>
+            Should there be a cap on how many names are remembered? Assumed
+            <strong>yes, twenty</strong>, dropping the least recently used.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the mute setting and last options are small
+          on their own, but named tallies and an app-wide rule for saved data
+          add new setup controls and a decision every game will inherit.
+        </p>
+
+        <h3>Drawing your own layout by hand.</h3>
+        <h4>Summary</h4>
+        <p>
+          A layout editor: players place their own snakes and ladders on the
+          board and play on the result. It was left out because three designed
+          layouts plus seeded random ones already give plenty of variety, an
+          editor is a second screen as large as the game itself, and a
+          hand-drawn board can't be kept between visits while the first version
+          saves nothing.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The board-and-rules screen's layout choice gains
+            <strong>Custom</strong>, with an "Edit layout" button. The editor
+            starts from whichever layout was selected — a named one, the current
+            random one, or an empty board — so a player can tweak Classic-style
+            rather than starting from nothing.
+          </li>
+          <li>
+            To add a ladder, the player chooses "Add ladder", picks the foot
+            square, then the top square. To add a snake, "Add snake", the head
+            square, then the tail. Picking a square that already starts or ends
+            something selects that snake or ladder instead, offering "Remove".
+          </li>
+          <li>
+            A ladder's top must be higher than its foot, and a snake's tail
+            lower than its head; the editor won't accept the second square
+            otherwise and says why.
+          </li>
+          <li>
+            Every custom layout must keep the first three layout rules — the
+            ones every layout keeps: nothing starts twice on one square, nothing
+            starts or ends on 1 or 100, and no chains. The editor refuses a
+            placement that would break one, and says which.
+          </li>
+          <li>
+            The random-only rules (6 to 9 of each, spans of 10 to 40, no shared
+            squares at either end) don't apply: a player can make a board with
+            one long ladder or no snakes at all. Ladders and snakes that stay
+            within a single row are allowed, since nothing in the first three
+            rules forbids them.
+          </li>
+          <li>
+            An empty board is a valid layout. The game plays exactly as the
+            rules describe on any custom layout: movement, bounce-back and stay
+            put, the house rules, places, and every computer difficulty — Medium
+            and Hard only ever look at the layout's own list of snakes and
+            ladders, so they need no change.
+          </li>
+          <li>
+            "Done" returns to the board-and-rules screen with Custom selected;
+            "Cancel" discards the changes. "Play Again" keeps the custom layout.
+            Leaving to the menu loses it, unless keeping things between visits
+            has been built (see the plan above), in which case the last custom
+            layout is remembered like any other option.
+          </li>
+          <li>
+            A custom layout has a <strong>layout code</strong>: a short string
+            shown beside it, in place of a seed, that describes the whole
+            layout. Typing a code back in rebuilds the same board, so a group
+            can note or share a board they made, just as with a seed. A code
+            that doesn't describe a valid layout is refused with a message.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The editor is a full screen of its own, entered from the
+            board-and-rules screen: the board at the usual size, with "Add
+            ladder", "Add snake", "Remove", "Clear", "Done" and "Cancel" below
+            it, and a line of text saying what to pick next.
+          </li>
+          <li>
+            This is the first time any square on this board is clicked. At 400
+            by 600, squares are about 33 pixels, which is enough to tap; a
+            selected square is outlined in a way that reads in both palettes and
+            doesn't rely on colour alone.
+          </li>
+          <li>
+            With a keyboard, the arrow keys move a focus around the squares in
+            board order and Enter picks one; screen readers hear the square's
+            number and whatever starts or ends there, as on the play screen.
+          </li>
+          <li>
+            The prompt line and buttons have reserved space, so the board never
+            moves while a player is part-way through placing something. No
+            sideways scroll at 400 by 600; the buttons wrap onto two rows if
+            they must.
+          </li>
+          <li>
+            The drawing rules from "Layout notes" apply unchanged: every square
+            labels where it leads, and snakes and ladders are drawn the same way
+            as on the named layouts.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new must exist first: the board drawing, the layout rules
+            and the play screen already handle any list of snakes and ladders.
+            Keeping custom layouts between visits depends on the previous plan.
+          </li>
+          <li>
+            It adds a fourth setup screen and a Custom choice to the first
+            version's layout control, and a layout code alongside the seed.
+          </li>
+          <li>
+            Risks: players building boards that can't be finished in sensible
+            time (for example, a long snake from 99 under stay put) — allowed,
+            since the rules still terminate, but worth a gentle note; drawings
+            becoming unreadable on very crowded boards, which the square labels
+            mitigate; and layout codes becoming a format that must keep working
+            after later changes.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A ladder can be added from foot to top, and a snake from head to
+            tail.
+          </li>
+          <li>
+            A ladder whose top is below its foot, or a snake whose tail is above
+            its head, is refused.
+          </li>
+          <li>
+            Placing anything that starts or ends on 1 or 100 is refused with a
+            reason.
+          </li>
+          <li>Starting two things on one square is refused with a reason.</li>
+          <li>A placement that would make a chain is refused with a reason.</li>
+          <li>
+            Removing and clearing work, and "Cancel" discards every change.
+          </li>
+          <li>Starting from a named layout copies it exactly.</li>
+          <li>An empty board plays to a finish.</li>
+          <li>
+            Movement, bounce-back, stay put, both house rules and places behave
+            on a custom layout exactly as on a named one.
+          </li>
+          <li>
+            Medium and Hard choose by the custom layout's snakes and ladders,
+            not a named layout's.
+          </li>
+          <li>
+            The same layout code always rebuilds the same board, and an invalid
+            code is refused.
+          </li>
+          <li>
+            "Play Again" keeps the custom layout; leaving to the menu loses it.
+          </li>
+          <li>
+            Every square can be reached and picked by keyboard and by touch, and
+            screen readers announce what is on it.
+          </li>
+          <li>
+            The editor fits 400 by 600 with no sideways scroll, and the board
+            doesn't move during placing.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a custom layout be required to have at least one snake and
+            one ladder? Assumed <strong>no</strong>: an empty board is a fair if
+            dull race, and refusing it would surprise.
+          </li>
+          <li>
+            Should the editor warn about boards that are very long or very short
+            to play? Assumed <strong>no warning in the first version</strong>;
+            revisit if players get stuck in endless games.
+          </li>
+          <li>
+            Should players be able to drag to place a snake or ladder? Assumed
+            <strong>no</strong>: two separate picks work the same on touch,
+            mouse and keyboard.
+          </li>
+          <li>
+            Should custom layouts be nameable? Assumed <strong>no</strong>
+            until layouts can be kept between visits; a name nobody can come
+            back to is pointless.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the game already plays any valid layout, so
+          the work is a new editing screen, its validation, and the layout code.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should turn order be decided by a roll rather than by seat? Assumed
+            <strong>by seat</strong>: Player 1 starts, every game. A roll-off
+            could be added as a quick extra step before play if going first ever
+            turns out to matter.
+          </li>
+          <li>
+            Should every seat be allowed to be the computer, so the game plays
+            itself? Assumed <strong>no</strong>: Player 1 is always a person.
+            Watching four computers roll is not a game.
+          </li>
+          <li>
+            Should a player be able to return to the menu mid-game? Assumed
+            <strong>no</strong>, matching the other games — but with four
+            players, a long layout and playing on for places, a game can take a
+            while, and this may be the first game where that restriction is a
+            real nuisance.
+          </li>
+          <li>
+            Should each computer seat have its own difficulty? Assumed
+            <strong>no</strong>: one setting for all of them keeps the setup
+            screen short. Revisit if mixed tables turn out to be popular.
+          </li>
+          <li>
+            Are the random-layout limits right (6 to 9 of each, spans of 10 to
+            40)? Assumed <strong>yes</strong> as a starting point; they were
+            picked so random boards feel like the named ones. Revisit after
+            playing a few dozen seeds.
+          </li>
+          <li>
+            Should the send-back rule send a token to the start, or only back to
+            where it was before its last move? Assumed
+            <strong>to the start</strong>: it is the common version and the
+            easiest to explain.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        const LAYOUTS = {
+          classic: {
+            ladders: {
+              4: 25,
+              9: 31,
+              21: 42,
+              28: 76,
+              36: 57,
+              50: 67,
+              71: 92,
+              80: 99,
+            },
+            snakes: { 32: 10, 47: 26, 62: 18, 74: 53, 88: 24, 95: 56, 98: 79 },
+          },
+          long: {
+            ladders: { 2: 38, 7: 53, 15: 64, 33: 84, 41: 96 },
+            snakes: { 23: 12, 45: 34, 59: 47, 77: 66, 92: 83, 99: 88 },
+          },
+          pit: {
+            ladders: { 6: 27, 19: 40, 52: 73, 68: 89 },
+            snakes: {
+              17: 3,
+              31: 8,
+              44: 22,
+              49: 11,
+              58: 35,
+              63: 42,
+              79: 57,
+              86: 65,
+              91: 70,
+              94: 51,
+              97: 76,
+            },
+          },
+        }
+        const RANDOM = { min: 6, max: 9, shortest: 10, longest: 40 }
+        const STEP_MS = 160
+        const JUMP_MS = 350
+        const COMPUTER_MS = 800
+        const CHOOSE_MS = 600
+        const SVG = 'http://www.w3.org/2000/svg'
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const rollBtn = $('roll')
+        const playersEl = $('players')
+        const layoutEl = $('layout')
+        const seedEl = $('seed')
+        const levelEl = $('level')
+        const riggedEls = [$('rigged'), $('rigged-2')]
+        const seatEls = [2, 3, 4].map((k) => $('seat-' + k))
+        const ruleEls = {
+          sixAgain: $('rule-six'),
+          stay: $('rule-stay'),
+          bump: $('rule-bump'),
+          playOn: $('rule-places'),
+          choose: $('rule-choose'),
+        }
+        const caseBox = $('case-box')
+        const reduceMotion = () =>
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+        let LADDERS = {}
+        let SNAKES = {}
+        let JUMPS = {}
+        let g = { gen: 0 }
+        let kinds = []
+        let rules = {}
+        let tally = [0, 0, 0, 0]
+        const squares = []
+
+        // --- Layouts ---
+        function mulberry32(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function randomLayout(seed) {
+          const rnd = mulberry32(seed)
+          const int = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1))
+          const used = new Set()
+          const ladders = {}
+          const snakes = {}
+          const want = [
+            int(RANDOM.min, RANDOM.max),
+            int(RANDOM.min, RANDOM.max),
+          ]
+          for (
+            let tries = 0;
+            Object.keys(ladders).length < want[0] && tries < 5000;
+            tries++
+          ) {
+            const len = int(RANDOM.shortest, RANDOM.longest)
+            const foot = int(2, 99 - len)
+            const top = foot + len
+            if (used.has(foot) || used.has(top)) continue
+            ladders[foot] = top
+            used.add(foot).add(top)
+          }
+          for (
+            let tries = 0;
+            Object.keys(snakes).length < want[1] && tries < 5000;
+            tries++
+          ) {
+            const len = int(RANDOM.shortest, RANDOM.longest)
+            const head = int(2 + len, 99)
+            const tail = head - len
+            if (used.has(head) || used.has(tail)) continue
+            snakes[head] = tail
+            used.add(head).add(tail)
+          }
+          return { ladders, snakes }
+        }
+
+        function currentSeed() {
+          const s = Math.floor(Number(seedEl.value))
+          return s >= 1 && s <= 999999 ? s : 1
+        }
+
+        function applyLayout() {
+          const name = layoutEl.value
+          const layout =
+            name === 'random' ? randomLayout(currentSeed()) : LAYOUTS[name]
+          LADDERS = layout.ladders
+          SNAKES = layout.snakes
+          JUMPS = { ...LADDERS, ...SNAKES }
+          seedEl.disabled = name !== 'random'
+          drawLayout()
+        }
+
+        // Square n's place on screen: row 0 is the top, column 0 the left.
+        function place(n) {
+          const fromBottom = Math.floor((n - 1) / 10)
+          const along = (n - 1) % 10
+          return {
+            row: 9 - fromBottom,
+            col: fromBottom % 2 === 0 ? along : 9 - along,
+          }
+        }
+
+        function centre(n) {
+          const { row, col } = place(n)
+          return [col + 0.5, row + 0.5]
+        }
+
+        function line(parent, x1, y1, x2, y2, width) {
+          const l = document.createElementNS(SVG, 'line')
+          l.setAttribute('x1', x1)
+          l.setAttribute('y1', y1)
+          l.setAttribute('x2', x2)
+          l.setAttribute('y2', y2)
+          l.setAttribute('stroke', 'currentColor')
+          l.setAttribute('stroke-width', width)
+          l.setAttribute('stroke-linecap', 'round')
+          parent.append(l)
+        }
+
+        function drawLadder(svg, from, to) {
+          const gEl = document.createElementNS(SVG, 'g')
+          gEl.setAttribute('class', 'ladder')
+          const [ax, ay] = centre(from)
+          const [bx, by] = centre(to)
+          const len = Math.hypot(bx - ax, by - ay)
+          const px = (-(by - ay) / len) * 0.16
+          const py = ((bx - ax) / len) * 0.16
+          line(gEl, ax + px, ay + py, bx + px, by + py, 0.07)
+          line(gEl, ax - px, ay - py, bx - px, by - py, 0.07)
+          const rungs = Math.max(2, Math.floor(len / 0.45))
+          for (let k = 1; k < rungs; k++) {
+            const x = ax + ((bx - ax) * k) / rungs
+            const y = ay + ((by - ay) * k) / rungs
+            line(gEl, x + px, y + py, x - px, y - py, 0.06)
+          }
+          svg.append(gEl)
+        }
+
+        function drawSnake(svg, from, to) {
+          const gEl = document.createElementNS(SVG, 'g')
+          gEl.setAttribute('class', 'snake')
+          const [ax, ay] = centre(from)
+          const [bx, by] = centre(to)
+          const len = Math.hypot(bx - ax, by - ay)
+          const nx = -(by - ay) / len
+          const ny = (bx - ax) / len
+          const waves = Math.max(1, Math.round(len / 2))
+          const pts = []
+          for (let k = 0; k <= 32; k++) {
+            const t = k / 32
+            const off = Math.sin(t * Math.PI * 2 * waves) * 0.3 * (1 - 0.5 * t)
+            pts.push(
+              `${(ax + (bx - ax) * t + nx * off).toFixed(3)} ${(ay + (by - ay) * t + ny * off).toFixed(3)}`,
+            )
+          }
+          const path = document.createElementNS(SVG, 'path')
+          path.setAttribute('d', 'M ' + pts.join(' L '))
+          path.setAttribute('fill', 'none')
+          path.setAttribute('stroke', 'currentColor')
+          path.setAttribute('stroke-width', 0.14)
+          path.setAttribute('stroke-linecap', 'round')
+          path.setAttribute('stroke-linejoin', 'round')
+          const head = document.createElementNS(SVG, 'circle')
+          head.setAttribute('cx', ax)
+          head.setAttribute('cy', ay)
+          head.setAttribute('r', 0.2)
+          head.setAttribute('fill', 'currentColor')
+          gEl.append(path, head)
+          svg.append(gEl)
+        }
+
+        function drawLayout() {
+          boardEl.querySelector('.overlay')?.remove()
+          const svg = document.createElementNS(SVG, 'svg')
+          svg.setAttribute('class', 'overlay')
+          svg.setAttribute('viewBox', '0 0 10 10')
+          svg.setAttribute('preserveAspectRatio', 'none')
+          svg.setAttribute('aria-hidden', 'true')
+          Object.entries(LADDERS).forEach(([a, b]) => drawLadder(svg, +a, b))
+          Object.entries(SNAKES).forEach(([a, b]) => drawSnake(svg, +a, b))
+          boardEl.append(svg)
+          for (let n = 1; n <= 100; n++) {
+            const link = squares[n].link
+            const up = Boolean(LADDERS[n])
+            link.className = 'link ' + (up ? 'up' : 'down')
+            link.textContent = JUMPS[n] ? (up ? '↑' : '↓') + JUMPS[n] : ''
+          }
+        }
+
+        function buildBoard() {
+          for (let n = 1; n <= 100; n++) {
+            const { row, col } = place(n)
+            const sq = document.createElement('div')
+            sq.className = 'square' + ((row + col) % 2 ? ' alt' : '')
+            sq.setAttribute('role', 'listitem')
+            sq.style.gridRow = String(row + 1)
+            sq.style.gridColumn = String(col + 1)
+            const num = document.createElement('span')
+            num.className = 'num'
+            num.textContent = n
+            num.setAttribute('aria-hidden', 'true')
+            const link = document.createElement('span')
+            link.setAttribute('aria-hidden', 'true')
+            const tokens = document.createElement('div')
+            tokens.className = 'tokens'
+            tokens.setAttribute('aria-hidden', 'true')
+            const sr = document.createElement('span')
+            sr.className = 'sr'
+            sq.append(num, link, tokens, sr)
+            squares[n] = { el: sq, link, tokens, sr }
+            boardEl.append(sq)
+          }
+        }
+
+        // --- Sound: generated tones, only after a user gesture ---
+        let audio = null
+        let muted = false
+        const SOUNDS = {
+          roll: [
+            [520, 520, 0, 0.05],
+            [700, 700, 0.07, 0.05],
+          ],
+          ladder: [[380, 900, 0, 0.35]],
+          snake: [[900, 220, 0, 0.4]],
+          win: [
+            [523, 523, 0, 0.12],
+            [659, 659, 0.13, 0.12],
+            [784, 784, 0.26, 0.25],
+          ],
+        }
+
+        function wakeAudio() {
+          const AC = window.AudioContext || window.webkitAudioContext
+          if (!audio && AC) audio = new AC()
+          if (audio && audio.state === 'suspended') audio.resume()
+        }
+
+        function play(kind) {
+          if (muted || !audio) return
+          const now = audio.currentTime
+          for (const [f1, f2, at, dur] of SOUNDS[kind]) {
+            const osc = audio.createOscillator()
+            const gain = audio.createGain()
+            osc.type = 'triangle'
+            osc.frequency.setValueAtTime(f1, now + at)
+            osc.frequency.exponentialRampToValueAtTime(f2, now + at + dur)
+            gain.gain.setValueAtTime(0.12, now + at)
+            gain.gain.exponentialRampToValueAtTime(0.001, now + at + dur)
+            osc.connect(gain).connect(audio.destination)
+            osc.start(now + at)
+            osc.stop(now + at + dur + 0.02)
+          }
+        }
+
+        // --- Rules ---
+        const name = (i) =>
+          `Player ${i + 1}` + (kinds[i] === 'computer' ? ' (computer)' : '')
+        const where = (p) => (p ? `square ${p}` : 'the start')
+        const ord = (k) => ['1st', '2nd', '3rd', '4th'][k - 1]
+        const finished = (i) => g.places.includes(i)
+
+        function outcome(from, r) {
+          if (from + r > 100 && rules.stay)
+            return { path: [], land: from, final: from, stayed: true }
+          const path = []
+          let p = from
+          let dir = 1
+          for (let k = 0; k < r; k++) {
+            if (p === 100) dir = -1
+            p += dir
+            path.push(p)
+          }
+          return {
+            path,
+            land: p,
+            final: JUMPS[p] || p,
+            bounced: from + r > 100,
+          }
+        }
+
+        // The computer's pick under "choose your die".
+        function pickDie(from, a, b, level) {
+          if (a === b) return a
+          const oa = outcome(from, a)
+          const ob = outcome(from, b)
+          if (level === 'easy') return Math.random() < 0.5 ? a : b
+          if (oa.final === 100) return a
+          if (ob.final === 100) return b
+          if (level === 'medium') {
+            const la = Boolean(LADDERS[oa.land])
+            const lb = Boolean(LADDERS[ob.land])
+            if (la || lb)
+              return la && lb ? (oa.final >= ob.final ? a : b) : la ? a : b
+            const sa = Boolean(SNAKES[oa.land])
+            const sb = Boolean(SNAKES[ob.land])
+            if (sa !== sb) return sa ? b : a
+            return oa.final >= ob.final ? a : b
+          }
+          const value = (sq) => {
+            let total = 0
+            for (let d1 = 1; d1 <= 6; d1++)
+              for (let d2 = 1; d2 <= 6; d2++)
+                total += Math.max(outcome(sq, d1).final, outcome(sq, d2).final)
+            return total / 36
+          }
+          const va = value(oa.final)
+          const vb = value(ob.final)
+          if (va !== vb) return va > vb ? a : b
+          return oa.final >= ob.final ? a : b
+        }
+
+        function nextSeat(i) {
+          for (let k = 1; k <= kinds.length; k++) {
+            const j = (i + k) % kinds.length
+            if (!finished(j)) return j
+          }
+          return i
+        }
+
+        function turnText() {
+          const who = name(g.turn)
+          return kinds[g.turn] === 'computer'
+            ? `${who}'s turn — rolling…`
+            : `${who}'s turn — press Roll.`
+        }
+
+        const placesText = () =>
+          g.places.map((s, k) => `${ord(k + 1)} Player ${s + 1}`).join(', ')
+
+        function die(el) {
+          return el.value === 'random'
+            ? 1 + Math.floor(Math.random() * 6)
+            : Number(el.value)
+        }
+
+        function later(gen, fn, ms) {
+          if (reduceMotion()) return fn()
+          setTimeout(() => gen === g.gen && fn(), ms)
+        }
+
+        function roll() {
+          if (g.over || g.moving || g.pending) return
+          const seat = g.turn
+          const a = die(riggedEls[0])
+          const dice = rules.choose ? [a, die(riggedEls[1])] : [a]
+          g.lastRoll = dice
+          play('roll')
+          if (dice.length === 1) return move(seat, a)
+          if (kinds[seat] === 'computer') {
+            g.moving = true
+            g.lastMsg = `${name(seat)} rolled ${dice[0]} and ${dice[1]}…`
+            render()
+            const gen = g.gen
+            return later(
+              gen,
+              () => {
+                g.moving = false
+                move(seat, pickDie(g.pos[seat], dice[0], dice[1], rules.level))
+              },
+              CHOOSE_MS,
+            )
+          }
+          g.pending = dice
+          g.lastMsg = `${name(seat)} rolled ${dice[0]} and ${dice[1]} — choose one to move by.`
+          render()
+        }
+
+        function choose(k) {
+          if (!g.pending || kinds[g.turn] === 'computer') return
+          const r = g.pending[k]
+          g.pending = null
+          move(g.turn, r)
+        }
+
+        function endTurn(msg) {
+          g.sixes = 0
+          g.moving = false
+          g.turn = nextSeat(g.turn)
+          g.turnStart = g.pos[g.turn]
+          g.lastMsg = `${msg}. ${turnText()}`
+          render()
+          maybeComputer()
+        }
+
+        function move(seat, r) {
+          const rolled =
+            g.lastRoll.length === 2
+              ? `rolled ${g.lastRoll[0]} and ${g.lastRoll[1]}, moved ${r}`
+              : `rolled ${r}`
+          if (rules.sixAgain && r === 6 && ++g.sixes === 3) {
+            g.pos[seat] = g.turnStart
+            return endTurn(
+              `${name(seat)} ${rolled} — a third six in a row, so the turn is forfeited and the token goes back to ${where(g.turnStart)}`,
+            )
+          }
+          const from = g.pos[seat]
+          const o = outcome(from, r)
+          const gen = g.gen
+          g.moving = true
+          g.lastMsg = `${name(seat)} ${rolled}…`
+          render()
+
+          const finish = () => {
+            const final = g.pos[seat]
+            let msg
+            if (o.stayed)
+              msg = `${name(seat)} ${rolled}: needs exactly ${100 - from} to finish, so stays on ${where(from)}`
+            else {
+              msg = `${name(seat)} ${rolled}: ${where(from)} to ${o.land}`
+              if (o.bounced) msg += ' (bounced back off 100)'
+              if (LADDERS[o.land]) msg += `, then climbed a ladder to ${final}`
+              if (SNAKES[o.land]) msg += `, then slid down a snake to ${final}`
+            }
+            if (rules.bump && !o.stayed && final > 0 && final < 100) {
+              const hit = kinds
+                .map((_, j) => j)
+                .filter((j) => j !== seat && !finished(j) && g.pos[j] === final)
+              hit.forEach((j) => (g.pos[j] = 0))
+              if (hit.length)
+                msg += `, sending ${hit.map((j) => `Player ${j + 1}`).join(' and ')} back to the start`
+            }
+            g.moving = false
+            if (final === 100) {
+              g.places.push(seat)
+              if (g.places.length === 1) {
+                tally[seat]++
+                play('win')
+              }
+              if (!rules.playOn) {
+                g.over = true
+                g.lastMsg = `${msg}. ${name(seat)} wins!`
+                return render()
+              }
+              msg += `. ${name(seat)} finishes ${ord(g.places.length)}`
+              const left = kinds.map((_, j) => j).filter((j) => !finished(j))
+              if (left.length === 1) {
+                g.places.push(left[0])
+                g.over = true
+                g.lastMsg = `${msg}, and ${name(left[0])} takes ${ord(g.places.length)}. Final places: ${placesText()}.`
+                return render()
+              }
+              return endTurn(msg)
+            }
+            if (rules.sixAgain && r === 6) {
+              g.lastMsg = `${msg}. A six — ${name(seat)} rolls again.`
+              render()
+              return maybeComputer()
+            }
+            endTurn(msg)
+          }
+
+          const step = (k) => {
+            if (k < o.path.length) {
+              g.pos[seat] = o.path[k]
+              renderBoard()
+              return later(gen, () => step(k + 1), STEP_MS)
+            }
+            if (!JUMPS[o.land] || o.stayed) return finish()
+            later(
+              gen,
+              () => {
+                play(LADDERS[o.land] ? 'ladder' : 'snake')
+                g.pos[seat] = JUMPS[o.land]
+                finish()
+              },
+              JUMP_MS,
+            )
+          }
+          if (reduceMotion()) {
+            if (!o.stayed) {
+              if (JUMPS[o.land]) play(LADDERS[o.land] ? 'ladder' : 'snake')
+              g.pos[seat] = o.final
+            }
+            finish()
+          } else step(0)
+        }
+
+        function maybeComputer() {
+          if (g.over || g.moving || g.pending || kinds[g.turn] !== 'computer')
+            return
+          const gen = g.gen
+          setTimeout(() => {
+            if (
+              gen === g.gen &&
+              !g.moving &&
+              !g.over &&
+              kinds[g.turn] === 'computer'
+            )
+              roll()
+          }, COMPUTER_MS)
+        }
+
+        // --- Rendering ---
+        function token(i) {
+          const t = document.createElement('span')
+          t.className = 'token p' + (i + 1)
+          t.textContent = i + 1
+          return t
+        }
+
+        function renderBoard() {
+          for (let n = 1; n <= 100; n++) {
+            const s = squares[n]
+            const here = []
+            s.tokens.replaceChildren()
+            g.pos.forEach((p, i) => {
+              if (p === n) {
+                here.push(`Player ${i + 1}`)
+                s.tokens.append(token(i))
+              }
+            })
+            let text = `Square ${n}`
+            if (LADDERS[n]) text += `, ladder up to ${LADDERS[n]}`
+            if (SNAKES[n]) text += `, snake down to ${SNAKES[n]}`
+            text += here.length ? `, ${here.join(' and ')} here` : ''
+            s.sr.textContent = text
+            s.el.classList.toggle('win', n === 100 && g.over)
+          }
+          const seats = $('seats')
+          seats.replaceChildren()
+          for (let i = 0; i < 4; i++) {
+            const li = document.createElement('li')
+            if (i >= kinds.length) {
+              li.className = 'unused'
+              li.setAttribute('aria-hidden', 'true')
+              li.append(token(i), `Player ${i + 1}`)
+            } else {
+              if (i === g.turn && !g.over) li.className = 'current'
+              const kind = kinds[i] === 'computer' ? 'Computer' : 'Person'
+              const place = finished(i)
+                ? ` · ${ord(g.places.indexOf(i) + 1)}`
+                : ''
+              li.append(
+                token(i),
+                `Player ${i + 1} · ${kind} · ${where(g.pos[i])} · wins: ${tally[i]}${place}`,
+              )
+            }
+            seats.append(li)
+          }
+          $('results').textContent = g.places.length
+            ? `Places: ${placesText()}`
+            : ''
+        }
+
+        function render() {
+          renderBoard()
+          const [a, b] = g.lastRoll
+          $('die').textContent = a || '–'
+          $('die-2').textContent = b || '–'
+          $('die-2').classList.toggle('off', !rules.choose)
+          const picking = Boolean(g.pending)
+          const choiceEl = $('choice')
+          choiceEl.classList.toggle('off', !picking)
+          choiceEl.inert = !picking
+          ;[0, 1].forEach((k) => {
+            const v = picking ? g.pending[k] : '–'
+            $('pick-' + k).textContent = `Move ${v}`
+            $('pick-' + k).setAttribute(
+              'aria-label',
+              picking
+                ? `Move by ${v}, the ${k ? 'second' : 'first'} die`
+                : 'No die to choose',
+            )
+          })
+          statusEl.textContent = g.lastMsg || turnText()
+          rollBtn.disabled =
+            g.over || g.moving || picking || kinds[g.turn] === 'computer'
+          rollBtn.setAttribute(
+            'aria-label',
+            rules.choose ? 'Roll both dice' : 'Roll the die',
+          )
+          endgameEl.classList.toggle('hidden', !g.over)
+          endgameEl.inert = !g.over
+        }
+
+        function renderSound() {
+          const s = $('sound')
+          s.setAttribute('aria-pressed', String(!muted))
+          s.textContent = muted ? 'Sound: off' : 'Sound: on'
+        }
+
+        function readSetup() {
+          const n = Number(playersEl.value)
+          kinds = ['human', ...seatEls.map((s) => s.value)].slice(0, n)
+          seatEls.forEach((s, k) => (s.disabled = k + 2 > n))
+          rules = Object.fromEntries(
+            Object.entries(ruleEls).map(([k, el]) => [k, el.checked]),
+          )
+          rules.level = levelEl.value
+          const anyComputer = kinds.includes('computer')
+          levelEl.disabled = !rules.choose || !anyComputer
+          $('level-note').textContent = !rules.choose
+            ? 'Difficulty only applies when players choose their die — otherwise the computer has no decisions to make.'
+            : !anyComputer
+              ? 'No seat is the computer.'
+              : ''
+        }
+
+        function newGame() {
+          readSetup()
+          g = {
+            gen: g.gen + 1,
+            pos: Array(kinds.length).fill(0),
+            turn: 0,
+            turnStart: 0,
+            sixes: 0,
+            places: [],
+            over: false,
+            moving: false,
+            pending: null,
+            lastRoll: [],
+            lastMsg: '',
+          }
+          render()
+          maybeComputer()
+        }
+
+        // Any setup change stands in for going back through the menu.
+        function setupChanged() {
+          tally = [0, 0, 0, 0]
+          applyLayout()
+          newGame()
+        }
+
+        rollBtn.addEventListener('click', () => {
+          wakeAudio()
+          if (kinds[g.turn] !== 'computer') roll()
+        })
+        ;[0, 1].forEach((k) =>
+          $('pick-' + k).addEventListener('click', () => {
+            wakeAudio()
+            choose(k)
+          }),
+        )
+        $('sound').addEventListener('click', () => {
+          wakeAudio()
+          muted = !muted
+          renderSound()
+        })
+        ;[
+          playersEl,
+          ...seatEls,
+          layoutEl,
+          seedEl,
+          levelEl,
+          ...Object.values(ruleEls),
+        ].forEach((el) => el.addEventListener('change', setupChanged))
+        $('new-layout').addEventListener('click', () => {
+          layoutEl.value = 'random'
+          seedEl.value = String(1 + Math.floor(Math.random() * 999999))
+          setupChanged()
+        })
+        $('again').addEventListener('click', () => {
+          wakeAudio()
+          newGame()
+        })
+        function resetControls() {
+          playersEl.value = '2'
+          seatEls.forEach((s) => (s.value = 'computer'))
+          layoutEl.value = 'classic'
+          seedEl.value = '1'
+          levelEl.value = 'medium'
+          Object.values(ruleEls).forEach((el) => (el.checked = false))
+          riggedEls.forEach((el) => (el.value = 'random'))
+        }
+        $('menu').addEventListener('click', () => {
+          resetControls()
+          showCase(null)
+          setupChanged()
+          playersEl.focus()
+        })
+
+        // --- Test cases ---
+        const H = 'human'
+        const C = 'computer'
+        const CHECK = 'check in the app'
+        const CASES = [
+          {
+            group: 'Setup and turn order',
+            text: 'Player 1 is always a person; any other seat can be a person or the computer.',
+            expected:
+              'The controls offer Person or Computer for Players 2 to 4 only — Player 1 has no such choice — and the list under the board shows Player 1 as a person.',
+            preset: { players: 4 },
+          },
+          {
+            group: 'Setup and turn order',
+            text: 'Turns go in seat order and wrap round after the last seat.',
+            expected:
+              'The dice are rigged to 1. Press Roll four times. Players 1, 2 and 3 each move to square 1 in turn (the list under the board marks whose turn it is in bold), and the fourth press moves Player 1 again, to square 2.',
+            preset: { players: 3, kinds: [H, H, H], rigged: [1] },
+          },
+          {
+            group: 'Setup and turn order',
+            text: 'Computer seats roll by themselves after a short pause, and the Roll button is unavailable on their turn.',
+            expected:
+              'Players 2 and 3 are the computer; the dice are rigged to 2. Press Roll. Player 1 moves to 2, then Players 2 and 3 roll by themselves a moment apart while Roll is greyed out, and Roll comes back for Player 1.',
+            preset: { players: 3, kinds: [H, C, C], rigged: [2] },
+          },
+          {
+            group: 'Setup and turn order',
+            text: 'Only the seats in play have tokens, all starting off the board.',
+            expected:
+              'The list under the board shows two players, both at the start, and no token is on the board. Change "How many" to 4: four players are listed, all at the start.',
+            preset: { players: 2 },
+          },
+          {
+            group: 'Setup and turn order',
+            text: "Every board and rules option starts at the plain game's setting.",
+            expected:
+              'Layout is Classic-style, every rule box is unticked, the Seed box and the Computer difficulty are unavailable, and the second die is hidden.',
+            preset: {},
+          },
+          {
+            group: 'Board layouts',
+            text: 'The Classic-style layout loads and is drawn as listed.',
+            expected:
+              'Square 28 shows ↑76 with a ladder drawn to 76; square 98 shows ↓79 with a snake drawn to 79. Eight ladders and seven snakes in all.',
+            preset: { layout: 'classic' },
+          },
+          {
+            group: 'Board layouts',
+            text: 'The Long ladders layout loads and is drawn as listed.',
+            expected:
+              'Square 2 shows ↑38, square 41 shows ↑96, square 99 shows ↓88. Five long ladders and six short snakes, all drawn.',
+            preset: { layout: 'long' },
+          },
+          {
+            group: 'Board layouts',
+            text: 'The Snake pit layout loads and is drawn as listed.',
+            expected:
+              'Square 17 shows ↓3, square 97 shows ↓76, square 6 shows ↑27. Four ladders and eleven snakes, all drawn.',
+            preset: { layout: 'pit' },
+          },
+          {
+            group: 'Board layouts',
+            text: 'A random layout follows every layout rule, whatever the seed.',
+            expected:
+              'Seed 1234 is loaded. Count the labels: 6 to 9 ladders (↑) and 6 to 9 snakes (↓), each spanning 10 to 40 squares. Nothing on 1 or 100, and no label points at a square that has a label of its own. Try other seeds the same way. (The automated test checks a thousand seeds.)',
+            preset: { layout: 'random', seed: 1234 },
+          },
+          {
+            group: 'Board layouts',
+            text: 'The same seed always produces the same layout.',
+            expected:
+              'Seed 4242 is loaded — note two or three of its labels. Press "New random layout": the seed and the board change. Type 4242 back into Seed and press Tab: the first board returns exactly.',
+            preset: { layout: 'random', seed: 4242 },
+          },
+          {
+            group: 'Board layouts',
+            text: '"New random layout" picks a new seed and redraws the board.',
+            expected:
+              'Press "New random layout" a few times. Each press shows a new seed, redraws every snake and ladder, puts all tokens back at the start, and keeps every label matching a drawing.',
+            preset: { layout: 'random', seed: 7 },
+          },
+          {
+            group: 'Board layouts',
+            text: 'Each named layout keeps the first three layout rules.',
+            manual: true,
+          },
+          {
+            group: 'Movement',
+            text: 'A first roll moves a token from the start to the square of that number.',
+            expected:
+              'The dice are rigged to 3. Press Roll: Player 1’s token appears on square 3.',
+            preset: { kinds: [H, H], rigged: [3] },
+          },
+          {
+            group: 'Movement',
+            text: 'A token counts squares along the winding path, one at a time, and the Roll button waits until it finishes.',
+            expected:
+              'Player 1 is on 7; the dice are rigged to 6. Press Roll. The token steps 8, 9, 10 along the bottom row, up to 11 at the right-hand end of the next row, then left to 12 and 13. Roll is greyed out until it stops. It passes the ladder at 9 without climbing.',
+            preset: { kinds: [H, H], rigged: [6], pos: [7, 0] },
+          },
+          {
+            group: 'Movement',
+            text: "Passing over a ladder's foot or a snake's head without stopping on it does nothing.",
+            expected:
+              'Player 1 is on 60; the dice are rigged to 5. Press Roll. The token passes the snake’s head on 62 and stops on 65, where it stays.',
+            preset: { kinds: [H, H], rigged: [5], pos: [60, 0] },
+          },
+          {
+            group: 'Movement',
+            text: 'With send-back off, tokens can share a square; nobody is bumped.',
+            expected:
+              'Player 1 is on 10 and Player 2 on 14; the dice are rigged to 4. Press Roll. Player 1 lands on 14 too: both tokens show on that square, and Player 2 stays where it is.',
+            preset: { kinds: [H, H], rigged: [4], pos: [10, 14] },
+          },
+          {
+            group: 'Snakes and ladders',
+            text: "Finishing on a ladder's foot climbs to its top.",
+            expected:
+              'Player 1 is on 25; the dice are rigged to 3. Press Roll. The token steps to 28, the foot of a ladder, then climbs to 76.',
+            preset: { kinds: [H, H], rigged: [3], pos: [25, 0] },
+          },
+          {
+            group: 'Snakes and ladders',
+            text: "Finishing on a snake's head slides to its tail.",
+            expected:
+              'Player 1 is on 58; the dice are rigged to 4. Press Roll. The token steps to 62, a snake’s head, then slides to 18.',
+            preset: { kinds: [H, H], rigged: [4], pos: [58, 0] },
+          },
+          {
+            group: 'Snakes and ladders',
+            text: "Finishing on a ladder's top or a snake's tail does nothing.",
+            expected:
+              'Player 1 is on 23; the dice are rigged to 2. Press Roll. The token passes 24 (a snake’s tail) and stops on 25, the top of the ladder from 4. Nothing else happens.',
+            preset: { kinds: [H, H], rigged: [2], pos: [23, 0] },
+          },
+          {
+            group: 'Reaching 100',
+            text: 'An exact roll onto 100 wins and ends the game at once; "Play Again" keeps the seats and puts every token back at the start.',
+            expected:
+              'Player 1 is on 96; the dice are rigged to 4. Press Roll. The token lands on 100 and wins: the status line names the winner, Roll is greyed out, and Play Again and Back to Menu appear. Press Play Again: both tokens are back at the start and it is Player 1’s turn.',
+            preset: { kinds: [H, H], rigged: [4], pos: [96, 40] },
+          },
+          {
+            group: 'Reaching 100',
+            text: 'With bounce-back, a roll past 100 bounces back by the amount left over.',
+            expected:
+              'Player 1 is on 97; the dice are rigged to 4. Press Roll. The token counts 98, 99, 100, then back to 99, and stays there (99 is a ladder’s top, which does nothing). The status line says it bounced.',
+            preset: { kinds: [H, H], rigged: [4], pos: [97, 40] },
+          },
+          {
+            group: 'Reaching 100',
+            text: "A bounce that finishes on a snake's head takes the snake.",
+            expected:
+              'Player 1 is on 97; the dice are rigged to 5. Press Roll. The token counts 98, 99, 100, back to 99 and 98 — a snake’s head — and slides to 79.',
+            preset: { kinds: [H, H], rigged: [5], pos: [97, 40] },
+          },
+          {
+            group: 'Reaching 100',
+            text: 'With stay put, a roll past 100 leaves the token where it is.',
+            expected:
+              '"Stay put on an overshoot" is ticked. Player 1 is on 97; the dice are rigged to 4. Press Roll. The token doesn’t move, the status line says it needs exactly 3, and the turn passes to Player 2.',
+            preset: {
+              kinds: [H, H],
+              rigged: [4],
+              pos: [97, 40],
+              rules: { stay: true },
+            },
+          },
+          {
+            group: 'Reaching 100',
+            text: 'A computer player can win, and the game stops for everyone when it does.',
+            expected:
+              'It is Player 2’s turn — the computer, on 97 — and the dice are rigged to 3. Just wait. It rolls by itself, lands on 100 and wins; Player 1 never gets another turn.',
+            preset: { kinds: [H, C], rigged: [3], pos: [40, 97], turn: 1 },
+          },
+          {
+            group: 'House rules',
+            text: 'With the six rule off, a six passes the turn like any other roll.',
+            expected:
+              'No rule boxes are ticked. Player 1 is on 10; the dice are rigged to 6. Press Roll: the token goes to 16 and it is Player 2’s turn.',
+            preset: { kinds: [H, H], rigged: [6], pos: [10, 0] },
+          },
+          {
+            group: 'House rules',
+            text: 'With the six rule on, a six earns another roll at once.',
+            expected:
+              '"Another roll on a six" is ticked. Player 1 is on 10; the dice are rigged to 6. Press Roll: the token goes to 16 and the status line says Player 1 rolls again; Roll stays with Player 1.',
+            preset: {
+              kinds: [H, H],
+              rigged: [6],
+              pos: [10, 0],
+              rules: { sixAgain: true },
+            },
+          },
+          {
+            group: 'House rules',
+            text: 'A third six in a row forfeits the turn and puts the token back where the turn began.',
+            expected:
+              '"Another roll on a six" is ticked; Player 1 is on 10; the dice are rigged to 6. Press Roll three times: 16, then 22, then a third six — the token goes back to 10 and the turn passes to Player 2.',
+            preset: {
+              kinds: [H, H],
+              rigged: [6],
+              pos: [10, 0],
+              rules: { sixAgain: true },
+            },
+          },
+          {
+            group: 'House rules',
+            text: 'With send-back on, landing on an occupied square sends the tokens already there back to the start.',
+            expected:
+              '"Send back on landing" is ticked. Player 1 is on 10 and Player 2 on 14; the dice are rigged to 4. Press Roll: Player 1 lands on 14 and Player 2 goes back to the start.',
+            preset: {
+              kinds: [H, H],
+              rigged: [4],
+              pos: [10, 14],
+              rules: { bump: true },
+            },
+          },
+          {
+            group: 'House rules',
+            text: 'Send-back applies to the square a token finishes on, after a ladder or snake.',
+            expected:
+              '"Send back on landing" is ticked. Player 1 is on 25 and Player 2 on 76; the dice are rigged to 3. Press Roll: Player 1 steps to 28, climbs to 76, and Player 2 goes back to the start.',
+            preset: {
+              kinds: [H, H],
+              rigged: [3],
+              pos: [25, 76],
+              rules: { bump: true },
+            },
+          },
+          {
+            group: 'House rules',
+            text: 'A token that has finished on 100 is never sent back.',
+            manual: true,
+          },
+          {
+            group: 'Playing on for places',
+            text: 'With playing on, a finished token leaves the turn order and the others carry on.',
+            expected:
+              '"Play on for places" is ticked; four people; Player 1 is on 96, the rest on 40; the dice are rigged to 4. Press Roll: Player 1 finishes 1st. Press Roll three more times: Players 2, 3 and 4 move to 44 — then it is Player 2’s turn again, skipping Player 1.',
+            preset: {
+              players: 4,
+              kinds: [H, H, H, H],
+              rigged: [4],
+              pos: [96, 40, 40, 40],
+              rules: { playOn: true },
+            },
+          },
+          {
+            group: 'Playing on for places',
+            text: 'Places are decided in order, the last player takes last place without rolling, and the list shows every place.',
+            expected:
+              '"Play on for places" is ticked; three people; Players 1 and 2 are on 96, Player 3 on 30; the dice are rigged to 4. Press Roll: Player 1 takes 1st. Press Roll: Player 2 takes 2nd, Player 3 is left alone and takes 3rd without rolling, and the game ends. The places line reads 1st Player 1, 2nd Player 2, 3rd Player 3; only Player 1’s wins go up.',
+            preset: {
+              players: 3,
+              kinds: [H, H, H],
+              rigged: [4],
+              pos: [96, 96, 30],
+              rules: { playOn: true },
+            },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'Without "choose your die", the difficulty control is unavailable and says why.',
+            expected:
+              'Player 2 is the computer. The Computer difficulty is greyed out with a note beside it explaining why. Tick "Choose your die": it becomes available and the note clears.',
+            preset: { kinds: [H, C] },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'With "choose your die", a person rolls two dice and picks which one to move by.',
+            expected:
+              'Player 1 is on 26; the dice are rigged to 2 and 6. Press Roll: both dice show, Roll greys out, and two buttons appear — Move 2 and Move 6. Press Move 2: the token reaches 28 and climbs to 76. (Move 6 would have hit the snake on 32.)',
+            preset: {
+              kinds: [H, H],
+              rigged: [2, 6],
+              pos: [26, 0],
+              rules: { choose: true },
+            },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'Easy picks either die at random.',
+            expected:
+              'Player 2 is an Easy computer on 26, with the dice rigged to 2 and 6. Wait: it moves by one of them. Load this case several times — sometimes it climbs the ladder from 28, sometimes it takes the snake from 32.',
+            preset: {
+              kinds: [H, C],
+              rigged: [2, 6],
+              pos: [0, 26],
+              turn: 1,
+              rules: { choose: true },
+              level: 'easy',
+            },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'Medium takes a ladder over a snake.',
+            expected:
+              'Player 2 is a Medium computer on 26, with the dice rigged to 2 and 6. Wait: it moves 2, to the ladder at 28, and climbs to 76 — every time.',
+            preset: {
+              kinds: [H, C],
+              rigged: [2, 6],
+              pos: [0, 26],
+              turn: 1,
+              rules: { choose: true },
+              level: 'medium',
+            },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: "Medium avoids a snake's head when the other die is safe.",
+            expected:
+              'Player 2 is a Medium computer on 58, with the dice rigged to 4 and 3. Wait: it moves 3, to 61, rather than 4 onto the snake at 62.',
+            preset: {
+              kinds: [H, C],
+              rigged: [4, 3],
+              pos: [0, 58],
+              turn: 1,
+              rules: { choose: true },
+              level: 'medium',
+            },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'Medium, with no ladder or snake in reach, moves the further die.',
+            expected:
+              'Player 2 is a Medium computer on 23, with the dice rigged to 1 and 6. Wait: it moves 6, to 29.',
+            preset: {
+              kinds: [H, C],
+              rigged: [1, 6],
+              pos: [0, 23],
+              turn: 1,
+              rules: { choose: true },
+              level: 'medium',
+            },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'Hard takes a shorter move when it puts a ladder better within reach next turn.',
+            expected:
+              'Same position as the Medium case above: a Hard computer on 23, dice rigged to 1 and 6. Wait: it moves only 1, to 24 — from there a 4 next turn reaches the ladder at 28, whereas from 29 the ladder is behind it and the snake at 32 is three squares ahead.',
+            preset: {
+              kinds: [H, C],
+              rigged: [1, 6],
+              pos: [0, 23],
+              turn: 1,
+              rules: { choose: true },
+              level: 'hard',
+            },
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'Every difficulty only ever picks one of the two dice rolled, and Hard always picks the same die in the same position.',
+            manual: true,
+          },
+          {
+            group: 'Choose your die and computer difficulty',
+            text: 'Under the six rule, the die moved by is the one that counts as a six.',
+            expected:
+              '"Choose your die" and "Another roll on a six" are ticked; Player 1 is on 10; the dice are rigged to 6 and 2. Press Roll, then Move 2: no extra roll — the turn passes. Load again and press Move 6: Player 1 rolls again.',
+            preset: {
+              kinds: [H, H],
+              rigged: [6, 2],
+              pos: [10, 0],
+              rules: { choose: true, sixAgain: true },
+            },
+          },
+          {
+            group: 'Wins tally',
+            text: 'A win adds one to the winner\'s tally, and "Play Again" keeps it.',
+            expected:
+              'Player 1 has 2 wins already and is on 96; the dice are rigged to 4. Press Roll: Player 1 wins and the tally shows 3. Press Play Again: still 3 for Player 1, 1 for Player 2.',
+            preset: {
+              kinds: [H, H],
+              rigged: [4],
+              pos: [96, 40],
+              tally: [2, 1],
+            },
+          },
+          {
+            group: 'Wins tally',
+            text: 'Leaving to the menu clears the tally.',
+            expected:
+              'Player 1 has 1 win and is on 96; the dice are rigged to 4. Press Roll to win (2 wins), then Back to Menu: every tally is back to 0.',
+            preset: {
+              kinds: [H, H],
+              rigged: [4],
+              pos: [96, 40],
+              tally: [1, 0],
+            },
+          },
+          {
+            group: 'Wins tally',
+            text: 'Nothing is kept after the app is closed and reopened.',
+            manual: true,
+          },
+          {
+            group: 'Sound',
+            text: 'A roll, a ladder, a snake and a win each make their own short sound.',
+            expected:
+              'Make sure the Sound button says on. Player 1 is on 25 (dice rigged to 3) and Player 2 on 58. Press Roll: a click, then a rising sweep up the ladder. Then set the rigged die to 4 and press Roll for Player 2: a click and a falling sweep down the snake. Load the "Play Again keeps it" case and win for the tune.',
+            preset: { kinds: [H, H], rigged: [3], pos: [25, 58] },
+          },
+          {
+            group: 'Sound',
+            text: 'Mute silences every sound, and stays muted through "Play Again".',
+            expected:
+              'Press "Sound: on" so it says off. Player 1 is on 96, dice rigged to 4: press Roll — a silent win. Press Play Again: the button still says off. Press it again to turn sound back on.',
+            preset: { kinds: [H, H], rigged: [4], pos: [96, 40] },
+          },
+          {
+            group: 'Sound',
+            text: 'Sound is on by default, and nothing plays before the player has pressed something.',
+            manual: true,
+          },
+          {
+            group: 'The die and the status line',
+            text: 'The status line names who rolled, what they rolled, where they went, and whose turn is next.',
+            expected:
+              'Player 2 is the computer; the dice are rigged to 5. Press Roll. The die shows 5, and the status line says Player 1 rolled 5 from the start to 5 and that it is Player 2’s turn. Then the computer rolls and the line updates the same way, handing back to Player 1.',
+            preset: { kinds: [H, C], rigged: [5] },
+          },
+          {
+            group: 'The die and the status line',
+            text: 'Every face of the die comes up about equally often over many rolls.',
+            manual: true,
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'Each square announces its number, any snake or ladder starting on it, and which tokens are there.',
+            expected:
+              'With a screen reader, read the board. It reads in order from square 1 to 100. Square 34 says Players 1 and 2 are there, square 28 that it has a ladder up to 76, square 62 that it has a snake down to 18.',
+            preset: { players: 3, kinds: [H, H, H], pos: [34, 34, 76] },
+          },
+          {
+            group: 'Screen reader and keyboard',
+            text: 'The end-of-game buttons are out of the keyboard order while the game is in progress.',
+            expected:
+              'Tab through the mockup: after the Sound button, focus skips the hidden Play Again and Back to Menu buttons and goes on to the test cases.',
+            preset: { kinds: [H, H] },
+          },
+          {
+            group: 'Layout/resizing',
+            text: 'Four tokens on one square stay visible and distinguishable.',
+            expected:
+              'All four tokens are on square 34. Each is visible with its number, and the square is the same size as its neighbours.',
+            preset: { players: 4, kinds: [H, H, H, H], pos: [34, 34, 34, 34] },
+          },
+          {
+            group: 'Layout/resizing',
+            text: "All 100 squares stay visible, equally sized and square at every supported window size; at the smallest (400 by 600) there's no sideways scroll.",
+            manual: true,
+          },
+          {
+            group: 'Layout/resizing',
+            text: "No square changes size when a token arrives, and the board doesn't move when the end-of-game buttons, the second die, the move buttons or the list of places appear.",
+            manual: true,
+          },
+          {
+            group: 'Layout/resizing',
+            text: 'The board-and-rules screen fits the smallest window without sideways scrolling.',
+            manual: true,
+          },
+          {
+            group: 'Layout/resizing',
+            text: 'Snakes, ladders, square numbers and tokens stay legible in both palettes, on every layout.',
+            manual: true,
+          },
+        ]
+
+        function showCase(c) {
+          caseBox.replaceChildren()
+          const add = (label, text) => {
+            const p = document.createElement('p')
+            if (label) {
+              const s = document.createElement('strong')
+              s.textContent = label + ' '
+              p.append(s)
+            }
+            p.append(text)
+            caseBox.append(p)
+          }
+          if (!c)
+            return add('', 'Pick a test case below the board to load it here.')
+          add('Case:', c.text)
+          add('Expected:', c.expected)
+        }
+
+        function loadCase(c) {
+          wakeAudio()
+          const s = c.preset || {}
+          resetControls()
+          playersEl.value = String(s.players || 2)
+          seatEls.forEach(
+            (el, k) => (el.value = (s.kinds && s.kinds[k + 1]) || C),
+          )
+          ;(s.rigged || []).forEach((v, k) => (riggedEls[k].value = String(v)))
+          if (s.layout) layoutEl.value = s.layout
+          if (s.seed) seedEl.value = String(s.seed)
+          if (s.level) levelEl.value = s.level
+          Object.entries(s.rules || {}).forEach(
+            ([k, v]) => (ruleEls[k].checked = v),
+          )
+          setupChanged()
+          if (s.tally) s.tally.forEach((v, k) => (tally[k] = v))
+          if (s.pos) g.pos = s.pos.slice()
+          if (s.turn) g.turn = s.turn
+          g.turnStart = g.pos[g.turn]
+          render()
+          showCase(c)
+          caseBox.scrollIntoView?.({ block: 'nearest' })
+          maybeComputer()
+        }
+
+        const casesEl = $('cases')
+        let list
+        let current
+        CASES.forEach((c) => {
+          if (c.group !== current) {
+            current = c.group
+            const h = document.createElement('h3')
+            h.textContent = c.group
+            list = document.createElement('ul')
+            casesEl.append(h, list)
+          }
+          const li = document.createElement('li')
+          if (c.manual) {
+            li.className = 'manual'
+            li.textContent = `${c.text} — ${CHECK}.`
+          } else {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = c.text
+            btn.setAttribute('aria-label', c.text)
+            btn.addEventListener('click', () => loadCase(c))
+            li.append(btn)
+          }
+          list.append(li)
+        })
+
+        buildBoard()
+        showCase(null)
+        renderSound()
+        setupChanged()
+      })()
+    </script>
+  </body>
+</html>

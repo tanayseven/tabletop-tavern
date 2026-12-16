@@ -1,0 +1,2165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kakuro — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --clue-bg: color-mix(in srgb, var(--game-grid) 85%, var(--game-bg));
+        --clue-ink: var(--game-bg);
+        --clue-line: color-mix(in srgb, var(--game-bg) 60%, var(--game-grid));
+        --tint: color-mix(
+          in srgb,
+          var(--game-win-highlight) 18%,
+          var(--game-bg)
+        );
+        --selected: color-mix(
+          in srgb,
+          var(--game-win-highlight) 45%,
+          var(--game-bg)
+        );
+        --warn: var(--game-x);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Kakuro --- */
+      .board {
+        --n: 6;
+        --board-size: min(86vw, 380px);
+        width: var(--board-size);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(var(--n), 1fr);
+        grid-template-rows: repeat(var(--n), 1fr);
+        gap: 2px;
+        padding: 2px;
+        background: var(--grid);
+        border-radius: 6px;
+      }
+
+      .sq {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 2px;
+        padding: 0;
+      }
+
+      .blank {
+        background: var(--clue-bg);
+      }
+
+      .clue {
+        background: linear-gradient(
+          to top right,
+          var(--clue-bg) calc(50% - 1px),
+          var(--clue-line) 50%,
+          var(--clue-bg) calc(50% + 1px)
+        );
+        color: var(--clue-ink);
+        font-size: calc(var(--board-size) / var(--n) * 0.28);
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .clue span {
+        position: absolute;
+        white-space: nowrap;
+      }
+
+      .clue .across {
+        top: 8%;
+        right: 8%;
+      }
+
+      .clue .down {
+        bottom: 8%;
+        left: 8%;
+      }
+
+      .clue .wrong {
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+      }
+
+      .clue.wrong-clue {
+        box-shadow: inset 0 0 0 3px var(--warn);
+      }
+
+      .clue.active {
+        box-shadow: inset 0 0 0 3px var(--focus-ring);
+      }
+
+      .clue.active.wrong-clue {
+        box-shadow:
+          inset 0 0 0 3px var(--warn),
+          inset 0 0 0 6px var(--focus-ring);
+      }
+
+      .cell {
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: calc(var(--board-size) / var(--n) * 0.55);
+        font-weight: 600;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.tint {
+        background: var(--tint);
+      }
+
+      .cell.selected {
+        background: var(--selected);
+        box-shadow: inset 0 0 0 3px var(--focus-ring);
+      }
+
+      .cell.clash {
+        color: var(--warn);
+        text-decoration: underline;
+        text-decoration-thickness: 3px;
+      }
+
+      .cell:focus-visible {
+        outline-offset: -3px;
+      }
+
+      /* The pad and the end-of-puzzle buttons share one slot, so swapping one
+         for the other never moves the board. */
+      .slot {
+        width: min(86vw, 380px);
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: auto;
+      }
+
+      .slot > * {
+        grid-area: 1 / 1;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .pad {
+        display: grid;
+        grid-template-columns: repeat(10, 1fr);
+        grid-template-rows: 44px;
+        gap: 4px;
+      }
+
+      .pad button {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 18px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .pad button:active {
+        background: var(--btn-active);
+      }
+
+      .pad.hidden {
+        visibility: hidden;
+      }
+
+      .endgame {
+        justify-content: center;
+        align-items: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Kakuro — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Kakuro" menu button: a number crossword, solved
+          alone, at a chosen difficulty. The board is a grid of white squares to
+          fill and dark clue squares. Each clue gives the total that a straight
+          run of white squares must add up to, and no digit may appear twice in
+          one run. The player fills every white square with a digit from 1 to 9
+          so that every total is met. It plays with a mouse, a keyboard, or a
+          finger on a touch screen. No networking, no saved progress — each
+          visit to the game starts with a fresh puzzle.
+        </p>
+        <p>
+          It belongs with Sudoku and Mini Sudoku, and deliberately feels like
+          them: the same difficulty names, the same select-then-type entry, the
+          same number pad under the board, the same way of pointing out mistakes
+          the player could see for themselves without ever checking against the
+          answer. Where this page differs from the Sudoku page, it is because
+          the puzzle is different, and each difference is called out below.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>Three puzzle difficulties — see "Difficulty" below.</li>
+          <li>
+            A freshly generated puzzle every time, with exactly one possible
+            solution.
+          </li>
+          <li>
+            A square board of white squares and clue squares; each clue square
+            shows the total for the run to its right, the run below it, or both.
+          </li>
+          <li>
+            Selecting a white square, then placing a digit with an on-screen
+            number pad or the keyboard; erasing an entry.
+          </li>
+          <li>
+            Repeated digits within a run marked as soon as they happen, and a
+            run's clue marked when its digits cannot add up to its total.
+          </li>
+          <li>
+            A tick on the clue of every run that is full, adds up and has no
+            repeated digit.
+          </li>
+          <li>
+            Highlighting of the selected square, the two runs it belongs to, and
+            their two clues.
+          </li>
+          <li>
+            A status line counting the squares left, mentioning any problem, and
+            announcing the solve.
+          </li>
+          <li>
+            "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
+            puzzle is solved.
+          </li>
+          <li>
+            Automated tests for puzzle generation (above all, that every puzzle
+            has exactly one solution) and for the rules about entries, repeats,
+            totals and solving.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Pencil marks (small candidate digits).</li>
+          <li>
+            A combinations helper that lists the digit sets a run's total
+            allows.
+          </li>
+          <li>Undo and redo.</li>
+          <li>Saving a puzzle in progress, or a daily puzzle.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Kakuro is a solo puzzle, so it does <strong>not</strong> use the
+          pre-game setup flow the two Tic Tac Toe games share (mode, then
+          difficulty, then coin toss, then mark, then play). There is nobody to
+          toss against, no mark to choose and no computer opponent. Clicking the
+          "Kakuro" button starts the same short sequence as Sudoku:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard. This
+            screen has a "Back" button that returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — a new puzzle of that difficulty, with every
+            white square empty.
+          </li>
+        </ol>
+        <p>
+          The game screen's existing "Menu" button leaves at any time, as in
+          Sudoku: a puzzle has no opponent waiting, and one the player is stuck
+          on must not trap them. Leaving abandons the puzzle — nothing is saved
+          — and starting Kakuro again from the menu always begins at the
+          difficulty choice.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          Difficulty describes the puzzle, not an opponent; there is no computer
+          player at all. The names match Sudoku's, and there is no "Very Easy".
+          Unlike Sudoku, where every difficulty uses the same 9x9 board and only
+          the number of givens changes, a Kakuro puzzle has no givens, so the
+          steps up are made by a larger board and longer runs. The board sizes
+          below count every square, clue squares included; the top row and the
+          left column are always clue or blank squares.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — a 6x6 board, about 15 to 18 white squares,
+            runs of two to five squares. Every square can be filled using only
+            the two simplest deductions: a run whose total allows only one set
+            of digits (two squares adding to 3 can only be 1 and 2), and a
+            square where the digits allowed by its across run and its down run
+            have only one digit in common.
+          </li>
+          <li>
+            <strong>Medium</strong> — an 8x8 board, about 28 to 34 white
+            squares, runs of up to six squares. Still solvable with those two
+            deductions plus simple arithmetic on a run where all but one square
+            is known, but with fewer starting points to find.
+          </li>
+          <li>
+            <strong>Hard</strong> — a 10x10 board, about 38 to 48 white squares,
+            runs of up to six squares, with more runs crossing each other, and
+            allowed to need harder reasoning, such as comparing the totals of
+            several runs that cover the same block of squares. The only
+            guarantee is the one every puzzle carries: exactly one solution.
+          </li>
+        </ul>
+        <p>
+          The counts are starting points to be tuned by playing, not fixed
+          numbers. What is fixed is the order: each step up is a larger board
+          with more squares to fill. Runs are capped below the nine squares the
+          rules allow, because a long run with a middling total has dozens of
+          possible digit sets and makes a puzzle far slower to prove unique.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The board is a square grid of white squares and dark squares. The
+            top row and the left column are always dark.
+          </li>
+          <li>
+            A <strong>run</strong> is an unbroken straight line of white
+            squares, either across (left to right) or down (top to bottom),
+            ending at a dark square or the edge of the board. Every white square
+            belongs to exactly one across run and exactly one down run, and
+            every run is at least two squares long, so no white square stands
+            alone in either direction.
+          </li>
+          <li>
+            The dark square just before a run — to its left for an across run,
+            above it for a down run — is that run's <strong>clue</strong>. A
+            clue square is split by a diagonal line: the total for the across
+            run to its right is shown in the upper-right half, and the total for
+            the down run below it in the lower-left half. A clue square may show
+            one total or both. A dark square that starts no run is blank.
+          </li>
+          <li>
+            Each white square must hold one digit from 1 to 9. Zero is never
+            used.
+          </li>
+          <li>
+            The digits in a run must add up to the run's total, and no digit may
+            appear twice in the same run. The same digit may appear in different
+            runs, even two runs in the same row or column separated by a dark
+            square.
+          </li>
+          <li>
+            <strong>Every puzzle has exactly one solution.</strong> A generated
+            puzzle that cannot be shown to have one solution is never offered.
+            There are no givens: every white square starts empty.
+          </li>
+          <li>
+            One white square is selected at a time, by clicking or tapping it,
+            or by moving with the arrow keys. Dark squares can never be
+            selected. No square is selected when a puzzle starts.
+          </li>
+          <li>
+            With a white square selected, pressing a digit on the number pad or
+            typing it on the keyboard places it, replacing whatever entry was
+            there. Keys other than the digits 1 to 9 do nothing — including 0.
+          </li>
+          <li>
+            The erase key on the number pad, Backspace or Delete empties the
+            selected square.
+          </li>
+          <li>
+            The arrow keys move the selection to the next white square in that
+            direction along the same row or column, jumping over dark squares in
+            between. If there is no white square further in that direction, the
+            selection stays where it is.
+          </li>
+          <li>
+            <strong>Repeats are shown immediately.</strong> The moment the same
+            digit appears twice in one run, both squares are marked: a warning
+            colour plus a heavy underline, and screen readers announce
+            "repeats". A repeated digit is still allowed to be placed; the game
+            points it out rather than refusing it. The mark disappears as soon
+            as the repeat is gone.
+          </li>
+          <li>
+            <strong>Totals that cannot work are shown immediately.</strong> A
+            run's clue is marked — a warning ring, an underlined total and an
+            exclamation mark, announced as "does not add up" — when either the
+            digits already in the run add up to more than its total, or the run
+            is full and its digits add up to anything other than its total. A
+            run that is not yet full and is still under its total is never
+            marked, even if no digits could complete it: working that out is the
+            puzzle.
+          </li>
+          <li>
+            A run that is full, adds up to its total and has no repeated digit
+            shows a tick next to its total, announced as "adds up". This only
+            confirms the arithmetic the player can see; it does not say the
+            digits are the ones in the solution.
+          </li>
+          <li>
+            Entries are never checked against the answer. A wrong digit that
+            causes no repeat and no impossible total stays unmarked.
+          </li>
+          <li>
+            The selected square is highlighted; every other square of its across
+            run and its down run is faintly tinted; and the two clues for those
+            runs are outlined. Unlike Sudoku, other squares holding the same
+            digit are not highlighted: in this puzzle the same digit appears all
+            over the board legitimately, so highlighting it says nothing useful.
+          </li>
+          <li>
+            A status line shows how many white squares are still empty, mentions
+            when the board holds a repeat or a total that does not add up, and
+            announces "Solved!" at the end. When every square is filled but
+            something is wrong, it says so rather than counting zero squares
+            left.
+          </li>
+          <li>
+            The puzzle is solved the moment every white square is filled, no run
+            has a repeated digit and every run adds up to its total. Because
+            there is only one solution, that grid is the solution. The board
+            then stops accepting entries, and the number pad gives way to "New
+            Puzzle" (another puzzle at the same difficulty) and "Back to Menu",
+            in the same space.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The difficulty screen is shortened to
+            the control on the first row, and "New puzzle" stands in for leaving
+            and coming back. The app generates a fresh puzzle each time; this
+            sketch instead steps through a small fixed set of original puzzles
+            (two per difficulty), each checked to have exactly one solution, so
+            New puzzle alternates between them. Difficulty here is judged by
+            board size alone. Rows and columns are counted from the top-left
+            square of the whole board, dark squares included. Use the Test cases
+            list under the board to load fixed positions for each case in
+            "Testing".
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy" selected>Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <button class="btn" id="new" type="button">New puzzle</button>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="board"
+              id="board"
+              role="group"
+              aria-label="Puzzle"
+            ></div>
+            <div class="slot">
+              <div
+                class="pad"
+                id="pad"
+                role="group"
+                aria-label="Number pad"
+              ></div>
+              <div class="endgame hidden" id="endgame" inert>
+                <button class="btn" id="again" type="button">New Puzzle</button>
+                <button class="btn" id="menu" type="button">
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Kakuro" sits in the menu with the other logic puzzles. Until it is
+          built, its button shows the greyed-out "Coming soon" label and does
+          nothing; once built, it leads to the difficulty screen like any other
+          ready game. Nothing about the menu's look, its order, or the other
+          entries changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other square board in
+          the app: square, centred, as large as the smallest of nine-tenths of
+          the window width, a little over half its height, or 420 pixels. In the
+          default 600 by 900 window that is the full 420 pixels; at the smallest
+          supported window (400 by 600) it is about 330 pixels. The board is
+          never made larger for a bigger puzzle.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy (6x6)</strong> — squares of about 70 pixels by default
+            and 55 at the minimum. Comfortable.
+          </li>
+          <li>
+            <strong>Medium (8x8)</strong> — about 52 pixels by default and 41 at
+            the minimum. Comfortable.
+          </li>
+          <li>
+            <strong>Hard (10x10)</strong> — about 42 pixels by default and 33 at
+            the minimum. White squares at 33 pixels are still clickable (larger
+            than Advanced Tic Tac Toe's 29), but the clue squares are the
+            strain: each half of a 33-pixel square has to hold a two-digit
+            total, which leaves the numbers about 10 pixels tall, plus room for
+            a tick or exclamation mark. That is legible but small, and it is the
+            reason Hard stops at 10x10. <strong>Flag:</strong> if the
+            minimum-window check finds Hard's totals hard to read, the fix is a
+            smaller Hard board, not a larger cap — see "Open questions".
+          </li>
+        </ul>
+        <p>
+          The portrait window suits all three boards, which are square. The
+          screen is height-bound at the minimum size, as Sudoku's is, so nothing
+          new may be stacked between the board and the pad.
+        </p>
+        <p>
+          <strong>Number entry must not depend on a keyboard.</strong> Kakuro
+          uses Sudoku's pad unchanged: one row of ten keys under the board, the
+          same width as the board, holding the digits 1 to 9 and an erase key
+          shown as a symbol and labelled "Erase" for screen readers. At the
+          minimum window each key is about 33 pixels wide and 44 tall. The
+          keyboard works as well — digits to enter, Backspace or Delete to
+          erase, arrow keys to move — but nothing requires it, and nothing
+          requires hovering, since a phone has no hover.
+        </p>
+        <p>
+          When the puzzle is solved, "New Puzzle" and "Back to Menu" take over
+          the number pad's space, and that space is reserved from the start, so
+          the board never moves at the moment the player is looking at it.
+        </p>
+        <p>
+          Everything the earlier boards learned applies: every square stays
+          visible, equally sized and non-overlapping across the whole range of
+          supported window sizes; no square changes size when a digit is placed
+          or erased; digits and totals are sized with the square rather than the
+          window; and no signal depends on colour alone — repeats carry an
+          underline, impossible totals an underline and an exclamation mark,
+          finished runs a tick, and the selection an outline. The game brings in
+          no new colours: the dark clue squares and every highlight are mixed
+          from the existing palette and must read the same in light and dark.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Puzzle generation is the one piece of genuinely hard logic here, and
+          the promise of exactly one solution is the one that would most quietly
+          go wrong, so it gets the most automated coverage. The rules about
+          entries, repeats, totals and solving should be tested independently of
+          the screen. The cases below should all be verified, whether by an
+          automated test or by hand; the mockup above loads a position for each
+          one it can show.
+        </p>
+
+        <h3>Puzzle generation</h3>
+        <ul>
+          <li>
+            Every generated puzzle, at every difficulty, has exactly one
+            solution.
+          </li>
+          <li>
+            The reference puzzle — a fixed Easy puzzle known to have exactly one
+            solution — can be finished by reasoning alone.
+          </li>
+          <li>
+            Each step up in difficulty gives a larger board: 6x6, then 8x8, then
+            10x10.
+          </li>
+          <li>
+            Every white square belongs to an across run and a down run, each at
+            least two squares long.
+          </li>
+          <li>
+            A new puzzle appears in well under a second at every difficulty, on
+            a slow device as well as a fast one.
+          </li>
+          <li>
+            Two puzzles in a row at the same difficulty are not the same puzzle.
+          </li>
+        </ul>
+
+        <h3>Clues</h3>
+        <ul>
+          <li>
+            A clue square shows its across total in the upper-right half and its
+            down total in the lower-left half.
+          </li>
+          <li>
+            Clue squares and blank dark squares cannot be selected or typed
+            into.
+          </li>
+        </ul>
+
+        <h3>Entering and erasing</h3>
+        <ul>
+          <li>Typing a digit into a selected empty square places it there.</li>
+          <li>
+            The number pad alone is enough to place a digit — no keyboard
+            needed.
+          </li>
+          <li>
+            Entering a digit into a square that already holds one replaces it.
+          </li>
+          <li>Erase, Backspace and Delete all empty a square.</li>
+          <li>
+            Keys that are not digits from 1 to 9, including 0, do nothing.
+          </li>
+        </ul>
+
+        <h3>Repeats and totals</h3>
+        <ul>
+          <li>The same digit twice in an across run marks both squares.</li>
+          <li>The same digit twice in a down run marks both squares.</li>
+          <li>
+            The same digit in two different runs of one row is not a repeat.
+          </li>
+          <li>
+            A full run whose digits do not add up to its total marks its clue.
+          </li>
+          <li>
+            A run whose digits already add up to more than its total marks its
+            clue before it is full.
+          </li>
+          <li>
+            A full run that adds up with no repeat shows a tick on its clue.
+          </li>
+          <li>Removing a repeated digit clears the mark from both squares.</li>
+          <li>Correcting a wrong total clears the mark from its clue.</li>
+          <li>
+            A wrong digit that causes no repeat and no impossible total is not
+            marked — entries are never checked against the answer.
+          </li>
+          <li>
+            Marks use an underline or a symbol as well as colour, and are
+            announced to screen readers.
+          </li>
+        </ul>
+
+        <h3>Solving</h3>
+        <ul>
+          <li>
+            Filling the last square so that every run adds up with no repeat
+            solves the puzzle.
+          </li>
+          <li>
+            A full board with a wrong total is not solved, and becomes solved
+            once the total is fixed.
+          </li>
+          <li>Once solved, the board accepts no more input.</li>
+          <li>
+            After solving, New Puzzle starts a fresh puzzle at the same
+            difficulty.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            The count of squares left updates after every entry and erase, and
+            says “1 square left”, not “1 squares left”.
+          </li>
+          <li>
+            The status line mentions a repeat or a wrong total while one exists,
+            and stops once it is fixed.
+          </li>
+        </ul>
+
+        <h3>Highlighting</h3>
+        <ul>
+          <li>
+            Selecting a square tints both of its runs and outlines their two
+            clues.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each white square announces its row and column, its digit or
+            "empty", and the totals of its two runs.
+          </li>
+          <li>
+            The arrow keys move to the next white square, jumping over dark
+            squares, and stop at the last one.
+          </li>
+          <li>
+            The board is a single stop in the keyboard order, landing on the
+            selected square.
+          </li>
+          <li>
+            The end-of-puzzle buttons are out of the keyboard order until the
+            puzzle is solved, and the number pad leaves it once it is.
+          </li>
+        </ul>
+
+        <h3>Flow and difficulty</h3>
+        <ul>
+          <li>
+            Choosing a difficulty goes straight to a puzzle of that difficulty —
+            no mode, coin toss or mark screens.
+          </li>
+          <li>Back on the difficulty screen returns to the menu.</li>
+          <li>
+            Leaving for the menu mid-puzzle abandons it, and coming back starts
+            again from the difficulty choice.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            Every square stays visible, equally sized and non-overlapping at
+            every difficulty across the range of window sizes the app supports.
+          </li>
+          <li>
+            No square changes size when a digit is placed in it or erased, or
+            when a clue gains a tick or a mark.
+          </li>
+          <li>
+            The board does not move when the number pad gives way to the
+            end-of-puzzle buttons.
+          </li>
+          <li>
+            At the smallest supported window, Hard's board stays square, both
+            totals in every clue square stay readable, and the screen does not
+            scroll sideways.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each is
+          written so it could be picked up later without reopening the decisions
+          above. The play screen is height-bound at the minimum window, so they
+          share Sudoku's rule: a new control goes into the row the status line
+          already occupies, or into the number pad's row as a mode, never into a
+          new row.
+        </p>
+
+        <h3>Pencil marks (small candidate digits).</h3>
+        <h4>Summary</h4>
+        <p>
+          Pencil marks let the player jot the digits that might still go in a
+          square, in small type, without committing to one. Kakuro players use
+          them even more than Sudoku players, because a run's total usually
+          narrows a square to a handful of digits long before it narrows it to
+          one. They were left out so Kakuro could ship with exactly Sudoku's
+          controls, and because they should arrive in both games at once with
+          the same behaviour.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Pencil" toggle switches the pad and keyboard between entering a
+            digit and toggling a pencil mark. While it is on, pressing a digit
+            adds that mark to the selected empty square, or removes it if it is
+            already there.
+          </li>
+          <li>
+            A square holds either a digit or any set of pencil marks, never
+            both. Placing a digit hides the square's marks; erasing the digit
+            brings them back.
+          </li>
+          <li>
+            Placing a digit removes that digit's pencil mark from every other
+            square of the same two runs, since it can no longer go there. This
+            can be turned off in the same place as the toggle.
+          </li>
+          <li>
+            Pencil marks are never checked: a mark that is impossible is not
+            flagged, and marks play no part in repeats, totals, the count of
+            squares left or solving.
+          </li>
+          <li>Erase on a square holding only marks clears all of them.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The toggle sits at the end of the status line's row, as a real button
+          announcing "Pencil marks, on" or "off", and is also bound to a key
+          (P). While it is on, the pad keys show their digits in a smaller,
+          lighter style so the mode is visible without colour. Marks sit in a
+          3x3 arrangement inside the square, digit 1 top-left. On Hard at the
+          minimum window a square is 33 pixels, so each mark is about 9 pixels —
+          readable on a desktop, cramped on a phone; this is the same limit
+          Sudoku's plan accepted.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing beyond the first version. It changes what erase does on an
+          empty square and adds one key binding. The risk is consistency: if
+          Sudoku's pencil marks land first, Kakuro must copy them exactly rather
+          than invent a variant.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With pencil mode on, pressing 3 on an empty square shows a small 3;
+            pressing 3 again removes it.
+          </li>
+          <li>
+            Placing a digit hides the square's marks, and erasing it brings them
+            back.
+          </li>
+          <li>
+            Placing a 7 removes the pencil 7 from every other square of the same
+            across and down runs, and from nowhere else.
+          </li>
+          <li>
+            Pencil marks never cause a repeat mark, a wrong-total mark, or a
+            change in the squares-left count.
+          </li>
+          <li>The toggle announces its state and works from the P key.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should automatic clean-up be on by default? Assumed yes, matching
+            Sudoku's plan.
+          </li>
+          <li>
+            Should a long-press on a pad key place a mark without switching
+            mode? Assumed no; one way to do it is easier to learn.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are simple, but drawing nine marks legibly inside a
+          small square and keeping the mode obvious take care.
+        </p>
+
+        <h3>
+          A combinations helper that lists the digit sets a run's total allows.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Experienced players know by heart that two squares adding to 4 must be
+          1 and 3, or that four squares adding to 30 must be 6, 7, 8 and 9. A
+          helper shows, for the selected square's two runs, every set of
+          distinct digits that could make each total. It was left out because it
+          changes how hard the puzzle feels, and the first version should
+          establish the plain game before deciding how much help to give.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            When a square is selected and the helper is on, two short lists
+            appear: the across run's possible digit sets and the down run's.
+            Each set is a group of distinct digits from 1 to 9, as many as the
+            run has squares, adding to its total, listed smallest first.
+          </li>
+          <li>
+            Sets that contradict digits already placed in the run (a set missing
+            a placed digit) are shown struck through, with "ruled out" for
+            screen readers. Nothing else is ruled out: the helper does only
+            arithmetic, never the reasoning across runs that is the puzzle.
+          </li>
+          <li>It never reveals the solution and never fills a square.</li>
+          <li>
+            It is off by default at every difficulty, and its state is kept for
+            the visit only.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Sets" toggle joins the status line's row. With it on, the status
+          line itself is replaced by the two lists while a square is selected,
+          so no height is added; the squares-left count returns when nothing is
+          selected. A run of four or more squares can have a dozen sets; the
+          list shows as many as fit on one line and ends "and 7 more", which the
+          screen reader reads in full.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing beyond the first version. It takes over the status line's
+          space while active, which conflicts with the status line announcing a
+          repeat or the solve; the solve must always win. Risk: on a phone the
+          lists may be too long to be useful, which is why they share a line
+          rather than claiming a new one.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Selecting a square in a two-square run totalling 3 lists exactly one
+            set, 1 and 2.
+          </li>
+          <li>
+            A four-square run totalling 30 lists exactly one set, 6, 7, 8 and 9.
+          </li>
+          <li>
+            Placing a 9 in a two-square run totalling 10 strikes every set
+            without a 9 and leaves 1 and 9.
+          </li>
+          <li>
+            The helper never fills a square and never changes the count of
+            squares left.
+          </li>
+          <li>
+            Solving the puzzle with the helper on still shows "Solved!" in the
+            status line.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should it be available on Hard? Assumed yes; it is opt-in and only
+            arithmetic.
+          </li>
+          <li>
+            Should the lists also rule out sets using digits that cannot fit the
+            crossing run? Assumed no; that is the puzzle's own reasoning.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium — listing digit sets is easy; fitting them into the
+          status line legibly at the minimum width is the work.
+        </p>
+
+        <h3>Undo and redo.</h3>
+        <h4>Summary</h4>
+        <p>
+          Undo steps back through the player's entries and erasures; redo steps
+          forward again. Left out, as in Sudoku, because erase already covers
+          most mistakes, and undo is only worth having once it works the same
+          way in every puzzle game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every change to a square — placing, replacing or erasing a digit —
+            is one step. Selecting a square is not a step. Pressing a digit a
+            square already holds is not a step.
+          </li>
+          <li>
+            Undo reverses the latest step and selects the square it changed;
+            redo reapplies the latest undone step. Any new change after an undo
+            discards the redo history.
+          </li>
+          <li>
+            Repeats, totals, ticks and the status line update after every undo
+            and redo exactly as after a normal entry.
+          </li>
+          <li>
+            Once the puzzle is solved, undo and redo do nothing; a new puzzle
+            starts with empty history.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          Two buttons, "Undo" and "Redo", join the status line's row as symbols
+          with full labels for screen readers, disabled when there is nothing to
+          undo or redo. Keyboard: Ctrl or Command with Z for undo, and with
+          Shift added for redo.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing beyond the first version. If pencil marks land, each mark
+          toggle becomes a step too, which should be decided once for both
+          games.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Place 5, replace it with 7, erase it: three undos give 7, then 5,
+            then empty.
+          </li>
+          <li>Redo after two undos restores the steps in order.</li>
+          <li>A new entry after an undo makes redo unavailable.</li>
+          <li>
+            Undoing the entry that caused a repeat clears the repeat mark.
+          </li>
+          <li>Undo and redo do nothing once the puzzle is solved.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Is there a limit to the history? Assumed no; a puzzle has at most a
+            few hundred changes.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a list of past changes, two buttons and two key bindings.</p>
+
+        <h3>Saving a puzzle in progress, or a daily puzzle.</h3>
+        <h4>Summary</h4>
+        <p>
+          Saving keeps an unfinished puzzle so the player can leave and come
+          back to it; a daily puzzle gives every player the same puzzle on the
+          same date. Left out because the app keeps nothing between visits
+          today, and Hard puzzles are long enough that both features are worth
+          designing together, as Sudoku's plan does.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The puzzle, its difficulty and the player's entries are saved on the
+            device after every change. Only one puzzle is saved per difficulty.
+          </li>
+          <li>
+            Choosing a difficulty that has a saved puzzle offers "Continue" or
+            "New Puzzle". New Puzzle discards the saved one.
+          </li>
+          <li>
+            Solving a puzzle deletes its save. A save that cannot be read, or
+            was made by an older version whose rules differ, is discarded
+            silently and a new puzzle starts.
+          </li>
+          <li>
+            The daily puzzle is one Medium puzzle per calendar date, built from
+            the date alone so every device makes the same one without a server.
+            It is its own choice on the difficulty screen, and is saved like any
+            other.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The difficulty screen gains a "Daily" button and, where a save exists,
+          a "Continue" choice beside its difficulty. The play screen is
+          unchanged. Nothing new is added below the board, so the minimum window
+          is not affected.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Device storage, which the app does not use yet, and a generator that
+          produces the same puzzle from the same starting number on every device
+          — a promise the first version does not need to make. Risks: a change
+          to the generator would change past daily puzzles; clearing browser
+          data loses saves, which is acceptable.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leave a half-finished Medium puzzle, come back: Continue restores
+            every entry.
+          </li>
+          <li>New Puzzle from the continue choice discards the save.</li>
+          <li>Solving deletes the save; the next visit offers no Continue.</li>
+          <li>Two devices on the same date get the same daily puzzle.</li>
+          <li>A damaged save starts a new puzzle without an error.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the daily puzzle rotate difficulty through the week? Assumed
+            no; always Medium.
+          </li>
+          <li>
+            Should saves be shared with the desktop and web builds? Assumed no;
+            each keeps its own.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — saving is simple, but a generator that is identical
+          everywhere and stable across versions takes care.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Is a 10x10 Hard board readable at the 400 by 600 minimum? Assumed
+            yes, at about 10-pixel totals; if not, Hard becomes 9x9 rather than
+            the board growing past the shared cap.
+          </li>
+          <li>
+            Should a run that is not full be marked when its total can no longer
+            be reached (for example two squares left and 20 still needed)?
+            Assumed no: only overshooting is marked, because spotting an
+            unreachable total is part of solving.
+          </li>
+          <li>
+            Does the tick on a run that adds up give too much away? Assumed no:
+            it confirms only the arithmetic, and a run can add up with the wrong
+            digits.
+          </li>
+          <li>
+            Should the arrow keys jump over dark squares, or stop at them?
+            Assumed jump, so the whole board is reachable from the keyboard.
+          </li>
+          <li>
+            Should leaving mid-puzzle ask for confirmation? Assumed no, as in
+            Sudoku; saving is the real answer and is planned above.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+
+        // Original puzzles, each checked to have exactly one solution.
+        // '.' is a dark square; a digit is the solution for a white square.
+        const PUZZLES = {
+          easy: [
+            ['......', '....62', '..1279', '..798.', '.8479.', '.93...'],
+            ['......', '...15.', '.8639.', '.61248', '..8579', '..96..'],
+          ],
+          medium: [
+            [
+              '........',
+              '....89..',
+              '...8159.',
+              '.459.479',
+              '.124..47',
+              '.312.135',
+              '..3689..',
+              '...51...',
+            ],
+            [
+              '........',
+              '.....57.',
+              '.42..869',
+              '.86.2734',
+              '..52698.',
+              '.791..26',
+              '.9851.97',
+              '..793...',
+            ],
+          ],
+          hard: [
+            [
+              '..........',
+              '......79..',
+              '...97385..',
+              '..9481.26.',
+              '..86...148',
+              '.37.....56',
+              '.941...71.',
+              '..56.5397.',
+              '...35124..',
+              '...26.....',
+            ],
+            [
+              '..........',
+              '...62.89..',
+              '...14235..',
+              '..53.12...',
+              '..97.9758.',
+              '.....5147.',
+              '.......79.',
+              '...598.13.',
+              '...14952..',
+              '...48.93..',
+            ],
+          ],
+        }
+
+        const boardEl = $('board')
+        const padEl = $('pad')
+        const endgameEl = $('endgame')
+        const statusEl = $('status')
+
+        let N = 6
+        let sol = []
+        let entries = []
+        let runs = []
+        let cellRuns = {}
+        let selected = null
+        let solved = false
+        let difficulty = 'easy'
+        let index = 0
+
+        const isWhite = (i) => sol[i] > 0
+        const rc = (i) => [Math.floor(i / N), i % N]
+        const at = (r, c) => r * N + c
+
+        function load(diff, idx) {
+          difficulty = diff
+          index = idx % PUZZLES[diff].length
+          const rows = PUZZLES[diff][index]
+          N = rows.length
+          sol = []
+          for (const row of rows)
+            for (const ch of row) sol.push(ch === '.' ? 0 : Number(ch))
+          entries = sol.map(() => 0)
+          runs = []
+          cellRuns = {}
+          for (const dir of ['across', 'down']) {
+            const step = dir === 'across' ? 1 : N
+            for (let i = 0; i < N * N; i++) {
+              if (!isWhite(i)) continue
+              const [r, c] = rc(i)
+              const before =
+                dir === 'across'
+                  ? c > 0 && isWhite(i - 1)
+                  : r > 0 && isWhite(i - N)
+              if (before) continue
+              const cells = []
+              let j = i
+              while (true) {
+                cells.push(j)
+                const [jr, jc] = rc(j)
+                const next =
+                  dir === 'across'
+                    ? jc + 1 < N
+                      ? j + 1
+                      : -1
+                    : jr + 1 < N
+                      ? j + N
+                      : -1
+                if (next < 0 || !isWhite(next)) break
+                j = next
+              }
+              const run = {
+                dir,
+                cells,
+                clue: i - step,
+                total: cells.reduce((a, x) => a + sol[x], 0),
+              }
+              runs.push(run)
+              for (const x of cells) (cellRuns[x] ??= {})[dir] = run
+            }
+          }
+          selected = null
+          solved = false
+          $('difficulty').value = diff
+          render()
+        }
+
+        function runState(run) {
+          const ds = run.cells.map((x) => entries[x]).filter(Boolean)
+          const sum = ds.reduce((a, b) => a + b, 0)
+          const full = ds.length === run.cells.length
+          const repeat = new Set(ds).size !== ds.length
+          if (sum > run.total || (full && sum !== run.total)) return 'wrong'
+          if (full && !repeat) return 'done'
+          return ''
+        }
+
+        function analyse() {
+          const clash = new Set()
+          for (const run of runs) {
+            const seen = {}
+            for (const x of run.cells) {
+              const d = entries[x]
+              if (!d) continue
+              if (seen[d] !== undefined) {
+                clash.add(x)
+                clash.add(seen[d])
+              } else seen[d] = x
+            }
+          }
+          const states = new Map(runs.map((run) => [run, runState(run)]))
+          const wrong = [...states.values()].includes('wrong')
+          const left = sol.filter((v, i) => v && !entries[i]).length
+          return { clash, states, wrong, left }
+        }
+
+        function statusText(a) {
+          if (solved) return 'Solved!'
+          const problems = []
+          if (a.clash.size) problems.push('a digit repeats in a run')
+          if (a.wrong) problems.push('a total does not add up')
+          const problem = problems.join(' and ')
+          if (a.left === 0) return `Every square is filled, but ${problem}.`
+          const count = `${a.left} ${a.left === 1 ? 'square' : 'squares'} left`
+          return problem ? `${count} — ${problem}.` : `${count}.`
+        }
+
+        function clueLabel(run, state) {
+          const word = run.dir === 'across' ? 'across' : 'down'
+          const extra =
+            state === 'wrong'
+              ? ', does not add up'
+              : state === 'done'
+                ? ', adds up'
+                : ''
+          return `${word} ${run.total}${extra}`
+        }
+
+        function render() {
+          const hadFocus = boardEl.contains(document.activeElement)
+          const a = analyse()
+          if (!solved && a.left === 0 && !a.clash.size && !a.wrong)
+            solved = true
+          boardEl.style.setProperty('--n', N)
+          boardEl.replaceChildren()
+          const sel = selected === null ? null : cellRuns[selected]
+          const activeClues = sel ? [sel.across.clue, sel.down.clue] : []
+          const tinted = new Set(
+            sel ? [...sel.across.cells, ...sel.down.cells] : [],
+          )
+          const firstWhite = sol.findIndex((v) => v > 0)
+          let focusTarget = null
+          for (let i = 0; i < N * N; i++) {
+            const [r, c] = rc(i)
+            if (isWhite(i)) {
+              const b = document.createElement('button')
+              b.type = 'button'
+              b.className = 'sq cell'
+              b.dataset.index = i
+              const d = entries[i]
+              b.textContent = d ? String(d) : ''
+              if (tinted.has(i)) b.classList.add('tint')
+              if (i === selected) b.classList.add('selected')
+              if (a.clash.has(i)) b.classList.add('clash')
+              const own = cellRuns[i]
+              b.setAttribute(
+                'aria-label',
+                `Row ${r + 1}, column ${c + 1}: ${d || 'empty'}${a.clash.has(i) ? ', repeats' : ''}. Across total ${own.across.total}, down total ${own.down.total}.`,
+              )
+              if (i === selected) b.setAttribute('aria-current', 'true')
+              b.tabIndex = i === (selected ?? firstWhite) ? 0 : -1
+              b.addEventListener('click', () => select(i, true))
+              if (i === selected) focusTarget = b
+              boardEl.append(b)
+            } else {
+              const d = document.createElement('div')
+              d.className = 'sq blank'
+              const mine = runs.filter((run) => run.clue === i)
+              if (mine.length) {
+                d.className = 'sq clue'
+                d.setAttribute('role', 'img')
+                const labels = []
+                let anyWrong = false
+                for (const run of mine) {
+                  const st = a.states.get(run)
+                  const span = document.createElement('span')
+                  span.className = run.dir === 'across' ? 'across' : 'down'
+                  span.textContent =
+                    run.total +
+                    (st === 'wrong' ? '!' : st === 'done' ? '✓' : '')
+                  if (st === 'wrong') {
+                    span.classList.add('wrong')
+                    anyWrong = true
+                  }
+                  d.append(span)
+                  labels.push(clueLabel(run, st))
+                }
+                if (anyWrong) d.classList.add('wrong-clue')
+                if (activeClues.includes(i)) d.classList.add('active')
+                d.setAttribute('aria-label', `Clue: ${labels.join('; ')}`)
+              }
+              boardEl.append(d)
+            }
+          }
+          statusEl.textContent = statusText(a)
+          padEl.classList.toggle('hidden', solved)
+          padEl.inert = solved
+          endgameEl.classList.toggle('hidden', !solved)
+          endgameEl.inert = !solved
+          if (hadFocus && focusTarget) focusTarget.focus()
+        }
+
+        function select(i, focus) {
+          if (solved || !isWhite(i)) return
+          selected = i
+          render()
+          if (focus) boardEl.querySelector('[aria-current]')?.focus()
+        }
+
+        function enter(d) {
+          if (solved || selected === null) return
+          entries[selected] = d
+          render()
+        }
+
+        function move(dr, dc) {
+          if (solved || selected === null) return
+          let [r, c] = rc(selected)
+          while (true) {
+            r += dr
+            c += dc
+            if (r < 0 || c < 0 || r >= N || c >= N) return
+            if (isWhite(at(r, c))) return select(at(r, c))
+          }
+        }
+
+        boardEl.addEventListener('keydown', (e) => {
+          if (solved) return
+          if (/^[1-9]$/.test(e.key)) enter(Number(e.key))
+          else if (e.key === 'Backspace' || e.key === 'Delete') enter(0)
+          else if (e.key === 'ArrowLeft') move(0, -1)
+          else if (e.key === 'ArrowRight') move(0, 1)
+          else if (e.key === 'ArrowUp') move(-1, 0)
+          else if (e.key === 'ArrowDown') move(1, 0)
+          else return
+          e.preventDefault()
+        })
+
+        for (let d = 1; d <= 10; d++) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          if (d === 10) {
+            b.textContent = '⌫'
+            b.setAttribute('aria-label', 'Erase')
+            b.title = 'Erase'
+            b.addEventListener('click', () => enter(0))
+          } else {
+            b.textContent = String(d)
+            b.setAttribute('aria-label', `Digit ${d}`)
+            b.addEventListener('click', () => enter(d))
+          }
+          padEl.append(b)
+        }
+
+        $('difficulty').addEventListener('change', () => {
+          clearCase()
+          load($('difficulty').value, 0)
+        })
+        $('new').addEventListener('click', () => {
+          clearCase()
+          load(difficulty, index + 1)
+        })
+        $('again').addEventListener('click', () => {
+          clearCase()
+          load(difficulty, index + 1)
+        })
+        $('menu').addEventListener('click', () => {
+          statusEl.textContent = 'Back to Menu would return to the menu here.'
+        })
+
+        // --- Test cases ---
+        // A preset names a puzzle, the squares to fill (row and column on the
+        // whole board, counted from 0 here and shown from 1), and a selection.
+        // 'solution' fills every white square from the solution first.
+        function preset(p) {
+          load(p.diff ?? 'easy', p.idx ?? 0)
+          if (p.solution) entries = sol.slice()
+          for (const [r, c] of p.empty ?? []) entries[at(r, c)] = 0
+          for (const [r, c, v] of p.fill ?? []) entries[at(r, c)] = v
+          selected = p.select ? at(p.select[0], p.select[1]) : null
+          render()
+        }
+
+        const CASES = [
+          {
+            group: 'Puzzle generation',
+            items: [
+              {
+                text: 'Every generated puzzle, at every difficulty, has exactly one solution.',
+                manual: true,
+              },
+              {
+                text: 'The reference puzzle — a fixed Easy puzzle known to have exactly one solution — can be finished by reasoning alone.',
+                setup: {},
+                do: 'Solve the board. Good starting points: the four-square down run totalling 30 can only be 6, 7, 8 and 9, and the two-square down run totalling 17 can only be 8 and 9.',
+                expect:
+                  'Each square can be worked out without guessing, and the last correct digit shows "Solved!".',
+              },
+              {
+                text: 'Each step up in difficulty gives a larger board: 6x6, then 8x8, then 10x10.',
+                setup: {},
+                do: 'Switch the Difficulty control from Easy to Medium, then to Hard.',
+                expect:
+                  'The board goes from 6 by 6 squares to 8 by 8, then 10 by 10, staying the same overall size.',
+              },
+              {
+                text: 'Every white square belongs to an across run and a down run, each at least two squares long.',
+                setup: { diff: 'medium' },
+                do: 'Look along every row and column of the board.',
+                expect:
+                  'No white square stands alone in either direction: each has a white neighbour across and a white neighbour up or down, and each run has a clue at its start.',
+              },
+              {
+                text: 'A new puzzle appears in well under a second at every difficulty, on a slow device as well as a fast one.',
+                manual: true,
+              },
+              {
+                text: 'Two puzzles in a row at the same difficulty are not the same puzzle.',
+                setup: {},
+                do: 'Press New puzzle.',
+                expect:
+                  'A different Easy puzzle appears, with different totals, and the status line reads "17 squares left.".',
+              },
+            ],
+          },
+          {
+            group: 'Clues',
+            items: [
+              {
+                text: 'A clue square shows its across total in the upper-right half and its down total in the lower-left half.',
+                setup: {},
+                do: 'Look at the clue square in row 4, column 2 (the dark square just left of the three-square run in the middle).',
+                expect:
+                  'It is split by a diagonal; 24 sits in the upper-right half (the run to its right) and 17 in the lower-left half (the run below it).',
+              },
+              {
+                text: 'Clue squares and blank dark squares cannot be selected or typed into.',
+                setup: {},
+                do: 'Click the clue square in row 4, column 2, then a blank dark square, then press 5.',
+                expect:
+                  'Nothing is selected, nothing is highlighted, and the status line still reads "15 squares left.".',
+              },
+            ],
+          },
+          {
+            group: 'Entering and erasing',
+            items: [
+              {
+                text: 'Typing a digit into a selected empty square places it there.',
+                setup: { select: [1, 4] },
+                do: 'The square in row 2, column 5 is selected. Click it to give it keyboard focus, then type 6.',
+                expect:
+                  'A 6 appears in that square and the status line reads "14 squares left.".',
+              },
+              {
+                text: 'The number pad alone is enough to place a digit — no keyboard needed.',
+                setup: {},
+                do: 'Tap the square in row 2, column 5, then tap 6 on the number pad.',
+                expect: 'A 6 appears in that square without using a keyboard.',
+              },
+              {
+                text: 'Entering a digit into a square that already holds one replaces it.',
+                setup: { fill: [[1, 4, 5]], select: [1, 4] },
+                do: 'The selected square holds 5. Tap 6 on the pad.',
+                expect:
+                  'The 5 is replaced by 6; the count of squares left stays at 14.',
+              },
+              {
+                text: 'Erase, Backspace and Delete all empty a square.',
+                setup: {
+                  fill: [
+                    [1, 4, 6],
+                    [1, 5, 2],
+                    [2, 5, 9],
+                  ],
+                  select: [1, 4],
+                },
+                do: 'Tap the erase key (the last pad key). Then click the square in row 2, column 6 and press Backspace; then click row 3, column 6 and press Delete.',
+                expect:
+                  'Each square empties in turn, and the count goes from 12 back up to 15 squares left.',
+              },
+              {
+                text: 'Keys that are not digits from 1 to 9, including 0, do nothing.',
+                setup: { fill: [[1, 4, 6]], select: [1, 4] },
+                do: 'Click the selected square (it holds 6), then press 0, a, Space and minus.',
+                expect:
+                  'The square still holds 6 and the status line is unchanged.',
+              },
+            ],
+          },
+          {
+            group: 'Repeats and totals',
+            items: [
+              {
+                text: 'The same digit twice in an across run marks both squares.',
+                setup: { fill: [[2, 2, 1]], select: [2, 3] },
+                do: 'Row 3 holds a 1 at its start; the next square is selected. Press 1.',
+                expect:
+                  'Both 1s turn to the warning colour with a heavy underline, and the status line says a digit repeats in a run.',
+              },
+              {
+                text: 'The same digit twice in a down run marks both squares.',
+                setup: { fill: [[1, 4, 6]], select: [2, 4] },
+                do: 'Column 5 holds a 6 at its top; the square below it is selected. Press 6.',
+                expect: 'Both 6s are marked as repeats.',
+              },
+              {
+                text: 'The same digit in two different runs of one row is not a repeat.',
+                setup: {
+                  diff: 'medium',
+                  fill: [
+                    [3, 1, 4],
+                    [3, 2, 5],
+                    [3, 3, 9],
+                  ],
+                  select: [3, 5],
+                },
+                do: 'On this Medium board, row 4 has two runs split by a dark square; the first holds 4, 5, 9. The selected square starts the second run. Press 4.',
+                expect:
+                  'No square is marked: the two 4s are in different runs. The first run’s clue shows 18 with a tick.',
+              },
+              {
+                text: 'A full run whose digits do not add up to its total marks its clue.',
+                setup: { fill: [[1, 4, 6]], select: [1, 5] },
+                do: 'The top run (total 8) holds 6 and its last square is selected. Press 3.',
+                expect:
+                  'The clue in row 2, column 4 shows "8!" underlined with a warning ring, and the status line says a total does not add up.',
+              },
+              {
+                text: 'A run whose digits already add up to more than its total marks its clue before it is full.',
+                setup: { fill: [[2, 2, 9]], select: [3, 2] },
+                do: 'Column 3’s down run totals 15 over four squares; the top holds 9 and the square below is selected. Press 8.',
+                expect:
+                  'The 15 in the clue in row 2, column 3 is marked with "!" even though two squares of the run are still empty.',
+              },
+              {
+                text: 'A full run that adds up with no repeat shows a tick on its clue.',
+                setup: { fill: [[1, 4, 6]], select: [1, 5] },
+                do: 'The top run (total 8) holds 6 and its last square is selected. Press 2.',
+                expect:
+                  'The 8 in the clue gains a tick, announced as "adds up". No square is marked.',
+              },
+              {
+                text: 'Removing a repeated digit clears the mark from both squares.',
+                setup: {
+                  fill: [
+                    [2, 2, 1],
+                    [2, 3, 1],
+                  ],
+                  select: [2, 3],
+                },
+                do: 'Two 1s repeat in row 3 and the second is selected. Press 2.',
+                expect:
+                  'Both marks disappear and the status line no longer mentions a repeat.',
+              },
+              {
+                text: 'Correcting a wrong total clears the mark from its clue.',
+                setup: {
+                  fill: [
+                    [1, 4, 6],
+                    [1, 5, 3],
+                  ],
+                  select: [1, 5],
+                },
+                do: 'The top run reads 6, 3 against a total of 8, and its clue is marked. Press 2.',
+                expect: 'The "!" and the ring go; the 8 shows a tick instead.',
+              },
+              {
+                text: 'A wrong digit that causes no repeat and no impossible total is not marked — entries are never checked against the answer.',
+                setup: { select: [4, 1] },
+                do: 'Press 5 (the solution here is 8).',
+                expect:
+                  'The 5 is placed unmarked; nothing on the board or in the status line suggests it is wrong.',
+              },
+              {
+                text: 'Marks use an underline or a symbol as well as colour, and are announced to screen readers.',
+                setup: {
+                  fill: [
+                    [2, 2, 1],
+                    [2, 3, 1],
+                    [1, 4, 6],
+                    [1, 5, 3],
+                  ],
+                },
+                do: 'Look at the board, and inspect the labels of the two 1s in row 3 and of the clue in row 2, column 4 with a screen reader or the browser’s accessibility view.',
+                expect:
+                  'The 1s are underlined and labelled "repeats"; the clue shows "8!" underlined and is labelled "does not add up".',
+              },
+            ],
+          },
+          {
+            group: 'Solving',
+            items: [
+              {
+                text: 'Filling the last square so that every run adds up with no repeat solves the puzzle.',
+                setup: { solution: true, empty: [[5, 2]], select: [5, 2] },
+                do: 'One square is left, in row 6, column 3, and it is selected. Press 3.',
+                expect:
+                  'The status line reads "Solved!"; the number pad gives way to New Puzzle and Back to Menu.',
+              },
+              {
+                text: 'A full board with a wrong total is not solved, and becomes solved once the total is fixed.',
+                setup: { solution: true, fill: [[5, 2, 2]], select: [5, 2] },
+                do: 'Every square is filled, but row 6, column 3 holds 2. Read the status line, then press 3.',
+                expect:
+                  'First: "Every square is filled, but a total does not add up." with two clues marked. After pressing 3: "Solved!".',
+              },
+              {
+                text: 'Once solved, the board accepts no more input.',
+                setup: { solution: true },
+                do: 'Click any square, then press 5 and Backspace.',
+                expect:
+                  'Nothing is selected or changed, and the status line still reads "Solved!".',
+              },
+              {
+                text: 'After solving, New Puzzle starts a fresh puzzle at the same difficulty.',
+                setup: { solution: true },
+                do: 'Press New Puzzle under the board.',
+                expect:
+                  'The other Easy puzzle appears, every square empty, reading "17 squares left."; the number pad is back.',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'The count of squares left updates after every entry and erase, and says “1 square left”, not “1 squares left”.',
+                setup: {
+                  solution: true,
+                  empty: [
+                    [5, 1],
+                    [5, 2],
+                  ],
+                  select: [5, 1],
+                },
+                do: 'Two squares are left. Click the selected square in row 6, column 2, press 9, then press Backspace.',
+                expect:
+                  '"2 squares left." becomes "1 square left." and then "2 squares left." again.',
+              },
+              {
+                text: 'The status line mentions a repeat or a wrong total while one exists, and stops once it is fixed.',
+                setup: { fill: [[2, 2, 1]], select: [2, 3] },
+                do: 'Press 1, then press 2.',
+                expect:
+                  'After 1: "13 squares left — a digit repeats in a run." After 2: "13 squares left." with no mention of a repeat.',
+              },
+            ],
+          },
+          {
+            group: 'Highlighting',
+            items: [
+              {
+                text: 'Selecting a square tints both of its runs and outlines their two clues.',
+                setup: { select: [2, 4] },
+                do: 'Look at the board: the square in row 3, column 5 is selected.',
+                expect:
+                  'Row 3’s four squares and column 5’s four squares are tinted, the selected one more strongly with an outline; the two clues for those runs — across 19 in row 3, column 2 and down 30 in row 1, column 5 — are outlined.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Each white square announces its row and column, its digit or "empty", and the totals of its two runs.',
+                setup: { fill: [[1, 4, 6]] },
+                do: 'Inspect the labels of the squares in row 2, column 5 and row 2, column 6.',
+                expect:
+                  '"Row 2, column 5: 6. Across total 8, down total 30." and "Row 2, column 6: empty. Across total 8, down total 11."',
+              },
+              {
+                text: 'The arrow keys move to the next white square, jumping over dark squares, and stop at the last one.',
+                setup: { diff: 'medium', select: [3, 3] },
+                do: 'On this Medium board, click the selected square in row 4, column 4, then press Right three times, then Right once more.',
+                expect:
+                  'The first press jumps the dark square to column 6; the next two reach column 8; the last press leaves the selection where it is.',
+              },
+              {
+                text: 'The board is a single stop in the keyboard order, landing on the selected square.',
+                setup: { select: [2, 3] },
+                do: 'Click the New puzzle button above the board, then press Tab, then Tab again.',
+                expect:
+                  'The first Tab lands on the selected square in row 3, column 4 — not on the first square of the board. The second Tab leaves the board for the number pad, skipping every other square.',
+              },
+              {
+                text: 'The end-of-puzzle buttons are out of the keyboard order until the puzzle is solved, and the number pad leaves it once it is.',
+                setup: { solution: true, empty: [[5, 2]], select: [5, 2] },
+                do: 'Press Tab from the selected square: focus moves into the number pad, never to New Puzzle. Then click the selected square and press 3, and Tab again.',
+                expect:
+                  'Before the solve the pad is reachable and the end buttons are skipped; after it, Tab goes to New Puzzle and Back to Menu and skips the hidden pad.',
+              },
+            ],
+          },
+          {
+            group: 'Flow and difficulty',
+            items: [
+              {
+                text: 'Choosing a difficulty goes straight to a puzzle of that difficulty — no mode, coin toss or mark screens.',
+                manual: true,
+              },
+              {
+                text: 'Back on the difficulty screen returns to the menu.',
+                manual: true,
+              },
+              {
+                text: 'Leaving for the menu mid-puzzle abandons it, and coming back starts again from the difficulty choice.',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Every square stays visible, equally sized and non-overlapping at every difficulty across the range of window sizes the app supports.',
+                manual: true,
+              },
+              {
+                text: 'No square changes size when a digit is placed in it or erased, or when a clue gains a tick or a mark.',
+                manual: true,
+              },
+              {
+                text: 'The board does not move when the number pad gives way to the end-of-puzzle buttons.',
+                manual: true,
+              },
+              {
+                text: "At the smallest supported window, Hard's board stays square, both totals in every clue square stay readable, and the screen does not scroll sideways.",
+                manual: true,
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          preset(item.setup)
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text.replace(/\.$/, '')} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        load('easy', 0)
+      })()
+    </script>
+  </body>
+</html>

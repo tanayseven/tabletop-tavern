@@ -2,7 +2,25 @@
   import GameCard from '../components/GameCard.svelte'
   import ThemeToggle from '../components/ThemeToggle.svelte'
   import { GAMES } from '../lib/games'
+  import { menuSections } from '../lib/menu-search'
   import { isDesktopApp, quitApp } from '../lib/platform'
+
+  let query = $state('')
+
+  const sections = $derived(menuSections(GAMES, query))
+  const matchCount = $derived(
+    sections.reduce((n, section) => n + section.games.length, 0),
+  )
+  const searching = $derived(query.trim() !== '')
+
+  // Escape clears the field. Browsers disagree on whether a search input does
+  // this by itself, so it's done here rather than left to chance.
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && query !== '') {
+      query = ''
+      event.preventDefault()
+    }
+  }
 </script>
 
 <main class="page">
@@ -14,20 +32,49 @@
     </div>
 
     <h1>Tabletop Tavern</h1>
+
+    <!-- In the fixed header, not the scroller, so it stays in reach however far
+         down the list the player has scrolled. -->
+    <div class="search" role="search">
+      <input
+        type="search"
+        bind:value={query}
+        onkeydown={onKeydown}
+        placeholder="Search games"
+        aria-label="Search games"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </div>
+    <!-- Announced only while searching: a count read out on every page load
+         would just be noise. -->
+    <p class="visually-hidden" aria-live="polite">
+      {#if searching}
+        {matchCount === 1 ? '1 game' : `${matchCount} games`} found
+      {/if}
+    </p>
   </div>
 
   <div class="scroller">
-    <div class="content">
+    <div class="content" class:searching>
       <!-- The Bevy version chunked these into explicit rows of three to dodge a
            taffy layout bug (see the old src/menu.rs). CSS has no such bug, so
            this is a plain wrapping flex row -- which also happens to be what
            makes the menu work on a narrow phone. Flex (not grid) so the short
            final row stays centred, matching how the ten buttons used to look. -->
-      <div class="grid">
-        {#each GAMES as game (game.id)}
-          <GameCard {game} />
-        {/each}
-      </div>
+      {#each sections as section (section.category)}
+        {@const headingId = `section-${section.category.replace(/\W+/g, '-')}`}
+        <section class="section" aria-labelledby={headingId}>
+          <h2 id={headingId}>{section.category}</h2>
+          <div class="grid">
+            {#each section.games as game (game.id)}
+              <GameCard {game} />
+            {/each}
+          </div>
+        </section>
+      {:else}
+        <p class="empty">No games match “{query.trim()}”.</p>
+      {/each}
 
       {#if isDesktopApp}
         <button class="quit" onclick={quitApp}>Quit</button>
@@ -113,6 +160,73 @@
     max-width: var(--grid-max);
     margin-block: auto;
     padding-bottom: var(--pad-page);
+  }
+
+  .search {
+    width: 100%;
+    max-width: calc(2 * var(--card-width) + var(--gap-grid));
+  }
+
+  .search input {
+    width: 100%;
+    padding: 10px 14px;
+    border: 2px solid var(--border);
+    background: var(--bg-page);
+    color: var(--text);
+    /* 16px at least: iOS zooms the page into any smaller input on focus. */
+    font-size: max(1rem, var(--fs-note));
+  }
+
+  .search input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .search input:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    row-gap: 16px;
+    width: 100%;
+  }
+
+  h2 {
+    margin: 0;
+    width: 100%;
+    max-width: calc(2 * var(--card-width) + var(--gap-grid));
+    padding-bottom: 4px;
+    border-bottom: 2px solid var(--border);
+    font-size: var(--fs-button);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .empty {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--fs-button);
+    text-align: center;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* While searching, results start at the top. Centred, they would jump up and
+     down with every keystroke as the list grows and shrinks under the
+     player's eyes. */
+  .content.searching {
+    margin-block: 0 auto;
   }
 
   h1 {

@@ -1,0 +1,3036 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Go — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        /* Go: stones keep their own lightness in both palettes, so "Black"
+           and "White" mean the same thing whichever theme is live. */
+        --stone-black: var(--tavern-text-primary);
+        --stone-white: var(--tavern-bg);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --stone-black: var(--tavern-bg);
+          --stone-white: var(--tavern-text-primary);
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Go board --- */
+      .go-board {
+        --n: 9;
+        width: min(90vw, 55vh, 420px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(var(--n), 1fr);
+        grid-template-rows: repeat(var(--n), 1fr);
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 4px;
+      }
+
+      .pt {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background-color: var(--board-bg);
+        background-image:
+          linear-gradient(var(--grid), var(--grid)),
+          linear-gradient(var(--grid), var(--grid));
+        background-repeat: no-repeat;
+        background-size:
+          2px 100%,
+          100% 2px;
+        background-position: center, center;
+        cursor: pointer;
+      }
+
+      .pt::before,
+      .pt::after {
+        position: absolute;
+        pointer-events: none;
+      }
+
+      /* Stones: Black solid, White outlined, so the colours differ in shape
+         as well as lightness. */
+      .pt.b::after,
+      .pt.w::after {
+        content: '';
+        inset: 6%;
+        border-radius: 50%;
+      }
+
+      .pt.b::after {
+        background: var(--stone-black);
+      }
+
+      .pt.w::after {
+        background: var(--stone-white);
+        border: 2px solid var(--stone-black);
+      }
+
+      /* Marked dead: the stone shrinks to half size. */
+      .pt.dead::after {
+        inset: 28%;
+      }
+
+      /* Territory: a small square, solid for Black, outlined for White. */
+      .pt.tb::after,
+      .pt.tw::after {
+        content: '';
+        inset: 38%;
+      }
+
+      .pt.tb::after {
+        background: var(--stone-black);
+      }
+
+      .pt.tw::after {
+        background: var(--stone-white);
+        border: 2px solid var(--stone-black);
+      }
+
+      /* Guide dots on empty points. */
+      .pt.star:not(.b):not(.w):not(.tb):not(.tw)::before {
+        content: '';
+        inset: 40%;
+        border-radius: 50%;
+        background: var(--grid);
+      }
+
+      /* Last stone played: a small square dot in the opposite colour. */
+      .pt.last::before {
+        content: '';
+        inset: 38%;
+        border-radius: 1px;
+        z-index: 1;
+      }
+
+      .pt.b.last::before {
+        background: var(--stone-white);
+      }
+
+      .pt.w.last::before {
+        background: var(--stone-black);
+      }
+
+      .pt:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -3px;
+        z-index: 2;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+
+      .btn:disabled {
+        cursor: default;
+        color: var(--text-muted);
+        background: var(--muted-cell);
+      }
+
+      .captures,
+      .legend {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Go — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A complete game of Go on a 9×9 or 13×13 board, played by mouse, touch
+          or keyboard, either hot-seat between two people on one device or
+          against a computer opponent of a chosen difficulty. Players take turns
+          placing stones, surround and capture each other's stones, and at the
+          end the side controlling more of the board wins. The game uses area
+          counting with 7.5 points of komi for White, so every game has a
+          winner. No networking and nothing saved between games.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>A choice of board size: 9×9 or 13×13.</li>
+          <li>
+            A coin toss to decide who chooses colours; the toss winner picks
+            Black or White, and Black always moves first.
+          </li>
+          <li>
+            Placing a stone by clicking or tapping a point, or by moving around
+            the board with the arrow keys and pressing Enter or Space.
+          </li>
+          <li>
+            Capturing, the ban on suicide, and the ban on repeating an earlier
+            whole-board position (which covers ko).
+          </li>
+          <li>Passing; two passes in a row end play.</li>
+          <li>
+            Marking dead stones after play ends — suggested automatically,
+            adjustable by tapping — then counting by area with 7.5 komi.
+          </li>
+          <li>Resigning, with a confirming second press.</li>
+          <li>
+            A status line (last move, whose turn, or the result), a line
+            counting captured stones, and a short legend of the board's marks.
+          </li>
+          <li>
+            "Play Again" (same setup, fresh board) and "Back to Menu" once the
+            game ends.
+          </li>
+          <li>
+            Automated tests for capture, suicide, repetition, counting, the
+            dead-stone rules for the computer, and the computer's move choice at
+            every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>The full 19×19 board.</li>
+          <li>Handicap stones and a choice of komi.</li>
+          <li>Territory counting, the Japanese and Korean way of scoring.</li>
+          <li>Undo, a move list, or reviewing a finished game.</li>
+          <li>Clocks or any form of timed play.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Go reuses the app's shared setup flow, with one extra step of its own.
+          Choosing "Go" from the menu starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Choose a board size</strong> — 9×9 (the default, quicker,
+            and the better place to learn) or 13×13. This step is new: neither
+            Tic Tac Toe game nor Gomoku asks for a size. It is offered in both
+            modes, and it sits after difficulty so that the shared steps keep
+            their order.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails; the
+            caller wins the toss if they called it right, otherwise the other
+            side (Player 2, or the computer) wins it.
+          </li>
+          <li>
+            <strong>Choose a colour</strong> — the toss winner picks Black or
+            White. Black always moves first, so in Go the toss decides colours
+            rather than directly deciding who starts; komi makes the two colours
+            fair. If the computer wins the toss it picks a colour at random and
+            this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          Every setup screen has a "Back" button to the screen before it;
+          stepping back from the toss or colour screens undoes the toss, so it
+          is flipped again rather than replayed. As in the other games, there is
+          no way back to the menu in the middle of a game. Go games are longer
+          than Tic Tac Toe's, so resigning is the way out: it ends the game at
+          once, after which "Back to Menu" appears.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games. At Medium and
+          Hard, when the computer plays Black, it opens on the centre point.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — plays any legal point at random, apart
+            from filling in one of its own eyes. It makes no attempt to capture
+            or to save its stones.
+          </li>
+          <li>
+            <strong>Easy</strong> — captures whenever it can; otherwise rescues
+            one of its own chains that is down to a single liberty (in "atari")
+            if a move gives it more room; otherwise plays at random, avoiding
+            moves that would put its own stones in atari. It does not look
+            beyond the current move.
+          </li>
+          <li>
+            <strong>Medium</strong> — scores every legal point by what it does
+            at once: stones captured (the more the better), chains rescued from
+            atari, opposing chains put in atari, liberties gained, and position
+            (the third and fourth lines from the edge are preferred, the edge
+            itself avoided early). It plays one of the best-scoring points, with
+            a little randomness so games differ. It judges each move on its own
+            and has no sense of life and death beyond one move.
+          </li>
+          <li>
+            <strong>Hard</strong> — takes Medium's best few moves (eight on 9×9,
+            six on 13×13) and, for each, finishes the game many times at random
+            from the resulting position, counting how often it wins. It plays
+            the move that wins most often, with Medium's score breaking ties.
+            Its thinking is capped at a fixed number of these trial games, so it
+            always answers promptly — well under half a second on a laptop.
+          </li>
+        </ul>
+        <p>Every level follows the same rules for ending the game:</p>
+        <ul>
+          <li>
+            It passes when it has no legal move left other than filling its own
+            eyes, or when the player has just passed and the computer is ahead
+            on its own estimate of the final count. If it is behind, it keeps
+            playing.
+          </li>
+          <li>
+            As a safety net, once a game has run to three times as many moves as
+            there are points on the board, the computer always passes.
+          </li>
+          <li>The computer never resigns.</li>
+          <li>
+            When marking dead stones, the computer accepts any marking that is
+            no worse for it than its own estimate; otherwise it disagrees and
+            play resumes, so the disputed stones can be settled by actually
+            capturing them (see "Game rules").
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as Advanced Tic Tac Toe's and
+          Chess's: Tic Tac Toe's Hard plays <em>perfectly</em> because that game
+          can be searched to the end. Go cannot — even on 9×9 the number of
+          possible games is far beyond any search an app can do between moves.
+          Hard is <strong>strong but beatable</strong>: it is a fair match for a
+          casual player and beats the lower levels most of the time, but anyone
+          who has studied the game will find its weak spots, especially in
+          fights over whether a group lives. The difficulty screen must not
+          suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the standard rules of Go, with area counting and a ban on
+          repeating any earlier position — the combination used by Chinese rules
+          and by most computer play. Where they differ from the other common way
+          of scoring, that is planned separately (see "Out-of-scope plans").
+        </p>
+        <p>The board:</p>
+        <ul>
+          <li>
+            A grid of 9 or 13 lines each way. Stones go on the points where
+            lines cross, including the edges and corners — 81 points on 9×9, 169
+            on 13×13.
+          </li>
+          <li>
+            Columns are lettered from the left, skipping the letter I as on a
+            real Go board (A to J on 9×9, A to N on 13×13); rows are numbered
+            from 1 at the bottom. The centre is E5 on 9×9 and G7 on 13×13.
+          </li>
+          <li>
+            Five points are marked with dots to help players find their way —
+            the centre and four points near the corners. They have no effect on
+            the rules.
+          </li>
+          <li>
+            The board starts empty. Black moves first; then turns alternate.
+          </li>
+        </ul>
+        <p>Moving:</p>
+        <ul>
+          <li>
+            On their turn a player either places one stone of their colour on an
+            empty point, or passes. Stones never move once placed; they leave
+            the board only by being captured.
+          </li>
+          <li>
+            Clicking an occupied point does nothing and does not use up the
+            turn. Clicks are also ignored while the computer is thinking and
+            after the game has ended.
+          </li>
+        </ul>
+        <p>Liberties and capture:</p>
+        <ul>
+          <li>
+            Stones of one colour that touch along the lines (not diagonally)
+            form a chain. A chain's liberties are the empty points touching it.
+            A lone stone in the middle has four, on the edge three, in a corner
+            two.
+          </li>
+          <li>
+            When a stone is placed, any opposing chain left with no liberties is
+            captured: all its stones are removed at once and added to the
+            placer's capture count. One stone may capture several chains.
+          </li>
+          <li>
+            Captures are made before the placed stone's own liberties are
+            checked, so a stone may go onto a point with no liberties if doing
+            so captures — the capture gives it room.
+          </li>
+          <li>
+            <strong>Suicide is not allowed.</strong> A stone that, after any
+            captures, would leave its own chain with no liberties may not be
+            placed. The status says so, and the same player is still to move.
+          </li>
+          <li>
+            A chain with one liberty left is said to be "in atari". The game
+            does not announce this; it is part of reading the board.
+          </li>
+        </ul>
+        <p>Ko — no repeated positions:</p>
+        <ul>
+          <li>
+            <strong
+              >A move may not recreate any whole-board position that has
+              appeared earlier in the game.</strong
+            >
+            The status says so, and the same player is still to move.
+          </li>
+          <li>
+            The commonest case is ko: when a single stone captures a single
+            stone and could at once be taken back the same way, the immediate
+            retake is refused. The player must play elsewhere first (often a
+            threat the opponent has to answer); after any other move the
+            position is new and the retake becomes legal.
+          </li>
+          <li>
+            Recapturing several stones straight after losing one (a "snapback")
+            is allowed, because it produces a new position.
+          </li>
+          <li>
+            The rule covers longer cycles too (for example three kos at once),
+            so a game can never go round in circles. Passing never counts as
+            repeating a position.
+          </li>
+        </ul>
+        <p>Ending play:</p>
+        <ul>
+          <li>
+            A player may pass instead of placing a stone. When both players pass
+            one after the other, play stops and the dead stones are marked. A
+            stone placed between two passes means play goes on.
+          </li>
+          <li>
+            A player may resign on their turn; it needs a second press to
+            confirm, and playing a stone or passing cancels a first press. The
+            other side wins by resignation, with no counting.
+          </li>
+        </ul>
+        <p>Marking dead stones:</p>
+        <ul>
+          <li>
+            Stones that could not avoid capture if play went on are "dead".
+            Rather than make the players capture them, both agree which they
+            are, and dead stones are lifted for counting as if captured.
+          </li>
+          <li>
+            When marking starts, the game suggests a marking — drawn as
+            half-size stones — by finishing the game at random many times and
+            marking the chains that are lost in most of them. It is a
+            suggestion, not a ruling.
+          </li>
+          <li>
+            Tapping any stone marks its whole chain dead, or alive again. The
+            count in the status updates at once.
+          </li>
+          <li>
+            <strong>Accept score</strong> ends the game with the current
+            marking. In Player vs Player it stands for both players agreeing at
+            the table. <strong>Resume play</strong> clears the marking and play
+            continues with the player who would have moved after the second
+            pass; this is how a disagreement is settled, by playing it out.
+          </li>
+          <li>
+            In Player vs Computer, the computer checks the marking when Accept
+            score is pressed. It accepts if no computer stone it thinks alive is
+            marked dead and no player stone it thinks dead is marked alive; the
+            player may always concede more. Otherwise the status says the
+            computer disagrees and play resumes.
+          </li>
+        </ul>
+        <p>Counting and the result:</p>
+        <ul>
+          <li>
+            After dead stones are lifted, each side scores one point for every
+            stone of theirs on the board plus one for every empty point enclosed
+            only by their stones. An empty area touching both colours —
+            including the shared liberties of two chains that live together
+            without either being able to attack ("seki") — counts for nobody.
+          </li>
+          <li>
+            White adds 7.5 points of komi, to make up for Black moving first.
+            Captured stones do not add to the score under area counting; the
+            capture count is shown only for interest.
+          </li>
+          <li>
+            The higher total wins, by the difference. Because of the half point
+            a tie is impossible, so <strong>Go has no draws</strong> — unlike
+            Tic Tac Toe and Gomoku.
+          </li>
+          <li>
+            Once the game ends, "Play Again" starts a fresh board with the same
+            mode, difficulty, size and colours (no new toss), and "Back to Menu"
+            returns to the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and the coin
+            toss is replaced by choosing Player 1's colour directly (Black
+            always moves first). Changing a control starts a fresh game,
+            standing in for "Back to Menu". In Player vs Player, Accept score
+            stands for both players agreeing. Click or tap a point to place a
+            stone; on the keyboard, Tab into the board, move with the arrow keys
+            and place with Enter or Space. The board uses the same sizing rule
+            as the app.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Board
+              <select id="size">
+                <option value="9">9×9</option>
+                <option value="13">13×13</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="p1">
+                <option value="1">Black (moves first)</option>
+                <option value="2">White</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="go-board"
+              id="board"
+              role="group"
+              aria-label="Go board"
+            ></div>
+            <p class="captures" id="captures"></p>
+            <div class="actions">
+              <button class="btn" id="main-action" type="button">Pass</button>
+              <button class="btn" id="side-action" type="button">Resign</button>
+            </div>
+            <p class="legend">
+              Solid stone: Black. Outlined stone: White. Square dot: last move.
+              Half-size stone: marked dead. Small squares: territory (solid for
+              Black, outlined for White).
+            </p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Positions are built by playing the
+              listed moves through the same rules as a real game, and the
+              computer's random choices are fixed, so each case plays out the
+              same way every time. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Go is not in the menu yet. It is added as a new entry titled "Go" in
+          the "Board &amp; strategy" section, showing "Coming soon" until it is
+          built, and then becomes a playable entry like the Tic Tac Toe games,
+          leading into the setup sequence above. Because the menu lists playable
+          games first within a section, it moves up to join them once it is
+          ready; every other entry keeps its order and behaviour. Its title is
+          short and shares its first letters with Gomoku, so anything that finds
+          games by name (such as a search box at the top of the menu) should
+          show both for "go" and only Go for an exact match.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other board game in
+          the app — square, centred, ninety percent of the window's width or
+          fifty-five percent of its height, whichever is smaller, and never more
+          than 420 pixels. Each point is the square around one crossing, so the
+          whole square is the tap target, not just the crossing.
+        </p>
+        <ul>
+          <li>
+            In the default 600×900 window the board reaches 420 pixels: each
+            point is about 47 pixels on 9×9 and 32 pixels on 13×13.
+          </li>
+          <li>
+            At the 400×600 minimum the board is 330 pixels: about 37 pixels per
+            point on 9×9 and <strong>25 pixels on 13×13</strong>. The 13×13 size
+            is smaller than Advanced Tic Tac Toe's 29 at the same window, though
+            larger than Gomoku's 21; 9×9 is comfortable. 13×13 is fine with a
+            mouse or keyboard and cramped but usable by touch.
+          </li>
+          <li>
+            A 19×19 board would shrink each point to about 17 pixels at the
+            minimum — the smallest target in the app by some way — which is why
+            it is left out of the first version (see "Out-of-scope plans").
+          </li>
+        </ul>
+        <p>
+          <strong
+            >Go strains the portrait window's height more than its
+            width.</strong
+          >
+          Below the board it needs a capture line, an action row (Pass and
+          Resign, which become Accept score and Resume play while marking), a
+          one-line legend and the end-of-game row, on top of the status line
+          above it. At 400×600 that leaves about 270 pixels for the header and
+          five rows; it fits, but only just. If it does not fit in the real
+          screen, the legend is the first thing to shorten, and the capture line
+          can join the status line.
+        </p>
+        <p>
+          Nothing may shift during play. All points stay equally sized whatever
+          lies on them: both grid directions are fixed, every point is allowed
+          to shrink below its contents, and stones, dots and squares are laid
+          over the points rather than sized into them. The action row keeps the
+          same two buttons throughout and only changes their words; the
+          end-of-game row keeps its space reserved, hidden and out of the focus
+          order until the game ends.
+        </p>
+        <p>
+          The stones, lines and marks are blends of the existing palette — no
+          new colours. Black and White differ in shape as well as lightness
+          (solid against outlined) and keep their meaning in both palettes; dead
+          stones are smaller, territory is a small square and the last move a
+          dot, so nothing depends on colour alone.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules module is where mistakes hide: capture of several chains at
+          once, captures that come before the suicide check, repetition of
+          earlier positions, and counting areas that touch both colours. All of
+          these get automated tests independent of the screen, as do the
+          computer's move choice at every difficulty and its acceptance of a
+          marking. The cases below should all be verified, by an automated test
+          or by hand; the mockup's test cases load a position for each one that
+          can be shown there.
+        </p>
+
+        <h3>Placing stones and turn order</h3>
+        <ul>
+          <li>Black moves first in a fresh game.</li>
+          <li>Turns strictly alternate — nobody places twice in a row.</li>
+          <li>
+            Clicking an occupied point does nothing and does not pass the turn.
+          </li>
+          <li>When Player 1 takes White, Player 2 moves first as Black.</li>
+          <li>
+            Against the computer as White, the computer opens as Black, and
+            clicks while it thinks are ignored.
+          </li>
+          <li>
+            A 13×13 board has columns A to N without I, and its centre is G7.
+          </li>
+        </ul>
+
+        <h3>Liberties and capture</h3>
+        <ul>
+          <li>A stone whose last liberty is filled is captured and counted.</li>
+          <li>A chain of stones is captured all at once.</li>
+          <li>One stone can capture two chains at once.</li>
+          <li>A stone in the corner has only two liberties.</li>
+          <li>
+            A stone that captures is legal even on a point with no liberties
+            until the capture.
+          </li>
+          <li>
+            Recapturing at once in a snapback is allowed, because it does not
+            repeat a position.
+          </li>
+        </ul>
+
+        <h3>Suicide and repetition (ko)</h3>
+        <ul>
+          <li>
+            A lone stone with no liberties that captures nothing is refused.
+          </li>
+          <li>A move that takes its own chain's last liberty is refused.</li>
+          <li>Retaking a ko straight away is refused.</li>
+          <li>After a move elsewhere, the ko can be retaken.</li>
+          <li>
+            No move may recreate any earlier whole-board position, including
+            longer cycles such as a triple ko.
+          </li>
+        </ul>
+
+        <h3>Passing, resigning and the end of play</h3>
+        <ul>
+          <li>A single pass hands the turn over.</li>
+          <li>Two passes in a row end play and start marking dead stones.</li>
+          <li>A stone played between two passes means play goes on.</li>
+          <li>Resigning takes a second press, and the other side wins.</li>
+          <li>Playing a stone cancels a half-finished resign.</li>
+        </ul>
+
+        <h3>Dead stones and counting</h3>
+        <ul>
+          <li>
+            The count is stones plus surrounded empty points, with 7.5 komi for
+            White.
+          </li>
+          <li>Empty points touching both colours count for nobody.</li>
+          <li>
+            There are no draws: the half point of komi settles an even board.
+          </li>
+          <li>A Black win is reported with its margin.</li>
+          <li>
+            Stones that look dead are marked for you when marking starts, and
+            their points go to the other side.
+          </li>
+          <li>Tapping a stone marks its whole chain dead or alive.</li>
+          <li>
+            Resume play clears the marks and the next player moves; one more
+            pass does not end play.
+          </li>
+          <li>
+            Against the computer, a marking worse for it is refused and play
+            resumes.
+          </li>
+          <li>
+            Against the computer, a marking that matches the computer's own is
+            accepted.
+          </li>
+        </ul>
+
+        <h3>Status line and round end</h3>
+        <ul>
+          <li>The status names the last move and who is to move.</li>
+          <li>The captures line counts the stones each side has taken.</li>
+          <li>The end-of-game buttons are absent during play.</li>
+          <li>Play Again starts a fresh game with the same setup.</li>
+          <li>Back to Menu always starts over from the setup.</li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy plays any legal point at random.</li>
+          <li>Easy captures a stone that is in atari.</li>
+          <li>Easy rescues its own stone from atari.</li>
+          <li>Medium takes the larger of two captures.</li>
+          <li>Hard takes the larger capture too, and answers promptly.</li>
+          <li>After your pass, the computer passes too when it is ahead.</li>
+          <li>After your pass, the computer plays on when it is behind.</li>
+          <li>
+            The computer never fills one of its own eyes, and never resigns.
+          </li>
+          <li>
+            Hard answers within about half a second on 13×13, even on a slow
+            phone.
+          </li>
+        </ul>
+
+        <h3>Keyboard and screen reader</h3>
+        <ul>
+          <li>
+            Arrow keys move between points, and Enter or Space places a stone.
+          </li>
+          <li>Each point announces its coordinate and what is on it.</li>
+          <li>
+            During marking, points say whether a stone is dead and whose
+            territory a point is.
+          </li>
+          <li>Pass and Resign are reachable by Tab and work with Enter.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 81 or 169 points stay square, equal and non-overlapping from the
+            default window down to 400×600.
+          </li>
+          <li>
+            Stones, the last-move dot, dead marks and territory squares never
+            resize a row or column.
+          </li>
+          <li>
+            The whole game screen fits at 400×600 without scrolling, including
+            the action row and the end-of-game row.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>The full 19×19 board.</h3>
+        <h4>Summary</h4>
+        <p>
+          The standard board for serious play, offered as a third size. It was
+          left out because at the 400×600 minimum each point would be about 17
+          pixels — too small to tap reliably — and because full games take an
+          hour or more and the computer players are weakest on a big board.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules are unchanged: same capture, suicide, repetition, passing,
+            marking and area counting, with 7.5 komi.
+          </li>
+          <li>
+            Columns run A to T without I; rows 1 to 19; the centre is K10. Nine
+            guide dots instead of five (the centre, four near the corners and
+            four at the middle of each side, on the fourth line).
+          </li>
+          <li>
+            Very Easy, Easy and Medium work as before. Hard keeps its fixed cap
+            on thinking, which on a board this size means fewer trial games per
+            move (about four candidate moves with six trial games each), so it
+            is noticeably weaker here than on 9×9; the difficulty screen says so
+            when 19×19 is chosen.
+          </li>
+          <li>
+            The computer's safety-net pass, after three times as many moves as
+            points, still applies (1,083 moves).
+          </li>
+          <li>
+            Because tapping is less precise at this size, placing a stone takes
+            two taps on touch screens: the first shows a faint preview stone and
+            its coordinate in the status, the second on the same point places
+            it; a tap elsewhere moves the preview. Mouse and keyboard still
+            place with one action.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The board size screen gains a third choice, "19×19 (long game)".
+          </li>
+          <li>
+            The board keeps the shared sizing rule: about 22 pixels per point at
+            the default window and 17 at the minimum. Nothing else is added
+            around the board, so its size is not reduced further.
+          </li>
+          <li>
+            Keyboard play is unchanged: the arrow keys move one point at a time,
+            and Home and End jump to the first and last column of the row, so
+            crossing the board takes fewer presses.
+          </li>
+          <li>
+            If the window is narrower than 440 pixels, the size screen marks
+            19×19 as "best on a larger screen" but still allows it.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version, stable on both smaller sizes.</li>
+          <li>
+            The tap-to-preview step is new and must not change how 9×9 and 13×13
+            feel; it applies only to 19×19.
+          </li>
+          <li>
+            Risks: the random-finish estimate of dead stones is slower and less
+            reliable on a big board, so the suggested marking may need more
+            correcting; Hard's answer time must be checked on slow phones; long
+            games make the lack of saving more painful (see the move list plan).
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The board shows 361 equal points, lettered A to T without I, with
+            nine guide dots.
+          </li>
+          <li>
+            Capture, suicide, ko and counting behave exactly as on 9×9,
+            including on the edges and corners of the larger board.
+          </li>
+          <li>
+            On a touch screen the first tap previews and the second places; a
+            tap on another point moves the preview; mouse and keyboard place at
+            once.
+          </li>
+          <li>Hard answers within about half a second on a mid-range phone.</li>
+          <li>The suggested dead-stone marking finishes within a second.</li>
+          <li>
+            At 400×600 the board stays square with no sideways scroll, and every
+            point can be reached by keyboard.
+          </li>
+          <li>
+            Choosing 19×19 does not change anything about 9×9 or 13×13 games.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should 19×19 be offered on phones at all? Assumed: yes, with the
+            two-tap step and the "larger screen" note.
+          </li>
+          <li>
+            Should Hard think longer on 19×19 to stay strong? Assumed: no; it
+            keeps the same answer time and is described honestly as weaker.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules carry over unchanged, but the preview step,
+          performance tuning and touch testing at a small point size are real
+          work.
+        </p>
+
+        <h3>Handicap stones and a choice of komi.</h3>
+        <h4>Summary</h4>
+        <p>
+          Ways to give a weaker player a fair game: extra Black stones placed
+          before play, and a komi other than 7.5. Left out because the first
+          version keeps setup short and every game comparable, and because
+          handicap changes who moves first, which the coin toss flow does not
+          yet allow for.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A handicap of 2 to 5 stones on 9×9, or 2 to 9 on 13×13, placed on
+            the guide-dot points (and, for more than five on 13×13, the middle
+            of each side on the fourth line) in the traditional order.
+          </li>
+          <li>
+            With a handicap, Black's stones are placed at once and White moves
+            first. Komi drops to 0.5, so a tie is still impossible. Under area
+            counting, White also receives one extra point per handicap stone
+            after the first, to balance the stones counted on the board.
+          </li>
+          <li>
+            Komi without a handicap may be chosen from 0.5, 5.5, 6.5 or 7.5
+            (always a half point, so there are still no draws).
+          </li>
+          <li>
+            Handicap means "who is weaker", not chance, so the coin toss is
+            skipped when a handicap is chosen: the player choosing it says who
+            takes Black. Against the computer, the player always takes Black
+            when giving themselves stones, and may choose to give the computer
+            stones instead.
+          </li>
+          <li>
+            The repetition rule starts from the position with the handicap
+            stones already on the board.
+          </li>
+          <li>
+            The computer's levels and passing rules are unchanged; its estimate
+            of who is ahead includes the adjusted komi.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The board size screen gains a "Handicap" choice (None, or a number
+            of stones) and a "Komi" choice that is shown only when there is no
+            handicap. Both default to the first version's settings.
+          </li>
+          <li>
+            The game screen shows the komi in the counting status line, as it
+            does now. Nothing is added below the board, so the layout at 400×600
+            is unchanged.
+          </li>
+          <li>
+            The choices are ordinary selectable buttons, usable by touch and
+            keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version's setup flow and counting.</li>
+          <li>
+            Changes the flow: with a handicap, the toss and colour screens are
+            replaced by a single "Who takes Black?" choice. The shared setup
+            flow must support skipping the toss, which other games may also
+            want.
+          </li>
+          <li>
+            Risk: the compensation rules differ between rule sets; the doc must
+            state the chosen one plainly in the game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each handicap places exactly the right number of stones on the
+            traditional points, on both board sizes.
+          </li>
+          <li>
+            With a handicap, White moves first and komi is 0.5 plus the
+            per-stone compensation.
+          </li>
+          <li>
+            Without a handicap, each komi choice appears in the count and
+            decides an otherwise even board.
+          </li>
+          <li>No combination of settings can produce a tied result.</li>
+          <li>
+            The toss is skipped when a handicap is chosen and used when none is.
+          </li>
+          <li>
+            The repetition rule never refuses a move because of the empty board
+            that existed before the handicap stones.
+          </li>
+          <li>The computer's pass decision uses the chosen komi.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should handicap stones be placed freely instead of on fixed points?
+            Assumed: no, fixed points only, as is traditional and simpler.
+          </li>
+          <li>
+            Should a reverse komi (points for Black) be offered? Assumed: no.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — a few setup choices and a change to the starting position and
+          counting, with one change to the shared setup flow.
+        </p>
+
+        <h3>Territory counting, the Japanese and Korean way of scoring.</h3>
+        <h4>Summary</h4>
+        <p>
+          The other widely used way of scoring: each side counts the empty
+          points it surrounds plus the stones it has captured, rather than
+          stones on the board plus surrounded points. Left out because area
+          counting is simpler to explain and to apply correctly — in particular,
+          playing inside your own area costs nothing under it, which makes the
+          computer's endgame much easier to get right.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Score = empty points surrounded only by your stones, plus stones you
+            captured during play, plus dead stones of the opponent's lifted at
+            the end. White adds 6.5 komi.
+          </li>
+          <li>
+            Points in seki count for nobody, including any empty points
+            surrounded by a chain in seki.
+          </li>
+          <li>
+            Neutral points (touching both colours) score nothing, so filling
+            them is optional; the computer fills them before passing anyway, so
+            that the count cannot be affected by a missing boundary stone.
+          </li>
+          <li>
+            Playing inside your own territory now costs a point each, and
+            playing inside the opponent's gives them a prisoner. The computer
+            players stop doing either once the borders are complete: they pass
+            instead of playing in a region surrounded only by one colour.
+          </li>
+          <li>
+            The repetition rule stays as in the first version (any earlier
+            position is refused), so the special rulings territory rule sets
+            have for repeated positions are not needed.
+          </li>
+          <li>
+            The result is usually the same as area counting, give or take a
+            point; the choice is a preference, picked before the game.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Counting" choice (Area or Territory) on the board size screen,
+            defaulting to Area.
+          </li>
+          <li>
+            The capture line already shown under the board becomes part of the
+            score in Territory mode; the counting status line lists territory,
+            prisoners and komi separately, for example "Black 21 + 3 prisoners;
+            White 18 + 2 + 6.5 komi". It must still fit on two lines at 400×600.
+          </li>
+          <li>
+            The board shows the same small squares for territory in both modes.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version's marking step and capture count.</li>
+          <li>
+            Changes the computer players' endgame: they need to know when a
+            border is complete. Medium and Hard need tests for not throwing
+            stones into finished territory.
+          </li>
+          <li>
+            Risk: territory counting relies more heavily on agreeing dead stones
+            correctly; a wrong suggestion costs more. The suggestion stays
+            editable, as now.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            On a finished board, territory plus prisoners plus komi gives the
+            expected totals for both sides.
+          </li>
+          <li>
+            Dead stones lifted at the end are added to the other side's
+            prisoners.
+          </li>
+          <li>Points in seki, and neutral points, count for nobody.</li>
+          <li>
+            Playing a stone inside your own territory lowers your score by one.
+          </li>
+          <li>
+            The computer passes rather than play inside a finished territory, at
+            every level.
+          </li>
+          <li>The status breakdown fits at 400×600.</li>
+          <li>Area counting games behave exactly as before.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Territory become the default? Assumed: no; Area stays the
+            default because it forgives endgame mistakes.
+          </li>
+          <li>
+            Which komi for Territory? Assumed: 6.5, the usual figure for that
+            way of counting.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the counting itself is small, but the computer's endgame and
+          the extra rules around seki need careful testing.
+        </p>
+
+        <h3>Undo, a move list, or reviewing a finished game.</h3>
+        <h4>Summary</h4>
+        <p>
+          Taking back a move, seeing the moves so far, and stepping through a
+          finished game. Left out because each brings questions of fairness
+          (undo against the computer) and screen space, and none is needed to
+          play a correct game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Undo takes back the last move (or pass) by the player pressing it;
+            against the computer it takes back the player's move and the
+            computer's reply together. Captured stones return, the capture count
+            drops, and the position is removed from the repetition history so it
+            can be played again.
+          </li>
+          <li>
+            In Player vs Player, undo needs the other player's agreement: it
+            asks "Allow undo?" with Yes and No buttons. Against the computer it
+            is always allowed.
+          </li>
+          <li>
+            Undo is not available during marking or after the game ends; Resume
+            play is the way back from marking.
+          </li>
+          <li>
+            The move list records each move by coordinate, passes as "pass", and
+            captures in brackets, numbered from 1.
+          </li>
+          <li>
+            After the game ends, a review mode steps forwards and backwards
+            through the moves from the empty board, showing each position. It
+            cannot change the game or its result.
+          </li>
+          <li>The computer's difficulty is unchanged by any of this.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            An Undo button joins Pass and Resign in the action row. At 400×600
+            three buttons must fit on one row; their minimum width drops to fit
+            rather than wrap.
+          </li>
+          <li>
+            The move list is hidden behind a "Moves" button that opens a panel
+            over the lower part of the screen, so the board never shrinks. The
+            panel closes with Escape and returns focus to the button.
+          </li>
+          <li>
+            Review uses the end-of-game row: a "Review" button joins Play Again
+            and Back to Menu, and while reviewing, Previous and Next buttons
+            (and the Left and Right keys) step through moves.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The game must keep every move and the capture information needed to
+            reverse it.
+          </li>
+          <li>
+            Changes the end-of-game row from two buttons to three, which must
+            still fit at the minimum width.
+          </li>
+          <li>
+            Risk: undo against the computer makes difficulty claims softer; that
+            is accepted, as undo is a learning aid.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undoing a capture restores the captured stones and the capture
+            count.
+          </li>
+          <li>
+            After undoing a ko capture, the same ko capture can be played again.
+          </li>
+          <li>
+            Against the computer, one undo takes back two moves and it is the
+            player's turn again.
+          </li>
+          <li>
+            In Player vs Player, undo waits for the other player's Yes, and No
+            leaves the game as it was.
+          </li>
+          <li>Undo is unavailable during marking and after the game.</li>
+          <li>
+            The move list matches the moves played, including passes and capture
+            counts.
+          </li>
+          <li>
+            Review steps through every position from empty to the final board
+            and back, without changing the result.
+          </li>
+          <li>
+            All new controls work by touch and keyboard, and fit at 400×600
+            without moving the board.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should undo be limited in number? Assumed: no limit.</li>
+          <li>
+            Should a finished game be saved for later review? Assumed: no;
+            review is only available until Play Again or Back to Menu.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — undo and the move list are straightforward, but three new
+          controls and a review mode need careful layout at the minimum size.
+        </p>
+
+        <h3>Clocks or any form of timed play.</h3>
+        <h4>Summary</h4>
+        <p>
+          A time limit for each player, as in club and tournament play. Left out
+          because the app is for relaxed local play, and timing adds screen
+          space, pause and background-tab problems.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Each player gets main time (for example 5 or 10 minutes) followed by
+            byo-yomi: a fixed number of periods (for example three of 30
+            seconds). A move made within a period keeps it; using one up moves
+            to the next.
+          </li>
+          <li>
+            Only the player to move has their clock running; passing stops it
+            like a move.
+          </li>
+          <li>
+            Running out of the last period loses the game "on time", reported in
+            the status like resignation.
+          </li>
+          <li>
+            The computer's clock runs too, but it always answers well within any
+            period, so it never loses on time.
+          </li>
+          <li>
+            Clocks stop during marking dead stones and restart on Resume play.
+          </li>
+          <li>
+            Clocks pause when the app is hidden or the device sleeps, and the
+            status says "Paused" until a player resumes, so neither side loses
+            time to something outside the game.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Time" choice on the board size screen: None (the default), or a
+            few preset limits.
+          </li>
+          <li>
+            The two clocks share the capture line under the board, for example
+            "Black 4:12 · White 3:55 (2×30s)", so no row is added. The running
+            clock is marked with a text arrow, not by colour alone.
+          </li>
+          <li>
+            Screen readers hear the clock only at the start of byo-yomi and at
+            ten seconds left, not every second.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>The first version's game screen and the capture line.</li>
+          <li>
+            Risk: timers are throttled in background tabs and webviews; elapsed
+            time must be measured from real time, not counted ticks.
+          </li>
+          <li>
+            Would naturally serve Chess and other two-player games; it should be
+            designed once for all of them.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Only the player to move loses time, and a move or pass switches
+            clocks.
+          </li>
+          <li>
+            Moving within a period keeps that period; using it up moves to the
+            next.
+          </li>
+          <li>
+            Running out of the last period loses on time, and the status says
+            so.
+          </li>
+          <li>Clocks stop during marking and restart on Resume play.</li>
+          <li>Hiding the app pauses both clocks and shows "Paused".</li>
+          <li>
+            The clock text fits on one line at 400×600 and does not move the
+            board.
+          </li>
+          <li>Games with no time limit are unchanged.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Fischer increment as well as byo-yomi? Assumed: byo-yomi only, as
+            the traditional Go system.
+          </li>
+          <li>Custom time settings? Assumed: presets only.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are simple but pausing, background timers and a
+          shared design with other games take care.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          A short sound when a stone is placed, a distinct one for captures, and
+          light motion for captured stones leaving the board. Left out because
+          the first version is about correct rules, and sound brings asset
+          licensing and a saved setting.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or timing: a move counts the
+            instant it is made.
+          </li>
+          <li>
+            Captured stones fade out over about a fifth of a second; a new stone
+            appears at once.
+          </li>
+          <li>
+            Sounds: a soft click for a stone, a slightly fuller one for a
+            capture, a neutral cue for the end of the game.
+          </li>
+          <li>
+            Sound is off until turned on, and the choice is remembered on the
+            device. Reduced-motion settings replace fades with instant changes.
+          </li>
+          <li>
+            Play Again or Back to Menu stops any sound or motion still running.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The app-wide sound button planned for Tic Tac Toe sits beside the
+            theme switch; Go adds no control of its own.
+          </li>
+          <li>
+            Fades stay within each point, so nothing moves or resizes at any
+            window size.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The shared sound setting and button described in Tic Tac Toe's plan.
+          </li>
+          <li>
+            Original or freely licensed sound files, loaded only when Go is
+            opened.
+          </li>
+          <li>Risk: some webviews delay audio; sound must never block play.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Placing a stone plays the click, and a capture plays the capture
+            sound instead.
+          </li>
+          <li>
+            Captured stones fade out, and a new move can be made during the
+            fade.
+          </li>
+          <li>With reduced motion requested, nothing animates.</li>
+          <li>
+            Sound is off on first launch, and the setting survives a restart.
+          </li>
+          <li>
+            The board never changes size during any animation, at the default
+            window and at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Sound on or off by default? Assumed: off.</li>
+          <li>
+            A sound for atari? Assumed: no; the game does not announce atari.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — once the shared sound setting exists, Go only adds a few cues
+          and one fade.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should 9×9 use 7 points of komi, as some players prefer, instead of
+            7.5? Assumed: 7.5 on both sizes, so a draw is impossible and one
+            number applies everywhere.
+          </li>
+          <li>
+            Should the game warn a player whose chain is in atari? Assumed: no;
+            reading the board is part of the game, and the computer gets no such
+            help either.
+          </li>
+          <li>
+            Should the suggested dead-stone marking be shown at all in Player vs
+            Player, or should players mark everything themselves? Assumed:
+            shown, since it is usually right and always editable.
+          </li>
+          <li>
+            Should a player be able to leave mid-game without resigning?
+            Assumed: no, matching the other games; resigning is the way out.
+          </li>
+          <li>
+            Should the computer resign hopeless games to save time? Assumed: no;
+            it plays on and passes, and the player can always pass to end the
+            game.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- Rules -----------------------------------------------------------
+        // Points are numbered row by row from the top left. 0 is empty,
+        // 1 is Black, 2 is White.
+        const KOMI = 7.5
+        const LETTERS = 'ABCDEFGHJKLMNOPQRST'
+        const NAMES = { 1: 'Black', 2: 'White' }
+        const opp = (c) => 3 - c
+        const NBS = {}
+        function nbs(n) {
+          if (NBS[n]) return NBS[n]
+          const out = []
+          for (let i = 0; i < n * n; i++) {
+            const r = Math.floor(i / n)
+            const c = i % n
+            const a = []
+            if (r > 0) a.push(i - n)
+            if (r < n - 1) a.push(i + n)
+            if (c > 0) a.push(i - 1)
+            if (c < n - 1) a.push(i + 1)
+            out.push(a)
+          }
+          return (NBS[n] = out)
+        }
+        // Row 1 is at the bottom, and the letter I is skipped, as on a real
+        // board.
+        const coord = (n, i) => LETTERS[i % n] + (n - Math.floor(i / n))
+        const parse = (n, s) =>
+          (n - Number(s.slice(1))) * n + LETTERS.indexOf(s[0])
+        const lineOf = (n, i) => {
+          const r = Math.floor(i / n)
+          const c = i % n
+          return Math.min(r, c, n - 1 - r, n - 1 - c) + 1
+        }
+
+        // A chain: the stones joined to point i along the lines, and its
+        // liberties (the empty points touching it).
+        function chain(b, n, i) {
+          const nb = nbs(n)
+          const colour = b[i]
+          const seen = new Set([i])
+          const stones = [i]
+          const libs = new Set()
+          for (let k = 0; k < stones.length; k++)
+            for (const j of nb[stones[k]]) {
+              if (b[j] === 0) libs.add(j)
+              else if (b[j] === colour && !seen.has(j)) {
+                seen.add(j)
+                stones.push(j)
+              }
+            }
+          return { stones, libs }
+        }
+
+        // Place colour c at i on a copy of board b: captures first, then the
+        // suicide check. The repetition (ko) check needs the game's history
+        // and is done by play().
+        function place(b, n, i, c) {
+          if (b[i]) return { reason: 'occupied' }
+          const next = b.slice()
+          next[i] = c
+          const captured = []
+          for (const j of nbs(n)[i])
+            if (next[j] === opp(c)) {
+              const g = chain(next, n, j)
+              if (g.libs.size === 0)
+                for (const s of g.stones) {
+                  next[s] = 0
+                  captured.push(s)
+                }
+            }
+          if (chain(next, n, i).libs.size === 0) return { reason: 'suicide' }
+          return { board: next, captured }
+        }
+
+        function newGame(n) {
+          const b = Array(n * n).fill(0)
+          return {
+            n,
+            b,
+            turn: 1,
+            history: new Set([b.join('')]),
+            caps: { 1: 0, 2: 0 },
+            passes: 0,
+            moves: 0,
+            last: null,
+            phase: 'play',
+            dead: new Set(),
+            estimate: new Set(),
+            result: null,
+          }
+        }
+
+        function play(g, i) {
+          if (g.phase !== 'play') return { reason: 'over' }
+          const r = place(g.b, g.n, i, g.turn)
+          if (r.reason) return r
+          const key = r.board.join('')
+          if (g.history.has(key)) return { reason: 'ko' }
+          g.b = r.board
+          g.history.add(key)
+          g.caps[g.turn] += r.captured.length
+          g.last = { i, c: g.turn }
+          g.passes = 0
+          g.moves++
+          g.turn = opp(g.turn)
+          return { ok: true, captured: r.captured.length }
+        }
+
+        function pass(g, rnd) {
+          if (g.phase !== 'play') return false
+          g.passes++
+          g.moves++
+          g.last = { pass: true, c: g.turn }
+          g.turn = opp(g.turn)
+          if (g.passes >= 2) {
+            g.phase = 'scoring'
+            g.estimate = estimateDead(g, rnd)
+            g.dead = new Set(g.estimate)
+          }
+          return true
+        }
+
+        // Back to play after a disagreement about dead stones. The turn
+        // carries on as if the second pass had just been made.
+        function resume(g) {
+          g.phase = 'play'
+          g.passes = 0
+          g.dead = new Set()
+          g.last = null
+        }
+
+        function resign(g) {
+          g.phase = 'over'
+          g.result = { winner: opp(g.turn), resign: true }
+        }
+
+        // Tapping a stone while marking flips its whole chain.
+        function toggleDead(g, i) {
+          if (g.phase !== 'scoring' || !g.b[i]) return false
+          const { stones } = chain(g.b, g.n, i)
+          const nowDead = !g.dead.has(i)
+          for (const s of stones) nowDead ? g.dead.add(s) : g.dead.delete(s)
+          return true
+        }
+
+        // Area counting: stones on the board plus empty points reached only by
+        // that colour, after dead stones are lifted. White adds komi.
+        function count(b, n, dead) {
+          const board = b.slice()
+          for (const i of dead) board[i] = 0
+          const owner = Array(n * n).fill(0)
+          const seen = new Uint8Array(n * n)
+          const nb = nbs(n)
+          for (let i = 0; i < n * n; i++) {
+            if (board[i]) {
+              owner[i] = board[i]
+              continue
+            }
+            if (seen[i]) continue
+            const region = [i]
+            seen[i] = 1
+            let touch = 0
+            for (let k = 0; k < region.length; k++)
+              for (const j of nb[region[k]]) {
+                if (board[j]) touch |= board[j]
+                else if (!seen[j]) {
+                  seen[j] = 1
+                  region.push(j)
+                }
+              }
+            const who = touch === 1 || touch === 2 ? touch : 0
+            for (const p of region) owner[p] = who
+          }
+          let black = 0
+          let white = 0
+          for (const o of owner) {
+            if (o === 1) black++
+            else if (o === 2) white++
+          }
+          return { owner, black, white: white + KOMI }
+        }
+
+        function finish(g) {
+          const s = count(g.b, g.n, g.dead)
+          const winner = s.black > s.white ? 1 : 2
+          g.phase = 'over'
+          g.result = {
+            winner,
+            black: s.black,
+            white: s.white,
+            margin: Math.abs(s.black - s.white),
+          }
+        }
+
+        // --- Random play-outs, used for estimates and by Hard --------------
+        function isOwnEye(b, n, i, c) {
+          if (b[i]) return false
+          for (const j of nbs(n)[i]) if (b[j] !== c) return false
+          const r = Math.floor(i / n)
+          const col = i % n
+          let diag = 0
+          let bad = 0
+          for (const [dr, dc] of [
+            [-1, -1],
+            [-1, 1],
+            [1, -1],
+            [1, 1],
+          ]) {
+            const rr = r + dr
+            const cc = col + dc
+            if (rr < 0 || rr >= n || cc < 0 || cc >= n) continue
+            diag++
+            if (b[rr * n + cc] === opp(c)) bad++
+          }
+          return diag < 4 ? bad === 0 : bad <= 1
+        }
+
+        // Play-out moves: legal under simple ko, and never a self-atari
+        // (a move leaving its own chain one liberty without capturing).
+        // The board is left unchanged.
+        function sensible(b, n, i, c, ko) {
+          if (b[i] || i === ko) return false
+          const nb = nbs(n)[i]
+          b[i] = c
+          let ok
+          if (nb.some((j) => b[j] === opp(c) && chain(b, n, j).libs.size === 0))
+            ok = true
+          else ok = chain(b, n, i).libs.size >= 2
+          b[i] = 0
+          return ok
+        }
+
+        // Plays c at i in place and returns the new simple-ko point (or -1).
+        function commit(b, n, i, c) {
+          b[i] = c
+          let taken = 0
+          let takenAt = -1
+          for (const j of nbs(n)[i])
+            if (b[j] === opp(c)) {
+              const g = chain(b, n, j)
+              if (g.libs.size === 0) {
+                for (const s of g.stones) b[s] = 0
+                taken += g.stones.length
+                takenAt = j
+              }
+            }
+          if (taken === 1) {
+            const mine = chain(b, n, i)
+            if (mine.stones.length === 1 && mine.libs.size === 1) return takenAt
+          }
+          return -1
+        }
+
+        function playout(start, n, turn, rnd) {
+          const b = start.slice()
+          let passes = 0
+          let ko = -1
+          const limit = n * n * 3
+          for (let m = 0; m < limit && passes < 2; m++) {
+            const empties = []
+            for (let i = 0; i < n * n; i++) if (!b[i]) empties.push(i)
+            let chosen = -1
+            while (empties.length) {
+              const k = Math.floor(rnd() * empties.length)
+              const i = empties[k]
+              empties[k] = empties[empties.length - 1]
+              empties.pop()
+              if (!isOwnEye(b, n, i, turn) && sensible(b, n, i, turn, ko)) {
+                chosen = i
+                break
+              }
+            }
+            if (chosen < 0) {
+              passes++
+              ko = -1
+            } else {
+              passes = 0
+              ko = commit(b, n, chosen, turn)
+            }
+            turn = opp(turn)
+          }
+          return count(b, n, []).owner
+        }
+
+        // Dead-stone estimate: a chain is dead if, over many random
+        // finishes, its points mostly end up belonging to the other colour.
+        function estimateDead(g, rnd, runs = 40) {
+          const n = g.n
+          const lost = new Float64Array(n * n)
+          for (let k = 0; k < runs; k++) {
+            const owner = playout(g.b, n, g.turn, rnd)
+            for (let i = 0; i < n * n; i++)
+              if (g.b[i] && owner[i] === opp(g.b[i])) lost[i]++
+          }
+          const dead = new Set()
+          const done = new Set()
+          for (let i = 0; i < n * n; i++) {
+            if (!g.b[i] || done.has(i)) continue
+            const { stones } = chain(g.b, n, i)
+            let sum = 0
+            for (const s of stones) {
+              done.add(s)
+              sum += lost[s]
+            }
+            if (sum / stones.length / runs > 0.5)
+              for (const s of stones) dead.add(s)
+          }
+          return dead
+        }
+
+        // Would the computer, playing colour c, accept this marking? Only if
+        // it is no worse for the computer than its own estimate.
+        function computerAccepts(g, c) {
+          for (let i = 0; i < g.n * g.n; i++) {
+            if (g.b[i] === c && g.dead.has(i) && !g.estimate.has(i))
+              return false
+            if (g.b[i] === opp(c) && !g.dead.has(i) && g.estimate.has(i))
+              return false
+          }
+          return true
+        }
+
+        // --- Computer players ------------------------------------------------
+        // Legal points that do not fill one of the mover's own eyes.
+        function candidates(g) {
+          const out = []
+          for (let i = 0; i < g.n * g.n; i++) {
+            if (g.b[i] || isOwnEye(g.b, g.n, i, g.turn)) continue
+            const r = place(g.b, g.n, i, g.turn)
+            if (r.reason || g.history.has(r.board.join(''))) continue
+            out.push({ i, r })
+          }
+          return out
+        }
+
+        function judge(g, { i, r }) {
+          const n = g.n
+          const c = g.turn
+          let s = r.captured.length * 10
+          let saves = 0
+          const seen = new Set()
+          for (const j of nbs(n)[i])
+            if (g.b[j] === c && !seen.has(j)) {
+              const before = chain(g.b, n, j)
+              before.stones.forEach((x) => seen.add(x))
+              if (before.libs.size === 1) saves += before.stones.length
+            }
+          const mine = chain(r.board, n, i)
+          const libs = mine.libs.size
+          if (libs >= 2) s += saves * 8
+          if (libs === 1 && r.captured.length === 0) s -= 8 * mine.stones.length
+          for (const j of nbs(n)[i])
+            if (r.board[j] === opp(c) && libs >= 2) {
+              const theirs = chain(r.board, n, j)
+              if (theirs.libs.size === 1) s += 3 * theirs.stones.length
+            }
+          s += Math.min(libs, 4) * 0.5
+          const line = lineOf(n, i)
+          if (line === 1) s -= 2
+          else if (line === 3 || line === 4) s += 1
+          return {
+            s,
+            captured: r.captured.length,
+            saves: libs >= 2 ? saves : 0,
+            selfAtari: libs === 1 && !r.captured.length,
+          }
+        }
+
+        function aheadByEstimate(g, rnd) {
+          const s = count(g.b, g.n, estimateDead(g, rnd))
+          return g.turn === 1 ? s.black > s.white : s.white > s.black
+        }
+
+        // Returns a point, or 'pass'.
+        function computerMove(g, level, rnd) {
+          const n = g.n
+          const pick = (xs) => xs[Math.floor(rnd() * xs.length)]
+          if (g.moves >= 3 * n * n) return 'pass'
+          if (g.passes === 1 && aheadByEstimate(g, rnd)) return 'pass'
+          const list = candidates(g)
+          if (!list.length) return 'pass'
+          const centre = Math.floor((n * n) / 2)
+          if (level === 'very-easy') return pick(list).i
+          if (g.b.every((v) => v === 0) && level !== 'easy') return centre
+          const judged = list.map((m) => ({ ...m, ...judge(g, m) }))
+          if (level === 'easy') {
+            const takes = judged.filter((m) => m.captured > 0)
+            if (takes.length) return pick(takes).i
+            const saves = judged.filter((m) => m.saves > 0)
+            if (saves.length) return pick(saves).i
+            const safe = judged.filter((m) => !m.selfAtari)
+            return pick(safe.length ? safe : judged).i
+          }
+          judged.sort((a, z) => z.s - a.s)
+          if (level === 'medium') {
+            const best = judged[0].s
+            return pick(judged.filter((m) => m.s >= best - 0.5)).i
+          }
+          // Hard: try the best few moves by finishing the game at random many
+          // times from each, and keep the one that wins most often. Bounded
+          // by a fixed number of play-outs, so it always answers promptly.
+          const top = judged.slice(0, n <= 9 ? 8 : 6)
+          const runs = n <= 9 ? 20 : 10
+          let bestMove = top[0].i
+          let bestValue = -Infinity
+          for (const m of top) {
+            let wins = 0
+            for (let k = 0; k < runs; k++) {
+              const owner = playout(m.r.board, n, opp(g.turn), rnd)
+              let black = 0
+              let white = KOMI
+              for (const o of owner) {
+                if (o === 1) black++
+                else if (o === 2) white++
+              }
+              if ((g.turn === 1) === black > white) wins++
+            }
+            const value = wins / runs + m.s * 0.01
+            if (value > bestValue) {
+              bestValue = value
+              bestMove = m.i
+            }
+          }
+          return bestMove
+        }
+
+        // A small seeded generator, so test cases replay identically.
+        function seeded(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        // Replays a list such as "E5 E6 pass D4" from an empty board,
+        // refusing anything illegal.
+        function replay(n, moves, rnd) {
+          const g = newGame(n)
+          for (const m of moves.split(/\s+/).filter(Boolean)) {
+            if (m === 'pass') pass(g, rnd)
+            else {
+              const r = play(g, parse(n, m))
+              if (!r.ok)
+                throw new Error(`illegal preset move ${m}: ${r.reason}`)
+            }
+          }
+          return g
+        }
+        // --- End rules -------------------------------------------------------
+
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const capturesEl = $('captures')
+        const endgameEl = $('endgame')
+        const mainBtn = $('main-action')
+        const sideBtn = $('side-action')
+        const STARS = {
+          9: ['C3', 'G3', 'C7', 'G7', 'E5'],
+          13: ['D4', 'K4', 'D10', 'K10', 'G7'],
+        }
+
+        let g, setup, rnd, notice, resignArmed, stars
+        let focusI = 40
+        let round = 0
+        let computerDelay = 400
+
+        function name(c) {
+          if (setup.mode === 'pvc')
+            return c === setup.p1 ? 'You' : `Computer (${NAMES[c]})`
+          return `${c === setup.p1 ? 'Player 1' : 'Player 2'} (${NAMES[c]})`
+        }
+
+        function computersTurn() {
+          return (
+            setup.mode === 'pvc' && g.phase === 'play' && g.turn !== setup.p1
+          )
+        }
+
+        function buildBoard() {
+          const n = g.n
+          boardEl.replaceChildren()
+          boardEl.style.setProperty('--n', n)
+          boardEl.setAttribute(
+            'aria-label',
+            `Go board, ${n} by ${n}, columns A to ${LETTERS[n - 1]} without I, rows 1 to ${n} from the bottom`,
+          )
+          stars = new Set(STARS[n].map((s) => parse(n, s)))
+          for (let i = 0; i < n * n; i++) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'pt'
+            // The lines run through the middle of each square and stop at
+            // the board's edge, so stones sit on the crossings.
+            const r = Math.floor(i / n)
+            const c = i % n
+            const v =
+              r === 0 ? 'center bottom' : r === n - 1 ? 'center top' : 'center'
+            const h =
+              c === 0 ? 'right center' : c === n - 1 ? 'left center' : 'center'
+            const vh = r === 0 || r === n - 1 ? '50%' : '100%'
+            const hw = c === 0 || c === n - 1 ? '50%' : '100%'
+            btn.style.backgroundSize = `2px ${vh}, ${hw} 2px`
+            btn.style.backgroundPosition = `${v}, ${h}`
+            btn.addEventListener('click', () => {
+              focusI = i
+              pointClicked(i)
+            })
+            btn.addEventListener('focus', () => {
+              if (focusI === i) return
+              const old = boardEl.children[focusI]
+              if (old) old.tabIndex = -1
+              focusI = i
+              btn.tabIndex = 0
+            })
+            boardEl.append(btn)
+          }
+        }
+
+        function render() {
+          const n = g.n
+          const scoring = g.phase === 'scoring'
+          const counted = scoring ? count(g.b, n, g.dead) : null
+          for (let i = 0; i < n * n; i++) {
+            const sq = boardEl.children[i]
+            const v = g.b[i]
+            sq.className = 'pt'
+            if (stars.has(i)) sq.classList.add('star')
+            let label = `${coord(n, i)}, ${v ? `${NAMES[v]} stone` : 'empty'}`
+            if (v) sq.classList.add(v === 1 ? 'b' : 'w')
+            if (
+              g.last &&
+              !g.last.pass &&
+              g.last.i === i &&
+              g.phase === 'play'
+            ) {
+              sq.classList.add('last')
+              label += ', last move'
+            }
+            if (scoring && v && g.dead.has(i)) {
+              sq.classList.add('dead')
+              label += ', marked dead'
+            }
+            if (scoring && !v && counted.owner[i]) {
+              sq.classList.add(counted.owner[i] === 1 ? 'tb' : 'tw')
+              label += `, ${NAMES[counted.owner[i]]} territory`
+            }
+            sq.setAttribute('aria-label', label)
+            sq.tabIndex = i === focusI ? 0 : -1
+          }
+
+          if (g.phase === 'over') {
+            const who = name(g.result.winner)
+            const you = who === 'You'
+            if (g.result.resign)
+              statusEl.textContent = you
+                ? 'You win by resignation.'
+                : `${who} wins by resignation.`
+            else
+              statusEl.textContent = `${you ? 'You win' : `${who} wins`} by ${g.result.margin} points (Black ${g.result.black}, White ${g.result.white}).`
+          } else if (scoring) {
+            statusEl.textContent = `Both players passed. Tap a stone to mark its chain dead or alive, then Accept score. Count: Black ${counted.black}, White ${counted.white} (with ${KOMI} komi).`
+          } else {
+            const who = name(g.turn)
+            const toMove = computersTurn()
+              ? `${who} is thinking…`
+              : who === 'You'
+                ? `Your move (${NAMES[g.turn]}).`
+                : `${who} to move.`
+            let before = ''
+            if (notice) before = `${notice} `
+            else if (g.last?.pass) before = `${NAMES[g.last.c]} passed — `
+            else if (g.last)
+              before = `${NAMES[g.last.c]} played ${coord(n, g.last.i)} — `
+            statusEl.textContent = before + toMove
+          }
+          capturesEl.textContent = `Stones captured — by Black: ${g.caps[1]}, by White: ${g.caps[2]}`
+
+          const over = g.phase === 'over'
+          mainBtn.textContent = scoring ? 'Accept score' : 'Pass'
+          sideBtn.textContent = scoring
+            ? 'Resume play'
+            : resignArmed
+              ? 'Confirm resign'
+              : 'Resign'
+          const idle = over || computersTurn()
+          mainBtn.disabled = idle
+          sideBtn.disabled = idle
+          mainBtn.setAttribute(
+            'aria-label',
+            scoring ? 'Accept score' : `Pass (${NAMES[g.turn]})`,
+          )
+          sideBtn.setAttribute(
+            'aria-label',
+            scoring
+              ? 'Resume play'
+              : resignArmed
+                ? `Confirm resign (${NAMES[g.turn]})`
+                : `Resign (${NAMES[g.turn]})`,
+          )
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+        }
+
+        function pointClicked(i) {
+          if (g.phase === 'scoring') {
+            if (toggleDead(g, i)) render()
+            return
+          }
+          if (g.phase !== 'play' || computersTurn()) return render()
+          const r = play(g, i)
+          if (r.reason === 'occupied') return render()
+          resignArmed = false
+          if (r.reason === 'suicide')
+            notice =
+              'Not allowed: that stone would have no liberties (suicide).'
+          else if (r.reason === 'ko')
+            notice =
+              'Not allowed: that would repeat an earlier position (ko). Play elsewhere first.'
+          else notice = ''
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computersTurn()) return
+          const scheduledFor = round
+          setTimeout(() => {
+            if (scheduledFor !== round || !computersTurn()) return
+            const m = computerMove(g, setup.difficulty, rnd)
+            notice = ''
+            if (m === 'pass') pass(g, rnd)
+            else play(g, m)
+            render()
+            maybeComputer()
+          }, computerDelay)
+        }
+
+        mainBtn.addEventListener('click', () => {
+          if (g.phase === 'scoring') {
+            if (setup.mode === 'pvc' && !computerAccepts(g, opp(setup.p1))) {
+              resume(g)
+              notice =
+                'The computer disagrees about the dead stones, so play resumes.'
+              render()
+              maybeComputer()
+              return
+            }
+            finish(g)
+            render()
+            return
+          }
+          if (g.phase !== 'play' || computersTurn()) return
+          resignArmed = false
+          notice = ''
+          pass(g, rnd)
+          render()
+          maybeComputer()
+        })
+
+        sideBtn.addEventListener('click', () => {
+          if (g.phase === 'scoring') {
+            resume(g)
+            notice = ''
+            render()
+            maybeComputer()
+            return
+          }
+          if (g.phase !== 'play' || computersTurn()) return
+          if (!resignArmed) {
+            resignArmed = true
+            render()
+            return
+          }
+          resignArmed = false
+          resign(g)
+          render()
+        })
+
+        boardEl.addEventListener('keydown', (e) => {
+          const d = {
+            ArrowLeft: [0, -1],
+            ArrowRight: [0, 1],
+            ArrowUp: [-1, 0],
+            ArrowDown: [1, 0],
+          }[e.key]
+          if (!d) return
+          e.preventDefault()
+          const n = g.n
+          const r = Math.floor(focusI / n) + d[0]
+          const c = (focusI % n) + d[1]
+          if (r < 0 || r >= n || c < 0 || c >= n) return
+          boardEl.children[r * n + c].focus()
+        })
+
+        function start(moves) {
+          round++
+          const n = Number($('size').value)
+          g = replay(n, moves, rnd)
+          notice = ''
+          resignArmed = false
+          focusI = Math.floor((n * n) / 2)
+          buildBoard()
+          render()
+          maybeComputer()
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            p1: Number($('p1').value),
+          }
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function restart() {
+          computerDelay = 400
+          rnd = seeded(Date.now())
+          clearCase()
+          readSetup()
+          start('')
+        }
+
+        ;['mode', 'difficulty', 'size', 'p1'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', () => start(''))
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach((s) => (s.selectedIndex = s.id === 'difficulty' ? 2 : 0))
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ------------------------------------------------------
+        // Each preset is a list of moves played in order from an empty board,
+        // Black first, replayed through the same rules as a real game, so
+        // every position here is one the game can actually reach. The
+        // computer's random choices come from a fixed seed, so each case
+        // plays out the same way every time.
+
+        // Two walls of stones, one per column, built up from row 1.
+        const walls = (a, b) =>
+          Array.from({ length: 9 }, (_, k) => `${a}${k + 1} ${b}${k + 1}`).join(
+            ' ',
+          )
+        const pvp = { mode: 'pvp', p1: 1 }
+        const pvc = (difficulty) => ({ mode: 'pvc', p1: 1, difficulty })
+
+        const KO = 'E6 F6 D5 G5 E4 F4 A9 E5'
+        const TWO_TARGETS =
+          'B5 A5 G4 B6 G5 B4 G6 F4 A1 F5 B1 F6 C1 G3 D1 G7 E1 H4 F1 H6 J1'
+        const EVEN = walls('D', 'F')
+        const DEAD_CHAIN = `${walls('C', 'D')} A1 B5 A9 B6 pass pass`
+
+        const CASES = [
+          {
+            group: 'Placing stones and turn order',
+            items: [
+              {
+                text: 'Black moves first in a fresh game',
+                setup: { ...pvp, moves: '' },
+                do: 'Read the status, then click any point.',
+                expect:
+                  'The status reads "Player 1 (Black) to move." and the first stone placed is solid (Black).',
+              },
+              {
+                text: 'Turns strictly alternate — nobody places twice in a row',
+                setup: { ...pvp, moves: '' },
+                do: 'Click three different empty points one after another.',
+                expect:
+                  'The stones go Black (solid), White (outlined), Black, and the status names the other player after every click.',
+              },
+              {
+                text: 'Clicking an occupied point does nothing and does not pass the turn',
+                setup: { ...pvp, moves: 'E5' },
+                do: 'Click E5, the centre point, which already holds a Black stone.',
+                expect:
+                  'Nothing changes. The status still reads "Black played E5 — Player 2 (White) to move."',
+              },
+              {
+                text: 'When Player 1 takes White, Player 2 moves first as Black',
+                setup: { mode: 'pvp', p1: 2, moves: '' },
+                do: 'Read the status, then click any point.',
+                expect:
+                  'The status reads "Player 2 (Black) to move." and the stone placed is Black.',
+              },
+              {
+                text: 'Against the computer as White, the computer opens as Black, and clicks while it thinks are ignored',
+                setup: {
+                  mode: 'pvc',
+                  p1: 2,
+                  difficulty: 'medium',
+                  moves: '',
+                  delay: 2000,
+                },
+                do: 'Quickly click a few points while the status says the computer is thinking, then wait two seconds.',
+                expect:
+                  'Your clicks place nothing. The computer then plays E5, the centre, and the status reads "Black played E5 — Your move (White)."',
+              },
+              {
+                text: 'A 13×13 board has columns A to N without I, and its centre is G7',
+                setup: { ...pvp, size: 13, moves: '' },
+                do: 'Click the centre point, the middle one of the five dots.',
+                expect:
+                  'The status reads "Black played G7 — Player 2 (White) to move." The bottom-left point is A1 and the top-right N13; no column is lettered I.',
+              },
+            ],
+          },
+          {
+            group: 'Liberties and capture',
+            items: [
+              {
+                text: 'A stone whose last liberty is filled is captured and counted',
+                setup: { ...pvp, moves: 'E5 E6 D6 J9 F6 J8' },
+                do: 'White E6 has one liberty left, E7. Click E7.',
+                expect:
+                  'The White stone on E6 disappears and the captures line reads "by Black: 1, by White: 0".',
+              },
+              {
+                text: 'A chain of stones is captured all at once',
+                setup: { ...pvp, moves: 'D5 E5 F5 E6 E4 J9 D6 J8 F6 J7' },
+                do: 'The White chain E5–E6 has one liberty left, E7. Click E7.',
+                expect:
+                  'Both White stones disappear together, and the captures line reads "by Black: 2, by White: 0".',
+              },
+              {
+                text: 'One stone can capture two chains at once',
+                setup: { ...pvp, moves: 'C5 D5 D4 F5 D6 J9 G5 J8 F4 J7 F6 J6' },
+                do: 'White D5 and White F5 share their last liberty, E5. Click E5.',
+                expect:
+                  'Both White stones disappear, and the captures line reads "by Black: 2, by White: 0".',
+              },
+              {
+                text: 'A stone in the corner has only two liberties',
+                setup: { ...pvp, moves: 'E5 A1 A2 J9' },
+                do: 'White A1 sits in the corner, already touched by Black A2. Click B1.',
+                expect:
+                  'Two Black stones are enough: White A1 is captured and the captures line reads "by Black: 1, by White: 0".',
+              },
+              {
+                text: 'A stone that captures is legal even on a point with no liberties until the capture',
+                setup: { ...pvp, moves: KO },
+                do: 'F5 is surrounded by three White stones and White E5. Click F5.',
+                expect:
+                  'The stone is placed and White E5 is captured, which gives it a liberty. The status reads "Black played F5 — Player 2 (White) to move." and captures read "by Black: 1".',
+              },
+              {
+                text: 'Recapturing at once in a snapback is allowed, because it does not repeat a position',
+                setup: { ...pvp, moves: 'A3 A2 B3 B2 C3 C2 D2 C1 D1 J9 B1 A1' },
+                do: 'White has just taken a Black stone on B1 by playing A1. Click B1 again.',
+                expect:
+                  'Allowed: the five White stones on A1, A2, B2, C2 and C1 are captured, and the captures line reads "by Black: 5, by White: 1".',
+              },
+            ],
+          },
+          {
+            group: 'Suicide and repetition (ko)',
+            items: [
+              {
+                text: 'A lone stone with no liberties that captures nothing is refused',
+                setup: { ...pvp, moves: 'E6 J9 D5 J8 F5 J7 E4' },
+                do: 'White to move. Click E5, which is surrounded by Black.',
+                expect:
+                  'No stone is placed. The status reads "Not allowed: that stone would have no liberties (suicide). Player 2 (White) to move."',
+              },
+              {
+                text: "A move that takes its own chain's last liberty is refused",
+                setup: { ...pvp, moves: 'D5 E5 F5 J9 E4 J8 D6 J7 F6 J6 E7' },
+                do: 'White to move. Click E6, the last liberty of White E5.',
+                expect:
+                  'No stone is placed, White E5 stays, and the status gives the same suicide message with White still to move.',
+              },
+              {
+                text: 'Retaking a ko straight away is refused',
+                setup: { ...pvp, moves: `${KO} F5` },
+                do: 'Black has just taken White E5 by playing F5. Click E5 to take back.',
+                expect:
+                  'No stone is placed. The status reads "Not allowed: that would repeat an earlier position (ko). Play elsewhere first. Player 2 (White) to move."',
+              },
+              {
+                text: 'After a move elsewhere, the ko can be retaken',
+                setup: { ...pvp, moves: `${KO} F5 A1 B9` },
+                do: 'White played A1 and Black answered B9. Click E5.',
+                expect:
+                  'Allowed: Black F5 is captured, and the captures line reads "by Black: 1, by White: 1".',
+              },
+              {
+                text: 'No move may recreate any earlier whole-board position, including longer cycles such as a triple ko',
+                manual:
+                  'such positions take dozens of moves to build and are best covered by the automated rule tests',
+              },
+            ],
+          },
+          {
+            group: 'Passing, resigning and the end of play',
+            items: [
+              {
+                text: 'A single pass hands the turn over',
+                setup: { ...pvp, moves: '' },
+                do: 'Click Pass.',
+                expect:
+                  'The board is unchanged and the status reads "Black passed — Player 2 (White) to move."',
+              },
+              {
+                text: 'Two passes in a row end play and start marking dead stones',
+                setup: { ...pvp, moves: 'E5 pass' },
+                do: 'White has just passed. Click Pass for Black.',
+                expect:
+                  'The status begins "Both players passed." and the two buttons become Accept score and Resume play.',
+              },
+              {
+                text: 'A stone played between two passes means play goes on',
+                setup: { ...pvp, moves: 'pass E5' },
+                do: 'Black passed, then White played E5. Click Pass.',
+                expect:
+                  'Play continues: the status reads "Black passed — Player 2 (White) to move." and marking does not start.',
+              },
+              {
+                text: 'Resigning takes a second press, and the other side wins',
+                setup: { ...pvp, moves: 'E5 E3' },
+                do: 'Click Resign, then click it again (it now reads Confirm resign).',
+                expect:
+                  'After the first press only the button changes. After the second the status reads "Player 2 (White) wins by resignation." and Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'Playing a stone cancels a half-finished resign',
+                setup: { ...pvp, moves: 'E5 E3' },
+                do: 'Click Resign once, then click an empty point.',
+                expect:
+                  'The stone is placed, the game goes on, and the button reads Resign again.',
+              },
+            ],
+          },
+          {
+            group: 'Dead stones and counting',
+            items: [
+              {
+                text: 'The count is stones plus surrounded empty points, with 7.5 komi for White',
+                setup: { ...pvp, moves: `${EVEN} pass pass` },
+                do: 'Read the count in the status, then click Accept score.',
+                expect:
+                  'The count reads "Black 36, White 43.5": each side has 9 stones and 27 surrounded points, and White adds 7.5. Then: "Player 2 (White) wins by 7.5 points (Black 36, White 43.5)."',
+              },
+              {
+                text: 'Empty points touching both colours count for nobody',
+                setup: { ...pvp, moves: `${EVEN} pass pass` },
+                do: 'Look at column E, between the two walls.',
+                expect:
+                  'Column E shows no squares; columns A to C show small solid squares (Black territory) and G to J small outlined squares (White territory).',
+              },
+              {
+                text: 'There are no draws: the half point of komi settles an even board',
+                setup: { ...pvp, moves: `${EVEN} pass pass` },
+                do: 'Click Accept score.',
+                expect:
+                  'Both sides hold 36 on the board, so the 7.5 komi decides it and White wins by 7.5. No result ever reads as a draw.',
+              },
+              {
+                text: 'A Black win is reported with its margin',
+                setup: { ...pvp, moves: `${walls('E', 'G')} pass pass` },
+                do: 'Click Accept score.',
+                expect:
+                  'The status reads "Player 1 (Black) wins by 10.5 points (Black 45, White 34.5)." Column F counts for nobody.',
+              },
+              {
+                text: 'Stones that look dead are marked for you when marking starts, and their points go to the other side',
+                setup: { ...pvp, moves: DEAD_CHAIN },
+                do: 'Look at White B5 and B6, shut in between the edge and the Black wall on column C.',
+                expect:
+                  'Both are drawn as small stones (marked dead), and the A and B columns all count for Black: "Count: Black 27, White 61.5".',
+              },
+              {
+                text: 'Tapping a stone marks its whole chain dead or alive',
+                setup: { ...pvp, moves: DEAD_CHAIN },
+                do: 'Click B5. Then click B6.',
+                expect:
+                  'After B5: both B5 and B6 return to full size and the count becomes "Black 11, White 63.5", because A and B now touch a live White chain. After B6: both are marked dead again and the count is back to 27 and 61.5.',
+              },
+              {
+                text: 'Resume play clears the marks and the next player moves; one more pass does not end play',
+                setup: { ...pvp, moves: `${EVEN} pass pass` },
+                do: 'Click Resume play, then click Pass once.',
+                expect:
+                  'After Resume play the status reads "Player 1 (Black) to move." After the pass it reads "Black passed — Player 2 (White) to move." and marking has not started.',
+              },
+              {
+                text: 'Against the computer, a marking worse for it is refused and play resumes',
+                setup: { ...pvc('medium'), moves: `${EVEN} pass pass` },
+                do: 'Click any White stone in column F to mark the whole wall dead, then click Accept score.',
+                expect:
+                  'The status reads "The computer disagrees about the dead stones, so play resumes. Your move (Black)."',
+              },
+              {
+                text: "Against the computer, a marking that matches the computer's own is accepted",
+                setup: { ...pvc('medium'), moves: `${EVEN} pass pass` },
+                do: 'Click Accept score without changing anything.',
+                expect:
+                  'The status reads "Computer (White) wins by 7.5 points (Black 36, White 43.5)."',
+              },
+            ],
+          },
+          {
+            group: 'Status line and round end',
+            items: [
+              {
+                text: 'The status names the last move and who is to move',
+                setup: { ...pvp, moves: 'E5' },
+                do: 'Read the status, then click D4.',
+                expect:
+                  'First "Black played E5 — Player 2 (White) to move.", then "White played D4 — Player 1 (Black) to move."',
+              },
+              {
+                text: 'The captures line counts the stones each side has taken',
+                setup: { ...pvp, moves: 'D5 E5 F5 E6 E4 J9 D6 J8 F6 J7 E7' },
+                do: 'Read the line below the board.',
+                expect:
+                  'It reads "Stones captured — by Black: 2, by White: 0".',
+              },
+              {
+                text: 'The end-of-game buttons are absent during play',
+                setup: { ...pvp, moves: 'E5 E3' },
+                do: 'Look below the board, then press Tab through the page.',
+                expect:
+                  'There is no Play Again or Back to Menu yet. Their space is already reserved, and Tab skips past it.',
+              },
+              {
+                text: 'Play Again starts a fresh game with the same setup',
+                setup: { mode: 'pvp', p1: 2, moves: `${EVEN} pass pass` },
+                do: 'Click Accept score, then Play Again.',
+                expect:
+                  'The 9×9 board empties, the captures line is back to zero, and the status reads "Player 2 (Black) to move." — Player 1 still plays White, with no new toss.',
+              },
+              {
+                text: 'Back to Menu always starts over from the setup',
+                setup: { mode: 'pvp', p1: 2, size: 13, moves: '' },
+                do: 'Click Resign twice, then Back to Menu.',
+                expect:
+                  "Every setup choice returns to its default (Player vs Computer, Medium, 9×9, Black) and focus moves to Mode, which stands in for the app's first setup screen. The board is empty.",
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy plays any legal point at random',
+                setup: { ...pvc('very-easy'), moves: 'E5', delay: 1000 },
+                do: 'Watch the computer reply.',
+                expect:
+                  'A White stone appears on G4 — a point with no particular purpose. The choice is random; this case fixes it so it is the same every time.',
+              },
+              {
+                text: 'Easy captures a stone that is in atari',
+                setup: {
+                  ...pvc('easy'),
+                  moves: 'E5 E6 J1 D5 J2 F5 J3',
+                  delay: 1000,
+                },
+                do: 'Your stone on E5 has one liberty left, E4. Watch the computer reply.',
+                expect:
+                  'The computer plays E4 and captures E5; the captures line reads "by White: 1".',
+              },
+              {
+                text: 'Easy rescues its own stone from atari',
+                setup: { ...pvc('easy'), moves: 'D5 E5 F5 J9 E4', delay: 1000 },
+                do: "The computer's stone on E5 has one liberty left, E6. Watch the reply.",
+                expect:
+                  'The computer plays E6, joining the stone to it and giving the chain three liberties.',
+              },
+              {
+                text: 'Medium takes the larger of two captures',
+                setup: { ...pvc('medium'), moves: TWO_TARGETS, delay: 1000 },
+                do: 'Your lone stone on B5 and your three stones G4–G6 are both in atari. Watch the reply.',
+                expect:
+                  'The computer plays H5 and takes the three stones; the captures line reads "by White: 3".',
+              },
+              {
+                text: 'Hard takes the larger capture too, and answers promptly',
+                setup: {
+                  ...pvc('hard'),
+                  moves: TWO_TARGETS,
+                  delay: 600,
+                  seed: 2,
+                },
+                do: 'Same position as the Medium case. Watch the reply.',
+                expect:
+                  'Well within a second of the status saying it is thinking, the computer plays H5 and the captures line reads "by White: 3".',
+              },
+              {
+                text: 'After your pass, the computer passes too when it is ahead',
+                setup: { ...pvc('medium'), moves: EVEN, delay: 1000 },
+                do: 'Click Pass.',
+                expect:
+                  'The computer passes as well and marking starts: "Both players passed. … Count: Black 36, White 43.5 (with 7.5 komi)."',
+              },
+              {
+                text: 'After your pass, the computer plays on when it is behind',
+                setup: {
+                  ...pvc('medium'),
+                  moves: walls('E', 'G'),
+                  delay: 1000,
+                },
+                do: 'Click Pass. Black is ahead here by 10.5.',
+                expect:
+                  'The computer does not pass. It plays a White stone (F5 in this case) and the status reads "White played F5 — Your move (Black)."',
+              },
+              {
+                text: 'The computer never fills one of its own eyes, and never resigns',
+                manual:
+                  'this is about every position rather than one, so it belongs in the automated tests of the computer players',
+              },
+              {
+                text: 'Hard answers within about half a second on 13×13, even on a slow phone',
+                manual:
+                  'timing depends on the device, so measure it on real hardware',
+              },
+            ],
+          },
+          {
+            group: 'Keyboard and screen reader',
+            items: [
+              {
+                text: 'Arrow keys move between points, and Enter or Space places a stone',
+                setup: { ...pvp, moves: '' },
+                do: 'Tab into the board (focus starts on E5), press Up twice and Left once, then Enter.',
+                expect:
+                  'A Black stone lands on D7 and the status reads "Black played D7 — Player 2 (White) to move."',
+              },
+              {
+                text: 'Each point announces its coordinate and what is on it',
+                setup: { ...pvp, moves: 'E5 E6' },
+                do: "With a screen reader, or the browser's accessibility view, read E6 and E5.",
+                expect:
+                  'E6 reads "E6, White stone, last move"; E5 reads "E5, Black stone"; an empty point such as A1 reads "A1, empty".',
+              },
+              {
+                text: 'During marking, points say whether a stone is dead and whose territory a point is',
+                setup: { ...pvp, moves: DEAD_CHAIN },
+                do: 'Read B5 and A3 the same way.',
+                expect:
+                  'B5 reads "B5, White stone, marked dead"; A3 reads "A3, empty, Black territory".',
+              },
+              {
+                text: 'Pass and Resign are reachable by Tab and work with Enter',
+                setup: { ...pvp, moves: '' },
+                do: 'Press Tab until Pass is focused, then press Enter.',
+                expect:
+                  'The status reads "Black passed — Player 2 (White) to move."',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'All 81 or 169 points stay square, equal and non-overlapping from the default window down to 400×600',
+                manual: 'this page is not the real screen',
+              },
+              {
+                text: 'Stones, the last-move dot, dead marks and territory squares never resize a row or column',
+                manual: 'check by playing and marking at both board sizes',
+              },
+              {
+                text: 'The whole game screen fits at 400×600 without scrolling, including the action row and the end-of-game row',
+                manual:
+                  'only the real game screen has the header and spacing that decide this',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('size').value = String(s.size ?? 9)
+          $('p1').value = String(s.p1)
+          readSetup()
+          rnd = seeded(s.seed ?? 1)
+          computerDelay = s.delay ?? 400
+          start(s.moves)
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

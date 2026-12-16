@@ -3,9 +3,9 @@
 A collection of tabletop games, built as a Svelte 5 + TypeScript SPA and shipped
 to web, desktop (Tauri v2) and — eventually — mobile from one codebase.
 
-Currently: a splash screen that transitions into a menu of game buttons. Tic Tac
-Toe and Advanced Tic Tac Toe are playable; the other eight entries are
-placeholders.
+Currently: a splash screen that transitions into a menu of fifty games, all
+playable, grouped into six categories with a search box at the top. Each menu
+card plays a tiny looping preview of its game.
 
 This was a Bevy (Rust) app until the migration on the `ts-migration` branch. If
 you need the original, it's at commit `5992733`.
@@ -50,24 +50,55 @@ pushing; CI fails on unformatted code.
 - `src/components/GameCard.svelte` — one menu button
 - `src/games/<id>/` — one directory per game
 - `src/games/shared/` — rule code belonging to no single game: the 3x3 line
-  geometry (`grid3.ts`), the pre-game setup flow (`setup.ts`), and the
-  difficulty vocabulary (`difficulty.ts`). It sits under `src/games/` rather
+  geometry (`grid3.ts`), the strike-through drawn over a winning 3x3 line
+  (`StrikeThrough.svelte`, used at both levels of Advanced Tic Tac Toe), the
+  pre-game setup flow (`setup.ts`), and the difficulty vocabulary
+  (`difficulty.ts`). It sits under `src/games/` rather
   than `src/lib/` because everything in `src/lib/` is shell infrastructure that
   knows nothing about game rules
 - `src-tauri/` — the Tauri shell
 - `e2e/` — Playwright specs
-- `docs/` — game design documents
+- `docs/` — game design documents, one standalone HTML page per game plus
+  `docs/index.html`
 
 ## Docs
 
-- `docs/*.md` game design/planning documents describe scope, rules, and
+- `docs/*.html` game design/planning documents describe scope, rules, and
   behavior only — no code-specific details (file paths, function/type names,
   code blocks). They should stay readable to someone who doesn't read code.
 
-This is why `docs/tic-tac-toe.md` survived the migration from Bevy unchanged: it
+This is why the Tic Tac Toe doc survived the migration from Bevy unchanged: it
 described behaviour rather than Rust, so it remained the spec for the TypeScript
-rewrite. Keep new game docs to that standard — `docs/advanced-tic-tac-toe.md`
+rewrite. Keep new game docs to that standard — `docs/advanced-tic-tac-toe.html`
 follows it, and was written and reviewed before any of that game was built.
+
+There is one page per entry in `GAMES`, named after its id, and
+`docs/index.html` links them in menu order. Each page is self-contained so it
+opens straight from disk: it carries its own copy of the palette, and an inline
+script runs an **interactive mockup** of the game with a **Test cases** panel.
+Each case in the doc's Testing section is either a button that sets up that
+position and says what to click and what should happen, or is marked "check in
+the app" when a sketch can't show it. The mockup is a sketch for trying the
+rules, not the game; nothing in `src/` uses it. `src/docs.test.ts` fails if a
+game has no page, a page's palette drifts from `src/app.css`, a literal colour
+appears outside it, or a code block creeps into the prose.
+
+Every item in a doc's "Out of scope" list also gets a detailed plan of its own
+under an **Out-of-scope plans** section (after Testing, before Open
+questions): summary, behaviour and rules, interface and layout, dependencies,
+testing, open questions and a rough size. Out of scope means "not in the first
+version", never "unplanned".
+
+`node scripts/check-doc.mjs docs/<id>.html` checks a page against all of the
+above: palette copy, literal colours, code blocks, required sections, a plan
+for every out-of-scope item, and that the mockup loads and every test-case
+button runs without errors. Run it on any page you write or edit.
+
+Trademarked games are documented under generic names with original content
+(for example Falling Blocks, Maze Chase, Word Tiles); no page names a
+trademarked product, even to say it isn't one.
+
+The docs were Markdown until December 2026; the originals are in git history.
 
 Where two docs disagree, say so in the newer one. Tic Tac Toe's Hard plays
 perfectly because that game can be searched to the end; Advanced Tic Tac Toe's
@@ -80,19 +111,39 @@ quietly reusing the older promise.
 
 1. Check `src/games/shared/` first — the 3x3 line geometry, the pre-game setup
    flow (mode → difficulty → toss → mark → play) and the `Difficulty`/`Rng`
-   vocabulary are already there, and both existing games use all three.
+   vocabulary are already there. Every two-player game uses the setup flow;
+   games whose sides aren't X/O (Light/Dark, Solid/Ring) map them onto it
+   locally.
 2. Create `src/games/<id>/`, keeping the rules in plain `.ts` files beside the
    component so they can be unit-tested without rendering anything. Tic Tac Toe
    is the worked example: `board.ts` (rules), `ai.ts` (opponent), and a thin
    `TicTacToe.svelte` over the top. Advanced Tic Tac Toe is the second one, and
    names its rules module `game.ts` because with two board levels in play
    `board.ts` would be ambiguous.
-3. Add an entry to `GAMES` in `src/lib/games.ts` with `status: 'ready'` and a
-   `load: () => import(...)`.
+3. Add an entry to `GAMES` in `src/lib/games.ts` with a `category`,
+   `status: 'ready'` and a `load: () => import(...)`. Optional `keywords` are
+   other names the menu search should match (Kalah for Mancala) — never a
+   trademarked product name.
+4. Write the menu preview: `src/previews/games/<id>.ts`, whose default export
+   builds a `Scene` from the helpers in `src/previews/kit.ts`. It's picked up
+   automatically, and `src/previews/previews.test.ts` fails for a registered
+   game without one.
+5. Write its design doc, `docs/<id>.html`, and add it to `docs/index.html`
+   under its category (see Docs above).
 
-Nothing else needs to change. The dynamic import is what keeps each game in its
+Nothing else in the app needs to change. The dynamic import is what keeps each game in its
 own chunk, so the menu doesn't pay for games nobody opened. Games without a
-`load` render a "Coming soon" label and are non-interactive.
+`load` (status `'wip'`) render a "Coming soon" label and are non-interactive;
+none do today, but the path stays tested.
+
+### Menu previews
+
+The preview is decorative and must stay cheap: a scene is a static board plus a
+few sprites and a list of steps, each patching a handful of properties. One
+shared clock (`src/previews/clock.ts`) ticks every card together, runs only
+while some card is on screen and the tab is visible, and reduced motion shows
+the finished picture instead. The browser animates the steps with CSS
+transforms, so no script runs per frame.
 
 **Don't import one game's modules from another.** That quietly turns its rule
 module into a public API and the first game can no longer change it freely.
@@ -217,13 +268,13 @@ stay in agreement: the `cfg` in `src-tauri/Cargo.toml`, `platforms` in
 because `index.html` carries an inline anti-flash background style; `script-src`
 is `'self'` and should stay that way.
 
-**The desktop window is portrait (600×900), and that's deliberate.** Both games
+**The desktop window is portrait (600×900), and that's deliberate.** The games
 size their board with the same rule — `min(90vw, 55vh, 420px)` — so there is one
 number to reason about; it stops growing at 420px, reached at any width from
 ~470px once the window is ~764px tall. Extra width past that is empty margin
-either side of the board, while the menu's ten cards need the height: at a
-1024×768 landscape window the menu scrolls 408px, at 600×900 it scrolls 91px,
-and at 600×1000 it doesn't scroll at all. 1000 isn't the default because a
+either side of the board, while the menu's cards need the height: with fifty games
+the menu scrolls at any size, so its fixed header and search box carry it,
+and a taller window still shows more of it. 1000px tall isn't the default because a
 1366×768 or 1280×800 laptop would open it partly off-screen. An 81-cell board is
 height-bound in a way a 9-cell one isn't, so Advanced Tic Tac Toe strengthens
 the portrait choice rather than straining it.
@@ -241,9 +292,13 @@ board past Tic Tac Toe's was considered and rejected: one sizing rule across
 both games is worth more than a few pixels per cell. Revisit if a third game
 wants a different shape.
 
-Worth revisiting if Solitaire or a large Minesweeper lands — nine of the ten
-games in the registry are square boards, which is what makes portrait the right
-shape today, but a Klondike tableau is genuinely wide.
+Most of the fifty games are square boards, which is what keeps portrait the
+right shape, but the card tables (Klondike, Spider, FreeCell) are genuinely
+wide and several screens are tight at 400×600: Backgammon has about 8px to
+spare, and Darts caps its board by the height left after its other rows
+(`calc(100vh - 392px)`) because the shared rule alone overflowed the stage.
+A game that carries more than a status line and an endgame row under its
+board needs the same check.
 
 ## CI/CD
 

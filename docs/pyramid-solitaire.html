@@ -1,0 +1,2420 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pyramid Solitaire — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --card-face: var(--tavern-bg);
+        --card-covered: color-mix(
+          in srgb,
+          var(--tavern-bg) 82%,
+          var(--game-grid)
+        );
+        --suit-red: var(--game-x);
+        --suit-black: var(--game-text);
+        --card-back: var(--game-x);
+        --card-back-stripe: color-mix(
+          in srgb,
+          var(--game-x) 55%,
+          var(--game-bg)
+        );
+        --slot-line: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      .btn:disabled {
+        cursor: default;
+        color: var(--text-muted);
+        background: var(--btn);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 3.2em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+        text-align: center;
+      }
+
+      /* The table: a pyramid of 7 rows over a stock-and-waste row. Cards are
+         sized from the table's own width, so everything scales together. */
+      .table {
+        container-type: inline-size;
+        width: min(90vw, 420px);
+        margin-inline: auto;
+        padding: 8px;
+        background: var(--felt);
+        border-radius: 10px;
+      }
+
+      .pyramid {
+        display: grid;
+        grid-template-columns: repeat(14, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        aspect-ratio: 1.25;
+        width: 100%;
+      }
+
+      .card {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        margin: 1px;
+        padding: 0;
+        border: 1px solid var(--grid);
+        border-radius: 5px;
+        background: var(--card-face);
+        font-size: 4cqw;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .card.red {
+        color: var(--suit-red);
+      }
+
+      .card.black {
+        color: var(--suit-black);
+      }
+
+      .card.covered {
+        background: var(--card-covered);
+        cursor: default;
+      }
+
+      .card .idx {
+        position: absolute;
+        top: 5%;
+        left: 7%;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .card .pip {
+        position: absolute;
+        inset: 30% 0 0;
+        display: grid;
+        place-items: center;
+        font-size: 6cqw;
+      }
+
+      .card.selected {
+        outline: 3px solid var(--win);
+        outline-offset: -3px;
+        background: color-mix(in srgb, var(--win) 25%, var(--card-face));
+      }
+
+      .card.selected .idx::after {
+        content: ' ✓';
+      }
+
+      .card.back {
+        background: repeating-linear-gradient(
+          45deg,
+          var(--card-back) 0 4px,
+          var(--card-back-stripe) 4px 8px
+        );
+        color: var(--card-face);
+        font-weight: 700;
+      }
+
+      .card.slot {
+        border: 2px dashed var(--slot-line);
+        background: transparent;
+        color: var(--game-ink);
+      }
+
+      .card .count {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font-size: 4.5cqw;
+      }
+
+      .card.back .count {
+        background: color-mix(in srgb, var(--card-back) 70%, transparent);
+        border-radius: 4px;
+        inset: 30% 10%;
+      }
+
+      .lower {
+        display: grid;
+        grid-template-columns: calc(100% / 7) calc(100% / 7) 1fr;
+        grid-template-rows: auto;
+        column-gap: 6px;
+        margin-top: 8px;
+        align-items: center;
+      }
+
+      .lower > * {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .lower .card {
+        aspect-ratio: 5 / 7;
+        width: 100%;
+      }
+
+      .info {
+        font-size: 3.4cqw;
+        line-height: 1.35;
+        color: var(--game-ink);
+      }
+
+      .toolbar,
+      .endgame {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Pyramid Solitaire — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A one-player card game of patience. Twenty-eight cards are dealt face
+          up in a pyramid of seven rows; the rest of the pack waits in a stock.
+          The player clears the pyramid by removing pairs of uncovered cards
+          that add up to thirteen, and Kings on their own. Clear every card of
+          the pyramid and the game is won. It is played with the mouse, a finger
+          or the keyboard, needs no opponent, and shares the card look of the
+          app's Solitaire.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Standard Pyramid with one 52-card pack: a seven-row pyramid of 28
+            cards, a stock of 24, and a single waste pile.
+          </li>
+          <li>
+            Removing two available cards that total 13, or a King on its own, by
+            selecting one card and then the other.
+          </li>
+          <li>
+            Turning the stock one card at a time, and turning the waste back
+            over to go through the stock again.
+          </li>
+          <li>
+            A choice of how many times the stock may be gone through: once,
+            three times, or without limit (see "Difficulty").
+          </li>
+          <li>
+            Numbered deals: every deal has a number, and the same number always
+            deals the same cards.
+          </li>
+          <li>Undo, back to the start of the deal.</li>
+          <li>
+            Recognising both the win (pyramid cleared) and the loss (no removal
+            is possible now or later), and saying so.
+          </li>
+          <li>
+            A status line describing what is selected, why a pair was refused,
+            and the result.
+          </li>
+          <li>
+            "Replay This Deal" and "Back to Menu" once the game ends; "New Deal"
+            at any time.
+          </li>
+          <li>Automated tests for the rules.</li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Points scoring and statistics across games.</li>
+          <li>A hint button.</li>
+          <li>Guaranteeing that every deal can be won.</li>
+          <li>
+            Other pyramid variants: a second waste pile, pairing the top stock
+            card, or playing on to clear the stock as well.
+          </li>
+          <li>Dragging one card onto another to pair them.</li>
+          <li>Animations of cards leaving the table, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Pyramid Solitaire does not use the setup flow the two-player games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark). It
+          is a solo game: there is no opponent, so no computer players, nobody
+          to toss against and no mark to choose. The sequence is:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose the passes</strong> — Relaxed, Standard or Strict
+            (see "Difficulty"). The last choice is remembered for next time.
+          </li>
+          <li>
+            <strong>Deal</strong> — a new deal number is picked at random, the
+            cards are shuffled from it and laid out at once; there is no
+            separate screen.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          The choose-the-passes screen has a "Back" button to the menu. During
+          play, "New Deal" abandons the game and deals a fresh random one with
+          the same passes. As in Solitaire, leaving mid-game is allowed: a game
+          of patience can easily stall, and making a player finish it first
+          would trap them. When the game ends (won or lost), a row offers
+          "Replay This Deal", which deals the same number again from the start,
+          and "Back to Menu".
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There are no computer players, so "difficulty" is the rule that most
+          changes how often a deal can be won: how many times the player may go
+          through the stock. Three choices, rather than the four levels the
+          two-player games use, because these are the three limits players of
+          this game actually use:
+        </p>
+        <ul>
+          <li>
+            <strong>Relaxed</strong> — the waste may be turned back into the
+            stock as often as the player likes.
+          </li>
+          <li>
+            <strong>Standard</strong> (the default) — three passes through the
+            stock: the waste may be turned back over twice.
+          </li>
+          <li>
+            <strong>Strict</strong> — one pass only. Once the stock is empty it
+            stays empty. This is the classic, hardest form; most deals are lost.
+          </li>
+        </ul>
+        <p>
+          The level changes nothing else: the deal, the pairing rule and what is
+          available are the same at every level. A given deal number deals the
+          same cards at every level, so a deal lost on Strict can be replayed on
+          Relaxed.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The cards and their values</h3>
+        <ul>
+          <li>One standard pack of 52 cards, no jokers.</li>
+          <li>
+            Each card has a value: Ace 1, number cards their number (2 to 10),
+            Jack 11, Queen 12, King 13. Suits play no part in the rules; they
+            are shown only to tell cards apart.
+          </li>
+        </ul>
+        <h3>The deal</h3>
+        <ul>
+          <li>
+            The pack is shuffled. The first 28 cards are dealt face up into a
+            pyramid of seven rows: one card in the top row, two in the second,
+            and so on down to seven in the bottom row.
+          </li>
+          <li>
+            Each card overlaps the two cards beneath it in the next row down —
+            or rather, each card is covered by those two. The top card is
+            covered by both cards of row two; a bottom-row card is covered by
+            nothing.
+          </li>
+          <li>
+            The remaining 24 cards form the stock, face down. The waste starts
+            empty.
+          </li>
+        </ul>
+        <h3>Available cards</h3>
+        <ul>
+          <li>
+            A pyramid card is available when no card covers it: it is in the
+            bottom row, or both cards that covered it have been removed.
+            Removing only one of the two is not enough.
+          </li>
+          <li>The top card of the waste is available.</li>
+          <li>
+            Nothing else is available: not the cards under the top of the waste,
+            and not the face-down stock.
+          </li>
+        </ul>
+        <h3>Removing cards</h3>
+        <ul>
+          <li>
+            Two available cards whose values add up to 13 are removed together:
+            Ace with Queen, 2 with Jack, 3 with 10, 4 with 9, 5 with 8, 6 with
+            7. Both may be in the pyramid, or one may be the top waste card.
+          </li>
+          <li>A King is worth 13 by itself and is removed on its own.</li>
+          <li>
+            Both cards must be available at the moment they are paired. In
+            particular, a card cannot be paired with a card that is still
+            covering it, even if that card is its last remaining cover.
+          </li>
+          <li>Removed cards leave the game for good.</li>
+        </ul>
+        <h3>The stock and the waste</h3>
+        <ul>
+          <li>
+            Clicking the stock turns its top card face up onto the waste, where
+            it becomes the new available waste card. The card it covers is no
+            longer available until this one is removed.
+          </li>
+          <li>
+            When the stock is empty and passes remain, clicking it turns the
+            whole waste back over to make a new stock, in the same order: the
+            first card turned last time is the first one turned again. That
+            starts the next pass.
+          </li>
+          <li>
+            When the stock is empty and no passes remain, clicking it does
+            nothing except say so.
+          </li>
+        </ul>
+        <h3>Selecting</h3>
+        <ul>
+          <li>
+            Clicking an available card (other than a King) selects it. Clicking
+            a second available card then either removes the pair, if they total
+            13, or moves the selection to the second card, if they do not.
+          </li>
+          <li>Clicking a King removes it straight away, selection or not.</li>
+          <li>Clicking the selected card again clears the selection.</li>
+          <li>
+            Clicking a covered card does nothing, keeps any selection, and the
+            status line explains that the card is covered.
+          </li>
+          <li>Turning a card from the stock clears the selection.</li>
+        </ul>
+        <h3>How the game ends</h3>
+        <ul>
+          <li>
+            <strong>Win:</strong> the moment the last pyramid card is removed.
+            Cards left in the stock or waste do not matter. (Some players also
+            clear the stock; that variant is planned below as out of scope.)
+          </li>
+          <li>
+            <strong>Loss:</strong> the game recognises when no removal is
+            possible now or ever again: no available pair or King now, and none
+            of the cards the player can still bring to the top of the waste —
+            the rest of the stock, plus the whole waste if another pass is
+            allowed — is a King or totals 13 with an available pyramid card. At
+            that point nothing can change, so the game ends at once, even with
+            passes or stock left. This check is exact: it never ends a game that
+            could still progress.
+          </li>
+          <li>
+            There is no score in the first version. The result is "won", or
+            "lost with this many pyramid cards left".
+          </li>
+          <li>
+            After a win, the table is frozen: clicks do nothing and Undo is not
+            offered. After a loss, Undo is still offered, so the player can step
+            back and try a different line.
+          </li>
+        </ul>
+        <h3>Undo</h3>
+        <ul>
+          <li>
+            Undo takes back one action at a time — a removal, a turn of the
+            stock, or a turn of the waste back into the stock — all the way to
+            the deal. Selecting and clearing a selection are not actions and are
+            not undone.
+          </li>
+          <li>
+            Undoing out of a loss returns the game to play and hides the
+            end-of-game row again.
+          </li>
+        </ul>
+        <p>
+          <strong>Where this differs from the Solitaire doc.</strong> Solitaire
+          leaves "detecting that no moves are left" out of scope, because a
+          Klondike position can be stuck in ways that are hard to prove. In
+          Pyramid the test is simple and exact (above), so it is in scope here.
+          Solitaire's difficulty is how many cards are turned at once; here it
+          is how many passes are allowed, because this game always turns one.
+        </p>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The
+            choose-the-passes screen is shortened to the controls row. The deal
+            number is picked from a short list instead of at random, so a deal
+            can be replayed on purpose. "Back to Menu" just deals again. Cards
+            are plain buttons with no animation.
+          </p>
+          <div class="controls">
+            <label
+              >Passes
+              <select id="passes">
+                <option value="relaxed">Relaxed (no limit)</option>
+                <option value="standard" selected>Standard (3)</option>
+                <option value="strict">Strict (1)</option>
+              </select>
+            </label>
+            <label
+              >Deal number
+              <select id="deal-no"></select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="table">
+              <div
+                class="pyramid"
+                id="pyramid"
+                role="group"
+                aria-label="Pyramid"
+              ></div>
+              <div class="lower">
+                <button class="card back" id="stock" type="button"></button>
+                <button class="card slot" id="waste" type="button"></button>
+                <p class="info" id="info"></p>
+              </div>
+            </div>
+            <div class="toolbar">
+              <button class="btn" id="undo" type="button">Undo</button>
+              <button class="btn" id="new-deal" type="button">New Deal</button>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="replay" type="button">
+                Replay This Deal
+              </button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the table up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Pyramid Solitaire" appears in the menu with the card games, beside
+          Solitaire, and shows the grayed-out "Coming soon" label until it is
+          built. Searching the menu for "pyramid", "solitaire", "patience" or
+          "cards" finds it. Once built it leads to the choose-the-passes screen.
+          Nothing about the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          Unlike Solitaire, this game keeps the sizing rule the board games
+          share: the table is a square no larger than the smaller of 90% of the
+          window's width, 55% of its height, and 420 pixels. A pyramid is wider
+          than it is tall, so it fits that square comfortably. Working it
+          through:
+        </p>
+        <ul>
+          <li>
+            <strong>Shape.</strong> The bottom row is seven cards side by side,
+            so each card is a seventh of the table's width. Rows overlap by half
+            a card, so seven rows are four cards tall. With cards in the usual
+            5-by-7 shape, the pyramid is about four-fifths as tall as it is
+            wide. The stock, waste and a short info line sit in one row of card
+            height beneath it, which roughly fills the rest of the square.
+          </li>
+          <li>
+            <strong>At the default 600 by 900 window</strong> the table reaches
+            its 420-pixel cap, and each card is about 58 pixels wide and 80 tall
+            — room for the rank and suit in the corner and a large suit symbol
+            in the middle.
+          </li>
+          <li>
+            <strong>At the 400 by 600 minimum</strong> the table is about 330
+            pixels across (55% of 600), and each card about 45 wide and 63 tall.
+            The corner rank and suit stay readable; the middle symbol shrinks
+            with the card.
+          </li>
+          <li>
+            <strong>Targets.</strong> Only available cards can be clicked, and
+            an available card is never covered, so the whole card is the target:
+            at least 45 by 63 pixels. Covered cards show only their top half
+            (about 31 pixels), but there is never a reason to click them. The
+            stock and waste are full cards too.
+          </li>
+          <li>
+            <strong>Height.</strong> Status line, table, the Undo and New Deal
+            row, and the reserved end-of-game row fit in 600 pixels without
+            scrolling.
+          </li>
+        </ul>
+        <p>
+          <strong
+            >Conclusion: this game does not strain the portrait window</strong
+          >, and it is one more square-ish layout in its favour.
+        </p>
+        <p>
+          The pyramid's grid has fixed, equal tracks in both directions, so the
+          remaining cards never move or resize as others are removed; a removed
+          card simply leaves a gap. The end-of-game row is always present and
+          only hidden until the game ends, so nothing shifts when it appears.
+          Red and black suits use the palette's mark colours, but every card
+          also shows its suit symbol, so nothing relies on colour. A selected
+          card gets a thick outline, a tint and a tick mark, so selection does
+          not rely on colour either. Covered cards are drawn on a slightly
+          darker face by mixing colours rather than fading, so they read the
+          same in both palettes. Nothing depends on hover.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules (deal, availability, pairing, stock and passes, win and
+          loss, undo) should be covered by automated tests that do not draw
+          anything. The cases below should all be verified, whether by an
+          automated test or by hand.
+        </p>
+
+        <h3>Dealing</h3>
+        <ul>
+          <li>
+            A new deal lays out 28 cards in seven rows (1 to 7) and leaves 24 in
+            the stock, with the waste empty.
+          </li>
+          <li>Only the seven bottom-row cards are available at the start.</li>
+          <li>The same deal number always deals the same cards.</li>
+        </ul>
+
+        <h3>Pairing and removing</h3>
+        <ul>
+          <li>Two available cards that total 13 are removed.</li>
+          <li>A King is removed on its own with one click.</li>
+          <li>
+            Two cards that do not total 13 stay; the selection moves to the
+            second card.
+          </li>
+          <li>Clicking the selected card again clears the selection.</li>
+          <li>A covered card cannot be chosen, and the status says why.</li>
+          <li>Removing both cards that cover a card makes it available.</li>
+          <li>Removing only one of the two leaves it covered.</li>
+          <li>A card cannot be paired with the card still covering it.</li>
+        </ul>
+
+        <h3>Stock and waste</h3>
+        <ul>
+          <li>Clicking the stock turns one card onto the waste.</li>
+          <li>The top waste card pairs with an available pyramid card.</li>
+          <li>
+            Only the top waste card is available; the one beneath becomes
+            available once the top one is removed.
+          </li>
+          <li>A King on the waste is removed on its own.</li>
+          <li>
+            With passes left, the empty stock turns the waste back over in the
+            same order.
+          </li>
+          <li>With no passes left, the empty stock does nothing.</li>
+          <li>Relaxed allows any number of passes.</li>
+        </ul>
+
+        <h3>Winning and losing</h3>
+        <ul>
+          <li>Clearing the pyramid wins, even with cards left in the stock.</li>
+          <li>A deal with no possible removal is lost straight away.</li>
+          <li>
+            The game is not lost while a card still to come could help, and is
+            lost as soon as none can.
+          </li>
+          <li>A hopeless deal is lost even with passes to spare on Relaxed.</li>
+          <li>
+            The end-of-game row is hidden during play and appears only when the
+            game ends.
+          </li>
+          <li>Clicks after a win do nothing.</li>
+        </ul>
+
+        <h3>Undo</h3>
+        <ul>
+          <li>Undo takes back the last removal.</li>
+          <li>Undo takes back a turn of the stock.</li>
+          <li>Undo after a loss returns the game to play.</li>
+          <li>Undo is not offered after a win.</li>
+        </ul>
+
+        <h3>Status line and accessibility</h3>
+        <ul>
+          <li>The status line names the selected card and what to do next.</li>
+          <li>Every card's suit is shown by a symbol, not by colour alone.</li>
+          <li>
+            Screen readers announce each card's rank, suit and whether it is
+            available or covered.
+          </li>
+          <li>
+            Every card, the stock and the waste can be reached and used from the
+            keyboard alone.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>Removing cards does not move or resize the remaining cards.</li>
+          <li>
+            At 400 by 600 the whole screen fits without scrolling, and every
+            available card is at least 45 pixels wide.
+          </li>
+          <li>
+            Both palettes keep covered and selected cards distinguishable.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made here.
+        </p>
+
+        <h3>Points scoring and statistics across games.</h3>
+        <h4>Summary</h4>
+        <p>
+          A points score for each game, and a record of games played, won and
+          best scores kept between sessions. It was left out because the first
+          version proves the rules, and there is no single agreed scoring scheme
+          for this game; statistics also need saved data, which the app does not
+          keep for any game yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Points: 5 for each pair removed from the pyramid, 5 for each King
+            removed, and 25 for clearing a row of the pyramid completely
+            (counted once per row, when its last card goes). Pairs that use the
+            waste card score the same as pyramid pairs. Clearing the whole
+            pyramid adds a bonus of 100, plus 10 for each pass not used.
+          </li>
+          <li>
+            Undo takes back the points of the action it undoes, so the score can
+            never be raised by undoing and redoing.
+          </li>
+          <li>
+            Statistics are kept per level (Relaxed, Standard, Strict): games
+            played, games won, win rate, best score and longest winning streak.
+            A game counts as played once the first action is taken; "New Deal"
+            on an untouched deal is not counted.
+          </li>
+          <li>
+            A game abandoned with "New Deal" or "Back to Menu" counts as lost.
+            Replaying a deal counts as a new game.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The info line beside the waste gains "Score: N". The choose-the-passes
+          screen gains a "Statistics" button showing a small table for the three
+          levels, with a "Reset statistics" button that asks for confirmation.
+          Both fit the 400 by 600 window: the score is one short line, and the
+          statistics table is three rows of five numbers. All of it is ordinary
+          buttons and text, usable from touch and keyboard.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Saved data on the device (no accounts, no network). It changes the
+          info line and the choose-the-passes screen. The risk is a scoring
+          scheme players disagree with; the numbers above are a starting point,
+          and should be tuned by play.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>Each pyramid pair and each King adds 5 points.</li>
+          <li>Removing the last card of a row adds 25 once.</li>
+          <li>
+            Clearing the pyramid on Standard after one pass adds 100 + 20.
+          </li>
+          <li>Undo removes exactly the points the undone action earned.</li>
+          <li>
+            Statistics survive closing and reopening the app, and are kept
+            separately per level.
+          </li>
+          <li>
+            Abandoning a started game counts as a loss; an untouched deal does
+            not.
+          </li>
+          <li>Reset statistics asks first, then clears only statistics.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Relaxed games count towards statistics at all? Assumed yes,
+            kept separately.
+          </li>
+          <li>
+            Should a timer be part of the score? Assumed no: the game is meant
+            to be relaxed.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the scoring is simple, but saved statistics are new to the
+          app and need their own care.
+        </p>
+
+        <h3>A hint button.</h3>
+        <h4>Summary</h4>
+        <p>
+          A "Hint" button that points out one removal, or the stock, that the
+          player could use next. Left out because the first version already
+          tells the player when no removal is possible at all, which covers the
+          most frustrating case, and because a hint raises questions about
+          scoring that belong with the scoring plan.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            "Hint" highlights one available removal in this order: a King, then
+            a pair of pyramid cards, then the waste card with a pyramid card. If
+            there is none, it highlights the stock, or, when the stock is empty
+            and a pass remains, says "Turn the waste back over".
+          </li>
+          <li>
+            Among several pyramid pairs, it prefers one that makes a new card
+            available, then the pair highest in the pyramid. Among several waste
+            pairs, the same order applies to the pyramid card.
+          </li>
+          <li>
+            The hint does not move anything and is not an action: it is not
+            counted, not undone, and leaves any selection as it was. It lasts
+            until the next click anywhere, or until Hint is pressed again, which
+            shows the next suggestion, cycling back to the first.
+          </li>
+          <li>
+            The hint never looks ahead: it is a suggestion, not a solver, and
+            following it can still lose the game. In particular it may suggest
+            turning the stock even when a cleverer player would pair first.
+          </li>
+          <li>
+            Hint is greyed out once the game has ended, win or loss. After a
+            loss the player can still Undo, and Hint becomes available again
+            once the game is back in play.
+          </li>
+          <li>
+            The difficulty levels change nothing here except whether "Turn the
+            waste back over" can be suggested: on Strict, after the first pass,
+            it never is.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A third button, "Hint", joins Undo and New Deal in the toolbar row;
+          three short buttons fit side by side at 400 pixels, so the row does
+          not wrap and the table does not move. Hinted cards get a dashed
+          outline and a small marker in the corner, different from the solid
+          outline and tick of a selection, and the status line names them in
+          words ("Hint: the 6♣ and the 7♦ make 13"), so the hint does not rely
+          on colour and is announced to screen readers. The button is in the
+          normal keyboard order between Undo and New Deal. Nothing changes on
+          the choose-the-passes screen.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Only the first version's rules, which already know which cards are
+          available. It adds a button to the toolbar and a second kind of
+          outline to the cards. If points scoring arrives, using a hint should
+          cost points; that is decided in the scoring plan. Risk: players may
+          read a weak hint as the best move, so the status line should call it
+          "a move you can make", never "the best move".
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>With a King available, the hint shows the King.</li>
+          <li>
+            With two pyramid pairs, the hint prefers one that uncovers a card.
+          </li>
+          <li>
+            With only a waste pair available, the hint shows the waste card and
+            its partner.
+          </li>
+          <li>With no removal, the hint shows the stock.</li>
+          <li>
+            With the stock empty and passes left, the hint says to turn the
+            waste over.
+          </li>
+          <li>
+            Pressing Hint twice cycles to the next suggestion, and back to the
+            first.
+          </li>
+          <li>Any click clears the hint; an existing selection is kept.</li>
+          <li>Asking for a hint adds nothing to Undo.</li>
+          <li>
+            Hint is greyed out after a win and after a loss, and returns after
+            undoing a loss.
+          </li>
+          <li>
+            The hinted cards are named on the status line and look different
+            from a selection in both palettes.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should hints be limited per game? Assumed no.</li>
+          <li>
+            Should Hint look one step ahead to avoid obviously poor pairs?
+            Assumed no in its first form; revisit once players have tried it.
+          </li>
+          <li>
+            Should a hint select the first hinted card for the player? Assumed
+            no; it only points, so a click is never made on the player's behalf.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one ordering rule over removals the game already finds for its
+          loss check.
+        </p>
+
+        <h3>Guaranteeing that every deal can be won.</h3>
+        <h4>Summary</h4>
+        <p>
+          An option that only deals layouts known to be winnable at the chosen
+          level. Left out because proving a deal winnable means searching it,
+          which takes time, and the first version should deal instantly. Many
+          random deals, especially on Strict, cannot be won at all.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Winnable deals only" switch on the choose-the-passes screen, off
+            by default. When on, every deal handed out is one a search has
+            already cleared at the chosen level.
+          </li>
+          <li>
+            Deals come from a list of deal numbers checked ahead of time, one
+            list per level, each with a stored winning line. Deals are drawn
+            from the list without repeating until it is used up, then the list
+            starts again.
+          </li>
+          <li>
+            A deal proven winnable on Strict is winnable on every level; one
+            proven on Relaxed may not be winnable on Strict, so each level uses
+            its own list.
+          </li>
+          <li>
+            The guarantee is that the deal can be won, not that it will be: a
+            player can still pair the wrong cards and lose, and the loss check
+            then ends the game as usual.
+          </li>
+          <li>
+            "Replay This Deal" keeps the guarantee, since it is the same deal.
+            Undo, selection and every other rule are unchanged. Changing the
+            level mid-session draws the next deal from the new level's list.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          One switch on the choose-the-passes screen, with a short line under
+          it: "Only deal games that can be won at this level." During play the
+          info line beside the waste shows "Winnable" next to the deal number;
+          at 400 pixels it fits on the same line. Nothing changes on the table,
+          and the switch is an ordinary control reachable by keyboard and touch.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A search of the game run ahead of time, outside the app, and the lists
+          of deal numbers it produces, shipped with the game. It changes how the
+          first version picks a deal number when the switch is on, and so
+          depends on deal numbers always producing the same cards in every later
+          version. Risks: a mistake in the search producing a deal that is not
+          really winnable (each listed deal keeps its winning line so it can be
+          rechecked automatically), and the lists being too short for a regular
+          player.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the switch on, every deal handed out comes from the chosen
+            level's list.
+          </li>
+          <li>
+            Each listed deal's stored winning line, replayed, clears the pyramid
+            at its level.
+          </li>
+          <li>No deal is repeated until the list is used up.</li>
+          <li>Replay This Deal gives the same winnable deal again.</li>
+          <li>Changing the level draws from the new level's list.</li>
+          <li>
+            With the switch off, deals are random as in the first version.
+          </li>
+          <li>The "Winnable" note appears only when the switch is on.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Search live, or ship a list? Assumed a shipped list, so dealing
+            stays instant.
+          </li>
+          <li>
+            Should the switch be on by default for Strict? Assumed no; random
+            deals stay the default.
+          </li>
+          <li>
+            How many deals per list? Assumed a few thousand, which is small to
+            ship.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the search and the checked lists are the work; the option in
+          the app is small.
+        </p>
+
+        <h3>
+          Other pyramid variants: a second waste pile, pairing the top stock
+          card, or playing on to clear the stock as well.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Three well-known variations of the rules, each of which a player can
+          switch on. Left out so that the first version has one clear rule set
+          to test, and because every variant changes the exact loss check.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Two waste piles:</strong> each card turned from the stock
+            goes to whichever of two waste piles the player picks (the left one
+            unless they click the right one first). The top card of each pile is
+            available, so two waste cards can pair with each other. When the
+            stock is empty and a pass remains, both piles are turned back over,
+            left pile first.
+          </li>
+          <li>
+            <strong>Top stock card available:</strong> the top card of the stock
+            is shown face up and is available, as well as the top waste card, so
+            a stock card can pair with the waste card or a pyramid card.
+            Removing it shows the next stock card.
+          </li>
+          <li>
+            <strong>Clear the stock too:</strong> the game is won only when the
+            stock and waste are empty as well as the pyramid; Kings and pairs
+            from the stock and waste are removed as usual. If the pyramid is
+            cleared but cards remain that can never be removed, the game ends as
+            a loss with the pyramid cleared.
+          </li>
+          <li>
+            Each variant changes the loss check: every card that is, or can
+            become, available under the variant must be included when deciding
+            whether any removal is still possible. With two waste piles, two
+            cards still to come can pair with each other, so the check must
+            consider pairs among the stock and waste too.
+          </li>
+          <li>
+            Variants combine freely with each other and with the three pass
+            levels. Each is chosen before the deal and fixed for that game.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Rules" section on the choose-the-passes screen with one switch per
+          variant, all off by default. A second waste pile takes the space of
+          the info line, which moves above the table; at 400 pixels there is
+          room for three card-width slots and a short info line, so nothing
+          scrolls. The face-up stock card looks like any available card. While
+          playing, the info line lists the variants in force, so the rules are
+          always visible. Both waste piles are reachable by keyboard and named
+          "left waste" and "right waste" for screen readers.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's rules, written so that "which cards are available"
+          and the loss check are each one place to change. It changes the
+          choose-the-passes screen and the info line. There is no licensing or
+          networking risk: these are traditional rules. The risk is a loss check
+          that misses a variant's new cards and ends a game that could still go
+          on, so each variant needs its own loss tests.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>With two waste piles, two waste cards totalling 13 pair.</li>
+          <li>
+            With two waste piles, the player chooses which pile each card goes
+            to.
+          </li>
+          <li>
+            With the top stock card available, it pairs with the waste card and
+            with a pyramid card.
+          </li>
+          <li>
+            With clear-the-stock on, clearing only the pyramid does not win;
+            emptying the stock and waste too does.
+          </li>
+          <li>
+            With each variant, the loss check never ends a game that could still
+            make a removal.
+          </li>
+          <li>The info line lists the variants in force.</li>
+          <li>
+            With every variant off, play is exactly as in the first version.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Offer each variant separately, or as presets? Assumed separately.
+          </li>
+          <li>
+            Should the choice of variants be remembered? Assumed yes, for the
+            session, like the passes.
+          </li>
+          <li>
+            Should variants be offered on Strict? Assumed yes; they combine
+            freely.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — three small rule changes, each needing its own loss check and
+          tests.
+        </p>
+
+        <h3>Dragging one card onto another to pair them.</h3>
+        <h4>Summary</h4>
+        <p>
+          Pairing by pressing an available card and dragging it onto its
+          partner, as a second way of making the same removals. Left out because
+          select-then-select works the same with a mouse, a finger, a keyboard
+          and a screen reader, and dragging does not.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Dragging an available card onto another available card is the same
+            as clicking one then the other: they are removed if they total 13,
+            otherwise the dragged card returns to its place and the card it was
+            dropped on becomes selected, as a second click would do.
+          </li>
+          <li>
+            The waste card can be dragged onto a pyramid card and a pyramid card
+            onto the waste card. Covered cards and the stock cannot be dragged.
+          </li>
+          <li>
+            Dropping on a covered card, on empty table, or anywhere else returns
+            the card with no change; the status line says why.
+          </li>
+          <li>
+            Kings are not dragged; a press and release removes them, as a click
+            does.
+          </li>
+          <li>
+            A drag starts only after the pointer moves a few pixels; a press and
+            release without moving is an ordinary click, so selecting keeps
+            working exactly as before.
+          </li>
+          <li>
+            A removal made by dragging is one action for Undo, exactly like a
+            clicked pair.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The dragged card follows the pointer above the others, slightly offset
+          so a finger does not hide it, and the card under it gets an outline.
+          Nothing in the layout moves. At 400 by 600 every available card is at
+          least 45 pixels wide, so drops are not fiddly, but the target is the
+          card the dragged card's centre is over rather than the pointer. The
+          page must not scroll while dragging on a touch screen. Keyboard and
+          screen-reader players keep select-then-select; there is no setting and
+          no change to the choose-the-passes screen.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing new in the rules: a drag only calls the same removal the
+          clicks make. The risks are touch screens mistaking a drag for a tap or
+          a scroll, and accidental drags on the smaller cards at the 400-pixel
+          minimum; both need checking on real phones.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Dragging a 6 onto an available 7 removes both and counts as one
+            action for Undo.
+          </li>
+          <li>Dragging the waste card onto a pyramid partner removes both.</li>
+          <li>
+            Dragging onto a card that does not make 13 returns the card and
+            selects the target.
+          </li>
+          <li>Dragging onto a covered card returns the card and says why.</li>
+          <li>Dropping on empty table returns the card with no change.</li>
+          <li>A short tap still selects rather than drags.</li>
+          <li>Dragging on a phone does not scroll the page.</li>
+          <li>Keyboard play is unchanged.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a drag onto a wrong card select it? Assumed yes, as a click
+            would.
+          </li>
+          <li>
+            Should dragging be switchable off? Assumed no; a tap without
+            movement behaves as before.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — one gesture mapped onto existing removals, plus testing on
+          touch screens.
+        </p>
+
+        <h3>Animations of cards leaving the table, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Removed cards sliding away, the stock card flipping onto the waste,
+          the waste turning back over, and soft sounds for a pair, a King and
+          the win. Left out because the first version proves rules and layout;
+          motion is polish, and it must never slow a quick player down.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations are short (under 250 milliseconds) and never delay input:
+            the rules take effect at once, and a click during an animation
+            finishes it instantly and then acts on the new position.
+          </li>
+          <li>
+            A removed pair slides off together; a King fades away on its own; a
+            stock card flips onto the waste; turning the waste back over slides
+            the pile across in one movement.
+          </li>
+          <li>
+            Undo plays the animation backwards, or not at all if several undos
+            come quickly.
+          </li>
+          <li>
+            Players who ask their system for reduced motion get no movement:
+            cards simply disappear or appear in place.
+          </li>
+          <li>
+            Sounds: a soft card sound for a stock turn, a different one for a
+            removal, a short chime for the win and a quieter one for a loss.
+            Sound is off by default.
+          </li>
+          <li>No rule, level, loss check or undo behaviour changes.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A sound on/off button in the game header beside the theme toggle,
+          reachable by keyboard and announced as a toggle. Animations stay
+          within the table's existing space, and a removed card still leaves its
+          gap, so the layout is unchanged at 600 by 900 and at 400 by 600. The
+          status line still announces every removal for screen readers.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Original sound effects, made for the app or freely licensed; nothing
+          copied from another product. A decision for the whole app about a
+          shared sound switch, and about saving it like the theme choice. Risk:
+          animations hiding which card went where at the minimum size.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A removed pair animates away and the cards under it become
+            available.
+          </li>
+          <li>
+            A click during an animation is not lost and acts on the finished
+            position.
+          </li>
+          <li>Undo during or after an animation leaves the table correct.</li>
+          <li>Reduced motion turns movement off.</li>
+          <li>
+            Sound is silent until switched on, and the choice is remembered.
+          </li>
+          <li>The win and loss each play their sound once.</li>
+          <li>
+            Nothing on the table moves or resizes while an animation plays.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the win have a celebration? Assumed a brief one, skipped with
+            any click and under reduced motion.
+          </li>
+          <li>
+            Should the sound switch be shared across games? Assumed yes, one
+            app-wide setting.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a handful of short effects with no rule changes.</p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should Standard be three passes, or unlimited? Assumed three, the
+            most common limit in digital versions.
+          </li>
+          <li>
+            Should the game end automatically on a loss, or let the player
+            notice? Assumed it ends, because the check is exact, with Undo still
+            offered.
+          </li>
+          <li>
+            Should Undo be allowed on Strict? Assumed yes; it is a casual game.
+          </li>
+          <li>
+            Should the deal number be shown to the player? Assumed yes, small,
+            in the info line, so a good deal can be shared or replayed.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // RULES START
+        const RANKS = [
+          'A',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'J',
+          'Q',
+          'K',
+        ]
+        const RANK_NAMES = [
+          'ace',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'jack',
+          'queen',
+          'king',
+        ]
+        const SUITS = [
+          { sym: '♠', name: 'spades', red: false, code: 'S' },
+          { sym: '♥', name: 'hearts', red: true, code: 'H' },
+          { sym: '♦', name: 'diamonds', red: true, code: 'D' },
+          { sym: '♣', name: 'clubs', red: false, code: 'C' },
+        ]
+        const LIMITS = { relaxed: Infinity, standard: 3, strict: 1 }
+
+        const card = (code) => {
+          const v = RANKS.indexOf(code.slice(0, -1)) + 1
+          const s = SUITS.findIndex((x) => x.code === code.slice(-1))
+          if (v < 1 || s < 0) throw new Error('bad card ' + code)
+          return { v, s }
+        }
+        const short = (c) => RANKS[c.v - 1] + SUITS[c.s].sym
+        const long = (c) => `${RANK_NAMES[c.v - 1]} of ${SUITS[c.s].name}`
+        const codeOf = (c) => RANKS[c.v - 1] + SUITS[c.s].code
+        const fullPack = () => {
+          const out = []
+          for (let s = 0; s < 4; s++)
+            for (let v = 1; v <= 13; v++) out.push({ v, s })
+          return out
+        }
+
+        // Position p in the pyramid: row r (0 = top), index i within it.
+        const ROW = []
+        const IDX = []
+        for (let r = 0; r < 7; r++)
+          for (let i = 0; i <= r; i++) {
+            ROW.push(r)
+            IDX.push(i)
+          }
+        const pos = (r, i) => (r * (r + 1)) / 2 + i
+        const coverers = (p) =>
+          ROW[p] === 6
+            ? []
+            : [pos(ROW[p] + 1, IDX[p]), pos(ROW[p] + 1, IDX[p] + 1)]
+
+        function mulberry(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+        function dealDeck(n) {
+          const deck = fullPack()
+          const rnd = mulberry(n * 7919 + 17)
+          for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(rnd() * (i + 1))
+            ;[deck[i], deck[j]] = [deck[j], deck[i]]
+          }
+          return deck
+        }
+        // A fixed layout: some pyramid positions and the first stock cards
+        // given; everything else filled from the unused cards in pack order.
+        function fixedDeck(pyr, stockFirst) {
+          const used = new Set()
+          const take = (code) => {
+            if (used.has(code)) throw new Error('duplicate ' + code)
+            used.add(code)
+            return card(code)
+          }
+          const pyramid = new Array(28).fill(null)
+          for (const [p, code] of Object.entries(pyr)) pyramid[p] = take(code)
+          const first = stockFirst.map(take)
+          const rest = fullPack().filter((c) => !used.has(codeOf(c)))
+          for (let p = 0; p < 28; p++)
+            if (!pyramid[p]) pyramid[p] = rest.shift()
+          return [...pyramid, ...first, ...rest]
+        }
+
+        function newGame(deck, level) {
+          if (deck.length !== 52 || new Set(deck.map(codeOf)).size !== 52)
+            throw new Error('not a full pack')
+          return {
+            pyr: deck.slice(0, 28),
+            stock: deck.slice(28),
+            waste: [],
+            pass: 1,
+            limit: LIMITS[level],
+            sel: null,
+            over: null,
+          }
+        }
+        const cardAt = (g, ref) =>
+          ref === 'W' ? g.waste[g.waste.length - 1] : g.pyr[ref]
+        const exposed = (g, p) =>
+          g.pyr[p] && coverers(p).every((q) => !g.pyr[q])
+        const available = (g, ref) =>
+          ref === 'W' ? g.waste.length > 0 : !!exposed(g, ref)
+        const pyramidLeft = (g) => g.pyr.filter(Boolean).length
+        function availableRefs(g) {
+          const out = []
+          for (let p = 0; p < 28; p++) if (exposed(g, p)) out.push(p)
+          if (g.waste.length) out.push('W')
+          return out
+        }
+
+        // Exact: true when no removal is possible now or ever again.
+        function stuck(g) {
+          const avail = availableRefs(g).map((r) => cardAt(g, r))
+          for (let a = 0; a < avail.length; a++) {
+            if (avail[a].v === 13) return false
+            for (let b = a + 1; b < avail.length; b++)
+              if (avail[a].v + avail[b].v === 13) return false
+          }
+          const pyrVals = new Set()
+          for (let p = 0; p < 28; p++)
+            if (exposed(g, p)) pyrVals.add(g.pyr[p].v)
+          const reach = [...g.stock, ...(g.pass < g.limit ? g.waste : [])]
+          return !reach.some((c) => c.v === 13 || pyrVals.has(13 - c.v))
+        }
+        function checkEnd(g) {
+          if (pyramidLeft(g) === 0) g.over = 'won'
+          else if (stuck(g)) g.over = 'lost'
+        }
+        const endMessage = (g) =>
+          g.over === 'won'
+            ? `Pyramid cleared — you win! ${g.stock.length + g.waste.length} cards were left in the stock and waste.`
+            : `No moves left — ${pyramidLeft(g)} pyramid cards can't be removed. You lose. Undo, Replay This Deal or New Deal.`
+
+        // One click. Returns { msg, acted } (acted = something to undo).
+        function click(g, ref) {
+          if (g.over) return { msg: null, acted: false }
+          if (ref === 'S') return clickStock(g)
+          const c = cardAt(g, ref)
+          if (!c) return { msg: null, acted: false }
+          if (!available(g, ref))
+            return {
+              msg: `The ${short(c)} is covered — remove both cards on top of it first.`,
+              acted: false,
+            }
+          if (c.v === 13) {
+            remove(g, ref)
+            g.sel = null
+            return { msg: `Removed the ${short(c)} on its own.`, acted: true }
+          }
+          if (g.sel === null) {
+            g.sel = ref
+            return {
+              msg: `${short(c)} selected — pick a card that makes 13 with it (a ${RANKS[12 - c.v]}).`,
+              acted: false,
+            }
+          }
+          if (g.sel === ref) {
+            g.sel = null
+            return { msg: 'Selection cleared.', acted: false }
+          }
+          const d = cardAt(g, g.sel)
+          if (c.v + d.v === 13) {
+            remove(g, g.sel)
+            remove(g, ref)
+            g.sel = null
+            return {
+              msg: `Removed the ${short(d)} and the ${short(c)}.`,
+              acted: true,
+            }
+          }
+          g.sel = ref
+          return {
+            msg: `${short(d)} and ${short(c)} make ${c.v + d.v}, not 13. ${short(c)} selected instead.`,
+            acted: false,
+          }
+        }
+        function remove(g, ref) {
+          if (ref === 'W') g.waste.pop()
+          else g.pyr[ref] = null
+        }
+        function clickStock(g) {
+          g.sel = null
+          if (g.stock.length) {
+            const c = g.stock.shift()
+            g.waste.push(c)
+            return {
+              msg: `Turned the ${short(c)} onto the waste.`,
+              acted: true,
+            }
+          }
+          if (!g.waste.length)
+            return { msg: 'The stock and waste are both empty.', acted: false }
+          if (g.pass < g.limit) {
+            g.stock = g.waste
+            g.waste = []
+            g.pass++
+            return {
+              msg: `Waste turned back over. Pass ${g.pass} begins.`,
+              acted: true,
+            }
+          }
+          return {
+            msg: 'No passes left — the stock stays empty.',
+            acted: false,
+          }
+        }
+        // RULES END
+
+        const $ = (id) => document.getElementById(id)
+        let game = null
+        let history = []
+        let level = 'standard'
+        let dealLabel = ''
+        let currentDeck = null
+
+        const snap = (g) =>
+          JSON.parse(
+            JSON.stringify({
+              ...g,
+              limit: g.limit === Infinity ? -1 : g.limit,
+            }),
+          )
+        const unsnap = (s) => ({
+          ...s,
+          limit: s.limit === -1 ? Infinity : s.limit,
+        })
+
+        function act(ref) {
+          const before = snap(game)
+          const { msg, acted } = click(game, ref)
+          if (acted) {
+            history.push(before)
+            game.over = null
+            checkEnd(game)
+          }
+          return game.over && acted ? endMessage(game) : msg
+        }
+
+        function start(deck, label) {
+          level = $('passes').value
+          currentDeck = deck
+          dealLabel = label
+          game = newGame(deck, level)
+          history = []
+          checkEnd(game)
+          return game.over
+            ? endMessage(game)
+            : 'Pick two cards that add up to 13, or a King on its own.'
+        }
+
+        const passText = () =>
+          game.limit === Infinity
+            ? `Pass ${game.pass} (no limit)`
+            : `Pass ${game.pass} of ${game.limit}`
+
+        function cardButton(c, cls) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = `card ${SUITS[c.s].red ? 'red' : 'black'} ${cls}`
+          const idx = document.createElement('span')
+          idx.className = 'idx'
+          idx.textContent = short(c)
+          const pip = document.createElement('span')
+          pip.className = 'pip'
+          pip.setAttribute('aria-hidden', 'true')
+          pip.textContent = SUITS[c.s].sym
+          b.append(idx, pip)
+          return b
+        }
+
+        function render(msg) {
+          if (msg != null) $('status').textContent = msg
+          const pyr = $('pyramid')
+          pyr.replaceChildren()
+          for (let p = 0; p < 28; p++) {
+            const c = game.pyr[p]
+            if (!c) continue
+            const open = exposed(game, p)
+            const b = cardButton(
+              c,
+              (open ? '' : 'covered') + (game.sel === p ? ' selected' : ''),
+            )
+            b.style.gridColumn = `${6 - ROW[p] + 2 * IDX[p] + 1} / span 2`
+            b.style.gridRow = `${ROW[p] + 1} / span 2`
+            b.dataset.pos = p
+            const state = open
+              ? game.sel === p
+                ? 'selected'
+                : 'available'
+              : 'covered'
+            b.setAttribute(
+              'aria-label',
+              `${long(c)}, row ${ROW[p] + 1} card ${IDX[p] + 1}, ${state}`,
+            )
+            if (!open) b.setAttribute('aria-disabled', 'true')
+            b.addEventListener('click', () => render(act(p)))
+            pyr.append(b)
+          }
+          const stock = $('stock')
+          const canRecycle = game.waste.length > 0 && game.pass < game.limit
+          stock.className = game.stock.length ? 'card back' : 'card slot'
+          stock.innerHTML = ''
+          const count = document.createElement('span')
+          count.className = 'count'
+          count.textContent = game.stock.length
+            ? String(game.stock.length)
+            : canRecycle
+              ? '↻'
+              : '✕'
+          stock.append(count)
+          stock.setAttribute(
+            'aria-label',
+            game.stock.length
+              ? `Stock, ${game.stock.length} cards. Turn the top card.`
+              : canRecycle
+                ? 'Stock empty. Turn the waste back over.'
+                : 'Stock empty. No passes left.',
+          )
+          const waste = $('waste')
+          const top = game.waste[game.waste.length - 1]
+          if (top) {
+            const b = cardButton(top, game.sel === 'W' ? 'selected' : '')
+            waste.className = b.className
+            waste.replaceChildren(...b.childNodes)
+            waste.setAttribute(
+              'aria-label',
+              `Waste: ${long(top)}, ${game.sel === 'W' ? 'selected' : 'available'}. ${game.waste.length} cards in the waste.`,
+            )
+          } else {
+            waste.className = 'card slot'
+            waste.replaceChildren()
+            waste.setAttribute('aria-label', 'Waste, empty')
+          }
+          $('info').textContent =
+            `Pyramid: ${pyramidLeft(game)} left. Stock: ${game.stock.length}. Waste: ${game.waste.length}. ${passText()}. Deal: ${dealLabel}.`
+          $('undo').disabled = history.length === 0 || game.over === 'won'
+          const end = $('endgame')
+          end.classList.toggle('hidden', !game.over)
+          if (game.over) end.removeAttribute('inert')
+          else end.setAttribute('inert', '')
+        }
+
+        const dealSel = $('deal-no')
+        for (let n = 1; n <= 20; n++) {
+          const o = document.createElement('option')
+          o.value = String(n)
+          o.textContent = String(n)
+          dealSel.append(o)
+        }
+        const dealNumber = (n) => {
+          dealSel.value = String(n)
+          return start(dealDeck(n), `#${n}`)
+        }
+        $('stock').addEventListener('click', () => render(act('S')))
+        $('waste').addEventListener('click', () => render(act('W')))
+        $('undo').addEventListener('click', () => {
+          if (!history.length || game.over === 'won') return
+          game = unsnap(history.pop())
+          game.over = null
+          checkEnd(game)
+          render(game.over ? endMessage(game) : 'Undone.')
+        })
+        $('new-deal').addEventListener('click', () => {
+          clearCase()
+          render(dealNumber(+dealSel.value))
+        })
+        $('passes').addEventListener('change', () => {
+          clearCase()
+          render(dealNumber(+dealSel.value))
+        })
+        dealSel.addEventListener('change', () => {
+          clearCase()
+          render(dealNumber(+dealSel.value))
+        })
+        $('replay').addEventListener('click', () => {
+          render(start(currentDeck, dealLabel))
+        })
+        $('menu').addEventListener('click', () => {
+          clearCase()
+          render(dealNumber(+dealSel.value))
+          $('passes').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset is a fixed layout plus a list of clicks replayed through
+        // the same rules as real play (S = stock, W = waste, a number = a
+        // pyramid position counted from the top, left to right, 0 to 27).
+
+        // A layout that can be cleared row by row from the bottom.
+        const CLEAN_PYR = [
+          'KS',
+          '6S',
+          '7S',
+          '5S',
+          '8S',
+          'KH',
+          '3S',
+          '10S',
+          '4S',
+          '9S',
+          'AH',
+          'QH',
+          '2H',
+          'JH',
+          'KD',
+          '4H',
+          '9H',
+          '5H',
+          '8H',
+          '6H',
+          '7H',
+          'AS',
+          'QS',
+          '2S',
+          'JS',
+          '3H',
+          '10H',
+          'KC',
+        ]
+        const CLEAN_STOCK = [
+          '10D',
+          'JD',
+          '7C',
+          '4D',
+          'QC',
+          '2C',
+          '9D',
+          '5C',
+          'AD',
+          '8C',
+          '3D',
+          '6C',
+          'QD',
+          '4C',
+          '7D',
+          '10C',
+          '2D',
+          'JC',
+          '5D',
+          '9C',
+          '6D',
+          'AC',
+          '8D',
+          '3C',
+        ]
+        const CLEAN = () => fixedDeck({ ...CLEAN_PYR }, CLEAN_STOCK)
+        const CLEAR_ALL_BUT_TOP = [
+          21, 22, 23, 24, 25, 26, 27, 15, 16, 17, 18, 19, 20, 10, 11, 12, 13,
+          14, 6, 7, 8, 9, 3, 4, 5, 1, 2,
+        ]
+        // Bottom row of Aces and 2s; every Queen, Jack and King buried above.
+        const HOPELESS_UPPER = [
+          'KS',
+          'QS',
+          'JS',
+          'KH',
+          'QH',
+          'JH',
+          'KD',
+          'QD',
+          'JD',
+          'KC',
+          'QC',
+          'JC',
+          '3S',
+          '4S',
+          '5S',
+          '6S',
+          '7S',
+          '8S',
+          '9S',
+          '10S',
+          '3H',
+        ]
+        const HOPELESS_BOTTOM = ['AS', 'AH', 'AD', 'AC', '2S', '2H', '2D']
+        const HOPELESS = () =>
+          fixedDeck({ ...[...HOPELESS_UPPER, ...HOPELESS_BOTTOM] }, [])
+        // The same, with the Jack of clubs moved to the top of the stock.
+        const ONE_HOPE = () =>
+          fixedDeck(
+            {
+              ...[
+                ...HOPELESS_UPPER.slice(0, 11),
+                '2C',
+                ...HOPELESS_UPPER.slice(12),
+                ...HOPELESS_BOTTOM,
+              ],
+            },
+            ['JC'],
+          )
+        const COVERING = () => fixedDeck({ 15: '9H', 21: '4S', 22: 'KC' }, [])
+        const WASTE_KING = () => fixedDeck({}, ['KH'])
+        const draws = (n) => new Array(n).fill('S')
+
+        const CASES = [
+          {
+            group: 'Dealing',
+            items: [
+              {
+                text: 'A new deal lays out 28 cards in seven rows and leaves 24 in the stock',
+                setup: { level: 'standard', deal: 1, clicks: [] },
+                do: 'Count the rows and read the line beside the waste.',
+                expect:
+                  'Seven rows of 1 to 7 cards (28 in all). The info line says Pyramid: 28 left, Stock: 24, Waste: 0, Pass 1 of 3.',
+              },
+              {
+                text: 'Only the seven bottom-row cards are available at the start',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Click the 4♥ at the left of row six, then the A♠ at the left of the bottom row.',
+                expect:
+                  'The 4♥ is refused as covered (status says so, nothing selected). The A♠ then becomes selected.',
+              },
+              {
+                text: 'The same deal number always deals the same cards',
+                setup: { level: 'standard', deal: 7, clicks: [] },
+                do: 'Note the bottom row. Then choose deal number 7 again and press New Deal, or switch to deal 8 and back to 7.',
+                expect: () =>
+                  `Deal 7 always has the bottom row ${game.pyr.slice(21).map(short).join(' ')}, and the first stock card turned is the ${short(game.stock[0])}.`,
+              },
+            ],
+          },
+          {
+            group: 'Pairing and removing',
+            items: [
+              {
+                text: 'Two available cards that total 13 are removed',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Click the A♠ then the Q♠ in the bottom row.',
+                expect:
+                  'Both cards disappear and the status says "Removed the A♠ and the Q♠." Pyramid: 26 left.',
+              },
+              {
+                text: 'A King is removed on its own with one click',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Click the K♣ at the right of the bottom row.',
+                expect: 'The K♣ disappears at once. Pyramid: 27 left.',
+              },
+              {
+                text: 'Two cards that do not total 13 stay; the selection moves',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Click the A♠, then the 2♠ in the bottom row.',
+                expect:
+                  'Nothing is removed. The status says A♠ and 2♠ make 3, not 13, and the 2♠ is now the selected card (outlined with a tick).',
+              },
+              {
+                text: 'Clicking the selected card again clears the selection',
+                setup: { level: 'standard', deck: CLEAN, clicks: [21] },
+                do: 'The A♠ is selected. Click it again.',
+                expect:
+                  'The outline and tick go, and the status says "Selection cleared."',
+              },
+              {
+                text: 'A covered card cannot be chosen, and the status says why',
+                setup: { level: 'standard', deck: CLEAN, clicks: [21] },
+                do: 'With the A♠ selected, click the 9♥ in row six.',
+                expect:
+                  'The status says the 9♥ is covered. The A♠ stays selected; nothing is removed.',
+              },
+              {
+                text: 'Removing both cards that cover a card makes it available',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Click the A♠ then the Q♠ (the two cards under the 4♥), then click the 4♥.',
+                expect:
+                  'After the pair goes, the 4♥ is no longer covered: clicking it selects it.',
+              },
+              {
+                text: 'Removing only one of the two leaves it covered',
+                setup: { level: 'standard', deck: CLEAN, clicks: [21, 22] },
+                do: 'The A♠ and Q♠ are gone. Click the 9♥ in row six (still covered by the 2♠).',
+                expect:
+                  'The status says the 9♥ is covered. It cannot be selected.',
+              },
+              {
+                text: 'A card cannot be paired with the card still covering it',
+                setup: { level: 'standard', deck: COVERING, clicks: [22] },
+                do: 'The K♣ is gone, so only the 4♠ covers the 9♥ above it. Click the 4♠, then the 9♥.',
+                expect:
+                  'Nothing is removed: the 9♥ is refused as covered, and the 4♠ stays selected.',
+              },
+            ],
+          },
+          {
+            group: 'Stock and waste',
+            items: [
+              {
+                text: 'Clicking the stock turns one card onto the waste',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Click the stock.',
+                expect: 'The 10♦ appears on the waste. Stock: 23, Waste: 1.',
+              },
+              {
+                text: 'The top waste card pairs with an available pyramid card',
+                setup: { level: 'standard', deck: CLEAN, clicks: ['S'] },
+                do: 'Click the 10♦ on the waste, then the 3♥ in the bottom row.',
+                expect:
+                  'Both are removed. The waste is empty and Pyramid: 27 left.',
+              },
+              {
+                text: 'Only the top waste card is available; the one beneath follows',
+                setup: { level: 'standard', deck: CLEAN, clicks: ['S', 'S'] },
+                do: 'The J♦ lies on the 10♦. Click the J♦ then the 2♠. Then click the waste (now the 10♦) and the 3♥.',
+                expect:
+                  'The J♦ and 2♠ go; the 10♦ shows on the waste and is available, and pairs with the 3♥. Waste: 0.',
+              },
+              {
+                text: 'A King on the waste is removed on its own',
+                setup: { level: 'standard', deck: WASTE_KING, clicks: ['S'] },
+                do: 'Click the K♥ on the waste.',
+                expect: 'The K♥ is removed at once; the waste is empty.',
+              },
+              {
+                text: 'With passes left, the empty stock turns the waste back over in order',
+                setup: { level: 'standard', deck: CLEAN, clicks: draws(24) },
+                do: 'The stock is empty (marked ↻). Click it, then click it again.',
+                expect:
+                  'The first click makes the stock 24 again and says Pass 2 of 3. The second click turns the 10♦ — the same first card as before.',
+              },
+              {
+                text: 'With no passes left, the empty stock does nothing',
+                setup: { level: 'strict', deck: CLEAN, clicks: draws(24) },
+                do: 'The stock is empty (marked ✕). Click it.',
+                expect:
+                  'The status says no passes are left. Stock stays 0, Waste 24, Pass 1 of 1. The game is not over: pyramid pairs remain.',
+              },
+              {
+                text: 'Relaxed allows any number of passes',
+                setup: {
+                  level: 'relaxed',
+                  deck: CLEAN,
+                  clicks: [...draws(24), 'S', ...draws(24), 'S', ...draws(24)],
+                },
+                do: 'Three passes are used up. Click the empty stock.',
+                expect:
+                  'The waste turns back over again: Pass 4 (no limit), Stock: 24.',
+              },
+            ],
+          },
+          {
+            group: 'Winning and losing',
+            items: [
+              {
+                text: 'Clearing the pyramid wins, even with cards left in the stock',
+                setup: {
+                  level: 'standard',
+                  deck: CLEAN,
+                  clicks: CLEAR_ALL_BUT_TOP,
+                },
+                do: 'Only the K♠ at the top is left. Click it.',
+                expect:
+                  'The status says you win, with 24 cards left in the stock. Replay This Deal and Back to Menu appear.',
+              },
+              {
+                text: 'A deal with no possible removal is lost straight away',
+                setup: { level: 'strict', deck: HOPELESS, clicks: [] },
+                do: 'Look at the status. The bottom row is all Aces and 2s; every Queen, Jack and King is buried.',
+                expect:
+                  'The game is already over: "No moves left — 28 pyramid cards can\'t be removed." The end-of-game row is showing.',
+              },
+              {
+                text: 'Not lost while a card to come could help; lost once none can',
+                setup: { level: 'strict', deck: ONE_HOPE, clicks: [] },
+                do: 'The game is still on (a J♣ is in the stock). Click the stock, then the J♣ on the waste, then the 2♠.',
+                expect:
+                  'The J♣ and 2♠ are removed, and at once the game ends: no moves left, 27 pyramid cards remain.',
+              },
+              {
+                text: 'A hopeless deal is lost even with passes to spare on Relaxed',
+                setup: { level: 'relaxed', deck: HOPELESS, clicks: [] },
+                do: 'Look at the status.',
+                expect:
+                  'The game is over straight away, although passes are unlimited: no card in the stock can ever help.',
+              },
+              {
+                text: 'The end-of-game row is hidden during play and appears at the end',
+                setup: {
+                  level: 'standard',
+                  deck: CLEAN,
+                  clicks: CLEAR_ALL_BUT_TOP,
+                },
+                do: 'Note the empty space below Undo and New Deal. Click the K♠.',
+                expect:
+                  'Replay This Deal and Back to Menu appear in that reserved space; nothing above them moves.',
+              },
+              {
+                text: 'Clicks after a win do nothing',
+                setup: {
+                  level: 'standard',
+                  deck: CLEAN,
+                  clicks: [...CLEAR_ALL_BUT_TOP, 0],
+                },
+                do: 'The game is won. Click the stock and the waste.',
+                expect:
+                  'Nothing changes: Stock stays 24 and the status still says you win.',
+              },
+            ],
+          },
+          {
+            group: 'Undo',
+            items: [
+              {
+                text: 'Undo takes back the last removal',
+                setup: { level: 'standard', deck: CLEAN, clicks: [21, 22] },
+                do: 'Click Undo.',
+                expect:
+                  'The A♠ and Q♠ come back, the 4♥ is covered again, Pyramid: 28 left.',
+              },
+              {
+                text: 'Undo takes back a turn of the stock',
+                setup: { level: 'standard', deck: CLEAN, clicks: ['S'] },
+                do: 'Click Undo, then click the stock.',
+                expect:
+                  'After Undo the waste is empty and Stock: 24. The stock click turns the 10♦ again.',
+              },
+              {
+                text: 'Undo after a loss returns the game to play',
+                setup: {
+                  level: 'strict',
+                  deck: ONE_HOPE,
+                  clicks: ['S', 'W', 25],
+                },
+                do: 'The game is lost. Click Undo.',
+                expect:
+                  'The J♣ and 2♠ come back, the end-of-game row hides again, and the game is in play.',
+              },
+              {
+                text: 'Undo is not offered after a win',
+                setup: {
+                  level: 'standard',
+                  deck: CLEAN,
+                  clicks: [...CLEAR_ALL_BUT_TOP, 0],
+                },
+                do: 'Try the Undo button.',
+                expect: 'Undo is greyed out and does nothing.',
+              },
+            ],
+          },
+          {
+            group: 'Status line and accessibility',
+            items: [
+              {
+                text: 'The status line names the selected card and what to do next',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Click the 2♠ in the bottom row.',
+                expect:
+                  'The status says "2♠ selected — pick a card that makes 13 with it (a J)."',
+              },
+              {
+                text: "Every card's suit is shown by a symbol, not by colour alone",
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Look at the red and black cards.',
+                expect:
+                  'Every card shows its suit symbol (♠ ♥ ♦ ♣) beside its rank, in both corner and middle.',
+              },
+              {
+                text: "Screen readers announce each card's rank, suit and whether it is available or covered",
+                manual: true,
+              },
+              {
+                text: 'Every card, the stock and the waste can be reached and used from the keyboard alone',
+                manual: true,
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'Removing cards does not move or resize the remaining cards',
+                setup: { level: 'standard', deck: CLEAN, clicks: [] },
+                do: 'Remove the A♠ and Q♠, then the K♣.',
+                expect:
+                  'Gaps appear where they were; every other card stays exactly where it was.',
+              },
+              {
+                text: 'At 400 by 600 the whole screen fits without scrolling',
+                manual: true,
+              },
+              {
+                text: 'Both palettes keep covered and selected cards distinguishable',
+                manual: true,
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('passes').value = s.level
+          let msg
+          if (s.deal) msg = dealNumber(s.deal)
+          else msg = start(s.deck(), 'test layout')
+          for (const ref of s.clicks) msg = act(ref) ?? msg
+          render(msg)
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent =
+            typeof item.expect === 'function' ? item.expect() : item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        render(dealNumber(1))
+      })()
+    </script>
+  </body>
+</html>

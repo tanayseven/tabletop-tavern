@@ -1,0 +1,2414 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Yacht — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --held: color-mix(
+          in srgb,
+          var(--game-win-highlight) 40%,
+          var(--game-bg)
+        );
+        --turn-col: color-mix(
+          in srgb,
+          var(--tavern-primary) 16%,
+          var(--game-bg)
+        );
+        --preview-ink: color-mix(in srgb, var(--game-text) 60%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      /* --- Yacht mockup --- */
+      .controls label[hidden] {
+        display: none;
+      }
+
+      .turn-bar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .dice {
+        width: min(80vw, 320px);
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-rows: minmax(0, 1fr);
+        gap: 8px;
+      }
+
+      .die {
+        min-width: 0;
+        min-height: 0;
+        aspect-ratio: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        padding: 0;
+        border: 2px solid var(--grid);
+        border-radius: 10px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: clamp(22px, 7vw, 32px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .die:disabled {
+        cursor: default;
+      }
+
+      .die.held {
+        background: var(--held);
+        border-style: dashed;
+      }
+
+      .die .tag {
+        min-height: 1.2em;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .sheet {
+        width: min(90vw, 420px);
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(14, 28px);
+        gap: 2px;
+        padding: 2px;
+        background: var(--grid);
+        border-radius: 8px;
+        font-size: 14px;
+      }
+
+      .sheet > * {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 4px;
+        overflow: hidden;
+        white-space: nowrap;
+        background: var(--board-bg);
+        color: var(--game-ink);
+      }
+
+      .sheet .cat {
+        justify-content: flex-start;
+      }
+
+      .sheet .head,
+      .sheet .total {
+        font-weight: 700;
+      }
+
+      .sheet .now {
+        background: var(--turn-col);
+      }
+
+      .sheet .score-btn {
+        border: 0;
+        border-radius: 0;
+        font: inherit;
+        font-style: italic;
+        color: var(--preview-ink);
+        background: var(--turn-col);
+        text-decoration: underline dotted;
+        cursor: pointer;
+      }
+
+      .sheet .score-btn:focus-visible {
+        outline-offset: -3px;
+      }
+
+      .sheet .win-cell {
+        background: var(--win);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Yacht — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Yacht" entry in the menu's "Dice &amp; race"
+          section: the traditional five-dice category game. Each turn a player
+          rolls five dice up to three times, setting aside the ones they want to
+          keep, then writes the result into one of twelve boxes on a score
+          sheet. Every box is used exactly once, so the game lasts twelve turns
+          each, and the highest total wins. One to four people or computer
+          players share one device. No networking and nothing saved between
+          games.
+        </p>
+        <p>
+          It is the app's first game built on dice choices rather than a board:
+          luck decides each roll, but which dice to keep and where to score them
+          is a real decision every turn, which is what makes it worth playing
+          against the computer.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            One to four seats, each a person or the computer, on one device.
+          </li>
+          <li>
+            Five dice, up to three rolls a turn, and holding or releasing any
+            die between rolls.
+          </li>
+          <li>
+            The traditional twelve-box score sheet described in "Game rules",
+            with a preview of what the current dice would score in every open
+            box.
+          </li>
+          <li>
+            Four computer difficulty levels, one level shared by every computer
+            seat.
+          </li>
+          <li>
+            End of game after twelve turns each: the highest total wins, ties
+            are shared, and a solo game simply shows the final score.
+          </li>
+          <li>
+            Status line saying whose turn it is, how many rolls are left, and
+            the last score.
+          </li>
+          <li>
+            "Play Again" (same seats and difficulty, first turn moves to the
+            next seat) and "Back to Menu" once the game ends.
+          </li>
+          <li>
+            Automated tests of the scoring of every box, the turn and roll
+            limits, the end of the game, and every computer level, using dice
+            fixed to chosen values.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            Bonus points from later rule sets: the upper-section bonus and extra
+            five-of-a-kind bonuses.
+          </li>
+          <li>Play over a network, or players on separate devices.</li>
+          <li>Saving a game part-way through and resuming it later.</li>
+          <li>A table of best scores kept between sessions.</li>
+          <li>Animations of the dice tumbling, and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Yacht does not use the setup flow the two Tic Tac Toe games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark). That
+          flow assumes exactly two sides and a mark to pick. Yacht seats one to
+          four players and there is nothing to pick: every player uses the same
+          dice and their own column on the score sheet. Like Ludo, it has its
+          own short setup:
+        </p>
+        <ol>
+          <li>
+            <strong>Number of players</strong> — one, two, three or four. One
+            player is a solo game: the aim is simply the highest score you can
+            make.
+          </li>
+          <li>
+            <strong>Who sits where</strong> — for each seat, a person or the
+            computer. Seats are numbered, and people are called "Player 1",
+            "Player 2" and so on, computer seats "Computer 2" and so on, using
+            the seat's number.
+          </li>
+          <li>
+            <strong>Difficulty</strong> — only if at least one seat is the
+            computer. One level applies to every computer seat.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          <strong>There is no coin toss and no opening roll.</strong> This
+          differs from Ludo, which holds an opening roll to choose who starts.
+          In Yacht every player gets exactly twelve turns and nobody can block
+          anybody else, so going first is no advantage worth a ceremony. Seat 1
+          starts the first game; each "Play Again" passes the first turn to the
+          next seat, so over several games everyone takes a turn at starting.
+        </p>
+        <p>
+          Each setup screen has a "Back" button to the one before it. The dice
+          and the score sheet are fully visible to everyone, so people sharing
+          the device need no "pass the device" screen: hot-seat play simply
+          hands the device on when the status line names the next player. "Back
+          to Menu" appears once the game ends; starting Yacht again from the
+          menu always begins this sequence from the top.
+        </p>
+
+        <h2>Computer players</h2>
+        <p>
+          Four levels, using the same names as the Tic Tac Toe games. Ludo
+          offers only three because its one decision a turn is small; Yacht asks
+          for two decisions every roll (which dice to keep, and whether to stop)
+          and a third at the end (which box to fill), so the levels can differ
+          in ways a player actually feels.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — rolls once and never rolls again, then
+            writes the dice into an open box chosen at random, even if another
+            box would have scored more.
+          </li>
+          <li>
+            <strong>Easy</strong> — keeps every die showing its most common face
+            (the higher face when two are equally common) and rolls the rest, up
+            to three rolls, stopping early only on five of a kind. It then fills
+            whichever open box scores the most points right now, the earlier box
+            on the sheet if two are equal.
+          </li>
+          <li>
+            <strong>Medium</strong> — stops at once when the dice already make
+            an open Yacht, straight or Full House. Otherwise, if a straight box
+            is open and the dice hold four faces in a run (1-2-3-4, 2-3-4-5 or
+            3-4-5-6), it keeps one die of each of those faces and rolls the
+            fifth; failing that, it plays like Easy. When it scores, it judges
+            each open box against what that box is usually worth, so it will not
+            spend Choice on a poor roll or waste a straight box on zero when a
+            cheap box such as Ones could take the hit instead.
+          </li>
+          <li>
+            <strong>Hard</strong> — before each roll, works out for every
+            possible set of dice to keep what the rest of this turn is worth on
+            average, counting every way the remaining rolls could fall, and
+            keeps the best set. It stops early when keeping all five is best. It
+            judges boxes the same way Medium does. It is the same every time for
+            the same sheet and dice.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as the Advanced Tic Tac Toe
+          document: Tic Tac Toe's Hard plays perfectly, but Yacht's cannot.
+          Nobody chooses their dice, and Hard plans one turn at a time with a
+          fixed idea of what each box is worth; it does not plan the whole game
+          or play to the other players' scores. It is strong but beatable, and a
+          lucky Very Easy game can still beat it. The difficulty screen should
+          not claim otherwise.
+        </p>
+        <p>
+          The computer rolls, holds and scores on its own, after a short pause
+          each step so a person watching can follow it. The status line says
+          what it scored and after how many rolls.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the traditional twelve-box rules of Yacht, with no bonuses
+          of any kind (see "Out of scope").
+        </p>
+        <p>The turn:</p>
+        <ul>
+          <li>There are five ordinary six-sided dice.</li>
+          <li>
+            A turn starts with a roll of all five dice. Before the first roll,
+            no die can be kept and no box can be filled.
+          </li>
+          <li>
+            After the first and after the second roll, the player may hold any
+            of the dice (none, some, or all) and roll the rest again. A held die
+            can be released before the next roll, and a die held for the second
+            roll may be released for the third. A turn has at most three rolls.
+          </li>
+          <li>
+            After any roll the player may stop and score; they do not have to
+            use all three rolls. After the third roll they must score.
+          </li>
+          <li>
+            To score, the player picks one box on their own column of the sheet
+            that is still empty and writes in what the five dice are worth in
+            that box. Scoring ends the turn.
+          </li>
+          <li>
+            A player must fill a box every turn, even when the dice fit nothing:
+            they then write 0 in any empty box of their choice. A filled box can
+            never be changed or used again.
+          </li>
+        </ul>
+        <p>The twelve boxes:</p>
+        <ul>
+          <li>
+            <strong>Ones, Twos, Threes, Fours, Fives, Sixes</strong> — the total
+            of the dice showing that face only. 3-3-3-5-6 in Threes scores 9.
+          </li>
+          <li>
+            <strong>Full House</strong> — three dice of one face and two of
+            another: the total of all five dice (2-2-5-5-5 scores 19). Five of a
+            kind is <em>not</em> a Full House here and scores 0 in this box.
+          </li>
+          <li>
+            <strong>Four of a Kind</strong> — at least four dice of one face:
+            the total of those four dice only (4-4-4-4-6 scores 16, not 22).
+            Five of a kind counts, and scores four of its dice (6-6-6-6-6 scores
+            24).
+          </li>
+          <li>
+            <strong>Little Straight</strong> — exactly 1-2-3-4-5, in any order:
+            30.
+          </li>
+          <li>
+            <strong>Big Straight</strong> — exactly 2-3-4-5-6, in any order: 30.
+            Four faces in a run with a fifth die off the end (1-2-3-4-6) is
+            neither straight and scores 0 in both.
+          </li>
+          <li><strong>Choice</strong> — any dice: the total of all five.</li>
+          <li><strong>Yacht</strong> — all five dice the same face: 50.</li>
+        </ul>
+        <p>Order and the end of the game:</p>
+        <ul>
+          <li>
+            Players take turns in seat order; after the last seat, play returns
+            to the first. Seat 1 starts the first game, and each "Play Again"
+            moves the first turn to the next seat.
+          </li>
+          <li>
+            The game ends when every player has filled all twelve boxes, which
+            is after exactly twelve turns each. There is no other way for the
+            game to end early, and nothing to win part-way through.
+          </li>
+          <li>
+            A player's score is the sum of their twelve boxes; the most anyone
+            can make is 297. The highest total wins. If two or more players
+            share the highest total, they share the win and the status line
+            names them all.
+          </li>
+          <li>
+            In a solo game there is no winner or loser: the game ends after
+            twelve turns and shows the final score.
+          </li>
+          <li>
+            Once the game ends, two options appear: "Play Again" with the same
+            seats and difficulty on a clean sheet, or "Back to Menu".
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and changing
+            any of them (except "Rigged dice") starts a fresh game, standing in
+            for "Back to Menu". Dice show their number rather than pips. "Rigged
+            dice" is for testing only and is not part of the planned game: when
+            set, every die that is rolled takes the value in its own position of
+            the chosen pattern, so held dice keep theirs.
+          </p>
+          <div class="controls">
+            <label
+              >Players
+              <select id="players">
+                <option value="1">1</option>
+                <option value="2" selected>2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label
+              >Seat 1
+              <select id="seat0">
+                <option value="human" selected>Person</option>
+                <option value="computer">Computer</option>
+              </select>
+            </label>
+            <label
+              >Seat 2
+              <select id="seat1">
+                <option value="human">Person</option>
+                <option value="computer" selected>Computer</option>
+              </select>
+            </label>
+            <label
+              >Seat 3
+              <select id="seat2">
+                <option value="human">Person</option>
+                <option value="computer" selected>Computer</option>
+              </select>
+            </label>
+            <label
+              >Seat 4
+              <select id="seat3">
+                <option value="human">Person</option>
+                <option value="computer" selected>Computer</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Rigged dice
+              <select id="rig">
+                <option value="random" selected>random</option>
+                <option value="66666">6-6-6-6-6</option>
+                <option value="12345">1-2-3-4-5</option>
+                <option value="23456">2-3-4-5-6</option>
+                <option value="33355">3-3-3-5-5</option>
+                <option value="44442">4-4-4-4-2</option>
+                <option value="11236">1-1-2-3-6</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="dice" id="dice" role="group" aria-label="Dice"></div>
+            <div class="turn-bar">
+              <button class="btn" id="roll" type="button">Roll</button>
+            </div>
+            <div
+              class="sheet"
+              id="sheet"
+              role="group"
+              aria-label="Score sheet"
+            ></div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the game up (dice
+              are rigged so it plays out the same every time), then follow its
+              instructions. Cases marked "check in the app" can't be shown in a
+              sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Yacht is a new entry in the menu's "Dice &amp; race" section,
+          alongside Ludo and Snakes and Ladders, and is found by the menu's
+          search under its title. Until it is built it shows the grayed-out
+          "Coming soon" label like the other unbuilt games; once built it leads
+          into the setup screens above. Nothing about the other games or the
+          menu's look changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          Yacht has no square board, but it keeps the app's one sizing rule: its
+          content is as wide as a board would be — 90% of the window's width,
+          55% of its height, or 420 pixels, whichever is smallest — and centred.
+          In the default 600 by 900 window that is 420 pixels. The five dice sit
+          in one row across that width, about 77 pixels each; the score sheet
+          below has a category column and one column per player, about 63 pixels
+          each with four players, and fourteen rows (a header, twelve boxes and
+          the total) of about 32 pixels. Everything fits with room to spare.
+        </p>
+        <p>
+          <strong
+            >Yacht strains the 400 by 600 minimum, and it is the height, not the
+            width, that runs out.</strong
+          >
+          There the width rule gives 330 pixels: dice of about 60 pixels and,
+          with four players, score columns of about 52 pixels. But the sheet
+          needs fourteen rows whatever the width, and with the status line,
+          dice, Roll button and the reserved end-of-game row, the screen needs
+          roughly 650 pixels at 28-pixel rows. The plan is that rows shrink to
+          no less than 24 pixels, and if the screen still does not fit, the play
+          screen scrolls vertically rather than squeezing further. That
+          scrolling column must be centred with automatic margins, never with
+          centred justification, for the reason the menu already learned. At 24
+          pixels the score boxes are the smallest tap target in the game —
+          short, but at least 52 pixels wide. Long box names shorten at narrow
+          widths ("4 of a Kind", "Little Str.", "Big Str.") rather than
+          wrapping.
+        </p>
+        <p>
+          The dice row and the sheet are both grids with fixed rows and columns,
+          so no die or box changes size when a number lands in it — the lesson
+          both Tic Tac Toe boards already learned. The end-of-game buttons keep
+          their space reserved throughout, so nothing moves when the game ends.
+        </p>
+        <p>
+          Nothing is shown by colour alone: a held die carries the word "Held"
+          and a dashed edge as well as a tint; the current player's column
+          header carries a pointer mark; previews of what a box would score are
+          written in brackets and italics, unlike filled scores; and the
+          winner's total carries a star. Check both the light and dark palettes,
+          and that nothing depends on hovering.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The scoring and turn rules and the computer players are the real logic
+          here, and should be covered by automated tests that do not need the
+          screen. Those tests need a way to fix the dice to chosen values; the
+          mockup's "Rigged dice" control stands in for that. The cases below
+          should all be verified, whether by an automated test or by hand.
+        </p>
+
+        <h3>Rolling and holding</h3>
+        <ul>
+          <li>The first roll rolls all five dice.</li>
+          <li>Dice cannot be held before the first roll.</li>
+          <li>Held dice keep their value; the rest are rolled again.</li>
+          <li>A held die can be released before the next roll.</li>
+          <li>A turn has at most three rolls.</li>
+          <li>
+            A player may score after the first roll without rolling again.
+          </li>
+        </ul>
+
+        <h3>Scoring each box</h3>
+        <ul>
+          <li>Ones to Sixes count only the matching face.</li>
+          <li>Full House scores the total of all five dice.</li>
+          <li>Five of a kind is not a Full House.</li>
+          <li>Four of a Kind scores the four matching dice only.</li>
+          <li>Five of a kind scores four dice in Four of a Kind.</li>
+          <li>Little Straight is 1-2-3-4-5 in any order, for 30.</li>
+          <li>Big Straight is 2-3-4-5-6 in any order, for 30.</li>
+          <li>Four in a run with an odd fifth die is not a straight.</li>
+          <li>Choice scores the total of all five dice.</li>
+          <li>Yacht is five of a kind, for 50.</li>
+          <li>Every open box previews what the dice would score.</li>
+        </ul>
+
+        <h3>Choosing a box</h3>
+        <ul>
+          <li>A filled box cannot be chosen again.</li>
+          <li>A box the dice don't fit can be filled with 0.</li>
+          <li>Scoring ends the turn and passes to the next player.</li>
+          <li>No box can be filled before the first roll.</li>
+        </ul>
+
+        <h3>Turn order and the end of the game</h3>
+        <ul>
+          <li>Players take turns in seat order, then back to the first.</li>
+          <li>
+            The game ends when every box is filled, and the highest total wins.
+          </li>
+          <li>A tie for the highest total is a shared win.</li>
+          <li>A solo game ends after twelve turns with a final score.</li>
+          <li>
+            Play Again keeps the seats and moves the first turn to the next
+            seat.
+          </li>
+          <li>The end-of-game buttons stay hidden until the game ends.</li>
+        </ul>
+
+        <h3>The computer players</h3>
+        <ul>
+          <li>Very Easy never rolls more than once.</li>
+          <li>Easy keeps its most common face.</li>
+          <li>Medium chases a straight from four in a run.</li>
+          <li>Hard takes a Yacht at once.</li>
+          <li>Hard makes the same choices for the same sheet and dice.</li>
+          <li>
+            A game of computer players only always finishes, with every box
+            filled. Run it at every level: this is what catches a rule that
+            could leave the game stuck.
+          </li>
+          <li>
+            Hard beats Easy in a clear majority of two-player games, and no
+            level ever makes an illegal choice.
+          </li>
+        </ul>
+
+        <h3>Status line and screen reader</h3>
+        <ul>
+          <li>The status line names the last score and whose turn it is.</li>
+          <li>Each die announces its value and whether it is held.</li>
+          <li>
+            Each open box announces its name and the points it would score.
+          </li>
+          <li>
+            A screen reader hears each new status once, and the score sheet
+            reads in a sensible order.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            The dice and every box stay equal-sized and non-overlapping down to
+            the 400 by 600 minimum, and none grows when a number lands in it.
+          </li>
+          <li>
+            At 400 by 600 with four players, nothing scrolls sideways, box names
+            shorten rather than wrap, and any vertical scroll reaches the top of
+            the screen.
+          </li>
+          <li>
+            Held dice and the current player's column are clear in both
+            palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          below is one item from the "Out of scope" list, worked out far enough
+          that it could be picked up later without reopening the decisions this
+          document has already made. Nothing here changes the first version.
+        </p>
+
+        <h3>
+          Bonus points from later rule sets: the upper-section bonus and extra
+          five-of-a-kind bonuses.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Many later versions of the five-dice category game add two bonuses:
+          extra points for a strong total across Ones to Sixes, and extra points
+          for every five of a kind rolled after the Yacht box already holds 50.
+          They were left out because the traditional game has neither, and
+          because the second one brings a "wild card" rule that changes what
+          every other box accepts, which is a lot of extra rules to test for the
+          first version.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Both bonuses are switched on together by one option, "Bonus rules",
+            chosen during setup; off is the default, which is exactly the first
+            version.
+          </li>
+          <li>
+            <strong>Upper bonus:</strong> when a player's Ones to Sixes add up
+            to 63 or more (three of each face on average), they get 35 extra
+            points. It is awarded once, as soon as the total is reached, and
+            cannot be lost afterwards. Zeros count towards nothing.
+          </li>
+          <li>
+            <strong>Extra five of a kind:</strong> if a player rolls five of a
+            kind while their Yacht box already holds 50, they get 100 extra
+            points, and then must still fill a box as normal. If their Yacht box
+            holds 0, there is no bonus.
+          </li>
+          <li>
+            With an extra five of a kind, the player must use the matching face
+            box if it is empty (five 4s must go in Fours). If that box is
+            filled, they may use any empty box from Full House to Choice, and
+            Full House, Little Straight and Big Straight score as if the dice
+            fitted (the total of the dice, 30 and 30). If those are filled too,
+            they must write 0 in an empty face box.
+          </li>
+          <li>
+            A Yacht box already holding 0 never earns a bonus, even for later
+            five of a kinds; there is no way to fill it twice.
+          </li>
+          <li>
+            The highest possible score rises accordingly; ties and the end of
+            the game are unchanged.
+          </li>
+          <li>
+            All computer levels learn the forced choice for an extra five of a
+            kind. Medium and Hard also value the 35-point upper bonus when
+            judging face boxes, so they will prefer three or more of a face in
+            the face boxes while the bonus is still reachable.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One extra setup choice, "Bonus rules: off / on", on the difficulty
+            screen (or after seats when there is no computer).
+          </li>
+          <li>
+            The sheet gains two rows when the option is on: "Upper bonus" after
+            Sixes, showing progress such as "41 of 63" until it is won, and
+            "Extra five of a kind" before the total. That makes sixteen rows,
+            which worsens the height strain at 400 by 600; the play screen
+            scrolls as described in "Layout notes".
+          </li>
+          <li>
+            When an extra five of a kind forces a box, only the boxes the rule
+            allows are offered as buttons, and the status line explains why.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends only on the first version's scoring and sheet.</li>
+          <li>
+            Changes the preview of every box when the wild-card rule applies,
+            and the end-of-turn choice for every computer level.
+          </li>
+          <li>
+            Risk: these bonuses are associated with commercial versions of the
+            game. The rules themselves are fine to use, but no product name,
+            score-sheet design or wording may be copied.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the option off, no bonus row appears and scores match the first
+            version.
+          </li>
+          <li>Ones to Sixes totalling 63 add 35; totalling 62 add nothing.</li>
+          <li>The upper bonus is added once, at the moment 63 is reached.</li>
+          <li>
+            Five of a kind with Yacht holding 50 adds 100 and still requires a
+            box.
+          </li>
+          <li>Five of a kind with Yacht holding 0 adds nothing.</li>
+          <li>The matching face box is forced when it is empty.</li>
+          <li>
+            With the face box filled, Full House and both straights accept the
+            dice at full value.
+          </li>
+          <li>
+            With every allowed box filled, a 0 must go in an empty face box.
+          </li>
+          <li>Every computer level obeys the forced choice.</li>
+          <li>Sixteen rows still fit or scroll correctly at 400 by 600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the two bonuses be separate options? Assumed: no, one option,
+            since they come together in the rule sets players know.
+          </li>
+          <li>
+            Should the extra five-of-a-kind bonus have a limit? Assumed: no,
+            every one counts.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — two scoring additions are small, but the wild-card rule
+          touches every box's preview and every computer level.
+        </p>
+
+        <h3>Play over a network, or players on separate devices.</h3>
+        <h4>Summary</h4>
+        <p>
+          Letting each player use their own phone or computer. Left out because
+          the app has no networking at all, and because a shared device already
+          plays Yacht well: nothing is hidden and turns are short.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One player hosts a game and shares a short join code; others join
+            from their own device. Seats are taken in joining order; the host
+            may fill empty seats with computer players before starting.
+          </li>
+          <li>
+            The host's device rolls every die, so nobody can choose their own
+            dice; other devices only send which dice to hold and which box to
+            fill, and the host checks each request against the rules.
+          </li>
+          <li>
+            Only the player whose turn it is can act; everyone sees each roll,
+            hold and score as it happens.
+          </li>
+          <li>
+            If a player drops out, their seat waits two minutes for them to
+            return, then a computer at the game's difficulty (or Medium if none
+            was chosen) takes over. If the host drops out, the game ends for
+            everyone with the scores so far shown, and no winner.
+          </li>
+          <li>The rules, end of game and ties are unchanged.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Setup gains a first choice: "This device" or "Online", then "Host"
+            or "Join" with a code field.
+          </li>
+          <li>
+            A waiting screen lists joined players; the host has a "Start"
+            button.
+          </li>
+          <li>
+            During play, each device marks its own column "You". On other
+            players' turns the dice and Roll button are disabled, with the
+            status line naming who is playing.
+          </li>
+          <li>
+            Nothing new is needed on the play screen itself, so the 400 by 600
+            layout is unchanged.
+          </li>
+          <li>
+            The join code field and the Host, Join and Start buttons are
+            ordinary controls reachable by Tab and usable by touch; the code is
+            short enough to type on a phone keyboard.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A relay or matchmaking service the app does not have, and a privacy
+            note for it.
+          </li>
+          <li>
+            The app's content security policy would need to allow that service.
+          </li>
+          <li>
+            Risk: cheating by modified clients, which the host-rolls rule
+            limits; lag and dropped connections.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Two devices can host and join with a code, and see the same sheet.
+          </li>
+          <li>A device cannot act on another player's turn.</li>
+          <li>
+            The host rejects a request to fill a filled box or hold before the
+            first roll.
+          </li>
+          <li>A dropped player is replaced by a computer after two minutes.</li>
+          <li>The host leaving ends the game for everyone without a winner.</li>
+          <li>Rolls match on every device.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Can a game mix online players and people sharing one device?
+            Assumed: not in the first networked version.
+          </li>
+          <li>Is there a chat? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — it needs networking, a service, and failure handling the app
+          has never had, even though the game rules do not change.
+        </p>
+
+        <h3>Saving a game part-way through and resuming it later.</h3>
+        <h4>Summary</h4>
+        <p>
+          Keeping an unfinished game when the app closes, so it can be picked up
+          later. Left out because a game of twelve turns is short and the app
+          saves nothing for any game yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The game is saved on the device after every roll, hold and score:
+            seats, difficulty, the sheet, whose turn it is, the dice, which are
+            held and how many rolls are used.
+          </li>
+          <li>
+            A turn is resumed exactly where it stopped, so closing the app
+            cannot be used to throw away a bad roll.
+          </li>
+          <li>
+            Only one saved game is kept; starting a new one replaces it after a
+            warning.
+          </li>
+          <li>A finished game deletes its save.</li>
+          <li>
+            A save from an older version of the rules that cannot be read is
+            discarded with a message, never half-loaded.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Opening Yacht with a save offers "Resume game" or "New game" before
+            setup, as two real buttons reachable by Tab, with "Resume game"
+            first. "New game" asks for confirmation before discarding the save.
+          </li>
+          <li>
+            The resume screen names the seats and the turn reached (for example
+            "Turn 7 of 12, Player 2 to play"), in one short column that fits the
+            400 by 600 minimum.
+          </li>
+          <li>
+            No change to the play screen, so no effect on the 400 by 600 layout.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Saved data on the device, which the app does not use yet for games,
+            only for the theme choice.
+          </li>
+          <li>
+            Risk: browsers may clear saved data; the game must cope with a
+            missing save.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Closing after a roll and reopening shows the same dice, holds and
+            rolls left.
+          </li>
+          <li>The resumed game continues to a normal end.</li>
+          <li>"New game" warns, then discards the save.</li>
+          <li>A finished game leaves no save behind.</li>
+          <li>A damaged save is discarded with a message.</li>
+          <li>A computer's turn interrupted mid-way resumes and finishes.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should several saves be kept? Assumed: no, one.</li>
+          <li>Should saving be optional? Assumed: no, always on.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the state is small, but resuming mid-turn and handling bad
+          saves need care.
+        </p>
+
+        <h3>A table of best scores kept between sessions.</h3>
+        <h4>Summary</h4>
+        <p>
+          A list of the highest scores made on this device, which gives solo
+          play a goal beyond one game. Left out because it needs saved data and
+          a new screen, and the game is complete without it.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The ten best totals are kept, each with the seat name, the date, and
+            whether the game was solo or with others.
+          </li>
+          <li>
+            Only people's scores are recorded, never a computer seat's, so the
+            table reflects play rather than the computer's luck.
+          </li>
+          <li>
+            A score enters the table at the end of a finished game if it beats
+            the lowest entry or the table has fewer than ten. Equal scores keep
+            the older one first.
+          </li>
+          <li>Abandoned games record nothing.</li>
+          <li>The table can be cleared, after a confirmation.</li>
+          <li>
+            If bonus rules ever ship, bonus games get a separate table, since
+            the totals are not comparable.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The end-of-game status says "New best score!" when a score enters
+            the table.
+          </li>
+          <li>
+            A "Best scores" button sits beside the setup's first screen and
+            opens a simple list; the list is short enough to fit at 400 by 600
+            without scrolling.
+          </li>
+          <li>All controls are real buttons reachable by keyboard.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Saved data on the device, as for saving a game.</li>
+          <li>
+            Risk: nothing is shared or uploaded; names are seat names only, so
+            no personal data is stored.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>A finished game's score enters an empty table.</li>
+          <li>A score lower than ten existing entries is not added.</li>
+          <li>Computer seats' scores never enter.</li>
+          <li>Equal scores keep the older first.</li>
+          <li>Clearing asks first and then empties the table.</li>
+          <li>The table survives closing and reopening the app.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should players type a name? Assumed: no, seat names only.</li>
+          <li>Should the table show averages? Assumed: no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — a list kept on the device and one extra screen.</p>
+
+        <h3>Animations of the dice tumbling, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Dice that visibly tumble and land, with a rattle. Left out because the
+          rules are the point of the first version, and the app has no animation
+          or sound for any game yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The roll's result is decided before the animation starts; the
+            animation only shows it.
+          </li>
+          <li>Held dice never move.</li>
+          <li>
+            An animation lasts under half a second and cannot be interrupted in
+            a way that changes the result; pressing anything during it is
+            ignored until the dice land.
+          </li>
+          <li>Computer turns wait for each animation before the next step.</li>
+          <li>
+            Sound is off by default and has its own switch; reduced-motion
+            settings turn the tumble into a simple fade.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Each die animates inside its own space, so the layout never shifts.
+          </li>
+          <li>
+            A sound switch joins the theme switch in the game's header; it is a
+            button with a word label ("Sound: off"), reachable by Tab and usable
+            by touch.
+          </li>
+          <li>
+            No new rows or controls on the play screen, so the 400 by 600 layout
+            is unchanged.
+          </li>
+          <li>
+            The screen reader still hears the result once, after the dice land.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Sound files, which must be original or properly licensed.</li>
+          <li>Changes the timing of computer turns.</li>
+          <li>Risk: animations must stay smooth on slow phones.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Held dice do not move during a roll.</li>
+          <li>
+            The result shown after the animation matches the rolled values.
+          </li>
+          <li>Input during the animation is ignored.</li>
+          <li>Reduced motion replaces the tumble with a fade.</li>
+          <li>Sound is off until switched on.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a sound play when a Yacht is rolled? Assumed: yes, a short
+            distinct sound when sound is on.
+          </li>
+          <li>
+            Should computer rolls animate? Assumed: yes, but shorter, so
+            computer turns do not drag.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — five dice animating in place, plus one switch.</p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should bonus rules be offered at all? Assumed: not in the first
+            version; see "Out-of-scope plans".
+          </li>
+          <li>
+            Should "Play Again" rotate the first player? Assumed: yes, so
+            starting is shared over several games.
+          </li>
+          <li>
+            Can a player undo a hold or a score? Assumed: holds can be changed
+            freely before the next roll, but a filled box is final.
+          </li>
+          <li>
+            Should a player be able to leave mid-game? Assumed: not from the
+            play screen in the first version, matching the other games.
+          </li>
+          <li>
+            Should the play screen scroll at 400 by 600, or shrink the sheet
+            further? Assumed: rows shrink to 24 pixels, then the screen scrolls.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- rules ---
+        const CATS = [
+          ['ones', 'Ones'],
+          ['twos', 'Twos'],
+          ['threes', 'Threes'],
+          ['fours', 'Fours'],
+          ['fives', 'Fives'],
+          ['sixes', 'Sixes'],
+          ['full', 'Full House'],
+          ['four', 'Four of a Kind'],
+          ['little', 'Little Straight'],
+          ['big', 'Big Straight'],
+          ['choice', 'Choice'],
+          ['yacht', 'Yacht'],
+        ]
+        const CAT_KEYS = CATS.map((c) => c[0])
+        const CAT_NAME = Object.fromEntries(CATS)
+        const FACE = {
+          ones: 1,
+          twos: 2,
+          threes: 3,
+          fours: 4,
+          fives: 5,
+          sixes: 6,
+        }
+        // What a box is roughly worth when left open; Medium and Hard score
+        // against this so they don't spend a valuable box on a poor roll.
+        const PAR = {
+          ones: 2,
+          twos: 5,
+          threes: 8,
+          fours: 11,
+          fives: 14,
+          sixes: 17,
+          full: 9,
+          four: 8,
+          little: 12,
+          big: 12,
+          choice: 22,
+          yacht: 10,
+        }
+
+        function counts(d) {
+          const c = [0, 0, 0, 0, 0, 0, 0]
+          for (const v of d) c[v]++
+          return c
+        }
+
+        function score(cat, d) {
+          const c = counts(d)
+          const sum = d.reduce((a, b) => a + b, 0)
+          if (FACE[cat]) return FACE[cat] * c[FACE[cat]]
+          switch (cat) {
+            case 'full':
+              return c.includes(3) && c.includes(2) ? sum : 0
+            case 'four': {
+              const f = c.findIndex((n, i) => i > 0 && n >= 4)
+              return f > 0 ? 4 * f : 0
+            }
+            case 'little':
+              return [1, 2, 3, 4, 5].every((f) => c[f] === 1) ? 30 : 0
+            case 'big':
+              return [2, 3, 4, 5, 6].every((f) => c[f] === 1) ? 30 : 0
+            case 'choice':
+              return sum
+            case 'yacht':
+              return c.includes(5) ? 50 : 0
+          }
+          return 0
+        }
+
+        // Best open box: by raw points (Easy) or points against par.
+        function bestCat(d, open, usePar) {
+          let best = null
+          let bestV = -Infinity
+          for (const cat of open) {
+            const v = score(cat, d) - (usePar ? PAR[cat] : 0)
+            if (v > bestV) {
+              bestV = v
+              best = cat
+            }
+          }
+          return best
+        }
+
+        function commonFace(d) {
+          const c = counts(d)
+          let face = 6
+          for (let f = 6; f >= 1; f--) if (c[f] > c[face]) face = f
+          return face
+        }
+
+        // Every way m dice can fall, as sorted faces with a probability.
+        const OUTCOMES = []
+        for (let m = 0; m <= 5; m++) {
+          const map = new Map()
+          const total = 6 ** m
+          for (let n = 0; n < total; n++) {
+            const faces = []
+            let x = n
+            for (let k = 0; k < m; k++) {
+              faces.push((x % 6) + 1)
+              x = Math.floor(x / 6)
+            }
+            const key = faces.sort().join('')
+            map.set(key, (map.get(key) || 0) + 1)
+          }
+          OUTCOMES.push(
+            [...map].map(([k, n]) => [
+              k === '' ? [] : k.split('').map(Number),
+              n / total,
+            ]),
+          )
+        }
+        const keyOf = (a) => a.slice().sort().join('')
+
+        function hardHold(d, rolls, open) {
+          const endMemo = new Map()
+          const V2 = (key) => {
+            if (!endMemo.has(key)) {
+              const dd = key.split('').map(Number)
+              let best = -Infinity
+              for (const cat of open)
+                best = Math.max(best, score(cat, dd) - PAR[cat])
+              endMemo.set(key, best)
+            }
+            return endMemo.get(key)
+          }
+          const expect = (kept, V, memo) => {
+            const k = keyOf(kept)
+            if (!memo.has(k)) {
+              let e = 0
+              for (const [o, p] of OUTCOMES[5 - kept.length])
+                e += p * V(keyOf(kept.concat(o)))
+              memo.set(k, e)
+            }
+            return memo.get(k)
+          }
+          const bestMask = (dd, V, memo) => {
+            let best = -Infinity
+            let mask = 31
+            for (let m = 31; m >= 0; m--) {
+              const kept = dd.filter((_, i) => m & (1 << i))
+              const e = expect(kept, V, memo)
+              if (e > best + 1e-9) {
+                best = e
+                mask = m
+              }
+            }
+            return { mask, value: best }
+          }
+          const memo2 = new Map()
+          const v1Memo = new Map()
+          const V1 = (key) => {
+            if (!v1Memo.has(key))
+              v1Memo.set(
+                key,
+                bestMask(key.split('').map(Number), V2, memo2).value,
+              )
+            return v1Memo.get(key)
+          }
+          const r =
+            rolls === 1 ? bestMask(d, V1, new Map()) : bestMask(d, V2, memo2)
+          return r.mask
+        }
+
+        // One decision for a computer seat: { cat } to score, or { hold } to roll again.
+        function decide(level, d, rolls, open, rand) {
+          if (level === 'very-easy')
+            return { cat: open[Math.floor(rand() * open.length)] }
+          const usePar = level !== 'easy'
+          if (rolls >= 3) return { cat: bestCat(d, open, usePar) }
+          let hold
+          if (level === 'hard') {
+            const mask = hardHold(d, rolls, open)
+            hold = d.map((_, i) => Boolean(mask & (1 << i)))
+          } else {
+            const c = counts(d)
+            const made =
+              level === 'medium' &&
+              ((open.includes('yacht') && score('yacht', d) > 0) ||
+                (open.includes('little') && score('little', d) > 0) ||
+                (open.includes('big') && score('big', d) > 0) ||
+                (open.includes('full') && score('full', d) > 0))
+            if (made) return { cat: bestCat(d, open, true) }
+            const run =
+              level === 'medium' &&
+              (open.includes('little') || open.includes('big')) &&
+              [
+                [3, 4, 5, 6],
+                [2, 3, 4, 5],
+                [1, 2, 3, 4],
+              ].find((r) => r.every((f) => c[f] >= 1))
+            if (run) {
+              const want = new Set(run)
+              hold = d.map((v) => want.delete(v))
+            } else {
+              const face = commonFace(d)
+              hold = d.map((v) => v === face)
+            }
+          }
+          if (hold.every(Boolean)) return { cat: bestCat(d, open, usePar) }
+          return { hold }
+        }
+        // --- end rules ---
+
+        const $ = (id) => document.getElementById(id)
+        const statusEl = $('status')
+        const diceEl = $('dice')
+        const sheetEl = $('sheet')
+        const rollBtn = $('roll')
+        const endgameEl = $('endgame')
+
+        let seats = []
+        let scores = []
+        let turn = 0
+        let firstSeat = 0
+        let rolls = 0
+        let dice = [0, 0, 0, 0, 0]
+        let held = [false, false, false, false, false]
+        let over = false
+        let gen = 0
+        let queue = []
+        let delay = 600
+        let lastMsg = ''
+
+        const nameOf = (s) =>
+          `${seats[s] === 'computer' ? 'Computer' : 'Player'} ${s + 1}`
+        const openOf = (s) => CAT_KEYS.filter((c) => scores[s][c] === null)
+        const totalOf = (s) =>
+          CAT_KEYS.reduce((a, c) => a + (scores[s][c] ?? 0), 0)
+        const humanTurn = () => !over && seats[turn] === 'human'
+
+        function readSeats() {
+          const n = Number($('players').value)
+          seats = []
+          for (let i = 0; i < 4; i++) {
+            $(`seat${i}`).parentElement.hidden = i >= n
+            if (i < n) seats.push($(`seat${i}`).value)
+          }
+        }
+
+        function newGame(first) {
+          gen++
+          readSeats()
+          scores = seats.map(() =>
+            Object.fromEntries(CAT_KEYS.map((c) => [c, null])),
+          )
+          firstSeat = first % seats.length
+          turn = firstSeat
+          rolls = 0
+          dice = [0, 0, 0, 0, 0]
+          held = [false, false, false, false, false]
+          over = false
+          lastMsg = ''
+          queue = []
+        }
+
+        function roll() {
+          if (over || rolls >= 3) return false
+          const rigged = $('rig').value
+          const pattern = queue.length
+            ? queue.shift()
+            : rigged !== 'random'
+              ? rigged
+              : null
+          for (let i = 0; i < 5; i++)
+            if (rolls === 0 || !held[i])
+              dice[i] = pattern
+                ? Number(pattern[i])
+                : 1 + Math.floor(Math.random() * 6)
+          if (rolls === 0) held = [false, false, false, false, false]
+          rolls++
+          return true
+        }
+
+        function toggleHold(i) {
+          if (over || rolls === 0 || rolls >= 3) return false
+          held[i] = !held[i]
+          return true
+        }
+
+        function choose(cat) {
+          if (over || rolls === 0 || scores[turn][cat] !== null) return false
+          const pts = score(cat, dice)
+          scores[turn][cat] = pts
+          lastMsg = `${nameOf(turn)} scored ${pts} in ${CAT_NAME[cat]} after ${rolls} roll${rolls === 1 ? '' : 's'}. `
+          if (seats.every((_, s) => openOf(s).length === 0)) {
+            over = true
+          } else {
+            turn = (turn + 1) % seats.length
+          }
+          rolls = 0
+          dice = [0, 0, 0, 0, 0]
+          held = [false, false, false, false, false]
+          return true
+        }
+
+        function winners() {
+          const totals = seats.map((_, s) => totalOf(s))
+          const top = Math.max(...totals)
+          return seats.map((_, s) => s).filter((s) => totals[s] === top)
+        }
+
+        function statusText() {
+          if (over) {
+            if (seats.length === 1)
+              return `${lastMsg}Game over — final score ${totalOf(0)}.`
+            const w = winners()
+            const t = totalOf(w[0])
+            if (w.length === 1)
+              return `${lastMsg}Game over — ${nameOf(w[0])} wins with ${t}.`
+            return `${lastMsg}Game over — shared win: ${w.map(nameOf).join(' and ')} with ${t} each.`
+          }
+          const who = nameOf(turn)
+          if (rolls === 0) return `${lastMsg}${who}'s turn — roll the dice.`
+          if (rolls < 3)
+            return `${lastMsg}${who}'s turn — roll ${rolls} of 3: hold dice and roll again, or choose a box.`
+          return `${lastMsg}${who}'s turn — no rolls left: choose a box.`
+        }
+
+        function cell(text, cls) {
+          const el = document.createElement('span')
+          el.textContent = text
+          if (cls) el.className = cls
+          return el
+        }
+
+        function render() {
+          statusEl.textContent = statusText()
+          const canAct = humanTurn()
+
+          diceEl.textContent = ''
+          dice.forEach((v, i) => {
+            const b = document.createElement('button')
+            b.type = 'button'
+            b.className = 'die' + (held[i] ? ' held' : '')
+            const face = document.createElement('span')
+            face.textContent = v ? String(v) : '–'
+            const tag = document.createElement('span')
+            tag.className = 'tag'
+            tag.textContent = held[i] ? 'Held' : ''
+            b.append(face, tag)
+            b.setAttribute('aria-pressed', String(held[i]))
+            b.setAttribute(
+              'aria-label',
+              `Die ${i + 1}: ${v ? v : 'not rolled'}${held[i] ? ', held' : ''}`,
+            )
+            b.disabled = !canAct || rolls === 0 || rolls >= 3
+            b.addEventListener('click', () => {
+              if (toggleHold(i)) render()
+            })
+            diceEl.append(b)
+          })
+
+          rollBtn.textContent = `Roll (${3 - rolls} left)`
+          rollBtn.disabled = !canAct || rolls >= 3
+
+          sheetEl.textContent = ''
+          const n = seats.length
+          sheetEl.style.gridTemplateColumns = `minmax(0, 2fr) repeat(${n}, minmax(0, 1fr))`
+          sheetEl.style.gridTemplateRows = 'repeat(14, 28px)'
+          sheetEl.append(cell('Box', 'head cat'))
+          seats.forEach((_, s) => {
+            const now = !over && s === turn
+            sheetEl.append(
+              cell(`${now ? '▶ ' : ''}${s + 1}`, 'head' + (now ? ' now' : '')),
+            )
+            sheetEl.lastChild.setAttribute(
+              'aria-label',
+              nameOf(s) + (now ? ', playing now' : ''),
+            )
+          })
+          for (const [cat, label] of CATS) {
+            sheetEl.append(cell(label, 'cat'))
+            seats.forEach((_, s) => {
+              const v = scores[s][cat]
+              const now = !over && s === turn
+              if (v !== null) {
+                sheetEl.append(cell(String(v), now ? 'now' : ''))
+              } else if (now && canAct && rolls > 0) {
+                const b = document.createElement('button')
+                b.type = 'button'
+                b.className = 'score-btn'
+                const pts = score(cat, dice)
+                b.textContent = `(${pts})`
+                b.setAttribute(
+                  'aria-label',
+                  `Score ${label} for ${pts} point${pts === 1 ? '' : 's'}`,
+                )
+                b.addEventListener('click', () => {
+                  if (choose(cat)) after()
+                })
+                sheetEl.append(b)
+              } else {
+                sheetEl.append(cell('', now ? 'now' : ''))
+              }
+            })
+          }
+          sheetEl.append(cell('Total', 'total cat'))
+          const w = over && n > 1 ? winners() : []
+          seats.forEach((_, s) => {
+            const win = w.includes(s)
+            const el = cell(
+              `${win ? '★ ' : ''}${totalOf(s)}`,
+              'total' + (win ? ' win-cell' : ''),
+            )
+            sheetEl.append(el)
+          })
+
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+          if (!over) endgameEl.setAttribute('inert', '')
+          else endgameEl.removeAttribute('inert')
+        }
+
+        function computerStep() {
+          if (rolls === 0) {
+            roll()
+            return
+          }
+          const d = decide(
+            $('difficulty').value,
+            dice,
+            rolls,
+            openOf(turn),
+            Math.random,
+          )
+          if (d.cat) {
+            choose(d.cat)
+            return
+          }
+          held = d.hold
+          roll()
+        }
+
+        function schedule() {
+          if (over || seats[turn] !== 'computer') return
+          const g = gen
+          setTimeout(() => {
+            if (g !== gen) return
+            computerStep()
+            render()
+            schedule()
+          }, delay)
+        }
+
+        function after() {
+          render()
+          schedule()
+        }
+
+        rollBtn.addEventListener('click', () => {
+          if (humanTurn() && roll()) render()
+        })
+        $('again').addEventListener('click', () => {
+          if (!over) return
+          newGame(firstSeat + 1)
+          after()
+        })
+        $('menu').addEventListener('click', () => {
+          for (const id of [
+            'players',
+            'seat0',
+            'seat1',
+            'seat2',
+            'seat3',
+            'difficulty',
+            'rig',
+          ])
+            $(id).selectedIndex = [...$(id).options].findIndex(
+              (o) => o.defaultSelected,
+            )
+          restart()
+          $('players').focus()
+        })
+        for (const id of [
+          'players',
+          'seat0',
+          'seat1',
+          'seat2',
+          'seat3',
+          'difficulty',
+        ])
+          $(id).addEventListener('change', restart)
+
+        function restart() {
+          clearCase()
+          newGame(0)
+          delay = seats.every((k) => k === 'computer') ? 60 : 600
+          after()
+        }
+
+        // --- test cases ---
+        // Twelve turns that fill every box: 228 points.
+        const FULL = [
+          ['11123', 'ones'],
+          ['22256', 'twos'],
+          ['33345', 'threes'],
+          ['44412', 'fours'],
+          ['55513', 'fives'],
+          ['66621', 'sixes'],
+          ['22333', 'full'],
+          ['44446', 'four'],
+          ['12345', 'little'],
+          ['23456', 'big'],
+          ['66554', 'choice'],
+          ['33333', 'yacht'],
+        ]
+        // The same, but with Yacht scored as 0: 178 points.
+        const NO_YACHT = FULL.slice(0, 11).concat([['12346', 'yacht']])
+        // Interleave each seat's turns in play order.
+        const interleave = (lists, count) => {
+          const out = []
+          for (let t = 0; out.length < count; t++)
+            for (const l of lists) if (out.length < count) out.push(l[t])
+          return out
+        }
+
+        const solo = (extra) => ({ players: 1, seats: ['human'], ...extra })
+        const CASES = [
+          {
+            group: 'Rolling and holding',
+            items: [
+              {
+                text: 'The first roll rolls all five dice',
+                setup: solo({ queue: ['31526'] }),
+                do: 'Click Roll.',
+                expect:
+                  'The dice read 3 1 5 2 6, the button reads Roll (2 left), and the status line says roll 1 of 3.',
+              },
+              {
+                text: 'Dice cannot be held before the first roll',
+                setup: solo({}),
+                do: 'Before rolling, try clicking any die.',
+                expect:
+                  'Every die shows a dash and is disabled; nothing happens, and no box on the sheet can be clicked either.',
+              },
+              {
+                text: 'Held dice keep their value; the rest are rolled again',
+                setup: solo({
+                  steps: ['r:11236', 'h:0', 'h:1'],
+                  queue: ['55555'],
+                }),
+                do: 'Dice 1 and 2 (both 1s) are already held. Click Roll.',
+                expect:
+                  'Dice 1 and 2 still show 1 and say Held; the other three now show 5, so the dice read 1 1 5 5 5. Roll reads 1 left.',
+              },
+              {
+                text: 'A held die can be released before the next roll',
+                setup: solo({
+                  steps: ['r:11236', 'h:0', 'h:1'],
+                  queue: ['44444'],
+                }),
+                do: 'Click die 2 to release it (Held disappears), then click Roll.',
+                expect:
+                  'Die 1 stays 1 and held; dice 2 to 5 change to 4, so the dice read 1 4 4 4 4.',
+              },
+              {
+                text: 'A turn has at most three rolls',
+                setup: solo({
+                  steps: ['r:12346', 'r:12355'],
+                  queue: ['12666'],
+                }),
+                do: 'Two rolls are used. Click Roll once more.',
+                expect:
+                  'The dice read 1 2 6 6 6. The button reads Roll (0 left) and is disabled, the dice can no longer be held, and the status line says no rolls left: choose a box.',
+              },
+              {
+                text: 'A player may score after the first roll without rolling again',
+                setup: solo({ steps: ['r:66651'] }),
+                do: 'Without rolling again, click the Sixes box in your column, which shows (18).',
+                expect:
+                  'Sixes is filled with 18, the status line says Player 1 scored 18 in Sixes after 1 roll, and the next turn starts with dashes and Roll (3 left).',
+              },
+            ],
+          },
+          {
+            group: 'Scoring each box',
+            items: [
+              {
+                text: 'Ones to Sixes count only the matching face',
+                setup: solo({ steps: ['r:33356'] }),
+                do: 'Read the previews, then click Threes.',
+                expect:
+                  'Threes shows (9), Fives (5), Sixes (6), and the other face boxes (0). Threes is filled with 9.',
+              },
+              {
+                text: 'Full House scores the total of all five dice',
+                setup: solo({ steps: ['r:25255'] }),
+                do: 'Click Full House.',
+                expect: 'Full House is filled with 19 (2+2+5+5+5).',
+              },
+              {
+                text: 'Five of a kind is not a Full House',
+                setup: solo({ steps: ['r:44444'] }),
+                do: 'Read the previews, then click Full House.',
+                expect:
+                  'Full House shows (0) while Four of a Kind shows (16) and Yacht (50). Full House is filled with 0.',
+              },
+              {
+                text: 'Four of a Kind scores the four matching dice only',
+                setup: solo({ steps: ['r:44464'] }),
+                do: 'Click Four of a Kind.',
+                expect:
+                  'Four of a Kind is filled with 16, not 22: the 6 does not count.',
+              },
+              {
+                text: 'Five of a kind scores four dice in Four of a Kind',
+                setup: solo({ steps: ['r:66666'] }),
+                do: 'Click Four of a Kind.',
+                expect: 'Four of a Kind is filled with 24.',
+              },
+              {
+                text: 'Little Straight is 1-2-3-4-5 in any order, for 30',
+                setup: solo({ steps: ['r:53142'] }),
+                do: 'Read the previews, then click Little Straight.',
+                expect:
+                  'Little Straight shows (30) and Big Straight (0). Little Straight is filled with 30.',
+              },
+              {
+                text: 'Big Straight is 2-3-4-5-6 in any order, for 30',
+                setup: solo({ steps: ['r:62534'] }),
+                do: 'Read the previews, then click Big Straight.',
+                expect:
+                  'Big Straight shows (30) and Little Straight (0). Big Straight is filled with 30.',
+              },
+              {
+                text: 'Four in a run with an odd fifth die is not a straight',
+                setup: solo({ steps: ['r:12346'] }),
+                do: 'Read the previews for both straights, then click Little Straight.',
+                expect:
+                  'Both straights show (0). Little Straight is filled with 0.',
+              },
+              {
+                text: 'Choice scores the total of all five dice',
+                setup: solo({ steps: ['r:64235'] }),
+                do: 'Click Choice.',
+                expect: 'Choice is filled with 20.',
+              },
+              {
+                text: 'Yacht is five of a kind, for 50',
+                setup: solo({ steps: ['r:22222'] }),
+                do: 'Click Yacht.',
+                expect: 'Yacht is filled with 50.',
+              },
+              {
+                text: 'Every open box previews what the dice would score',
+                setup: solo({ steps: ['r:33356'] }),
+                do: 'Read the whole column without clicking.',
+                expect:
+                  'Ones (0), Twos (0), Threes (9), Fours (0), Fives (5), Sixes (6), Full House (0), Four of a Kind (0), Little Straight (0), Big Straight (0), Choice (20), Yacht (0).',
+              },
+            ],
+          },
+          {
+            group: 'Choosing a box',
+            items: [
+              {
+                text: 'A filled box cannot be chosen again',
+                setup: solo({
+                  history: [['33345', 'threes']],
+                  steps: ['r:33333'],
+                }),
+                do: 'Threes already holds 9. Try clicking it.',
+                expect:
+                  'Nothing happens: Threes shows 9 in plain text and is not a button. The open boxes show previews, for example Yacht (50).',
+              },
+              {
+                text: "A box the dice don't fit can be filled with 0",
+                setup: solo({ steps: ['r:12346'] }),
+                do: 'Click Yacht.',
+                expect:
+                  'Yacht is filled with 0 and can never be used again; the next turn starts.',
+              },
+              {
+                text: 'Scoring ends the turn and passes to the next player',
+                setup: {
+                  players: 2,
+                  seats: ['human', 'human'],
+                  steps: ['r:66651'],
+                },
+                do: 'Click Sixes in column 1.',
+                expect:
+                  "Player 1 has 18 in Sixes; the status line says Player 2's turn, the pointer moves to column 2, the dice show dashes and Roll reads 3 left.",
+              },
+              {
+                text: 'No box can be filled before the first roll',
+                setup: solo({}),
+                do: 'Look at your column before rolling.',
+                expect:
+                  'Every box is empty and none is a button; previews appear only after Roll.',
+              },
+            ],
+          },
+          {
+            group: 'Turn order and the end of the game',
+            items: [
+              {
+                text: 'Players take turns in seat order, then back to the first',
+                setup: {
+                  players: 3,
+                  seats: ['human', 'human', 'human'],
+                  history: [
+                    ['11123', 'ones'],
+                    ['22256', 'twos'],
+                  ],
+                  queue: ['33345'],
+                },
+                do: 'Players 1 and 2 have each had a turn. Click Roll, then Threes for Player 3.',
+                expect:
+                  'Player 3 scores 9 in Threes and the turn goes back to Player 1 (pointer on column 1).',
+              },
+              {
+                text: 'The game ends when every box is filled, and the highest total wins',
+                setup: {
+                  players: 2,
+                  seats: ['human', 'human'],
+                  history: interleave([FULL, NO_YACHT], 23),
+                  queue: ['12346'],
+                },
+                do: 'Only Player 2’s Yacht is left. Click Roll, then Yacht.',
+                expect:
+                  'Yacht scores 0, the game ends, and the status line says Player 1 wins with 228. Player 1’s total is starred, Player 2 has 178, Roll is disabled and Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'A tie for the highest total is a shared win',
+                setup: {
+                  players: 2,
+                  seats: ['human', 'human'],
+                  history: interleave([FULL, NO_YACHT], 23),
+                  queue: ['33333'],
+                },
+                do: 'Only Player 2’s Yacht is left. Click Roll, then Yacht.',
+                expect:
+                  'Yacht scores 50, both totals are 228 and both are starred, and the status line says shared win: Player 1 and Player 2 with 228 each.',
+              },
+              {
+                text: 'A solo game ends after twelve turns with a final score',
+                setup: solo({ history: FULL.slice(0, 11), queue: ['33333'] }),
+                do: 'Eleven boxes are filled. Click Roll, then Yacht.',
+                expect:
+                  'The game ends and the status line says final score 228, with no winner named; Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'Play Again keeps the seats and moves the first turn to the next seat',
+                setup: {
+                  players: 2,
+                  seats: ['human', 'human'],
+                  history: interleave([FULL, FULL], 24),
+                },
+                do: 'The game is over. Click Play Again.',
+                expect:
+                  "The sheet is empty, there are still two people, and the status line says Player 2's turn: the first turn has moved to seat 2.",
+              },
+              {
+                text: 'The end-of-game buttons stay hidden until the game ends',
+                setup: solo({ queue: ['12345'] }),
+                do: 'Look below the sheet, and press Tab through the page.',
+                expect:
+                  'The space for Play Again and Back to Menu is reserved but empty, and focus never lands on them.',
+              },
+            ],
+          },
+          {
+            group: 'The computer players',
+            items: [
+              {
+                text: 'Very Easy never rolls more than once',
+                setup: {
+                  players: 1,
+                  seats: ['computer'],
+                  difficulty: 'very-easy',
+                  queue: ['12346'],
+                  delay: 900,
+                },
+                do: 'Watch the first turn, and the ones after it.',
+                expect:
+                  'Computer 1 rolls 1 2 3 4 6, then scores it straight away; the status line says “after 1 roll” every turn.',
+              },
+              {
+                text: 'Easy keeps its most common face',
+                setup: {
+                  players: 1,
+                  seats: ['computer'],
+                  difficulty: 'easy',
+                  queue: ['22536', '22222'],
+                  delay: 900,
+                },
+                do: 'Watch the first turn.',
+                expect:
+                  'It rolls 2 2 5 3 6, holds the two 2s and rolls the rest into 2s, then scores Yacht for 50 after 2 rolls.',
+              },
+              {
+                text: 'Medium chases a straight from four in a run',
+                setup: {
+                  players: 1,
+                  seats: ['computer'],
+                  difficulty: 'medium',
+                  queue: ['12346', '55555'],
+                  delay: 900,
+                },
+                do: 'Watch the first turn.',
+                expect:
+                  'It rolls 1 2 3 4 6, holds 1 2 3 4 and rolls the 6 again, which lands on 5; it scores Little Straight for 30 after 2 rolls.',
+              },
+              {
+                text: 'Hard takes a Yacht at once',
+                setup: {
+                  players: 1,
+                  seats: ['computer'],
+                  difficulty: 'hard',
+                  queue: ['55555'],
+                  delay: 900,
+                },
+                do: 'Watch the first turn.',
+                expect:
+                  'It rolls 5 5 5 5 5 and scores Yacht for 50 after 1 roll, without rolling again.',
+              },
+              {
+                text: 'Hard makes the same choices for the same sheet and dice',
+                setup: {
+                  players: 1,
+                  seats: ['computer'],
+                  difficulty: 'hard',
+                  queue: ['12446', '35152', '61625'],
+                  delay: 900,
+                },
+                do: 'Watch the first turn and note what it holds and scores. Load this case again and compare.',
+                expect:
+                  'It rolls 1 2 4 4 6 and holds 4 4 6; the 1 and 2 are rolled into 3 and 5. It then holds 3 5 4 6 and rolls the second die showing 4, which lands on 6, and scores Choice for 24 after 3 rolls. The holds and the score are the same both times.',
+              },
+              {
+                text: 'A game of computer players only always finishes, with every box filled',
+                setup: {
+                  players: 4,
+                  seats: ['computer', 'computer', 'computer', 'computer'],
+                  difficulty: 'hard',
+                  delay: 25,
+                },
+                do: 'Wait a few seconds. To try another level, change Difficulty: the game restarts with the same four computer seats.',
+                expect:
+                  'All 48 boxes fill, the status line names the winner (or a shared win), and Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'Hard beats Easy in a clear majority of two-player games, and no level ever makes an illegal choice',
+                manual:
+                  'with an automated run of many games; the sketch uses one level for every computer seat',
+              },
+            ],
+          },
+          {
+            group: 'Status line and screen reader',
+            items: [
+              {
+                text: 'The status line names the last score and whose turn it is',
+                setup: {
+                  players: 2,
+                  seats: ['human', 'human'],
+                  steps: ['r:66651', 's:sixes'],
+                },
+                do: 'Read the status line.',
+                expect:
+                  "It says Player 1 scored 18 in Sixes after 1 roll, then Player 2's turn — roll the dice.",
+              },
+              {
+                text: 'Each die announces its value and whether it is held',
+                setup: solo({ steps: ['r:11236', 'h:0'] }),
+                do: 'Move focus to dice 1 and 2 with Tab, using a screen reader if you have one.',
+                expect:
+                  'Die 1 is announced as “Die 1: 1, held” and pressed, and shows the word Held and a dashed edge; die 2 is “Die 2: 1”, not pressed. Holding is never shown by colour alone.',
+              },
+              {
+                text: 'Each open box announces its name and the points it would score',
+                setup: solo({ steps: ['r:33356'] }),
+                do: 'Move focus to the Threes box.',
+                expect: 'It is announced as “Score Threes for 9 points”.',
+              },
+              {
+                text: 'A screen reader hears each new status once, and the score sheet reads in a sensible order',
+                manual: 'with a real screen reader',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'The dice and every box stay equal-sized and non-overlapping down to the 400 by 600 minimum, and none grows when a number lands in it',
+                manual: 'this page is not the real screen',
+              },
+              {
+                text: 'At 400 by 600 with four players, nothing scrolls sideways, box names shorten rather than wrap, and any vertical scroll reaches the top of the screen',
+                manual: true,
+              },
+              {
+                text: 'Held dice and the current player’s column are clear in both palettes',
+                manual: 'in light and dark, after transitions settle',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function setSelect(id, value) {
+          $(id).value = value
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          setSelect('players', String(s.players))
+          for (let i = 0; i < 4; i++)
+            setSelect(`seat${i}`, s.seats[i] ?? 'computer')
+          setSelect('difficulty', s.difficulty ?? 'medium')
+          setSelect('rig', 'random')
+          newGame(0)
+          delay = s.delay ?? 600
+          for (const [d, cat] of s.history ?? []) {
+            queue.push(d)
+            if (!roll() || !choose(cat))
+              throw new Error(`Illegal history turn ${d} ${cat}`)
+          }
+          for (const step of s.steps ?? []) {
+            const [op, arg] = step.split(':')
+            let ok
+            if (op === 'r') {
+              queue.push(arg)
+              ok = roll()
+            } else if (op === 'h') ok = toggleHold(Number(arg))
+            else ok = choose(arg)
+            if (!ok) throw new Error(`Illegal step ${step}`)
+          }
+          queue = (s.queue ?? []).slice()
+          after()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}${item.manual === true ? '' : ` (${item.manual})`} — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading)
+          if (buttons.children.length) list.append(buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,2934 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sudoku — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      /* --- Puzzle-specific roles, built only from the palette above --- */
+      :root {
+        --grid-thin: color-mix(in srgb, var(--game-grid) 35%, var(--game-bg));
+        --peer: color-mix(in srgb, var(--game-grid) 10%, var(--game-bg));
+        --same: color-mix(
+          in srgb,
+          var(--game-win-highlight) 30%,
+          var(--game-bg)
+        );
+        --selected: color-mix(
+          in srgb,
+          var(--game-win-highlight) 60%,
+          var(--game-bg)
+        );
+        --given-ink: var(--game-text);
+        --entry-ink: var(--game-o);
+        --conflict: var(--game-x);
+        --case-bg: color-mix(
+          in srgb,
+          var(--tavern-primary) 18%,
+          var(--bg-page)
+        );
+      }
+
+      .case-box {
+        margin: 0 0 12px;
+        padding: 10px 14px;
+        background: var(--case-bg);
+        border: 2px solid var(--btn-active);
+        border-radius: 8px;
+        scroll-margin-top: 12px;
+      }
+
+      .case-box.idle {
+        background: var(--bg-page);
+        border-color: var(--border);
+        color: var(--text-muted);
+      }
+
+      .case-box p {
+        margin: 0;
+      }
+
+      .case-box p + p {
+        margin-top: 4px;
+      }
+
+      .board {
+        width: min(100%, 420px);
+        aspect-ratio: 1;
+        container-type: inline-size;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 3px;
+        padding: 3px;
+        background: var(--grid);
+        border-radius: 6px;
+      }
+
+      .box {
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 1px;
+        background: var(--grid-thin);
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: var(--board-bg);
+        color: var(--entry-ink);
+        font-size: 6cqi;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.given {
+        color: var(--given-ink);
+        font-weight: 800;
+      }
+
+      .cell.peer {
+        background: var(--peer);
+      }
+
+      .cell.same {
+        background: var(--same);
+      }
+
+      .cell.selected {
+        background: var(--selected);
+      }
+
+      /* Not colour alone: a clashing digit is also underlined. */
+      .cell.conflict {
+        color: var(--conflict);
+        text-decoration: underline wavy;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 0.12em;
+      }
+
+      .cell:focus-visible {
+        outline-offset: -3px;
+      }
+
+      /* The pad and the end-of-puzzle buttons share one slot, so swapping one
+         for the other never moves the board. */
+      .slot {
+        width: min(100%, 420px);
+        display: grid;
+      }
+
+      .slot > * {
+        grid-area: 1 / 1;
+      }
+
+      .pad {
+        display: grid;
+        grid-template-columns: repeat(10, 1fr);
+        grid-template-rows: 44px;
+        gap: 4px;
+      }
+
+      .pad-key {
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 20px;
+        cursor: pointer;
+      }
+
+      .pad-key.erase {
+        grid-column: span 1;
+        font-size: 15px;
+      }
+
+      .pad-key:active {
+        background: var(--btn-active);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .pad-key:hover {
+          background: var(--btn-hover);
+        }
+      }
+
+      .endgame {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases panel --- */
+      .cases {
+        margin-top: 20px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h3 {
+        font-size: 16px;
+        margin: 16px 0 6px;
+      }
+
+      .cases ul {
+        margin: 0;
+        padding-left: 20px;
+        font-size: 15px;
+      }
+
+      .case-btn {
+        padding: 2px 8px;
+        text-align: left;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .in-app {
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Sudoku — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Sudoku" menu button: the classic 9x9 number
+          puzzle, solved alone, at a chosen difficulty. Every row, every column
+          and every one of the nine 3x3 boxes must end up holding the digits 1
+          to 9 exactly once. It plays with a mouse, a keyboard, or a finger on a
+          touch screen. No networking, no saved progress — each visit to the
+          game starts with a fresh puzzle.
+        </p>
+        <p>
+          It is Mini Sudoku on a full-size board. The rules, the screen, the
+          controls and the difficulty names are the same, and should stay the
+          same: a player who has solved one should never be surprised by the
+          other. Where this page differs from the Mini Sudoku page, it is
+          because a 9x9 board forces it, and each difference is called out
+          below.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>Three puzzle difficulties — see "Difficulty" below.</li>
+          <li>
+            A freshly generated puzzle every time, with exactly one possible
+            solution.
+          </li>
+          <li>
+            A 9x9 board divided into nine 3x3 boxes, with the starting digits
+            ("givens") fixed and visibly different from the player's own
+            entries.
+          </li>
+          <li>
+            Selecting a cell, then placing a digit with an on-screen number pad
+            or the keyboard; erasing an entry.
+          </li>
+          <li>
+            Clashes — the same digit twice in a row, column or box — marked on
+            the board as soon as they happen.
+          </li>
+          <li>
+            Highlighting of the selected cell, its row, column and box, and
+            every other cell holding the same digit.
+          </li>
+          <li>
+            A status line counting the cells left, and announcing the solve.
+          </li>
+          <li>
+            "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
+            puzzle is solved.
+          </li>
+          <li>
+            Automated tests for puzzle generation (above all, that every puzzle
+            has exactly one solution) and for the rules about entries, clashes
+            and solving.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>
+            Pencil marks (small candidate digits) — the most likely addition;
+            see "Open questions".
+          </li>
+          <li>Hints, or checking entries against the answer.</li>
+          <li>Undo and redo.</li>
+          <li>A timer, best times, or any score.</li>
+          <li>Saving a puzzle in progress, or a daily puzzle.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Like Mini Sudoku, Sudoku does <strong>not</strong> use the pre-game
+          setup flow the two Tic Tac Toe games share (mode, then difficulty,
+          then coin toss, then mark, then play). A solo puzzle has nobody to
+          toss against and no mark to choose. Clicking the "Sudoku" button
+          starts this shorter sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard. This
+            screen has a "Back" button that returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — a new puzzle of that difficulty, ready to
+            solve.
+          </li>
+        </ol>
+        <p>
+          The game screen's existing "Menu" button leaves at any time. This
+          differs from the Tic Tac Toe docs, which assume a round has to finish
+          before returning to the menu: a puzzle has no opponent waiting on a
+          move, and one the player is stuck on must not trap them. Leaving
+          abandons the puzzle — nothing is saved — and starting Sudoku again
+          from the menu always begins at the difficulty choice. That costs more
+          here than in Mini Sudoku, since a Hard 9x9 puzzle can take the best
+          part of an hour; see "Open questions".
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          Here difficulty describes the puzzle, not an opponent. Tic Tac Toe's
+          four levels describe how well the computer plays; these three describe
+          how much of the grid is given away and how much reasoning the rest
+          needs. The names match Mini Sudoku's, and there is no "Very Easy".
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — about 38 of the 81 cells given. Every empty
+            cell can be filled using only the two simplest deductions: a cell
+            where only one digit fits, or a digit that fits in only one place in
+            its row, column or box.
+          </li>
+          <li>
+            <strong>Medium</strong> — about 32 cells given, still solvable with
+            those two deductions alone, but with fewer of them available at any
+            moment, so they take more looking for.
+          </li>
+          <li>
+            <strong>Hard</strong> — about 26 cells given, and allowed to need
+            harder reasoning, such as ruling digits out of a cell because of a
+            pair of cells elsewhere in the same box. The only guarantee is the
+            one every puzzle carries: exactly one solution.
+          </li>
+        </ul>
+        <p>
+          The given counts are starting points to be tuned by playing, not fixed
+          numbers. What is fixed is the order: each step up gives away fewer
+          cells. Hard on a 9x9 board is a genuinely harder thing than Hard on
+          Mini Sudoku's 6x6, and the shared names are not a promise that the two
+          feel alike.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            The board is a 9x9 grid divided into nine 3x3 boxes. Box edges are
+            drawn heavier than the lines between cells.
+          </li>
+          <li>
+            The puzzle is solved when every row, every column and every box
+            holds each digit from 1 to 9 exactly once.
+          </li>
+          <li>
+            <strong>Every puzzle has exactly one solution.</strong> A puzzle
+            with two solutions is broken — the player can reason perfectly and
+            still be told nothing, or finish a valid grid that differs from the
+            intended one — so a generated puzzle that cannot be shown to have
+            one solution is never offered.
+          </li>
+          <li>
+            The puzzle starts with some cells filled in: the givens. Givens are
+            fixed — they can be selected (to see their row, column and box) but
+            never overwritten or erased. They are shown in a heavier weight and
+            a different colour from the player's entries, so the difference does
+            not rest on colour alone.
+          </li>
+          <li>
+            One cell is selected at a time, by clicking or tapping it, or by
+            moving with the arrow keys. No cell is selected when a puzzle
+            starts.
+          </li>
+          <li>
+            With an empty cell or one of the player's own entries selected,
+            pressing a digit on the number pad or typing it on the keyboard
+            places it, replacing whatever entry was there. Keys other than the
+            digits 1 to 9 do nothing.
+          </li>
+          <li>
+            The erase key on the number pad, Backspace or Delete empties the
+            selected cell if it holds an entry.
+          </li>
+          <li>
+            <strong>Clashes are shown immediately.</strong> The moment the same
+            digit appears twice in a row, column or box, every cell involved is
+            marked — a given included, so the player can see what their entry
+            collides with. A mark is a warning colour plus an underline, and
+            screen readers announce it. Marks disappear as soon as the clash is
+            resolved. A clashing digit is still allowed to be placed; the game
+            points it out rather than refusing it.
+          </li>
+          <li>
+            Entries are never checked against the answer. A digit that is wrong
+            but clashes with nothing visible stays unmarked: the game only
+            reports what the player could see for themselves, which keeps the
+            puzzle a puzzle.
+          </li>
+          <li>
+            The selected cell is highlighted; its row, column and box are
+            faintly tinted; and every other cell holding the same digit as the
+            selected cell is highlighted. On 81 cells this matters more than on
+            36 — finding every 7 on the board by eye is slow.
+          </li>
+          <li>
+            A status line shows how many cells are still empty, mentions when
+            the board holds a clash, and announces "Solved!" at the end. When
+            the grid is full but something clashes, it says so rather than
+            counting zero cells left.
+          </li>
+          <li>
+            The puzzle is solved the moment every cell is filled and nothing
+            clashes. Because there is only one solution, that grid is the
+            solution. The board then stops accepting entries, and the number pad
+            gives way to "New Puzzle" (another puzzle at the same difficulty)
+            and "Back to Menu", in the same space.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen. The difficulty screen is shortened to
+            the control on the first row; "New puzzle" stands in for leaving and
+            coming back. Puzzles are generated here the way the game will
+            generate them — a full grid is built, then cells are removed one at
+            a time as long as exactly one solution remains — but Hard is judged
+            by its given count alone, and pencil marks are left out. The erase
+            key is the last key on the pad. Use the Test cases list under the
+            board to load fixed positions for each case in "Testing".
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <button class="btn" id="new" type="button">New puzzle</button>
+          </div>
+          <div class="case-box idle" id="case-box" aria-live="polite">
+            <p><strong id="case-title"></strong></p>
+            <p id="case-try"></p>
+            <p id="case-expected"></p>
+          </div>
+          <div class="play-area" id="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="board"
+              id="board"
+              role="group"
+              aria-label="Puzzle"
+            ></div>
+            <div class="slot">
+              <div
+                class="pad"
+                id="pad"
+                role="group"
+                aria-label="Number pad"
+              ></div>
+              <div class="endgame hidden" id="endgame" inert>
+                <button class="btn" id="again" type="button">New Puzzle</button>
+                <button class="btn" id="menu" type="button">
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+          </div>
+          <section class="cases" aria-label="Test cases">
+            <p class="mockup-note">
+              Test cases, grouped as in "Testing" below. Each button resets the
+              mockup, loads a fixed position, and says above the board what to
+              do and what should happen. Cases marked "check in the app" can't
+              be shown in a sketch.
+            </p>
+            <h3>Puzzle generation</h3>
+            <ul>
+              <li class="in-app">
+                Every generated puzzle, at every difficulty, has exactly one
+                solution. <em>(check in the app)</em>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="reference"
+                  aria-label="The reference puzzle — a fixed puzzle known to have exactly one solution — can be finished by reasoning alone."
+                >
+                  The reference puzzle — a fixed puzzle known to have exactly
+                  one solution — can be finished by reasoning alone.
+                </button>
+              </li>
+              <li class="in-app">
+                Each difficulty produces its own number of givens, fewer at each
+                step up from Easy to Hard. <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                Every Easy and Medium puzzle can be finished using only the two
+                simplest deductions (a cell with one possible digit, or a digit
+                with one possible place). <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                A new puzzle appears in well under a second at every difficulty,
+                on a slow device as well as a fast one.
+                <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                Two puzzles in a row at the same difficulty are not the same
+                puzzle. <em>(check in the app)</em>
+              </li>
+            </ul>
+            <h3>Givens</h3>
+            <ul>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="given-locked"
+                  aria-label="A given cannot be overwritten or erased."
+                >
+                  A given cannot be overwritten or erased.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="given-look"
+                  aria-label="Givens look different from the player’s own entries, by weight as well as colour."
+                >
+                  Givens look different from the player’s own entries, by weight
+                  as well as colour.
+                </button>
+              </li>
+            </ul>
+            <h3>Entering and erasing</h3>
+            <ul>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="enter"
+                  aria-label="Typing a digit into a selected empty cell places it there."
+                >
+                  Typing a digit into a selected empty cell places it there.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="pad"
+                  aria-label="The number pad alone is enough to place a digit — no keyboard needed."
+                >
+                  The number pad alone is enough to place a digit — no keyboard
+                  needed.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="replace"
+                  aria-label="Entering a digit into a cell that already holds an entry replaces it."
+                >
+                  Entering a digit into a cell that already holds an entry
+                  replaces it.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="erase"
+                  aria-label="Erase, Backspace and Delete all empty a cell holding an entry."
+                >
+                  Erase, Backspace and Delete all empty a cell holding an entry.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="ignored-keys"
+                  aria-label="Keys that are not digits from 1 to 9 do nothing."
+                >
+                  Keys that are not digits from 1 to 9 do nothing.
+                </button>
+              </li>
+            </ul>
+            <h3>Conflicts</h3>
+            <ul>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="row-conflict"
+                  aria-label="The same digit twice in a row marks both cells at once."
+                >
+                  The same digit twice in a row marks both cells at once.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="col-conflict"
+                  aria-label="The same digit twice in a column marks both cells at once."
+                >
+                  The same digit twice in a column marks both cells at once.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="box-conflict"
+                  aria-label="The same digit twice in a box marks both cells at once."
+                >
+                  The same digit twice in a box marks both cells at once.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="given-conflict"
+                  aria-label="An entry that clashes with a given marks the given too."
+                >
+                  An entry that clashes with a given marks the given too.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="clear-conflict"
+                  aria-label="Removing one of two clashing digits clears the mark from both."
+                >
+                  Removing one of two clashing digits clears the mark from both.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="not-checked"
+                  aria-label="A wrong digit that clashes with nothing is not marked — entries are never checked against the answer."
+                >
+                  A wrong digit that clashes with nothing is not marked —
+                  entries are never checked against the answer.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="conflict-look"
+                  aria-label="A conflict is marked by an underline as well as colour, and is announced to screen readers."
+                >
+                  A conflict is marked by an underline as well as colour, and is
+                  announced to screen readers.
+                </button>
+              </li>
+            </ul>
+            <h3>Solving</h3>
+            <ul>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="one-left"
+                  aria-label="Filling the last cell so that nothing clashes solves the puzzle."
+                >
+                  Filling the last cell so that nothing clashes solves the
+                  puzzle.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="full-clash"
+                  aria-label="A full grid with a clash is not solved, and becomes solved once the clash is fixed."
+                >
+                  A full grid with a clash is not solved, and becomes solved
+                  once the clash is fixed.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="locked"
+                  aria-label="Once solved, the board accepts no more input."
+                >
+                  Once solved, the board accepts no more input.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="new-after"
+                  aria-label="After solving, New Puzzle starts a fresh puzzle at the same difficulty."
+                >
+                  After solving, New Puzzle starts a fresh puzzle at the same
+                  difficulty.
+                </button>
+              </li>
+            </ul>
+            <h3>Status line</h3>
+            <ul>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="countdown"
+                  aria-label="The count of cells left updates after every entry and erase, and says “1 cell left”, not “1 cells left”."
+                >
+                  The count of cells left updates after every entry and erase,
+                  and says “1 cell left”, not “1 cells left”.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="status-clash"
+                  aria-label="The status line mentions a clash while one exists, and stops once it is fixed."
+                >
+                  The status line mentions a clash while one exists, and stops
+                  once it is fixed.
+                </button>
+              </li>
+            </ul>
+            <h3>Highlighting</h3>
+            <ul>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="highlight"
+                  aria-label="Selecting a cell faintly tints its row, column and box, and highlights every other cell holding the same digit."
+                >
+                  Selecting a cell faintly tints its row, column and box, and
+                  highlights every other cell holding the same digit.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="highlight-empty"
+                  aria-label="Selecting an empty cell tints its row, column and box but highlights no digits."
+                >
+                  Selecting an empty cell tints its row, column and box but
+                  highlights no digits.
+                </button>
+              </li>
+            </ul>
+            <h3>Screen reader and keyboard</h3>
+            <ul>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="labels"
+                  aria-label="Each cell announces its row and column and whether it is a given, an entry, or empty."
+                >
+                  Each cell announces its row and column and whether it is a
+                  given, an entry, or empty.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="arrows"
+                  aria-label="The arrow keys move the selection one cell at a time and stop at the edges."
+                >
+                  The arrow keys move the selection one cell at a time and stop
+                  at the edges.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="tab-stop"
+                  aria-label="The board is a single stop in the keyboard order, landing on the selected cell."
+                >
+                  The board is a single stop in the keyboard order, landing on
+                  the selected cell.
+                </button>
+              </li>
+              <li>
+                <button
+                  class="case-btn"
+                  type="button"
+                  data-case="focus-order"
+                  aria-label="The end-of-puzzle buttons are out of the keyboard order until the puzzle is solved, and the number pad leaves it once it is."
+                >
+                  The end-of-puzzle buttons are out of the keyboard order until
+                  the puzzle is solved, and the number pad leaves it once it is.
+                </button>
+              </li>
+            </ul>
+            <h3>Flow and difficulty</h3>
+            <ul>
+              <li class="in-app">
+                Choosing a difficulty goes straight to a puzzle of that
+                difficulty — no mode, coin toss or mark screens.
+                <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                Back on the difficulty screen returns to the menu.
+                <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                Leaving for the menu mid-puzzle abandons it, and coming back
+                starts again from the difficulty choice.
+                <em>(check in the app)</em>
+              </li>
+            </ul>
+            <h3>Layout/resizing</h3>
+            <ul>
+              <li class="in-app">
+                All 81 cells stay visible, equally sized and non-overlapping
+                across the range of window sizes the app supports.
+                <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                No cell changes size when a digit is placed in it or erased.
+                <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                The board does not move when the number pad gives way to the
+                end-of-puzzle buttons. <em>(check in the app)</em>
+              </li>
+              <li class="in-app">
+                At the smallest supported window the board stays square, every
+                number-pad button stays comfortably tappable, and the screen
+                does not scroll sideways. <em>(check in the app)</em>
+              </li>
+            </ul>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Sudoku" is currently a placeholder: its button shows a grayed-out
+          "Coming soon" label and does nothing. It becomes a real game alongside
+          the others that already lead somewhere. Nothing about the menu's look,
+          its order, or the remaining placeholders changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same sizing rule as every other square board in
+          the app: square, centred, as large as the smallest of nine-tenths of
+          the window width, a little over half its height, or 420 pixels. It is
+          not made larger to give 81 cells more room. That question was already
+          settled by Advanced Tic Tac Toe, which puts the same 81 cells under
+          the same cap and proved them clickable at about 29 pixels each at the
+          smallest supported window (400 by 600). Sudoku has fewer heavy lines
+          than that board — one level of boxes, not small boards with gaps
+          between them — so its cells come out a little larger at every size:
+          roughly 44 pixels in the default portrait window and about 35 at the
+          minimum. The portrait window shape suits this board as well as it
+          suits the others.
+        </p>
+        <p>
+          Two weights of line are needed, so the board reads as nine boxes
+          rather than as one undivided grid: thin between cells, heavy between
+          boxes. Every clash rule depends on seeing the boxes, so the division
+          must be obvious at a glance at the smallest size.
+        </p>
+        <p>
+          <strong>Number entry must not depend on a keyboard.</strong> A number
+          pad sits directly under the board, the same width, in a single row of
+          ten keys: the digits 1 to 9 and an erase key. Ten keys share the
+          board's width, so at the smallest window each is about 29 pixels wide
+          — the width Advanced Tic Tac Toe already proved usable — and a full 44
+          pixels tall, which is what a finger actually needs. That is why the
+          erase key is a symbol, labelled "Erase" for screen readers and in its
+          tooltip, rather than the word: the word does not fit a key that
+          narrow. (Mini Sudoku, with only six digits, has room for a wider key
+          with the word on it — the one visible difference between the two
+          pads.) One row keeps the pad's height fixed, which matters because the
+          screen is height-bound at the minimum size: a second row would cost
+          more height than the window has to spare. The keyboard works as well —
+          digits to enter, Backspace or Delete to erase, arrow keys to move —
+          but nothing requires it, and nothing requires hovering either, since a
+          phone has no hover.
+        </p>
+        <p>
+          When the puzzle is solved, "New Puzzle" and "Back to Menu" take over
+          the number pad's space, and that space is reserved from the start, so
+          the board never moves at the moment the player is looking at it.
+        </p>
+        <p>
+          Everything the Tic Tac Toe boards learned applies, and applies at both
+          levels of the grid: every cell stays visible, equally sized and
+          non-overlapping across the whole range of supported window sizes; no
+          cell changes size when a digit is placed or erased; the digit is sized
+          with the cell rather than the window; and no signal depends on colour
+          alone. The game brings in no new colours — its highlights are mixed
+          from the existing palette and must read the same in light and dark.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          Puzzle generation is the one piece of genuinely hard logic here, and
+          the promise of exactly one solution is the one that would most quietly
+          go wrong, so it gets the most automated coverage. The rules about
+          entries, clashes and solving should be tested independently of the
+          screen. The cases below match Mini Sudoku's one for one, and should
+          all be verified, whether by an automated test or by hand; the mockup
+          above loads a position for each one it can show.
+        </p>
+
+        <h3>Puzzle generation</h3>
+        <ul>
+          <li>
+            Every generated puzzle, at every difficulty, has exactly one
+            solution.
+          </li>
+          <li>
+            The reference puzzle — a fixed puzzle known to have exactly one
+            solution — can be finished by reasoning alone.
+          </li>
+          <li>
+            Each difficulty produces its own number of givens, fewer at each
+            step up from Easy to Hard.
+          </li>
+          <li>
+            Every Easy and Medium puzzle can be finished using only the two
+            simplest deductions (a cell with one possible digit, or a digit with
+            one possible place).
+          </li>
+          <li>
+            A new puzzle appears in well under a second at every difficulty, on
+            a slow device as well as a fast one.
+          </li>
+          <li>
+            Two puzzles in a row at the same difficulty are not the same puzzle.
+          </li>
+        </ul>
+
+        <h3>Givens</h3>
+        <ul>
+          <li>A given cannot be overwritten or erased.</li>
+          <li>
+            Givens look different from the player’s own entries, by weight as
+            well as colour.
+          </li>
+        </ul>
+
+        <h3>Entering and erasing</h3>
+        <ul>
+          <li>Typing a digit into a selected empty cell places it there.</li>
+          <li>
+            The number pad alone is enough to place a digit — no keyboard
+            needed.
+          </li>
+          <li>
+            Entering a digit into a cell that already holds an entry replaces
+            it.
+          </li>
+          <li>
+            Erase, Backspace and Delete all empty a cell holding an entry.
+          </li>
+          <li>Keys that are not digits from 1 to 9 do nothing.</li>
+        </ul>
+
+        <h3>Conflicts</h3>
+        <ul>
+          <li>The same digit twice in a row marks both cells at once.</li>
+          <li>The same digit twice in a column marks both cells at once.</li>
+          <li>The same digit twice in a box marks both cells at once.</li>
+          <li>An entry that clashes with a given marks the given too.</li>
+          <li>
+            Removing one of two clashing digits clears the mark from both.
+          </li>
+          <li>
+            A wrong digit that clashes with nothing is not marked — entries are
+            never checked against the answer.
+          </li>
+          <li>
+            A conflict is marked by an underline as well as colour, and is
+            announced to screen readers.
+          </li>
+        </ul>
+
+        <h3>Solving</h3>
+        <ul>
+          <li>
+            Filling the last cell so that nothing clashes solves the puzzle.
+          </li>
+          <li>
+            A full grid with a clash is not solved, and becomes solved once the
+            clash is fixed.
+          </li>
+          <li>Once solved, the board accepts no more input.</li>
+          <li>
+            After solving, New Puzzle starts a fresh puzzle at the same
+            difficulty.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            The count of cells left updates after every entry and erase, and
+            says “1 cell left”, not “1 cells left”.
+          </li>
+          <li>
+            The status line mentions a clash while one exists, and stops once it
+            is fixed.
+          </li>
+        </ul>
+
+        <h3>Highlighting</h3>
+        <ul>
+          <li>
+            Selecting a cell faintly tints its row, column and box, and
+            highlights every other cell holding the same digit.
+          </li>
+          <li>
+            Selecting an empty cell tints its row, column and box but highlights
+            no digits.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each cell announces its row and column and whether it is a given, an
+            entry, or empty.
+          </li>
+          <li>
+            The arrow keys move the selection one cell at a time and stop at the
+            edges.
+          </li>
+          <li>
+            The board is a single stop in the keyboard order, landing on the
+            selected cell.
+          </li>
+          <li>
+            The end-of-puzzle buttons are out of the keyboard order until the
+            puzzle is solved, and the number pad leaves it once it is.
+          </li>
+        </ul>
+
+        <h3>Flow and difficulty</h3>
+        <ul>
+          <li>
+            Choosing a difficulty goes straight to a puzzle of that difficulty —
+            no mode, coin toss or mark screens.
+          </li>
+          <li>Back on the difficulty screen returns to the menu.</li>
+          <li>
+            Leaving for the menu mid-puzzle abandons it, and coming back starts
+            again from the difficulty choice.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 81 cells stay visible, equally sized and non-overlapping across
+            the range of window sizes the app supports.
+          </li>
+          <li>No cell changes size when a digit is placed in it or erased.</li>
+          <li>
+            The board does not move when the number pad gives way to the
+            end-of-puzzle buttons.
+          </li>
+          <li>
+            At the smallest supported window the board stays square, every
+            number-pad button stays comfortably tappable, and the screen does
+            not scroll sideways.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each one
+          is written so it could be picked up later without reopening the
+          decisions above; where a plan would change one of those decisions, it
+          says which one and why. Several of them want a control on the play
+          screen, and that screen is height-bound at the minimum window, so the
+          plans share one rule: new controls go into the row the status line
+          already occupies, never into a new row. If more than about three of
+          these land, that row runs out of room, and the question has to be
+          revisited for all of them together.
+        </p>
+
+        <h3>
+          Pencil marks (small candidate digits) — the most likely addition; see
+          "Open questions".
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Pencil marks (also called notes or candidates) let the player jot the
+          digits that might still go in a cell, in small type, without
+          committing to one. They were left out to keep Sudoku the same game as
+          Mini Sudoku and because nine legible digits in a cell of about 35
+          pixels at the minimum window is the hard part. They are the most
+          likely addition because Hard 9x9 puzzles are hard to finish without
+          them.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Notes" switch puts digit input into notes mode. While it is on,
+            pressing a digit toggles that small digit in the selected cell
+            instead of placing an entry; pressing it again removes it. The
+            switch stays on until the player turns it off, and is off when a
+            puzzle starts.
+          </li>
+          <li>
+            Notes can only go in empty cells. A cell holding an entry or a given
+            ignores digits pressed in notes mode; the player must erase the
+            entry first.
+          </li>
+          <li>
+            Placing an entry in a cell hides its notes. Erasing the entry does
+            not bring them back — the cell is simply empty.
+          </li>
+          <li>
+            Erase in notes mode clears every note in the selected cell. Erase
+            outside notes mode behaves exactly as it does now, and also clears
+            notes from an empty cell.
+          </li>
+          <li>
+            Notes are the player's own scribbles: they never take part in
+            clashes, never count towards the cells left, and are never checked
+            against the answer. A note that contradicts a given is allowed and
+            stays unmarked, in keeping with the rule that the game only reports
+            what the player could see for themselves.
+          </li>
+          <li>
+            Notes are not removed automatically when the same digit is placed
+            elsewhere in the row, column or box. That would be the game doing
+            some of the reasoning; see the open questions.
+          </li>
+          <li>
+            When a cell holding a digit is selected, notes of that digit
+            elsewhere on the board are highlighted, in the same way matching
+            entries are, so the player can see where a digit is still possible.
+          </li>
+          <li>
+            Notes never stand in the way of solving: a solved board has a digit
+            in every cell, so no notes remain visible.
+          </li>
+          <li>
+            The same feature arrives in Mini Sudoku at the same time, with the
+            same rules, so the two games never differ in this respect.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Notes sit in a 3x3 arrangement inside the cell, each digit in its
+            own fixed spot (1 top left, 9 bottom right), so a digit is
+            recognised by where it is as well as what it is. Mini Sudoku uses a
+            3x2 arrangement for its six digits.
+          </li>
+          <li>
+            Notes are drawn lighter and much smaller than entries, sized with
+            the cell like everything else, and never change the cell's size.
+          </li>
+          <li>
+            The Notes switch goes in the status line's row, at its right-hand
+            end, not on the number pad: a pencil symbol, labelled "Notes" for
+            screen readers and in its tooltip, showing pressed when on. The pad
+            keeps its single row of ten keys, so its height and key widths are
+            unchanged. While notes mode is on, the pad's digits are drawn in the
+            notes style too, so the mode is visible where the player is looking,
+            not only on the switch.
+          </li>
+          <li>
+            Keyboard: N toggles notes mode, and Shift with a digit toggles a
+            note directly without changing mode. This changes the rule that keys
+            other than the digits 1 to 9 do nothing; those two become the only
+            exceptions.
+          </li>
+          <li>
+            Screen readers announce an empty cell with notes as, for example,
+            "row 3, column 5, empty, notes 2, 4, 7".
+          </li>
+          <li>
+            At the 400 by 600 minimum each note is roughly a ninth of a 35 pixel
+            cell — about 11 pixels square. That is legible but small; it has to
+            be checked on a real phone, in both palettes, before shipping.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new needs to exist first. It changes the rules about
+            entering and erasing, the keyboard rule, the cell's screen reader
+            description and the status line's row.
+          </li>
+          <li>
+            It must land in Mini Sudoku in the same change, or the promise that
+            one game never surprises a player of the other is broken.
+          </li>
+          <li>
+            Risk: legibility at the minimum window. If 11 pixel notes prove
+            unreadable, the fallback is to show at most a few notes per cell,
+            which is a worse feature; the minimum window is not raised for it.
+          </li>
+          <li>
+            If undo and redo exist, each note toggled is one step; if saving
+            exists, notes are saved with the puzzle.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With notes mode on, pressing a digit on an empty cell adds that
+            note; pressing it again removes it.
+          </li>
+          <li>
+            Notes cannot be added to a given or to a cell holding an entry.
+          </li>
+          <li>
+            Placing an entry hides the cell's notes, and erasing the entry
+            leaves the cell empty, with no notes.
+          </li>
+          <li>Erase in notes mode clears every note in the cell.</li>
+          <li>
+            Notes never cause a clash mark and never change the count of cells
+            left.
+          </li>
+          <li>
+            N toggles notes mode and Shift with a digit toggles a note without
+            changing mode.
+          </li>
+          <li>
+            Selecting a cell holding a digit highlights matching notes elsewhere
+            on the board.
+          </li>
+          <li>A cell with notes announces them to screen readers.</li>
+          <li>
+            No cell changes size when notes are added or removed, and all nine
+            notes in a cell stay inside it at the smallest supported window.
+          </li>
+          <li>
+            The number pad keeps its single row and its height with the Notes
+            switch present.
+          </li>
+          <li>Mini Sudoku behaves the same with its six notes per cell.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should placing a digit remove that note from the rest of its row,
+            column and box automatically? Assumed <strong>no</strong> — it is
+            assistance the game otherwise avoids. Could become an option later.
+          </li>
+          <li>
+            Should there be a "fill in all candidates" button? Assumed
+            <strong>no</strong>, for the same reason.
+          </li>
+          <li>
+            Should notes be shown in a different colour as well as size? Assumed
+            <strong>yes</strong>, a muted mix from the existing palette, checked
+            in light and dark.
+          </li>
+          <li>
+            Should erasing an entry bring back the notes it hid? Assumed
+            <strong>no</strong>: an entry replaces the notes, and the cell is
+            empty afterwards.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the rules are simple, but the small-digit
+          layout, its legibility at the minimum window and the matching change
+          to Mini Sudoku take real work.
+        </p>
+
+        <h3>Hints, or checking entries against the answer.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two related helps: "Check", which points out entries that are wrong
+          even though nothing visibly clashes, and "Hint", which shows the
+          player one next step. Both were left out deliberately, not only for
+          time: the first version's rule is that entries are never checked
+          against the answer, because the game only reports what the player
+          could see for themselves, which keeps the puzzle a puzzle. Adding them
+          changes that rule to "never checked unless the player asks".
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Check</strong> compares every player entry with the one
+            solution and marks the wrong ones. The mark is different from a
+            clash mark — a strike-through rather than an underline, in the same
+            warning colour — so the two never get confused, and screen readers
+            announce it as "wrong" rather than "clash". The marks stay until the
+            entry is changed or erased. Check never reveals the right digit, and
+            says "No mistakes so far" if there are none.
+          </li>
+          <li>
+            <strong>Hint</strong> first looks for a wrong entry; if there is
+            one, the hint is "a digit on the board is wrong" and that cell is
+            selected. Otherwise it finds an empty cell that can be filled with
+            one of the two simplest deductions, selects it, and says why in the
+            status line (for example "Only 4 fits here" or "This is the only
+            place for 7 in this box"). It does not place the digit; the player
+            does.
+          </li>
+          <li>
+            On Hard, there may be no cell the two simplest deductions can fill.
+            Then the hint falls back to revealing one cell's digit, which is
+            placed and marked as a hinted cell — fixed, like a given, but shown
+            differently from both givens and entries.
+          </li>
+          <li>
+            Hints never place a digit in a cell that clashes; a clash on the
+            board is pointed out first, since the player can already see it.
+          </li>
+          <li>
+            Both are unavailable once the puzzle is solved, like the rest of the
+            board.
+          </li>
+          <li>
+            If a timer and best times exist, a puzzle solved with any check or
+            hint is not eligible for a best time, and the end-of-puzzle status
+            says how many were used ("Solved! 2 hints used").
+          </li>
+          <li>
+            The difficulty names keep their meaning: helps change how a puzzle
+            is played, not which puzzle is generated.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Hint and Check are two small symbol buttons in the status line's
+            row, labelled for screen readers and in their tooltips. The number
+            pad is not touched.
+          </li>
+          <li>
+            Hint explanations replace the status line's text until the next
+            entry or erase, then the normal count returns. They are announced to
+            screen readers through the same live status line.
+          </li>
+          <li>
+            At 400 pixels wide, the status text has to be kept short enough to
+            share its row with these buttons without wrapping; a wrapping status
+            line would push the board down mid-puzzle.
+          </li>
+          <li>
+            Keyboard: both are reachable in the normal tab order; no new
+            single-key shortcuts, to avoid a stray keypress spending a hint.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing new needs to exist first: the game already knows the one
+            solution. The deductions Hint explains are the same two the
+            generator already uses to grade Easy and Medium.
+          </li>
+          <li>
+            It changes the rule "entries are never checked against the answer"
+            and the matching test case, which would become "entries are never
+            checked unless the player asks".
+          </li>
+          <li>
+            Risk: crowding the status line's row, which pencil marks, undo and a
+            timer also want.
+          </li>
+          <li>Mini Sudoku should get the same helps at the same time.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Without pressing Check or Hint, a wrong entry that clashes with
+            nothing is still never marked.
+          </li>
+          <li>
+            Check marks every wrong entry and no right one, and does not reveal
+            any digit.
+          </li>
+          <li>
+            A wrong mark looks different from a clash mark and is announced
+            differently.
+          </li>
+          <li>Changing or erasing a marked entry removes its wrong mark.</li>
+          <li>Check with no mistakes says so and marks nothing.</li>
+          <li>Hint with a wrong entry on the board selects that cell.</li>
+          <li>
+            Hint on an Easy puzzle with no mistakes selects a cell the simplest
+            deductions can fill and explains why, without placing anything.
+          </li>
+          <li>
+            Hint when no simple deduction is available reveals one cell, which
+            then behaves like a given and looks different from both givens and
+            entries.
+          </li>
+          <li>Check and Hint do nothing once the puzzle is solved.</li>
+          <li>
+            The status line's row does not wrap at the smallest supported window
+            with both buttons present.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Check mark wrong entries automatically from then on, rather
+            than once? Assumed <strong>no</strong> — each check is a single,
+            deliberate request.
+          </li>
+          <li>
+            Should hints be limited per puzzle? Assumed <strong>no</strong>;
+            they are counted and reported instead.
+          </li>
+          <li>
+            Should Hint explain harder deductions on Hard rather than reveal a
+            cell? Assumed <strong>no</strong> for now; explaining them well is a
+            large job of its own.
+          </li>
+          <li>
+            Should helps be switchable off entirely for purists? Assumed
+            <strong>no</strong>; they are never used unless pressed.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — checking is simple, but hints that explain
+          themselves, the fallback reveal and a third kind of cell add up.
+        </p>
+
+        <h3>Undo and redo.</h3>
+        <h4>Summary</h4>
+        <p>
+          Step back through the player's own entries and erases, and forward
+          again. Left out to keep the first version small; a 9x9 puzzle is long
+          enough that a mistaken tap or a wrong line of reasoning makes it the
+          most useful small addition after pencil marks.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Every action that changes the board is one step: placing a digit,
+            replacing one, erasing one, and (if pencil marks exist) toggling a
+            note or clearing a cell's notes. Moving the selection is not a step.
+          </li>
+          <li>
+            Undo reverses the latest step and selects the cell it changed, so
+            the player sees what happened. Redo re-applies the step just undone.
+            Making a new change after undoing discards the steps that could have
+            been redone.
+          </li>
+          <li>
+            Actions that change nothing — typing the digit a cell already holds,
+            erasing an empty cell — are not recorded.
+          </li>
+          <li>
+            Givens can never be affected, since no step ever touches them.
+            Revealed hint cells, if hints exist, cannot be undone.
+          </li>
+          <li>
+            Clash marks and the status line follow the board after every undo
+            and redo, exactly as after a normal entry.
+          </li>
+          <li>
+            Once the puzzle is solved, undo and redo stop, along with all other
+            input. History is unlimited within a puzzle and starts empty with
+            every new puzzle.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Two small symbol buttons, Undo and Redo, in the status line's row,
+            labelled for screen readers and in their tooltips, and shown
+            disabled when there is nothing to undo or redo.
+          </li>
+          <li>
+            Keyboard: Ctrl+Z (Cmd+Z on macOS) undoes; Ctrl+Shift+Z or Ctrl+Y
+            (Cmd+Shift+Z) redoes. These become further exceptions to the rule
+            that only digits do anything.
+          </li>
+          <li>
+            The number pad is not touched: an eleventh and twelfth key would
+            make every key narrower than the 29 pixels already proven usable.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Nothing needs to exist first. It adds a history of steps alongside
+            the board and changes nothing about how entries behave.
+          </li>
+          <li>
+            If saving a puzzle in progress is added, history is not saved with
+            it; see the open questions.
+          </li>
+          <li>Mini Sudoku should get it in the same change.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Undo after placing a digit empties the cell and selects it; redo
+            puts the digit back.
+          </li>
+          <li>Undo after replacing a digit restores the earlier digit.</li>
+          <li>Undo after an erase restores the erased digit.</li>
+          <li>
+            Undoing an entry that caused a clash removes the clash mark from
+            every cell involved.
+          </li>
+          <li>Making a new entry after undoing means redo does nothing.</li>
+          <li>
+            Moving the selection, and actions that change nothing, are not
+            undoable steps.
+          </li>
+          <li>
+            Undo and redo buttons are disabled when there is nothing to undo or
+            redo.
+          </li>
+          <li>
+            Undo does nothing once the puzzle is solved, and history is empty in
+            a new puzzle.
+          </li>
+          <li>The keyboard shortcuts work, and on macOS use Cmd.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should history survive leaving and continuing a saved puzzle?
+            Assumed <strong>no</strong> — a continued puzzle starts with empty
+            history.
+          </li>
+          <li>
+            Should there be a "restart puzzle" that clears every entry at once?
+            Assumed <strong>yes, as one undoable step</strong>, but only if the
+            row has room for it.
+          </li>
+          <li>
+            Should moving the selection be undoable? Assumed
+            <strong>no</strong>.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — a list of steps over an already simple board,
+          with two buttons and two shortcuts.
+        </p>
+
+        <h3>A timer, best times, or any score.</h3>
+        <h4>Summary</h4>
+        <p>
+          A clock showing how long the current puzzle has taken, and a record of
+          the fastest solve at each difficulty. Left out because the first
+          version saves nothing about games, and because a ticking clock changes
+          how a calm puzzle feels. A score beyond time is not planned: a solved
+          Sudoku has no natural score, and time is the measure players actually
+          compare.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The timer starts when the puzzle appears and stops the moment it is
+            solved. It counts time the game is actually visible: it pauses when
+            the window or tab is hidden or minimised and resumes when it comes
+            back, so a puzzle left open overnight is not a ten-hour solve.
+          </li>
+          <li>
+            It measures elapsed playing time, not the wall clock, so changing
+            the device's clock or time zone mid-puzzle has no effect.
+          </li>
+          <li>
+            Leaving for the menu abandons the puzzle and its time, as now. If
+            saving exists, the time is saved with the puzzle and resumes from
+            there.
+          </li>
+          <li>
+            On solving, the status line gives the time, and says "New best!"
+            when it beats the stored best for that difficulty. Bests are kept
+            per difficulty and only ever improve.
+          </li>
+          <li>
+            A puzzle solved after using Check or Hint, if those exist, shows its
+            time but cannot set a best. Undo and pencil marks are allowed.
+          </li>
+          <li>
+            Bests are kept on this device only — there is no networking — and
+            separately on web and desktop.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The running time sits in the status line's row, as minutes and
+            seconds ("12:05"), switching to hours once past an hour. It updates
+            once a second, is not read out by screen readers every tick, and can
+            be read on demand.
+          </li>
+          <li>
+            The difficulty screen shows each difficulty's best time under its
+            button, or nothing if there is none yet. This adds a line of text to
+            each button but no new screen.
+          </li>
+          <li>
+            The timer can be hidden with a setting on the difficulty screen,
+            remembered across visits; hidden, it still runs so bests are still
+            recorded.
+          </li>
+          <li>
+            A "Reset best times" control sits at the bottom of the difficulty
+            screen and asks for confirmation.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Stored data on the device. The app already remembers one thing — the
+            chosen colour theme — but best times would be the first game data it
+            keeps, so the format needs to allow for later additions (for example
+            saved puzzles) without losing old records.
+          </li>
+          <li>
+            Risk: on the web, stored data can be cleared by the browser or the
+            player at any time; bests are a convenience, not a guarantee.
+          </li>
+          <li>Risk: crowding the status line's row at 400 pixels wide.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The timer starts at zero with each new puzzle and stops when the
+            puzzle is solved.
+          </li>
+          <li>
+            Hiding or minimising the window pauses the timer, and showing it
+            again resumes it.
+          </li>
+          <li>
+            Changing the device clock mid-puzzle does not change the time shown.
+          </li>
+          <li>
+            A first solve at a difficulty becomes its best time and says "New
+            best!".
+          </li>
+          <li>A slower solve does not replace the best; a faster one does.</li>
+          <li>
+            Bests are kept separately for Easy, Medium and Hard, and survive
+            closing and reopening the app.
+          </li>
+          <li>A puzzle solved after a hint or check does not set a best.</li>
+          <li>Hiding the timer hides it on screen but still records bests.</li>
+          <li>Resetting best times asks first and then clears all three.</li>
+          <li>
+            The status line's row does not wrap at the smallest supported window
+            with the timer showing.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the timer be shown by default? Assumed <strong>yes</strong>,
+            with the setting to hide it.
+          </li>
+          <li>
+            Should there be a pause button? Assumed <strong>no</strong> — the
+            timer pauses by itself when the game is not visible, and a pause
+            button would need to hide the board to be fair.
+          </li>
+          <li>
+            Should there be any score other than time? Assumed
+            <strong>no</strong>.
+          </li>
+          <li>
+            Should there be a list of recent times rather than only a best?
+            Assumed <strong>no</strong> for now.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the clock is easy, but the visibility rules,
+          the first stored game data and the difficulty-screen changes make it
+          more than a small job.
+        </p>
+
+        <h3>Saving a puzzle in progress, or a daily puzzle.</h3>
+        <h4>Summary</h4>
+        <p>
+          Two things that both need the game to remember a puzzle beyond a
+          single visit. Saving lets the player leave and come back to the same
+          puzzle; a daily puzzle gives everyone the same puzzle on the same
+          date. Both were left out because the first version keeps nothing
+          between visits — leaving abandons the puzzle — and the open questions
+          already note that this costs more here than in Mini Sudoku, since a
+          Hard puzzle can take most of an hour.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Saving.</strong> The puzzle in progress is saved
+            automatically after every change and when the player leaves; there
+            is no save button. One puzzle is kept at a time. What is saved: the
+            difficulty, the givens, every entry, any pencil marks and any hinted
+            cells, and the time if there is a timer. Undo history and the
+            selection are not saved.
+          </li>
+          <li>
+            Leaving for the menu no longer abandons the puzzle. Starting Sudoku
+            again still begins at the difficulty choice, as now, but that screen
+            gains a "Continue" button above the difficulties, showing the saved
+            puzzle's difficulty and how many cells are left. Choosing a
+            difficulty instead starts a new puzzle and replaces the saved one,
+            after asking.
+          </li>
+          <li>
+            A solved puzzle is not kept. A saved puzzle that cannot be read —
+            damaged, or from an incompatible version — is quietly dropped, and
+            the difficulty screen behaves as if nothing was saved.
+          </li>
+          <li>
+            This also answers the open question about leaving mid-puzzle: with
+            saving, no confirmation is needed, because nothing is lost.
+          </li>
+          <li>
+            <strong>Daily puzzle.</strong> One puzzle per calendar day, the same
+            on every device and on web and desktop alike, chosen from the date
+            alone with no networking. The day changes at local midnight. It is
+            always Medium, so it suits most players, and carries the same
+            one-solution promise as every other puzzle.
+          </li>
+          <li>
+            The daily puzzle is saved separately from the ordinary saved puzzle,
+            so playing one never discards the other. A daily puzzle from a
+            previous day that was never finished is dropped when the day
+            changes.
+          </li>
+          <li>
+            Once solved, the daily puzzle shows as done for that day and can be
+            viewed but not replayed. There is no archive of past days and no
+            streak count.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains, at most, two buttons above the three
+            difficulties: "Continue" (only when a puzzle is saved) and "Daily
+            puzzle" (showing "done" once solved today). The screen has room; it
+            is the play screen, not this one, that is height-bound.
+          </li>
+          <li>
+            The play screen does not change, except that the status line names
+            the daily puzzle and its date when that is what is being played, and
+            New Puzzle on a finished daily puzzle starts an ordinary Medium
+            puzzle.
+          </li>
+          <li>
+            Both new buttons are ordinary buttons in the tab order, work by
+            touch, and carry a clear accessible name, for example "Continue Hard
+            puzzle, 31 cells left".
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Stored data on the device, shared in format with best times if those
+            exist. A saved format needs a version from the start, so a later
+            version of the game can recognise old saves and drop or convert
+            them.
+          </li>
+          <li>
+            The daily puzzle needs puzzle generation that gives the same puzzle
+            from the same date on every device. The first version deliberately
+            gives a different puzzle every time. Risk: any later change to how
+            puzzles are generated would silently change every future daily
+            puzzle and split players on different versions. The safer route is a
+            fixed, shipped list of daily puzzles checked in advance for one
+            solution — which turns this into a content job, with a list that
+            must be extended before it runs out.
+          </li>
+          <li>
+            Risk: on the web, browsers may clear stored data, so a saved puzzle
+            is a convenience, not a promise. The desktop app keeps its data more
+            reliably.
+          </li>
+          <li>
+            It changes the Flow section's statement that leaving abandons the
+            puzzle, and the matching test case.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-puzzle and starting Sudoku again offers Continue, and
+            Continue restores every entry exactly.
+          </li>
+          <li>
+            Givens, pencil marks, hinted cells and the time come back as they
+            were; the undo history does not.
+          </li>
+          <li>Closing and reopening the app keeps the saved puzzle.</li>
+          <li>
+            Choosing a difficulty with a puzzle saved asks before replacing it.
+          </li>
+          <li>A solved puzzle is not offered to continue.</li>
+          <li>
+            A damaged or unreadable save is dropped without an error, and the
+            difficulty screen shows no Continue.
+          </li>
+          <li>
+            The daily puzzle is the same on two devices on the same date, and
+            different on the next date.
+          </li>
+          <li>The daily puzzle has exactly one solution and is Medium.</li>
+          <li>
+            Playing the daily puzzle does not discard an ordinary saved puzzle,
+            or the other way round.
+          </li>
+          <li>
+            A solved daily puzzle shows as done and cannot be replayed that day;
+            an unfinished one is gone the next day.
+          </li>
+          <li>The day changes at local midnight.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            One saved puzzle in total, or one per difficulty? Assumed
+            <strong>one in total</strong>, plus the daily puzzle.
+          </li>
+          <li>
+            Daily puzzles generated from the date, or shipped as a fixed list?
+            Assumed <strong>a fixed list</strong>, so a change to generation can
+            never change them.
+          </li>
+          <li>
+            Should the daily puzzle's difficulty vary by day of the week?
+            Assumed <strong>no</strong>, always Medium.
+          </li>
+          <li>
+            Should there be streaks or an archive of past daily puzzles? Assumed
+            <strong>no</strong>.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Large</strong> — two features, the first saved game data with
+          a format that has to last, and a daily puzzle whose sameness across
+          devices and versions is easy to break.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Small motion and sound to make the game feel finished: a short effect
+          when a digit is placed, a sign when a row, column or box is completed,
+          and a celebration on solving, with optional sounds for the same
+          moments. Left out because none of the games in the app has sound yet,
+          so it is an app-wide decision rather than a Sudoku one, and because
+          the board must never move or resize while the player is looking at it.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Placing a digit gives it a brief settle-in effect of about a tenth
+            of a second. Completing a row, column or box without a clash briefly
+            sweeps a highlight across it. Solving ripples a highlight across the
+            whole board before the end-of-puzzle buttons appear.
+          </li>
+          <li>
+            No animation changes any cell's size or position, or the board's.
+            Effects change colour, or move and scale the digit inside its own
+            cell, never the grid itself.
+          </li>
+          <li>
+            No animation delays input: the player can keep entering digits while
+            one plays, and a new effect simply replaces the old one.
+          </li>
+          <li>
+            Clashes are not animated beyond their existing mark, so a mistake
+            never draws more attention than a success.
+          </li>
+          <li>
+            When the system asks for reduced motion, every effect is replaced by
+            an instant change; nothing is lost but the motion.
+          </li>
+          <li>
+            Sound: a soft tap on placing a digit, a short chord on completing a
+            row, column or box, and a chime on solving. Sound is off until the
+            player turns it on, and the choice is remembered. Sounds never
+            overlap into noise: a new one cuts off the previous one.
+          </li>
+          <li>Difficulty and rules are unaffected.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The sound switch belongs with the colour theme switch in the menu's
+            top bar and the game header, since it would serve every game; it is
+            a speaker symbol with an accessible name and a pressed state.
+          </li>
+          <li>
+            Effect colours are mixed from the existing palette and checked in
+            light and dark, after transitions settle, as the Layout traps
+            require.
+          </li>
+          <li>
+            Nothing new appears on the play screen, so the portrait window, the
+            400 by 600 minimum, touch and keyboard are unaffected.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            An app-wide decision about sound, and the remembered sound choice,
+            stored alongside the colour theme.
+          </li>
+          <li>
+            Sound files: they must be made for the app or carry a licence that
+            allows shipping them on web, desktop and later mobile. They add to
+            the download, so they load only when sound is first turned on.
+          </li>
+          <li>
+            Risk: some webviews and browsers refuse to play sound until the
+            player has interacted with the page; the first sound may need to
+            wait for a tap.
+          </li>
+          <li>
+            Risk: an effect that does change size would reintroduce the board
+            movement the layout rules forbid; the existing tests for cell sizes
+            must run with effects on.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            No cell or the board changes size or position during any effect.
+          </li>
+          <li>Entering digits quickly while effects play loses no input.</li>
+          <li>
+            Completing a row, column or box plays its effect; completing one
+            with a clash in it does not.
+          </li>
+          <li>
+            Solving plays the celebration and the end-of-puzzle buttons still
+            take the number pad's space without moving the board.
+          </li>
+          <li>With reduced motion requested, no effect moves anything.</li>
+          <li>
+            Sound is off by default, turning it on is remembered across visits,
+            and turning it off silences everything at once.
+          </li>
+          <li>Effects read the same in the light and dark palettes.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should sound be on by default? Assumed <strong>no</strong>.</li>
+          <li>
+            Should a clash play a sound? Assumed <strong>no</strong> — a mistake
+            should not be punished louder than a success is rewarded.
+          </li>
+          <li>
+            Should sound arrive in every game at once? Assumed
+            <strong>yes</strong>: the switch is app-wide, so a game without
+            sounds would make it look broken.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the effects themselves are small, but the
+          app-wide sound switch, sound files and their licensing, and checking
+          nothing moves the board take time.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should there be pencil marks — small candidate digits a player jots
+            in a cell? Assumed <strong>not in the first version</strong>, to
+            keep it the same game as Mini Sudoku. But this is where the question
+            is real: Hard 9x9 puzzles are hard to finish without notes, and most
+            players expect them. If added, they would be a mode switch on the
+            number pad, up to nine tiny digits per cell, and would come to Mini
+            Sudoku too. At about 35 pixels per cell at the minimum window, nine
+            legible digits per cell is the hard part.
+          </li>
+          <li>
+            Should Hard promise a puzzle that never needs trial and error?
+            Assumed <strong>no</strong> — exactly one solution is the only
+            promise for Hard. Revisit if Hard puzzles turn out to need guessing
+            often enough to feel unfair.
+          </li>
+          <li>
+            Should leaving mid-puzzle ask for confirmation, or save the puzzle
+            for later? Assumed <strong>neither</strong>, matching Mini Sudoku.
+            The case is weaker here than there: losing half an hour's progress
+            to one stray tap on "Menu" is a real complaint. A confirmation is
+            the likely first fix if it comes up.
+          </li>
+          <li>
+            Should typing the same digit into a cell a second time clear it?
+            Assumed <strong>no</strong> — it simply leaves the digit in place.
+            Erasing is always an explicit action, so a double tap can't silently
+            undo an entry.
+          </li>
+          <li>
+            Should the player be able to pick a digit first and then tap cells
+            to fill it in? Assumed <strong>no</strong>: cell first, then digit,
+            is the only way, which keeps one selection model for touch and
+            keyboard alike. Digit-first is a common convenience on 9x9 boards
+            and could be added later without changing anything else.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        const N = 9
+        const BOX_ROWS = 3
+        const BOX_COLS = 3
+        const ERASE_LABEL = '⌫'
+        // Givens left in a generated puzzle at each difficulty.
+        const TARGETS = { easy: 38, medium: 32, hard: 26 }
+        // Fixed test-case positions, checked by hand and by a harness:
+        // '.' is an empty cell, and 'select' counts cells across each row
+        // from the top left, starting at 0.
+        const PRESETS = {
+          reference: {
+            title:
+              'The reference puzzle — a fixed puzzle known to have exactly one solution — can be finished by reasoning alone.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 26,
+            try: 'Try: solve it with the number pad or keyboard. Every empty cell can be worked out from the givens without guessing.',
+            expected:
+              'Expected: the puzzle starts with 49 cells left and ends with “Solved!”. Its one solution is checked by an automated test.',
+          },
+          'given-locked': {
+            title: 'A given cannot be overwritten or erased.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 9,
+            try: 'Try: the given 8 at row 2, column 1 is selected. Type 9, then press Erase, then Backspace.',
+            expected:
+              'Expected: the 8 stays exactly as it is and the status line still says 49 cells left.',
+          },
+          'given-look': {
+            title:
+              'Givens look different from the player’s own entries, by weight as well as colour.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '..........................3......................................................',
+            select: 26,
+            try: 'Try: compare your entry, the 3 at row 3, column 9, with the givens around it.',
+            expected:
+              'Expected: givens are bold and in the board’s ink colour; your entry is plain weight and in a different colour.',
+          },
+          enter: {
+            title: 'Typing a digit into a selected empty cell places it there.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 26,
+            try: 'Try: row 3, column 9 is selected. Type 3 on the keyboard.',
+            expected:
+              'Expected: 3 appears at row 3, column 9 in the entry style, and the status line drops from 49 to 48 cells left.',
+          },
+          pad: {
+            title:
+              'The number pad alone is enough to place a digit — no keyboard needed.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 26,
+            try: 'Try: row 3, column 9 is selected. Without touching the keyboard, click 3 on the number pad below the board.',
+            expected:
+              'Expected: 3 appears at row 3, column 9, and the status line drops from 49 to 48 cells left.',
+          },
+          replace: {
+            title:
+              'Entering a digit into a cell that already holds an entry replaces it.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '..........................3......................................................',
+            select: 26,
+            try: 'Try: row 3, column 9 holds your 3 and is selected. Type 2.',
+            expected:
+              'Expected: the 3 is replaced by 2, and the status line stays at 48 cells left.',
+          },
+          erase: {
+            title:
+              'Erase, Backspace and Delete all empty a cell holding an entry.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '..........................3......................................................',
+            select: 26,
+            try: 'Try: row 3, column 9 holds your 3 and is selected. Press Erase on the pad. Then type 3 again and press Backspace; then again and press Delete.',
+            expected:
+              'Expected: each time, the cell empties and the status line goes from 48 back to 49 cells left.',
+          },
+          'ignored-keys': {
+            title: 'Keys that are not digits from 1 to 9 do nothing.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 26,
+            try: 'Try: row 3, column 9 is selected. Type 0, then a letter.',
+            expected:
+              'Expected: nothing changes — the cell stays empty and the status line stays at 49 cells left.',
+          },
+          'row-conflict': {
+            title: 'The same digit twice in a row marks both cells at once.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3.3.............................................................................',
+            select: 1,
+            try: 'Try: your two 3s at row 1, column 2 and row 1, column 4 share a row.',
+            expected:
+              'Expected: both 3s are marked — in the warning colour and with a wavy underline — and no other cell is.',
+          },
+          'col-conflict': {
+            title: 'The same digit twice in a column marks both cells at once.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '..2..........................2...................................................',
+            select: 2,
+            try: 'Try: your two 2s at row 1, column 3 and row 4, column 3 share a column.',
+            expected:
+              'Expected: both 2s are marked — in the warning colour and with a wavy underline — and no other cell is.',
+          },
+          'box-conflict': {
+            title: 'The same digit twice in a box marks both cells at once.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '...3..................3..........................................................',
+            select: 3,
+            try: 'Try: your two 3s at row 1, column 4 and row 3, column 5 share a box.',
+            expected:
+              'Expected: both 3s are marked — in the warning colour and with a wavy underline — and no other cell is.',
+          },
+          'given-conflict': {
+            title: 'An entry that clashes with a given marks the given too.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.1...............................................................................',
+            select: 1,
+            try: 'Try: your 1 at row 1, column 2 shares a row with the given 1 at row 1, column 8.',
+            expected:
+              'Expected: both are marked, the given included, so you can see what your entry clashes with. The given still cannot be changed.',
+          },
+          'clear-conflict': {
+            title:
+              'Removing one of two clashing digits clears the mark from both.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3.3.............................................................................',
+            select: 1,
+            try: 'Try: your two 3s at row 1, column 2 and row 1, column 4 clash. row 1, column 2 is selected; press Erase.',
+            expected:
+              'Expected: the marks disappear from both cells at once, including the 3 you did not touch.',
+          },
+          'not-checked': {
+            title:
+              'A wrong digit that clashes with nothing is not marked — entries are never checked against the answer.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '..2..............................................................................',
+            select: 2,
+            try: 'Try: row 1, column 3 holds your 2. It is not the right answer, but no 2 appears anywhere else in its row, column or box.',
+            expected:
+              'Expected: the 2 is not marked. The game only shows clashes you can see, never whether an entry matches the solution.',
+          },
+          'conflict-look': {
+            title:
+              'A conflict is marked by an underline as well as colour, and is announced to screen readers.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3.3.............................................................................',
+            select: 1,
+            try: 'Try: look at the two clashing 3s at row 1, column 2 and row 1, column 4; with a screen reader, move onto one of them.',
+            expected:
+              'Expected: each is underlined as well as coloured, so the clash reads without colour; each announces as “row 1, column 2, 3, conflicts” (with its own position).',
+          },
+          'one-left': {
+            title:
+              'Filling the last cell so that nothing clashes solves the puzzle.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3745.2....13..749..2718653215.7.....4869..719..1458.2.69231.877...641251...8....',
+            select: 80,
+            try: 'Try: only row 9, column 9 is empty, and it is selected. Type 6.',
+            expected:
+              'Expected: the status line says “Solved!”, the number pad gives way to New Puzzle and Back to Menu in the same space, and the board does not move.',
+          },
+          'full-clash': {
+            title:
+              'A full grid with a clash is not solved, and becomes solved once the clash is fixed.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.7345.2....13..749..2718653215.7.....4869..719..1458.2.69231.877...641251...8....',
+            select: 80,
+            try: 'Try: your 7 at row 1, column 2 and 3 at row 1, column 3 are the wrong way round, so both clash with their columns. Only row 9, column 9 is empty; type 6 there.',
+            expected:
+              'Expected: the grid is full but the status line says some numbers clash, not “Solved!”. Now put 3 at row 1, column 2 and 7 at row 1, column 3: the marks clear and it says “Solved!”.',
+          },
+          locked: {
+            title: 'Once solved, the board accepts no more input.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3745.2....13..749..2718653215.7.....4869..719..1458.2.69231.877...641251...8....',
+            select: 80,
+            try: 'Try: type 6 to solve the puzzle. Then click any of your entries and type a different digit, or press Backspace.',
+            expected:
+              'Expected: nothing changes after “Solved!” — cells can still be selected, but no digit can be entered or erased.',
+          },
+          'new-after': {
+            title:
+              'After solving, New Puzzle starts a fresh puzzle at the same difficulty.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3745.2....13..749..2718653215.7.....4869..719..1458.2.69231.877...641251...8....',
+            select: 80,
+            try: 'Try: type 6 to solve the puzzle, then press New Puzzle.',
+            expected:
+              'Expected: a fresh puzzle appears at the difficulty shown in the Difficulty control, the number pad returns, and the status line counts its empty cells.',
+          },
+          countdown: {
+            title:
+              'The count of cells left updates after every entry and erase, and says “1 cell left”, not “1 cells left”.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3745.2....13..749..2718653215.7.....4869..719..1458.2.69231.877...641251........',
+            select: 76,
+            try: 'Try: two cells are empty and row 9, column 5 is selected. Type 8, press Erase, type 8 again, then select row 9, column 9 and type 6.',
+            expected:
+              'Expected: the status line reads “2 cells left”, then “1 cell left”, back to “2 cells left”, “1 cell left”, and finally “Solved!”.',
+          },
+          'status-clash': {
+            title:
+              'The status line mentions a clash while one exists, and stops once it is fixed.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3.3.............................................................................',
+            select: 1,
+            try: 'Try: two 3s clash at row 1, column 2 and row 1, column 4; row 1, column 2 is selected. Press Erase.',
+            expected:
+              'Expected: before: “47 cells left — some numbers clash”. After: “48 cells left”, with no mention of a clash.',
+          },
+          highlight: {
+            title:
+              'Selecting a cell faintly tints its row, column and box, and highlights every other cell holding the same digit.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 9,
+            try: 'Try: the given 8 at row 2, column 1 is selected.',
+            expected:
+              'Expected: row 2, column 1 and the box around it are faintly tinted; the 3 other 8s on the board are highlighted more strongly; the selected cell is strongest of all. Use the arrow keys to watch the highlight follow.',
+          },
+          'highlight-empty': {
+            title:
+              'Selecting an empty cell tints its row, column and box but highlights no digits.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 26,
+            try: 'Try: the empty cell at row 3, column 9 is selected.',
+            expected:
+              'Expected: its row, column and box are tinted, and no other cell is highlighted as a matching digit.',
+          },
+          labels: {
+            title:
+              'Each cell announces its row and column and whether it is a given, an entry, or empty.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '..........................3......................................................',
+            select: 9,
+            try: 'Try: with a screen reader on, move onto the given at row 2, column 1, then your entry at row 3, column 9, then any empty cell.',
+            expected:
+              'Expected: they announce as “row 2, column 1, given 8”, “row 3, column 9, 3” and, for example, “row 1, column 2, empty”.',
+          },
+          arrows: {
+            title:
+              'The arrow keys move the selection one cell at a time and stop at the edges.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 0,
+            try: 'Try: the top-left cell is selected. Press Up and Left, then Right twice, then Down.',
+            expected:
+              'Expected: Up and Left do nothing at the edge; Right twice reaches row 1, column 3; Down reaches row 2, column 3. Givens can be selected too, and the highlight follows.',
+          },
+          'tab-stop': {
+            title:
+              'The board is a single stop in the keyboard order, landing on the selected cell.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.................................................................................',
+            select: 26,
+            try: 'Try: row 3, column 9 is selected. Press Shift+Tab, then Tab.',
+            expected:
+              'Expected: Shift+Tab leaves the board for the controls above in one step; Tab comes back to row 3, column 9, not to the top-left cell. One more Tab moves on to the number pad.',
+          },
+          'focus-order': {
+            title:
+              'The end-of-puzzle buttons are out of the keyboard order until the puzzle is solved, and the number pad leaves it once it is.',
+            givens:
+              '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.',
+            entries:
+              '.3745.2....13..749..2718653215.7.....4869..719..1458.2.69231.877...641251...8....',
+            select: 80,
+            try: 'Try: before solving, Tab from the board: it reaches the number pad, and New Puzzle and Back to Menu cannot be reached. Then type 6 to solve, and Tab again.',
+            expected:
+              'Expected: once solved, focus moves to New Puzzle; the number pad can no longer be reached with Tab.',
+          },
+        }
+
+        // Puzzle rules. Cells are numbered across each row from the top left;
+        // 0 means empty.
+        function makeShape(n, boxRows, boxCols) {
+          const cells = [...Array(n * n).keys()]
+          const rowOf = cells.map((i) => Math.floor(i / n))
+          const colOf = cells.map((i) => i % n)
+          const boxOf = cells.map(
+            (i) =>
+              Math.floor(rowOf[i] / boxRows) * (n / boxCols) +
+              Math.floor(colOf[i] / boxCols),
+          )
+          const peers = cells.map((i) =>
+            cells.filter(
+              (j) =>
+                j !== i &&
+                (rowOf[j] === rowOf[i] ||
+                  colOf[j] === colOf[i] ||
+                  boxOf[j] === boxOf[i]),
+            ),
+          )
+          return { n, boxRows, boxCols, cells, rowOf, colOf, boxOf, peers }
+        }
+
+        function shuffle(xs, random) {
+          const a = xs.slice()
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(random() * (i + 1))
+            ;[a[i], a[j]] = [a[j], a[i]]
+          }
+          return a
+        }
+
+        // Backtracking search, always filling the cell with the fewest
+        // candidates. Calls found() for each solution; stops when it returns
+        // true. Digit order is shuffled when a random source is given.
+        function search(grid, shape, found, random) {
+          const { n, rowOf, colOf, boxOf } = shape
+          const g = grid.slice()
+          const rows = Array(n).fill(0)
+          const cols = Array(n).fill(0)
+          const boxes = Array(n).fill(0)
+          for (let i = 0; i < g.length; i++) {
+            if (!g[i]) continue
+            const bit = 1 << g[i]
+            if ((rows[rowOf[i]] | cols[colOf[i]] | boxes[boxOf[i]]) & bit)
+              return
+            rows[rowOf[i]] |= bit
+            cols[colOf[i]] |= bit
+            boxes[boxOf[i]] |= bit
+          }
+          const all = (1 << (n + 1)) - 2
+          const digits = [...Array(n).keys()].map((d) => d + 1)
+          function step() {
+            let best = -1
+            let bestMask = 0
+            let bestCount = n + 1
+            for (let i = 0; i < g.length; i++) {
+              if (g[i]) continue
+              const mask =
+                all & ~(rows[rowOf[i]] | cols[colOf[i]] | boxes[boxOf[i]])
+              let count = 0
+              for (let m = mask; m; m &= m - 1) count++
+              if (count === 0) return false
+              if (count < bestCount) {
+                best = i
+                bestMask = mask
+                bestCount = count
+                if (count === 1) break
+              }
+            }
+            if (best < 0) return found(g.slice())
+            const order = random ? shuffle(digits, random) : digits
+            for (const d of order) {
+              const bit = 1 << d
+              if (!(bestMask & bit)) continue
+              g[best] = d
+              rows[rowOf[best]] |= bit
+              cols[colOf[best]] |= bit
+              boxes[boxOf[best]] |= bit
+              const stop = step()
+              g[best] = 0
+              rows[rowOf[best]] &= ~bit
+              cols[colOf[best]] &= ~bit
+              boxes[boxOf[best]] &= ~bit
+              if (stop) return true
+            }
+            return false
+          }
+          step()
+        }
+
+        function countSolutions(grid, shape, limit) {
+          let count = 0
+          search(grid, shape, () => ++count >= limit)
+          return count
+        }
+
+        function solve(grid, shape) {
+          let solution = null
+          search(grid, shape, (g) => {
+            solution = g
+            return true
+          })
+          return solution
+        }
+
+        // True when the puzzle can be finished using only the two simplest
+        // deductions: a cell with one possible digit, or a digit with one
+        // possible cell in its row, column or box.
+        function solvableBySingles(grid, shape) {
+          const { n, cells, rowOf, colOf, boxOf, peers } = shape
+          const g = grid.slice()
+          const units = []
+          for (let u = 0; u < n; u++) {
+            units.push(cells.filter((i) => rowOf[i] === u))
+            units.push(cells.filter((i) => colOf[i] === u))
+            units.push(cells.filter((i) => boxOf[i] === u))
+          }
+          const allowed = (i, d) => peers[i].every((j) => g[j] !== d)
+          let progress = true
+          while (progress) {
+            progress = false
+            for (const i of cells) {
+              if (g[i]) continue
+              const options = []
+              for (let d = 1; d <= n; d++) if (allowed(i, d)) options.push(d)
+              if (options.length === 0) return false
+              if (options.length === 1) {
+                g[i] = options[0]
+                progress = true
+              }
+            }
+            for (const unit of units) {
+              for (let d = 1; d <= n; d++) {
+                if (unit.some((i) => g[i] === d)) continue
+                const spots = unit.filter((i) => !g[i] && allowed(i, d))
+                if (spots.length === 1) {
+                  g[spots[0]] = d
+                  progress = true
+                }
+              }
+            }
+          }
+          return g.every(Boolean)
+        }
+
+        function generate(shape, level, targets, random) {
+          let solution = null
+          search(
+            Array(shape.n * shape.n).fill(0),
+            shape,
+            (g) => {
+              solution = g
+              return true
+            },
+            random,
+          )
+          const puzzle = solution.slice()
+          let givens = puzzle.length
+          for (const i of shuffle(shape.cells, random)) {
+            if (givens <= targets[level]) break
+            const kept = puzzle[i]
+            puzzle[i] = 0
+            const ok =
+              countSolutions(puzzle, shape, 2) === 1 &&
+              (level === 'hard' || solvableBySingles(puzzle, shape))
+            if (ok) givens--
+            else puzzle[i] = kept
+          }
+          return { puzzle, solution }
+        }
+
+        // Every cell whose digit also appears elsewhere in its row, column
+        // or box, givens included.
+        function conflicts(values, shape) {
+          const out = new Set()
+          for (const i of shape.cells) {
+            if (
+              values[i] &&
+              shape.peers[i].some((j) => values[j] === values[i])
+            )
+              out.add(i)
+          }
+          return out
+        }
+
+        // --- Screen wiring ---
+        const shape = makeShape(N, BOX_ROWS, BOX_COLS)
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const padEl = $('pad')
+        const endgameEl = $('endgame')
+        const caseBox = $('case-box')
+        const cellEls = []
+
+        let givens, values, solved, selected
+
+        function render() {
+          const clash = conflicts(values, shape)
+          const sel = selected
+          const selValue = sel >= 0 ? values[sel] : 0
+          cellEls.forEach((btn, i) => {
+            const v = values[i]
+            const given = Boolean(givens[i])
+            btn.textContent = v ? String(v) : ''
+            btn.classList.toggle('given', given)
+            btn.classList.toggle('entry', Boolean(v) && !given)
+            btn.classList.toggle('selected', i === sel)
+            btn.classList.toggle(
+              'peer',
+              sel >= 0 &&
+                i !== sel &&
+                (shape.rowOf[i] === shape.rowOf[sel] ||
+                  shape.colOf[i] === shape.colOf[sel] ||
+                  shape.boxOf[i] === shape.boxOf[sel]),
+            )
+            btn.classList.toggle(
+              'same',
+              i !== sel && selValue > 0 && v === selValue,
+            )
+            btn.classList.toggle('conflict', clash.has(i))
+            const where = `row ${shape.rowOf[i] + 1}, column ${shape.colOf[i] + 1}`
+            const what = given ? `given ${v}` : v ? String(v) : 'empty'
+            btn.setAttribute(
+              'aria-label',
+              `${where}, ${what}${clash.has(i) ? ', conflicts' : ''}`,
+            )
+            btn.tabIndex = i === (sel >= 0 ? sel : 0) ? 0 : -1
+          })
+          const left = values.filter((v) => !v).length
+          if (solved) statusEl.textContent = 'Solved!'
+          else if (left === 0)
+            statusEl.textContent = 'The grid is full, but some numbers clash.'
+          else
+            statusEl.textContent =
+              `${left} ${left === 1 ? 'cell' : 'cells'} left` +
+              (clash.size ? ' — some numbers clash' : '')
+          padEl.classList.toggle('hidden', solved)
+          padEl.inert = solved
+          endgameEl.classList.toggle('hidden', !solved)
+          endgameEl.inert = !solved
+        }
+
+        function enter(d) {
+          if (solved || selected < 0 || givens[selected]) return
+          values[selected] = d
+          solved = values.every(Boolean) && conflicts(values, shape).size === 0
+          render()
+          if (solved) $('again').focus()
+        }
+
+        function start(puzzle, entries, select) {
+          givens = puzzle.slice()
+          values = puzzle.map((v, i) => v || entries[i] || 0)
+          solved = false
+          selected = select
+          render()
+        }
+
+        function newPuzzle() {
+          const level = $('difficulty').value
+          const { puzzle } = generate(shape, level, TARGETS, Math.random)
+          $('case-title').textContent = 'No test case loaded'
+          $('case-try').textContent =
+            'Pick one from the Test cases list below the board to load it here.'
+          $('case-expected').textContent = ''
+          caseBox.classList.add('idle')
+          start(puzzle, [], -1)
+        }
+
+        const parse = (s) => [...s].map((ch) => (ch === '.' ? 0 : Number(ch)))
+
+        function loadCase(id) {
+          const c = PRESETS[id]
+          start(parse(c.givens), parse(c.entries), c.select)
+          $('case-title').textContent = c.title
+          $('case-try').textContent = c.try
+          $('case-expected').textContent = c.expected
+          caseBox.classList.remove('idle')
+          caseBox.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          if (c.select >= 0) cellEls[c.select].focus({ preventScroll: true })
+        }
+
+        // Nested grids: the board holds the boxes, each box holds its cells.
+        const boxEls = []
+        for (let b = 0; b < N; b++) {
+          const box = document.createElement('div')
+          box.className = 'box'
+          boardEl.append(box)
+          boxEls.push(box)
+        }
+        for (const i of shape.cells) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'cell'
+          btn.addEventListener('focus', () => {
+            selected = i
+            render()
+          })
+          boxEls[shape.boxOf[i]].append(btn)
+          cellEls.push(btn)
+        }
+
+        for (let d = 1; d <= N; d++) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'pad-key'
+          btn.textContent = String(d)
+          btn.addEventListener('click', () => enter(d))
+          padEl.append(btn)
+        }
+        const erase = document.createElement('button')
+        erase.type = 'button'
+        erase.className = 'pad-key erase'
+        erase.textContent = ERASE_LABEL
+        erase.setAttribute('aria-label', 'Erase')
+        erase.title = 'Erase'
+        erase.addEventListener('click', () => enter(0))
+        padEl.append(erase)
+
+        const MOVES = {
+          ArrowUp: [-1, 0],
+          ArrowDown: [1, 0],
+          ArrowLeft: [0, -1],
+          ArrowRight: [0, 1],
+        }
+        boardEl.addEventListener('keydown', (e) => {
+          if (!(e.key in MOVES) || selected < 0) return
+          e.preventDefault()
+          const [dr, dc] = MOVES[e.key]
+          const r = Math.min(N - 1, Math.max(0, shape.rowOf[selected] + dr))
+          const c = Math.min(N - 1, Math.max(0, shape.colOf[selected] + dc))
+          cellEls[r * N + c].focus()
+        })
+        $('play-area').addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return
+          const d = Number(e.key)
+          if (e.key.length === 1 && d >= 1 && d <= N) enter(d)
+          else if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault()
+            enter(0)
+          }
+        })
+
+        $('new').addEventListener('click', newPuzzle)
+        $('difficulty').addEventListener('change', newPuzzle)
+        $('again').addEventListener('click', newPuzzle)
+        $('menu').addEventListener('click', () => {
+          $('difficulty').value = 'medium'
+          newPuzzle()
+          $('difficulty').focus()
+        })
+        document
+          .querySelectorAll('[data-case]')
+          .forEach((btn) =>
+            btn.addEventListener('click', () => loadCase(btn.dataset.case)),
+          )
+        newPuzzle()
+      })()
+    </script>
+  </body>
+</html>

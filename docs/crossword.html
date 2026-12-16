@@ -1,0 +1,2856 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Crossword — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --cell-selected: color-mix(
+          in srgb,
+          var(--game-win-highlight) 75%,
+          var(--game-bg)
+        );
+        --cell-word: color-mix(
+          in srgb,
+          var(--game-win-highlight) 28%,
+          var(--game-bg)
+        );
+        --cell-block: var(--game-grid);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Crossword --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .play-area {
+        width: 100%;
+      }
+
+      .clue-bar {
+        width: min(80vw, 360px);
+        display: flex;
+        gap: 6px;
+        align-items: stretch;
+      }
+
+      .clue-nav {
+        flex: none;
+        width: 40px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .clue-current {
+        flex: 1;
+        min-width: 0;
+        min-height: 3.4em;
+        padding: 4px 8px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 15px;
+        line-height: 1.35;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .xw {
+        width: min(80vw, 360px);
+        aspect-ratio: 1;
+        display: grid;
+        gap: 1px;
+        padding: 1px;
+        background: var(--grid);
+        border-radius: 4px;
+      }
+
+      .sq {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .sq.block {
+        background: var(--cell-block);
+        cursor: default;
+      }
+
+      .sq.word {
+        background: var(--cell-word);
+        box-shadow: inset 0 -3px 0 var(--grid);
+      }
+
+      .sq.sel {
+        background: var(--cell-selected);
+        outline: 3px solid var(--grid);
+        outline-offset: -3px;
+      }
+
+      .sq-num {
+        position: absolute;
+        top: 2px;
+        left: 3px;
+        font-size: 10px;
+        font-weight: 600;
+      }
+
+      .sq-letter {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding-top: 6px;
+      }
+
+      .size-5 .sq-letter {
+        font-size: 30px;
+      }
+
+      .size-7 .sq-letter {
+        font-size: 24px;
+      }
+
+      .size-9 .sq-letter {
+        font-size: 19px;
+      }
+
+      .kbd {
+        width: min(80vw, 360px);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .kbd-row {
+        display: flex;
+        justify-content: center;
+        gap: 4px;
+      }
+
+      .key {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 36px;
+        height: 40px;
+        padding: 0;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .key.erase {
+        max-width: 64px;
+        flex-grow: 2;
+      }
+
+      .key:active,
+      .clue-nav:active {
+        background: var(--btn-active);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .key:hover,
+        .clue-nav:hover {
+          background: var(--btn-hover);
+        }
+      }
+
+      .pad-slot {
+        width: min(80vw, 360px);
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-rows: auto;
+        justify-items: center;
+        align-items: center;
+      }
+
+      .pad-slot > * {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .kbd.hidden {
+        visibility: hidden;
+      }
+
+      .clue-lists {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        font-size: 15px;
+      }
+
+      .clue-lists section {
+        flex: 1 1 220px;
+        min-width: 0;
+      }
+
+      .clue-lists h4 {
+        margin: 4px 0;
+      }
+
+      .clue-lists ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .clue-item {
+        width: 100%;
+        padding: 2px 6px;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .clue-item[aria-current='true'] {
+        background: var(--cell-word);
+        border-color: var(--border);
+        font-weight: 600;
+      }
+
+      .clue-item.done {
+        color: var(--text-muted);
+        text-decoration: line-through;
+      }
+
+      .word-check {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Crossword — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind a "Crossword" button in the menu's word games: a small
+          crossword, solved alone, at a chosen difficulty. The player reads a
+          clue, works out the answer, and types it into a grid where every
+          answer crosses others, so each letter found helps with the words
+          around it. It plays with a mouse, a keyboard, or a finger on a touch
+          screen. No networking and no saved progress — each visit to the game
+          starts with a fresh puzzle.
+        </p>
+        <p>
+          Every puzzle — grid, answers and clues — is written for this app. None
+          is copied or adapted from a newspaper, a book or another app.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Three difficulties, each with its own grid size: Easy (5x5), Medium
+            (7x7) and Hard (9x9) — see "Difficulty" below.
+          </li>
+          <li>
+            A small library of hand-written original puzzles for each
+            difficulty, offered in a shuffled order that does not repeat a
+            puzzle until every puzzle of that difficulty has been seen in the
+            current session.
+          </li>
+          <li>
+            A grid of white and black squares, with numbers on the squares where
+            answers start, and two clue lists: Across and Down.
+          </li>
+          <li>
+            Selecting a square and a direction; typing letters with an on-screen
+            keyboard or a real one; erasing; moving between squares and between
+            clues.
+          </li>
+          <li>
+            A clue bar above the grid showing the clue for the selected answer,
+            with buttons for the previous and next clue.
+          </li>
+          <li>
+            Highlighting of the selected square and the rest of its answer, and
+            of the matching clue in the lists.
+          </li>
+          <li>
+            A status line counting the squares left to fill, saying when the
+            grid is full but not right, and announcing the solve.
+          </li>
+          <li>
+            "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
+            puzzle is solved.
+          </li>
+          <li>
+            Automated tests for the grid rules (numbering, which squares belong
+            to which answers, every puzzle being well formed) and for entering,
+            erasing, moving and solving.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Check and reveal, for a letter, a word or the whole puzzle.</li>
+          <li>A timer, best times, or any score.</li>
+          <li>Saving a puzzle in progress, or a daily puzzle.</li>
+          <li>Puzzles built by the computer, or grids larger than 9x9.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Crossword is a solo puzzle, so like Sudoku and Mini Sudoku it does
+          <strong>not</strong> use the pre-game setup flow the two Tic Tac Toe
+          games share (mode, then difficulty, then coin toss, then mark, then
+          play). There is nobody to toss against, no side to pick, and no
+          computer player: the clues are the opponent. Clicking the "Crossword"
+          button starts this shorter sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard. This
+            screen has a "Back" button that returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — the next unseen puzzle of that difficulty,
+            with the first square of the lowest-numbered Across answer already
+            selected, ready to type.
+          </li>
+        </ol>
+        <p>
+          As in the Sudoku docs, the game screen's existing "Menu" button leaves
+          at any time: a puzzle has no opponent waiting, and one the player is
+          stuck on must not trap them. Leaving abandons the puzzle — nothing is
+          saved — and starting Crossword again from the menu always begins at
+          the difficulty choice. A puzzle abandoned this way counts as seen, so
+          coming straight back offers a different one.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          Difficulty describes the puzzle, not an opponent. Each step up makes
+          the grid bigger and the clues less direct. There are three levels, not
+          the four the Tic Tac Toe games use: "Very Easy" would need a grid
+          smaller than 5x5, and below that size there is no room for answers of
+          three or more letters that all cross each other. The names match
+          Sudoku's.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — a 5x5 grid with about ten answers. Clues are
+            plain definitions of everyday words ("Female sheep"), and every
+            answer is a word a young reader would know.
+          </li>
+          <li>
+            <strong>Medium</strong> — a 7x7 grid with about twenty answers.
+            Clues are still definitions but less direct: a second meaning of a
+            word, a short description rather than a synonym ("Pester again and
+            again").
+          </li>
+          <li>
+            <strong>Hard</strong> — a 9x9 grid with about thirty answers,
+            including long ones that run the full width or height. Clues lean on
+            less obvious meanings and gentle misdirection, but every clue is
+            still a fair definition. There are no cryptic clues and no wordplay
+            that has to be decoded — that is a different game.
+          </li>
+        </ul>
+        <p>
+          At every level, answers are common English words: no abbreviations, no
+          proper names, no foreign words and no words a family would not want on
+          screen. Grid size is fixed per level; how hard the clues feel is to be
+          tuned by playing.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          The grid follows the common "American-style" layout, which suits small
+          puzzles because every letter is shared by two answers.
+        </p>
+        <ul>
+          <li>
+            The grid is square: 5x5, 7x7 or 9x9 depending on difficulty. Each
+            square is white (holds one letter) or black (holds nothing and
+            separates answers).
+          </li>
+          <li>
+            An <strong>answer</strong> is a run of white squares reading left to
+            right (Across) or top to bottom (Down), bounded by black squares or
+            the edge of the grid. Every answer is at least three letters long.
+          </li>
+          <li>
+            Every white square belongs to exactly one Across answer and exactly
+            one Down answer, so every letter is checked by two clues. All the
+            white squares are joined together, and the black squares look the
+            same when the grid is turned upside down.
+          </li>
+          <li>
+            <strong>Numbering:</strong> reading the grid row by row from the
+            top, left to right, every white square that starts an Across answer,
+            a Down answer, or both gets the next number, starting at 1. A square
+            that starts both shares one number, so "1 Across" and "1 Down" begin
+            in the same square.
+          </li>
+          <li>
+            Each answer has one clue, listed under Across or Down by its number,
+            in number order.
+          </li>
+          <li>
+            No answer appears twice in the same puzzle. Each square holds one
+            letter, A to Z; there are no squares holding several letters, digits
+            or symbols.
+          </li>
+          <li>
+            <strong>Selecting:</strong> exactly one white square is selected at
+            a time, together with a direction (Across or Down). The
+            <em>current answer</em> is the one running through the selected
+            square in that direction. A new puzzle starts with the first square
+            of the lowest-numbered Across answer selected, direction Across.
+          </li>
+          <li>
+            Clicking or tapping a white square selects it and keeps the
+            direction. Clicking the square that is already selected switches
+            direction. Black squares cannot be selected and ignore clicks.
+          </li>
+          <li>
+            Clicking a clue in either list, or using the clue bar's previous and
+            next buttons, selects that answer: its direction, and its first
+            empty square, or its first square if it is full. The next button
+            goes through Across in number order, then Down, then back to the
+            first Across; previous goes the other way.
+          </li>
+          <li>
+            Clicking the clue bar itself switches direction, keeping the same
+            square.
+          </li>
+          <li>
+            <strong>Typing</strong> a letter (on-screen or real keyboard, either
+            case) puts it in the selected square as a capital, replacing any
+            letter already there. The selection then moves to the next empty
+            square of the current answer, looking forward first and then from
+            the start of the answer. If the answer has no empty squares left, it
+            moves one square forward, or stays put on the answer's last square.
+            Typing never jumps to a different answer.
+          </li>
+          <li>
+            <strong>Erasing:</strong> the on-screen erase key or Backspace
+            empties the selected square if it holds a letter, and stays there.
+            If the square is already empty, it moves back one square in the
+            current answer and empties that one instead (nothing happens on the
+            answer's first square). Delete empties the selected square and never
+            moves.
+          </li>
+          <li>
+            <strong>Keyboard:</strong> the arrow keys move to the next white
+            square in that direction, jumping over black squares, and do nothing
+            at the edge. An arrow across the current direction (left or right
+            while on a Down answer, up or down while on an Across one) first
+            switches direction without moving. Space switches direction. Enter
+            goes to the next clue and Shift with Enter to the previous one. Tab
+            keeps its usual job of moving between controls, so the grid never
+            traps the keyboard. Any other key does nothing.
+          </li>
+          <li>
+            The selected square is shown with a heavy outline and the strongest
+            tint; the rest of the current answer is tinted and underlined; the
+            matching clue is marked in its list. A clue whose answer squares are
+            all filled is struck through in the list — filled, not necessarily
+            right. None of these rests on colour alone.
+          </li>
+          <li>
+            <strong>Letters are not checked while solving.</strong> A wrong
+            letter looks exactly like a right one. The game only compares the
+            grid with the answers once every white square is filled.
+          </li>
+          <li>
+            The status line shows how many white squares are still empty. When
+            the last square is filled:
+            <ul>
+              <li>
+                if every letter matches the answers, the puzzle is
+                <strong>solved</strong>: the status says so, the grid stops
+                accepting input, the selection highlight is removed, and the
+                on-screen keyboard gives way to "New Puzzle" and "Back to Menu"
+                in the same space;
+              </li>
+              <li>
+                otherwise the status says the grid is full but at least one
+                letter is wrong, without saying where. Everything stays
+                editable, and the check runs again each time the grid is full
+                after a change.
+              </li>
+            </ul>
+          </li>
+          <li>
+            There is no score, no time limit and no way to lose. The only end is
+            a solve, or leaving.
+          </li>
+        </ul>
+        <p>
+          Where this differs from Sudoku: Sudoku never compares the player's
+          digits with the answer and only points out clashes the player could
+          see for themselves. A crossword has no such visible clashes — a wrong
+          letter can sit happily in two wrong answers — so this game does
+          compare, but only on a full grid, and only to say "not yet". Sudoku
+          also builds its puzzles; Crossword's are written by hand, because good
+          clues cannot yet be generated.
+        </p>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The
+            difficulty screen is shortened to the controls on the first row,
+            where a puzzle can also be picked directly. The sketch holds only
+            four original puzzles — two Easy, one Medium, one Hard — so "New
+            Puzzle" alternates between the two Easy ones and repeats the same
+            one at Medium and Hard. A small list of common words is built in,
+            and every answer is checked against it when the page loads. The real
+            keyboard works while focus is on the grid. The "Selected square"
+            line under the status shows what a screen reader would say for the
+            selected square; it is a testing aid, not part of the game.
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy">Easy (5x5)</option>
+                <option value="medium">Medium (7x7)</option>
+                <option value="hard">Hard (9x9)</option>
+              </select>
+            </label>
+            <label
+              >Puzzle
+              <select id="puzzle"></select>
+            </label>
+          </div>
+          <p class="word-check" id="word-check"></p>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="word-check" id="sel-label" aria-hidden="true"></p>
+            <div class="clue-bar">
+              <button
+                class="clue-nav"
+                id="prev-clue"
+                type="button"
+                aria-label="Previous clue"
+              >
+                ‹
+              </button>
+              <button
+                class="clue-current"
+                id="clue-current"
+                type="button"
+                aria-label="Current clue; click to switch direction"
+              ></button>
+              <button
+                class="clue-nav"
+                id="next-clue"
+                type="button"
+                aria-label="Next clue"
+              >
+                ›
+              </button>
+            </div>
+            <div
+              class="xw"
+              id="grid"
+              role="group"
+              aria-label="Crossword grid"
+            ></div>
+            <div class="pad-slot">
+              <div
+                class="kbd"
+                id="kbd"
+                role="group"
+                aria-label="Letter keys"
+              ></div>
+              <div class="endgame hidden" id="endgame" inert>
+                <button class="btn" id="again" type="button">New Puzzle</button>
+                <button class="btn" id="menu" type="button">
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+            <div class="clue-lists">
+              <section aria-labelledby="across-h">
+                <h4 id="across-h">Across</h4>
+                <ol id="across-list"></ol>
+              </section>
+              <section aria-labelledby="down-h">
+                <h4 id="down-h">Down</h4>
+                <ol id="down-list"></ol>
+              </section>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the grid up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Crossword" joins the menu among the word games. Until it is built it
+          behaves like any other placeholder: a grayed-out "Coming soon" label
+          and no way in. Once built, its button opens the difficulty choice.
+          Nothing about the menu's look, its order, or the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The grid follows the same sizing rule as every other square board in
+          the app: square, centred, as large as the smallest of nine-tenths of
+          the window width, a little over half its height, or 420 pixels. In the
+          default portrait window (600 by 900) that is the full 420 pixels, so
+          squares come out at about 84 pixels on Easy, 60 on Medium and 46 on
+          Hard. At the smallest supported window (400 by 600) the grid is about
+          330 pixels: about 66 pixels a square on Easy, 47 on Medium and
+          <strong>about 36 on Hard</strong> — larger than the 29 pixels Advanced
+          Tic Tac Toe already proved usable. The clue number in the corner of
+          each square is small text and does not need to be tapped.
+        </p>
+        <p>
+          <strong
+            >Crossword strains the portrait window more than any grid puzzle so
+            far, and must be checked at 400 by 600.</strong
+          >
+          A crossword needs more than its grid on screen at once: the clue being
+          solved, and — on a touch screen — a full letter keyboard. The game
+          brings its own keyboard rather than calling up the device's, which
+          would cover half the screen and hide the grid. Stacked under the
+          header, the screen holds, top to bottom:
+        </p>
+        <ul>
+          <li>the status line (one line);</li>
+          <li>
+            the clue bar: previous-clue button, the current clue, next-clue
+            button. The clue gets a fixed height of two lines, so a long clue
+            never pushes the grid down; clues are written to fit two lines at
+            the minimum width;
+          </li>
+          <li>the grid;</li>
+          <li>
+            the letter keyboard: three rows of 10, 9 and 7 letters plus a wide
+            erase key, as wide as the screen allows (a little wider than the
+            grid). At the minimum size each key is about 33 pixels wide and 36
+            tall; in the default window about 40 by 44;
+          </li>
+          <li>
+            the two clue lists, Across and Down, side by side where there is
+            room and one above the other where there is not.
+          </li>
+        </ul>
+        <p>
+          Everything down to the keyboard fits the 600-pixel height with almost
+          nothing to spare; the clue lists sit below it and are reached by
+          scrolling. That is deliberate: the clue bar always shows the clue that
+          matters, and the full lists are for browsing. The page scrolls as a
+          whole column centred with side margins, never by centring a scrolling
+          container. If a later puzzle needs a clue longer than two lines, the
+          clue must be rewritten, not the layout.
+        </p>
+        <p>
+          When the puzzle is solved, "New Puzzle" and "Back to Menu" take the
+          keyboard's place, in the same space, which is reserved from the start;
+          the grid never moves at the moment the player is looking at it.
+        </p>
+        <p>
+          Everything the Tic Tac Toe boards learned applies: every square stays
+          visible, equally sized and non-overlapping across the supported window
+          sizes, at every grid size; no square changes size when a letter is
+          typed or erased; letters and numbers are sized with the square, not
+          the window; nothing depends on hover; and highlights are mixed from
+          the existing palette and must read the same in light and dark. A wider
+          window does not help this game much — the extra width becomes margin —
+          so the portrait shape remains the right one.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The grid rules (which squares belong to which answers, and how they
+          are numbered) are the one piece of real logic every puzzle relies on,
+          and every hand-written puzzle should be checked by an automated test
+          for being well formed. Entering, erasing, moving and solving should be
+          tested independently of the screen. The cases below should all be
+          verified, whether by an automated test or by hand; the mockup above
+          loads a position for each one it can show.
+        </p>
+
+        <h3>Grid and numbering</h3>
+        <ul>
+          <li>
+            Squares that start an answer are numbered in reading order, starting
+            at 1.
+          </li>
+          <li>
+            A square that starts both an Across and a Down answer has one number
+            for both.
+          </li>
+          <li>
+            Every white square belongs to one Across and one Down answer of at
+            least three letters.
+          </li>
+          <li>Black squares cannot be selected or typed into.</li>
+          <li>
+            The clue lists hold one clue per answer, in number order, Across
+            then Down.
+          </li>
+          <li>
+            Every puzzle is well formed: symmetric, joined up, no answer under
+            three letters, no repeated answer, and every answer a common word.
+          </li>
+        </ul>
+
+        <h3>Selecting and moving</h3>
+        <ul>
+          <li>
+            A new puzzle starts on the first square of 1 Across, direction
+            Across.
+          </li>
+          <li>Clicking a white square selects it and keeps the direction.</li>
+          <li>Clicking the selected square switches direction.</li>
+          <li>
+            Clicking a clue selects its first empty square, or its first square
+            if the answer is full.
+          </li>
+          <li>
+            Next and previous clue go through Across then Down, and wrap around.
+          </li>
+          <li>Clicking the clue bar switches direction on the same square.</li>
+          <li>
+            Arrow keys move and jump over black squares; an arrow across the
+            direction switches direction first.
+          </li>
+          <li>
+            Space switches direction; Enter and Shift with Enter move between
+            clues.
+          </li>
+          <li>Tab leaves the grid instead of being trapped.</li>
+        </ul>
+
+        <h3>Entering and erasing</h3>
+        <ul>
+          <li>
+            Typing a letter fills the selected square in capitals and moves to
+            the next empty square of the answer.
+          </li>
+          <li>Typing skips squares that are already filled.</li>
+          <li>Typing over a filled square replaces its letter.</li>
+          <li>
+            Typing on the last square of a full answer stays put and never jumps
+            to another answer.
+          </li>
+          <li>Erase on a filled square empties it and stays.</li>
+          <li>
+            Erase on an empty square moves back one square and empties that one.
+          </li>
+          <li>Erase on the empty first square of an answer does nothing.</li>
+          <li>Delete empties the selected square without moving.</li>
+          <li>Keys other than letters and the listed controls do nothing.</li>
+        </ul>
+
+        <h3>Solving</h3>
+        <ul>
+          <li>Filling the last square correctly solves the puzzle.</li>
+          <li>
+            A full grid with a wrong letter is not solved, and the game does not
+            say where.
+          </li>
+          <li>Fixing the wrong letter on a full grid solves it.</li>
+          <li>Wrong letters are not marked while solving.</li>
+          <li>After the solve, the grid and the keys ignore input.</li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>
+            While solving, the status counts the empty squares and updates on
+            every letter typed or erased.
+          </li>
+          <li>
+            The full-but-wrong message reads differently from both the count and
+            the solve.
+          </li>
+          <li>
+            Answers with every square filled are struck through in the clue
+            list.
+          </li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>
+            New Puzzle and Back to Menu are hidden and unreachable until the
+            solve, and their space is reserved.
+          </li>
+          <li>New Puzzle gives a different puzzle of the same difficulty.</li>
+          <li>
+            A puzzle does not repeat until every puzzle of that difficulty has
+            been seen this session.
+          </li>
+          <li>Back to Menu starts over from the difficulty choice.</li>
+          <li>The Menu button leaves at any time, and nothing is saved.</li>
+        </ul>
+
+        <h3>Difficulty</h3>
+        <ul>
+          <li>Easy is a 5x5 grid with plain definition clues.</li>
+          <li>Medium is a 7x7 grid with less direct clues.</li>
+          <li>Hard is a 9x9 grid with full-width answers.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Each square's label gives its row, column, clue numbers, and its
+            letter or "empty".
+          </li>
+          <li>A whole puzzle can be solved with the on-screen keys alone.</li>
+          <li>The status line announces the solve to screen readers.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400×600 the status, clue bar, grid and keyboard fit without
+            scrolling, and the clue lists are reached by scrolling.
+          </li>
+          <li>
+            No square changes size when a letter is typed or erased, at every
+            grid size.
+          </li>
+          <li>
+            The highlights and the struck-through clues read clearly in both
+            light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Check and reveal, for a letter, a word or the whole puzzle.</h3>
+        <h4>Summary</h4>
+        <p>
+          Ways for a stuck player to get help: <em>check</em> marks which
+          letters are wrong, <em>reveal</em> fills in the right letter. Left out
+          because the first version is about the core puzzle, because help
+          changes what "solved" means, and because the full-grid message already
+          tells a player when something is wrong.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Help" button offers six actions: Check letter, Check word, Check
+            puzzle, Reveal letter, Reveal word, Reveal puzzle. "Letter" means
+            the selected square; "word" the current answer.
+          </li>
+          <li>
+            Check marks every filled square in its range whose letter is wrong.
+            Empty squares are never marked. A mark stays until that square's
+            letter changes, then disappears.
+          </li>
+          <li>
+            Reveal writes the right letter into every square in its range,
+            replacing wrong letters, and marks those squares as revealed.
+            Revealed squares are locked: they can be selected but not changed,
+            and typing on one moves on as if it were already filled.
+          </li>
+          <li>
+            Reveal puzzle asks for confirmation first, then fills the grid. A
+            puzzle finished with any reveal ends as "Completed with help" rather
+            than "Solved!"; checks alone do not change the result.
+          </li>
+          <li>
+            If revealing fills the last empty square, the puzzle ends the normal
+            way (with help noted). Help is unavailable once the puzzle has
+            ended.
+          </li>
+          <li>
+            The full-but-wrong message stays as it is; check is an addition, not
+            a replacement. Difficulty does not limit help.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A "Help" button sits at the right end of the status line, so it
+            costs no extra height at 400×600. It opens a small menu of the six
+            actions over the clue lists, never over the grid.
+          </li>
+          <li>
+            A wrong mark is a diagonal slash across the square plus a warning
+            tint; a revealed square shows a small corner triangle. Neither
+            depends on colour alone, and both read in light and dark.
+          </li>
+          <li>
+            Square labels add "marked wrong" or "revealed". The status line
+            announces each action's result, for example "2 wrong letters
+            marked".
+          </li>
+          <li>
+            Every action is reachable by keyboard and touch; no new setup
+            screen.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Only on the first version's grid and its stored answers.</li>
+          <li>
+            Changes the solve message (two endings) and adds locked squares to
+            the typing and erasing rules, which their tests must cover.
+          </li>
+          <li>
+            Risk: a scoring or best-times feature added later must decide how
+            help counts; this plan records help so that is possible.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Check letter on a wrong letter marks it; on a right letter or an
+            empty square marks nothing.
+          </li>
+          <li>
+            Check word and Check puzzle mark exactly the wrong filled squares in
+            their range.
+          </li>
+          <li>A mark disappears as soon as that square's letter changes.</li>
+          <li>
+            Reveal letter and Reveal word fill the right letters and lock them;
+            typing and erasing skip locked squares.
+          </li>
+          <li>Reveal puzzle asks first, and cancelling changes nothing.</li>
+          <li>
+            Finishing after any reveal says "Completed with help"; finishing
+            after checks only says "Solved!".
+          </li>
+          <li>Help is unavailable after the puzzle ends.</li>
+          <li>
+            Marks and revealed squares are clear in both palettes and announced
+            to screen readers.
+          </li>
+          <li>
+            At 400×600 the Help button fits on the status line and nothing
+            moves.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should checking letters automatically as you type be an option?
+            Assumed: no, at first; manual check only.
+          </li>
+          <li>
+            Should a revealed puzzle still offer New Puzzle at once? Assumed:
+            yes, the same end-of-puzzle row as a solve.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are simple, but locked squares touch every input
+          rule and need new marks on the grid.
+        </p>
+
+        <h3>A timer, best times, or any score.</h3>
+        <h4>Summary</h4>
+        <p>
+          A clock showing how long the current puzzle has taken, and a
+          remembered best time per difficulty. Left out because a timer adds
+          pressure many crossword players do not want, and best times need saved
+          data, which no game in the app has yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The clock starts when the puzzle appears and stops at the solve. It
+            pauses while the app is hidden or in the background.
+          </li>
+          <li>
+            The timer is off by default and turned on with a setting; when off,
+            nothing is timed or stored.
+          </li>
+          <li>
+            At the solve, the time is compared with the best for that difficulty
+            and replaces it if lower. A puzzle finished with help (if check and
+            reveal exist) never sets a best time.
+          </li>
+          <li>
+            Leaving mid-puzzle discards the clock. There are no points: time is
+            the only measure.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The time sits at the left of the status line, in the same row, so it
+            adds no height at 400×600. It updates once a second but is not
+            announced to screen readers until the solve.
+          </li>
+          <li>
+            The solve message adds the time and, if it is a new best, says so in
+            words.
+          </li>
+          <li>
+            A timer on/off switch appears on the difficulty screen, usable by
+            keyboard and touch.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Saved data on the device for best times and the setting — the same
+            kind of storage the theme choice uses.
+          </li>
+          <li>
+            Should be designed together with Sudoku's timer plan, so both
+            puzzles behave alike.
+          </li>
+          <li>Risk: clearing site data erases best times without warning.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>With the timer off, no clock shows and nothing is stored.</li>
+          <li>
+            With it on, the clock starts at zero on a new puzzle and stops at
+            the solve.
+          </li>
+          <li>
+            The clock pauses while the app is hidden and resumes on return.
+          </li>
+          <li>
+            A faster solve replaces the best time for that difficulty only.
+          </li>
+          <li>A slower solve leaves the best time alone.</li>
+          <li>Best times survive a reload and an app restart.</li>
+          <li>
+            At 400×600 the clock and the status share one line without wrapping.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should best times be kept per puzzle as well as per difficulty?
+            Assumed: per difficulty only, since puzzles of one size are close in
+            effort.
+          </li>
+          <li>Should the timer default to on? Assumed: off.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — one clock and one saved number per difficulty.</p>
+
+        <h3>Saving a puzzle in progress, or a daily puzzle.</h3>
+        <h4>Summary</h4>
+        <p>
+          Keeping a half-solved puzzle when the player leaves or closes the app,
+          and offering one featured puzzle per day. Left out because the first
+          version keeps nothing between visits, and a daily puzzle needs a much
+          larger library than the first version ships.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            One puzzle in progress is kept per difficulty: its letters, the
+            selection and direction. Choosing that difficulty again offers
+            "Continue" or "New Puzzle"; New Puzzle discards the saved one.
+          </li>
+          <li>
+            Saving happens after every change, so a crash or a closed window
+            loses nothing. A solved puzzle is not kept.
+          </li>
+          <li>
+            The daily puzzle is chosen from the library by the date on the
+            device, so every player sees the same puzzle that day without any
+            network. It is a Medium puzzle, kept as its own saved slot, and can
+            be finished once; afterwards it shows as done until midnight.
+          </li>
+          <li>
+            The "no repeats until all seen" order also becomes saved, so a
+            player does not meet the same puzzles first on every launch.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains a "Continue" line under each difficulty
+            with a saved puzzle, and a "Today's puzzle" button above them. Each
+            is a normal button, labelled for screen readers, fitting the 400×600
+            minimum in one column.
+          </li>
+          <li>The Play screen does not change.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Saved data on the device, as for the timer.</li>
+          <li>
+            A library large enough that a daily puzzle does not repeat for
+            months — at least a few hundred Medium puzzles — which is a large
+            writing job.
+          </li>
+          <li>
+            Risks: a library update must not break a saved puzzle (saved puzzles
+            are tied to a puzzle's identity, and a changed puzzle discards its
+            save); device clock changes can repeat or skip a daily puzzle, which
+            is accepted.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-puzzle and choosing the same difficulty offers Continue,
+            which restores every letter and the selection.
+          </li>
+          <li>New Puzzle at that point discards the save.</li>
+          <li>Closing and reopening the app keeps the save.</li>
+          <li>A solved puzzle is not offered for Continue.</li>
+          <li>Two devices on the same date show the same daily puzzle.</li>
+          <li>
+            The daily puzzle cannot be replayed after it is solved that day.
+          </li>
+          <li>
+            A saved puzzle whose content changed in an update is discarded
+            cleanly.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the daily puzzle rotate difficulty by weekday? Assumed: no,
+            always Medium at first.
+          </li>
+          <li>
+            Should more than one puzzle per difficulty be saved? Assumed: no,
+            one each.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium for saving, Large with the daily puzzle, because of the writing
+          it needs.
+        </p>
+
+        <h3>Puzzles built by the computer, or grids larger than 9x9.</h3>
+        <h4>Summary</h4>
+        <p>
+          Building fresh grids automatically from a word list, and offering
+          bigger grids (11x11 up to 15x15). Left out because generated answers
+          need human-written clues to be any good, and because grids above 9x9
+          do not fit the portrait window's 420-pixel board at a usable square
+          size.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Generated grids would follow every rule in "Game rules": symmetric
+            black squares, all squares checked, answers of three or more
+            letters, no repeats, only words from an approved list.
+          </li>
+          <li>
+            Each answer needs a clue. The plan is a clue bank: every word in the
+            approved list gets one or more written clues per difficulty, and a
+            generated grid only uses words that have a clue at its level. A grid
+            that cannot be filled within a short time limit is abandoned and
+            another pattern tried; the player only ever sees a finished puzzle.
+          </li>
+          <li>
+            A larger grid would be a fourth difficulty, "Expert", rather than a
+            change to Hard, and would use the same input and solve rules.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Generation happens before the Play screen appears, with a short
+            "Building puzzle" message if it takes more than a moment; it must
+            never freeze the screen.
+          </li>
+          <li>
+            A 15x15 grid at 420 pixels gives squares of about 27 pixels, and
+            about 21 at 400×600 — below what this app accepts for touch. A
+            larger grid would therefore need pinch-to-zoom and panning, or a
+            wider window, and this plan does not offer it on windows smaller
+            than the default until that is solved.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            A word list whose source and licence allow use in a free app — the
+            open question below — and a written clue bank, which is the bulk of
+            the work.
+          </li>
+          <li>
+            Changes "no repeats" from a fixed library to a seen-words record, so
+            generated puzzles do not keep reusing the same answers.
+          </li>
+          <li>
+            Risk: generated fill tends towards odd words; the approved list must
+            be curated by hand.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Thousands of generated grids all pass the well-formed check.</li>
+          <li>
+            Every generated answer is in the approved list and has a clue at
+            that difficulty.
+          </li>
+          <li>No answer repeats within a puzzle.</li>
+          <li>
+            Generation either finishes within its time limit or tries another
+            pattern; the screen never freezes.
+          </li>
+          <li>
+            Any larger grid stays square, with squares no smaller than the
+            stated minimum, at its supported window sizes.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Generated, hand-written, or both? Assumed: both, with hand-written
+            puzzles always in the mix.
+          </li>
+          <li>
+            Should Expert exist at all on phones? Assumed: no, desktop and
+            larger windows only.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — the generator is moderate work, but the clue bank and word
+          curation are a big writing job.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Light motion and short sounds: a key click, a small flourish when an
+          answer is completed, and a fuller one at the solve. Left out for the
+          same reasons as in the Tic Tac Toe plan: correct rules first, and
+          motion and sound carry accessibility and asset costs.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or timing: a letter counts the
+            instant it is typed.
+          </li>
+          <li>
+            When a solve happens, the squares light up in reading order over
+            about half a second, then settle on the solved look.
+          </li>
+          <li>
+            Sounds: a soft tick per letter, a gentle cue on the full-but-wrong
+            message, a rising cue on the solve.
+          </li>
+          <li>
+            Sound is off until turned on and remembered on the device; reduced
+            motion replaces every animation with an instant change.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Uses the app-wide sound button planned beside the theme switch; no
+            new control in this game.
+          </li>
+          <li>
+            Animations stay inside each square's box, so nothing changes size or
+            moves at 400×600.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The app-wide sound setting and button, shared with every game.
+          </li>
+          <li>
+            Sound effects whose licence allows redistribution; original sounds
+            preferred.
+          </li>
+          <li>
+            Risk: rapid typing must not stack dozens of overlapping ticks.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Typing quickly never drops a letter or delays the selection while
+            sounds play.
+          </li>
+          <li>
+            The solve flourish plays once, and New Puzzle during it clears
+            cleanly.
+          </li>
+          <li>With reduced motion requested, nothing animates.</li>
+          <li>
+            Sound is off on first launch and the setting survives a restart.
+          </li>
+          <li>No square changes size during any animation.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should completing a single answer make a sound? Assumed: no, since a
+            filled answer may be wrong and a cue would give that away.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — once the app-wide sound setting exists.</p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Where does the approved word list come from, and under what licence?
+            Assumed: a hand-curated list of common English words, written for
+            this app or taken from a source whose licence allows redistribution
+            in a free app. The source and licence must be settled before any
+            puzzle ships; the mockup's small built-in list is a stand-in.
+          </li>
+          <li>
+            How many puzzles per difficulty at launch? Assumed: at least ten
+            each, all hand-written and reviewed by someone other than the
+            writer.
+          </li>
+          <li>
+            Which spelling, American or British? Assumed: answers avoid words
+            spelled differently in the two (no COLOR or COLOUR) wherever
+            possible; where unavoidable, American, stated in the clue.
+          </li>
+          <li>
+            Should the on-screen keyboard be alphabetical or in the usual
+            typewriter order? Assumed: typewriter order, since players already
+            know it from their phones.
+          </li>
+          <li>
+            Should Backspace on an empty first square jump to the previous
+            answer, as some crosswords do? Assumed: no; typing and erasing never
+            leave the current answer, which keeps them predictable.
+          </li>
+          <li>
+            Should a player be able to switch off the full-grid "not right"
+            message for a purer challenge? Assumed: no, it is the only help in
+            the first version.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        // A small list of common English words, written for this sketch.
+        // Every answer in every puzzle must appear in it.
+        const WORDS = new Set(
+          (
+            'able about above ace acre act actor add adult afar after ' +
+            'again age aged ago agree ahead aid aim air alarm album alert ' +
+            'alive all allow alone along also and angle angry animate ant ' +
+            'any ape apple apron apt arc arch are area arena argue arise ' +
+            'arm army arrow art ash aside ask ate atom aunt award aware ' +
+            'away awe axe baby back bacon bad badge bag bake baker ball ' +
+            'ban band bank barn base basic bat bath bay beach bead beam ' +
+            'bean bear beard beat bed bee beg begin being bell below belt ' +
+            'bench bend berry best bet bib bid big bike bin bird birth ' +
+            'bit bite black blade blame blank blast bleep blend bless ' +
+            'blind block bloom blue board boast boat body bold bone bonus ' +
+            'book boost boot booth born boss both bow bowl box boy brain ' +
+            'brand brave bread break brick bride brief bring broad brook ' +
+            'brown brush bud bug build bulb bump bun bunch burn bus busy ' +
+            'but buy cab cabin cable cafe cage cake calm came camel camp ' +
+            'can candy cane canoe cap car card care cargo carry cart case ' +
+            'cash cast cat catch cause cave celebrate cell chain chair ' +
+            'chalk charm chart chase cheap check cheek cheer chess chest ' +
+            'chief child chill chin chip choir city civil claim class ' +
+            'clay clean clear clerk cliff climb clip clock clone close ' +
+            'cloth cloud club clue coach coal coast coat cob cocoa cod ' +
+            'code cog coin cold color comb come comet cook cool cope ' +
+            'coral cord core corn cost cot couch count court cover cow ' +
+            'crab crane crash crate cream crepe crew crisp crop cross ' +
+            'crow crowd crown crumb cry cub cube cup cure curl curve cut ' +
+            'cute cycle dab daily dairy dam dance dare dark dart dash ' +
+            'data date dawn day deal dear deck deep deer delay den depth ' +
+            'desk despair dew dial diary dice did diet dig dim dip dirt ' +
+            'dirty dish ditch dive dizzy dock does dog done door dose dot ' +
+            'dough dove down draft drag drain drama draw dream dress drew ' +
+            'drink drip drive drop drum dry duck due dug dull dune dusk ' +
+            'dust duty dye dynasty each eager ear early earn earth ease ' +
+            'east easy eat echo edge egg eight elbow elf elk elm else ' +
+            'empty end enjoy enter equal era error eve even event ever ' +
+            'every ewe exact exam extra eye fable face fact fade faint ' +
+            'fair fairy faith fall false fame fan fancy far farm fast fat ' +
+            'fate fear feast fed fee feed feel feet fell felt fence fern ' +
+            'ferry fever few field fifty fig file fill film fin final ' +
+            'find fine fir fire firm fish fist fit five fix flag flame ' +
+            'flash flat fleet flew flip float flock flood floor flour ' +
+            'flow fluid fly foam focus foe fog fold folk fond food fool ' +
+            'foot for force forge fork form fort forum four fox frame ' +
+            'free fresh frog from front frost fruit fry fuel full fun ' +
+            'fund fur gain game gap gas gate gave gear gel gem get giant ' +
+            'gift girl give glad glass globe glove glow glue gnu goal ' +
+            'goat gold golf gone good got grab grace grade grain grand ' +
+            'grape grass gray great green greet grew grid grin grip group ' +
+            'grow guard guess guest guide gum gun gust gut guy gym habit ' +
+            'had hair half hall halt ham hand hang happy hard harm harsh ' +
+            'has hat hate have hawk hay head heal heap hear heart heat ' +
+            'heavy hedge held helm help hen her herb here hero hid hide ' +
+            'high hike hill him hint hip his hit hive hog hold hole home ' +
+            'honey hood hook hop hope horn horse hose host hot hotel hour ' +
+            'house how hub hue hug huge hull hum human humor hunt hurt ' +
+            'hut ice icy idea ideal ill image inch index ink inn inner ' +
+            'input ion iron isle issue item its ivory ivy jam jar jaw ' +
+            'jazz jelly jet jewel jig job jog join joke joy judge jug ' +
+            'juice jump just keen keep kept key kick kid kin kind king ' +
+            'kiss kit kite knee knew knife knit knob knock knot know lab ' +
+            'label lace lad lady lake lamb lamp land lane lap large laser ' +
+            'last late later laugh law lawn lay layer lazy lead leaf leak ' +
+            'lean leap learn led left leg lemon lend lens less let level ' +
+            'lid lie lift light like lily lime limit line linen link lion ' +
+            'lip list lit live load loaf loan lock lodge loft log long ' +
+            'look loop lord lose loss lost lot loud love low luck lucky ' +
+            'lump lunch lung lurch mad made magic mail main major make ' +
+            'male mall man many map maple march mask mast mat match mate ' +
+            'may mayor maze meal mean meat medal meet melt men menu met ' +
+            'metal mild milk mill mind mine minor mint miss mist mix moat ' +
+            'mob mode model mole money month mood moon mop more moss most ' +
+            'moth motor mouse mouth move movie much mud mug mule music ' +
+            'must nag nail name nap navy near neat neck need nerve nest ' +
+            'net never new news next nice night nine noble nod node noise ' +
+            'none noon nor north nose not note novel now nurse nut oak ' +
+            'oar oat oath obey ocean odd odds off offer often oil old ' +
+            'olive once one onion only open opt orb orbit order ore other ' +
+            'otter our out outer oven over owe owl own owner pace pack ' +
+            'pad page paid pail pain paint pair pale palm pan panel paper ' +
+            'park part party pass past pasta pat patch path pause paw pay ' +
+            'pea peace peach peak pear pearl pedal peel peg pen pending ' +
+            'penny pet phone photo piano pick pie piece pier pig pile ' +
+            'pilot pin pine pink pipe pit pitch place plain plan plane ' +
+            'plant plate play plot plug plum pod poem poet point polar ' +
+            'pole pond pony pool poor pop porch pork port pose post pot ' +
+            'pound pour power press price pride prize pro proof proud pub ' +
+            'pull pump pun pup pupil puppy pure push put queen quick ' +
+            'quiet quilt quiz race rack radio raft rag rage rain raise ' +
+            'rake ram ramp ran ranch rang rank rap rare rat rate raw ray ' +
+            'reach read ready real rear red relax rely reply rest rib ' +
+            'rice rich rid ride ridge right rim ring rip ripe rise risk ' +
+            'river road roam roar roast rob robe robin robot rock rod ' +
+            'rode role roll roof room root rope rose rot rough round ' +
+            'route row royal rub ruby rug rule ruler rum run runt rush ' +
+            'rust rye sad safe sag sage said sail salad salt same sand ' +
+            'sang sap sat sauce save saw say scale scarf scene scout sea ' +
+            'seal seat see seed seek seem seen self sell send sent set ' +
+            'seven sew shade shape share shark sharp sheep sheet shelf ' +
+            'shell shine ship shirt shoe shop shore short shot shout show ' +
+            'shut shy sick side sign silk sing sink sip sir sit site six ' +
+            'size skate ski skill skin skip skirt sky slab sled slice ' +
+            'slid slide slim slip slope slow sly smart smile smoke snack ' +
+            'snake snare snow soak soap sob sock sod sofa soft soil sold ' +
+            'sole solid some son song soon sort sound soup sour south sow ' +
+            'soy spa space span spare spark spend spice spin spoon sport ' +
+            'spot spy squad stack staff stage stair stamp stand star ' +
+            'start stay steam steel stem step stew stick still stir stone ' +
+            'stool stop storm story stove straw stream study style such ' +
+            'sugar suit sun sung sunny sure swan swim swing tab table tag ' +
+            'tail take tale talk tall tame tan tank tap tape tar task ' +
+            'taste tea teach team tear tell ten tend tent term test text ' +
+            'than thank that the them theme then they thick thin thing ' +
+            'think this thumb tide tidy tie tiger tile till time tin tiny ' +
+            'tip tire title toad toast today toe told toll ton tone too ' +
+            'tool top topic total touch tour tow towel tower town toy ' +
+            'trace track trade trail train tram trap tray treat tree ' +
+            'trend trial tribe trick trim trip truck true trunk trust ' +
+            'truth try tub tube tug tulip tuna tune turn twin two type ' +
+            'uncle under unit unity unopposed upon upper urn use used ' +
+            'user usual valid value van vase vast vat verb very vest vet ' +
+            'via video view vine visa visit vital voice void vote vow wad ' +
+            'wade wag wage wages wagon wait wake walk wall want war warm ' +
+            'was wash waste watch water wave wax way weak wear web wed ' +
+            'week well went were west wet whale what wheat wheel when ' +
+            'while whip white who whole why wide wife wig wild will win ' +
+            'wind wine wing wire wise wish wit with wolf woman won wood ' +
+            'wool word wore work world worm worry wow wrap write yak yam ' +
+            'yard yarn year yell yes yet yoga you young youth zebra zero ' +
+            'zip zone zoo'
+          ).split(' '),
+        )
+
+        // Original puzzles, written for this page. Rows use # for black
+        // squares; clues are keyed by answer.
+        const PUZZLES = [
+          {
+            id: 'easy-1',
+            level: 'easy',
+            name: 'Puzzle 1',
+            rows: ['ARC##', 'LURCH', 'SNARE', 'OTTER', '##EWE'],
+            clues: {
+              ARC: 'Curved path of a thrown ball',
+              LURCH: 'Sudden jolt forward, as on a bus',
+              SNARE: 'Trap for a small animal',
+              OTTER: 'River swimmer that floats on its back',
+              EWE: 'Female sheep',
+              ALSO: 'In addition; too',
+              RUNT: 'Smallest pup in the litter',
+              CRATE: 'Wooden box for shipping fruit',
+              CREW: 'Everyone working on a ship',
+              HERE: 'Not there',
+            },
+          },
+          {
+            id: 'easy-2',
+            level: 'easy',
+            name: 'Puzzle 2',
+            rows: ['##WAD', '#DATE', 'WAGON', 'ITEM#', 'GAS##'],
+            clues: {
+              WAD: 'Squashed lump of paper',
+              DATE: 'Day on a calendar',
+              WAGON: 'Four-wheeled cart pulled by a horse',
+              ITEM: 'One thing on a shopping list',
+              GAS: 'Fuel for a stove flame',
+              WAGES: "Pay for a week's work",
+              ATOM: 'Tiny building block of matter',
+              DEN: "A fox's home",
+              DATA: 'Facts and figures',
+              WIG: 'Hairpiece',
+            },
+          },
+          {
+            id: 'medium-1',
+            level: 'medium',
+            name: 'Puzzle 1',
+            rows: [
+              'LED#APE',
+              'IVY#NAG',
+              'PENDING',
+              '##AIM##',
+              'DESPAIR',
+              'ART#TOE',
+              'BAY#END',
+            ],
+            clues: {
+              LED: 'Went first, so others followed',
+              APE: 'Copy, often mockingly',
+              IVY: 'Climber on old brick walls',
+              NAG: 'Pester again and again',
+              PENDING: 'Still waiting on a decision',
+              AIM: 'Point before throwing',
+              DESPAIR: 'Hope, completely lost',
+              ART: 'What a gallery hangs',
+              TOE: 'One of ten at the end of your legs',
+              BAY: 'Curve of coast where boats shelter',
+              END: 'Last part of a story',
+              LIP: 'Rim of a cup',
+              EVE: 'The night before a holiday',
+              DYNASTY: 'Line of rulers from one family',
+              ANIMATE: 'Bring a drawing to life',
+              PAN: 'Sweep a camera slowly across a scene',
+              EGG: 'It may be scrambled or poached',
+              DIP: 'Quick swim',
+              DAB: 'Small touch of paint',
+              ERA: 'Long stretch of history',
+              ION: 'Charged particle',
+              RED: 'Colour of a ripe tomato',
+            },
+          },
+          {
+            id: 'hard-1',
+            level: 'hard',
+            name: 'Puzzle 1',
+            rows: [
+              'ARC###USE',
+              'FEE###NOW',
+              'ALL#CLONE',
+              'RYE#RIP##',
+              '##BLEEP##',
+              '##RAP#OLD',
+              'SHAPE#SIR',
+              'PIT###EVE',
+              'ATE###DEW',
+            ],
+            clues: {
+              ARC: "A rainbow's shape",
+              USE: 'Put to work',
+              FEE: 'Charge for getting in',
+              NOW: 'Without further delay',
+              ALL: 'Every last one',
+              CLONE: 'Exact copy grown in a lab',
+              RYE: 'Grain in a dark, dense bread',
+              RIP: 'Tear along a seam',
+              BLEEP: 'Sound that hides a rude word on air',
+              RAP: 'Sharp knock at the door',
+              OLD: "Like last year's news",
+              SHAPE: 'Circle or square, for example',
+              SIR: 'Polite way to address a knight',
+              PIT: 'Hard centre of a peach',
+              EVE: 'The moment just before something big',
+              ATE: 'Had dinner',
+              DEW: 'Morning drops on the lawn',
+              AFAR: 'From a long way off',
+              RELY: 'Count (on)',
+              CELEBRATE: 'Mark a birthday with cake and candles, say',
+              UNOPPOSED: 'Like a candidate with no rival',
+              SON: 'Junior, often',
+              EWE: 'Mother of a lamb',
+              CREPE: 'Thin pancake, often folded',
+              LIE: 'Stretch out on the sofa',
+              LAP: 'One trip around the track',
+              LIVE: 'Not recorded, as a concert',
+              DREW: 'Pulled the curtains, say',
+              SPA: 'Place to unwind in warm water',
+              HIT: 'Chart-topping song',
+            },
+          },
+        ]
+        const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
+
+        // --- Grid rules -------------------------------------------------
+        function analyse(p) {
+          const n = p.rows.length
+          const white = (r, c) =>
+            r >= 0 && c >= 0 && r < n && c < n && p.rows[r][c] !== '#'
+          const answers = []
+          const nums = []
+          const at = []
+          let next = 1
+          for (let r = 0; r < n; r++) {
+            nums.push([])
+            at.push([])
+            for (let c = 0; c < n; c++) {
+              nums[r].push(0)
+              at[r].push({})
+              if (!white(r, c)) continue
+              const startsA = !white(r, c - 1) && white(r, c + 1)
+              const startsD = !white(r - 1, c) && white(r + 1, c)
+              if (startsA || startsD) nums[r][c] = next++
+            }
+          }
+          for (const dir of ['across', 'down']) {
+            const [dr, dc] = dir === 'across' ? [0, 1] : [1, 0]
+            for (let r = 0; r < n; r++)
+              for (let c = 0; c < n; c++) {
+                if (!white(r, c) || white(r - dr, c - dc)) continue
+                const cells = []
+                let a = r
+                let b = c
+                while (white(a, b)) {
+                  cells.push([a, b])
+                  a += dr
+                  b += dc
+                }
+                if (cells.length < 2) continue
+                const word = cells.map(([x, y]) => p.rows[x][y]).join('')
+                answers.push({ dir, num: nums[r][c], cells, word })
+              }
+          }
+          answers.sort((x, y) =>
+            x.dir === y.dir ? x.num - y.num : x.dir === 'across' ? -1 : 1,
+          )
+          answers.forEach((ans, i) => {
+            ans.clue = p.clues[ans.word]
+            ans.index = i
+            for (const [r, c] of ans.cells) at[r][c][ans.dir] = ans
+          })
+          return { ...p, n, white, answers, nums, at }
+        }
+
+        function problems(p) {
+          const out = []
+          const { n, white, answers, at } = p
+          let whites = 0
+          let start = null
+          for (let r = 0; r < n; r++)
+            for (let c = 0; c < n; c++) {
+              if (white(r, c) !== white(n - 1 - r, n - 1 - c))
+                out.push('black squares are not symmetric')
+              if (!white(r, c)) continue
+              whites++
+              start ??= [r, c]
+              if (!at[r][c].across || !at[r][c].down)
+                out.push(`square ${r + 1},${c + 1} is not in two answers`)
+            }
+          const seen = new Set([start.join()])
+          const stack = [start]
+          while (stack.length) {
+            const [r, c] = stack.pop()
+            for (const [a, b] of [
+              [r + 1, c],
+              [r - 1, c],
+              [r, c + 1],
+              [r, c - 1],
+            ])
+              if (white(a, b) && !seen.has(a + ',' + b)) {
+                seen.add(a + ',' + b)
+                stack.push([a, b])
+              }
+          }
+          if (seen.size !== whites) out.push('white squares are not joined')
+          const words = answers.map((a) => a.word)
+          if (new Set(words).size !== words.length)
+            out.push('an answer is repeated')
+          for (const a of answers) {
+            if (a.word.length < 3) out.push(`${a.word} is under three letters`)
+            if (!WORDS.has(a.word.toLowerCase()))
+              out.push(`${a.word} is not in the word list`)
+            if (!a.clue) out.push(`${a.word} has no clue`)
+          }
+          if (Object.keys(p.clues).length !== answers.length)
+            out.push('clue count does not match answer count')
+          return [...new Set(out)]
+        }
+
+        const ANALYSED = PUZZLES.map(analyse)
+
+        // --- State --------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const gridEl = $('grid')
+        const statusEl = $('status')
+        let puz, entries, sel, dir, solved, squares
+
+        const current = () => puz.at[sel.r][sel.c][dir]
+        const indexIn = (ans) =>
+          ans.cells.findIndex(([r, c]) => r === sel.r && c === sel.c)
+        const emptyCount = () => {
+          let k = 0
+          for (let r = 0; r < puz.n; r++)
+            for (let c = 0; c < puz.n; c++)
+              if (puz.white(r, c) && !entries[r][c]) k++
+          return k
+        }
+        const allRight = () =>
+          puz.rows.every((row, r) =>
+            [...row].every((ch, c) => ch === '#' || entries[r][c] === ch),
+          )
+        const full = (ans) => ans.cells.every(([r, c]) => entries[r][c])
+
+        function evaluate() {
+          solved = emptyCount() === 0 && allRight()
+        }
+
+        function selectAnswer(ans) {
+          const empty = ans.cells.find(([r, c]) => !entries[r][c])
+          const [r, c] = empty ?? ans.cells[0]
+          sel = { r, c }
+          dir = ans.dir
+        }
+
+        function clickSquare(r, c) {
+          if (solved) return
+          if (sel.r === r && sel.c === c) toggleDir()
+          else sel = { r, c }
+        }
+
+        function toggleDir() {
+          if (solved) return
+          dir = dir === 'across' ? 'down' : 'across'
+        }
+
+        function typeLetter(ch) {
+          if (solved) return
+          entries[sel.r][sel.c] = ch.toUpperCase()
+          const ans = current()
+          const i = indexIn(ans)
+          const order = [...ans.cells.slice(i + 1), ...ans.cells.slice(0, i)]
+          const empty = order.find(([r, c]) => !entries[r][c])
+          if (empty) sel = { r: empty[0], c: empty[1] }
+          else if (i < ans.cells.length - 1)
+            sel = { r: ans.cells[i + 1][0], c: ans.cells[i + 1][1] }
+          evaluate()
+        }
+
+        function erase() {
+          if (solved) return
+          if (entries[sel.r][sel.c]) entries[sel.r][sel.c] = ''
+          else {
+            const ans = current()
+            const i = indexIn(ans)
+            if (i > 0) {
+              const [r, c] = ans.cells[i - 1]
+              sel = { r, c }
+              entries[r][c] = ''
+            }
+          }
+          evaluate()
+        }
+
+        function del() {
+          if (solved) return
+          entries[sel.r][sel.c] = ''
+          evaluate()
+        }
+
+        function arrow(dr, dc) {
+          if (solved) return
+          const axis = dc ? 'across' : 'down'
+          if (axis !== dir) {
+            dir = axis
+            return
+          }
+          let r = sel.r + dr
+          let c = sel.c + dc
+          while (r >= 0 && c >= 0 && r < puz.n && c < puz.n) {
+            if (puz.white(r, c)) {
+              sel = { r, c }
+              return
+            }
+            r += dr
+            c += dc
+          }
+        }
+
+        function stepClue(k) {
+          if (solved) return
+          const list = puz.answers
+          const i = current().index
+          selectAnswer(list[(i + k + list.length) % list.length])
+        }
+
+        // --- Rendering ----------------------------------------------------
+        const ROW_KEYS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM']
+        const kbdEl = $('kbd')
+        ROW_KEYS.forEach((letters, i) => {
+          const row = document.createElement('div')
+          row.className = 'kbd-row'
+          for (const ch of letters) {
+            const key = document.createElement('button')
+            key.type = 'button'
+            key.className = 'key'
+            key.textContent = ch
+            key.setAttribute('aria-label', `Letter ${ch}`)
+            key.addEventListener('click', () => {
+              typeLetter(ch)
+              render()
+            })
+            row.append(key)
+          }
+          if (i === 2) {
+            const key = document.createElement('button')
+            key.type = 'button'
+            key.className = 'key erase'
+            key.textContent = '⌫'
+            key.setAttribute('aria-label', 'Erase')
+            key.addEventListener('click', () => {
+              erase()
+              render()
+            })
+            row.append(key)
+          }
+          kbdEl.append(row)
+        })
+
+        function squareLabel(r, c) {
+          const nums = []
+          const { across, down } = puz.at[r][c]
+          if (across.cells[0][1] === c) nums.push(`${across.num} Across`)
+          if (down.cells[0][0] === r) nums.push(`${down.num} Down`)
+          const parts = [`Row ${r + 1}, column ${c + 1}`]
+          if (nums.length) parts.push(nums.join(' and '))
+          parts.push(entries[r][c] || 'empty')
+          return parts.join(', ')
+        }
+
+        function buildGrid() {
+          gridEl.replaceChildren()
+          gridEl.className = `xw size-${puz.n}`
+          gridEl.style.gridTemplateColumns = `repeat(${puz.n}, 1fr)`
+          gridEl.style.gridTemplateRows = `repeat(${puz.n}, 1fr)`
+          squares = []
+          for (let r = 0; r < puz.n; r++) {
+            squares.push([])
+            for (let c = 0; c < puz.n; c++) {
+              let el
+              if (!puz.white(r, c)) {
+                el = document.createElement('div')
+                el.className = 'sq block'
+                el.setAttribute('aria-hidden', 'true')
+              } else {
+                el = document.createElement('button')
+                el.type = 'button'
+                el.className = 'sq'
+                const num = document.createElement('span')
+                num.className = 'sq-num'
+                num.setAttribute('aria-hidden', 'true')
+                num.textContent = puz.nums[r][c] || ''
+                const letter = document.createElement('span')
+                letter.className = 'sq-letter'
+                letter.setAttribute('aria-hidden', 'true')
+                el.append(num, letter)
+                el.addEventListener('click', () => {
+                  clickSquare(r, c)
+                  render(true)
+                })
+              }
+              el.dataset.r = r
+              el.dataset.c = c
+              squares[r].push(el)
+              gridEl.append(el)
+            }
+          }
+        }
+
+        function buildClues() {
+          for (const d of ['across', 'down']) {
+            const list = $(`${d}-list`)
+            list.replaceChildren()
+            for (const ans of puz.answers.filter((a) => a.dir === d)) {
+              const li = document.createElement('li')
+              const btn = document.createElement('button')
+              btn.type = 'button'
+              btn.className = 'clue-item'
+              btn.textContent = `${ans.num}. ${ans.clue}`
+              btn.setAttribute(
+                'aria-label',
+                `${ans.num} ${d === 'across' ? 'Across' : 'Down'}: ${ans.clue}`,
+              )
+              btn.addEventListener('click', () => {
+                if (solved) return
+                selectAnswer(ans)
+                render()
+              })
+              ans.button = btn
+              li.append(btn)
+              list.append(li)
+            }
+          }
+        }
+
+        function render(focusGrid) {
+          const ans = solved ? null : current()
+          for (let r = 0; r < puz.n; r++)
+            for (let c = 0; c < puz.n; c++) {
+              const el = squares[r][c]
+              if (!puz.white(r, c)) continue
+              el.querySelector('.sq-letter').textContent = entries[r][c]
+              const isSel = !solved && sel.r === r && sel.c === c
+              const inWord =
+                ans && ans.cells.some(([a, b]) => a === r && b === c)
+              el.classList.toggle('sel', isSel)
+              el.classList.toggle('word', Boolean(inWord) && !isSel)
+              el.tabIndex = sel.r === r && sel.c === c ? 0 : -1
+              el.setAttribute('aria-label', squareLabel(r, c))
+              if (isSel) el.setAttribute('aria-current', 'true')
+              else el.removeAttribute('aria-current')
+            }
+          for (const a of puz.answers) {
+            a.button.setAttribute('aria-current', String(a === ans))
+            a.button.classList.toggle('done', full(a))
+          }
+          const left = emptyCount()
+          if (solved) statusEl.textContent = 'Solved! Every answer is right.'
+          else if (left === 0)
+            statusEl.textContent =
+              'The grid is full, but at least one letter is wrong.'
+          else
+            statusEl.textContent = `${left} square${left === 1 ? '' : 's'} left to fill.`
+          $('clue-current').textContent = solved
+            ? 'All answers complete.'
+            : `${ans.num} ${ans.dir === 'across' ? 'Across' : 'Down'}: ${ans.clue}`
+          $('sel-label').textContent = solved
+            ? ''
+            : `Selected square: ${squareLabel(sel.r, sel.c)}`
+          $('endgame').classList.toggle('hidden', !solved)
+          $('endgame').inert = !solved
+          kbdEl.classList.toggle('hidden', solved)
+          kbdEl.inert = solved
+          if (focusGrid && !solved) squares[sel.r][sel.c].focus()
+        }
+
+        function loadPuzzle(id, preset) {
+          puz = ANALYSED.find((p) => p.id === id)
+          entries = puz.rows.map((row) => [...row].map(() => ''))
+          if (preset?.fill)
+            preset.fill.forEach((row, r) =>
+              [...row].forEach((ch, c) => {
+                if (ch !== '.' && ch !== '#') entries[r][c] = ch
+              }),
+            )
+          const [r0, c0] = puz.answers[0].cells[0]
+          sel = { r: r0, c: c0 }
+          dir = 'across'
+          if (preset?.sel) sel = { r: preset.sel[0], c: preset.sel[1] }
+          if (preset?.dir) dir = preset.dir
+          evaluate()
+          buildGrid()
+          buildClues()
+          render()
+        }
+
+        // --- Controls -----------------------------------------------------
+        const diffSel = $('difficulty')
+        const puzSel = $('puzzle')
+        function fillPuzzleOptions() {
+          puzSel.replaceChildren()
+          for (const p of PUZZLES.filter((x) => x.level === diffSel.value)) {
+            const o = document.createElement('option')
+            o.value = p.id
+            o.textContent = p.name
+            puzSel.append(o)
+          }
+        }
+        function restart() {
+          clearCase()
+          loadPuzzle(puzSel.value)
+        }
+        diffSel.addEventListener('change', () => {
+          fillPuzzleOptions()
+          restart()
+        })
+        puzSel.addEventListener('change', restart)
+        $('again').addEventListener('click', () => {
+          const same = PUZZLES.filter((p) => p.level === puz.level)
+          const i = same.findIndex((p) => p.id === puz.id)
+          puzSel.value = same[(i + 1) % same.length].id
+          loadPuzzle(puzSel.value)
+        })
+        $('menu').addEventListener('click', () => {
+          diffSel.value = 'easy'
+          fillPuzzleOptions()
+          restart()
+          diffSel.focus()
+        })
+        $('prev-clue').addEventListener('click', () => {
+          stepClue(-1)
+          render()
+        })
+        $('next-clue').addEventListener('click', () => {
+          stepClue(1)
+          render()
+        })
+        $('clue-current').addEventListener('click', () => {
+          toggleDir()
+          render()
+        })
+        gridEl.addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return
+          const k = e.key
+          const moves = {
+            ArrowLeft: [0, -1],
+            ArrowRight: [0, 1],
+            ArrowUp: [-1, 0],
+            ArrowDown: [1, 0],
+          }
+          if (/^[a-zA-Z]$/.test(k)) typeLetter(k)
+          else if (k === 'Backspace') erase()
+          else if (k === 'Delete') del()
+          else if (moves[k]) arrow(...moves[k])
+          else if (k === ' ') toggleDir()
+          else if (k === 'Enter') stepClue(e.shiftKey ? -1 : 1)
+          else return
+          e.preventDefault()
+          render(true)
+        })
+
+        // Built-in check of every sketch puzzle against the rules.
+        const issues = ANALYSED.flatMap((p) =>
+          problems(p).map((x) => `${LEVELS[p.level]} ${p.name}: ${x}`),
+        )
+        const answerCount = ANALYSED.reduce((k, p) => k + p.answers.length, 0)
+        $('word-check').textContent = issues.length
+          ? `Puzzle check found problems: ${issues.join('; ')}.`
+          : `Puzzle check: all ${PUZZLES.length} sketch puzzles are well formed, and all ${answerCount} answers are in the built-in list of ${WORDS.size} common words.`
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset is a fixed puzzle with letters already typed in; any
+        // such grid can be reached by typing, so every position is legal.
+        const E1 = 'easy-1'
+        const E1_ALMOST = ['ARC##', 'LURCH', 'SNARE', 'OTTER', '##EW.']
+        const E1_WRONG_ALMOST = ['ARC##', 'LURCH', 'SNORE', 'OTTER', '##EW.']
+        const E1_WRONG_FULL = ['ARC##', 'LURCH', 'SNORE', 'OTTER', '##EWE']
+        const E1_FULL = ['ARC##', 'LURCH', 'SNARE', 'OTTER', '##EWE']
+        const LUR = ['...##', 'LUR..', '.....', '.....', '##...']
+
+        const CASES = [
+          {
+            group: 'Grid and numbering',
+            items: [
+              {
+                text: 'Squares that start an answer are numbered in reading order, starting at 1',
+                setup: { puzzle: E1 },
+                do: 'Read the small numbers in the corners of the squares.',
+                expect:
+                  'Top row: 1, 2, 3 on the first three squares. Second row: 4 on the first square, 5 and 6 on the last two. 7 and 8 start rows three and four. 9 is on the middle square of the bottom row. No other square has a number.',
+              },
+              {
+                text: 'A square that starts both an Across and a Down answer has one number for both',
+                setup: { puzzle: E1 },
+                do: 'Look at the top-left square, then at the top of both clue lists.',
+                expect:
+                  'The top-left square shows a single 1. Across starts with 1 (curved path) and Down starts with 1 (in addition; too), and both begin in that square.',
+              },
+              {
+                text: 'Every white square belongs to one Across and one Down answer of at least three letters',
+                setup: { puzzle: E1, sel: [2, 2] },
+                do: 'The centre square is selected. Click it, then click it again. Try the same on any other white square.',
+                expect:
+                  'The first click switches to Down and highlights the five squares of 3 Down; the second switches back to the five squares of 7 Across. Every white square gives an answer of three or more squares in each direction.',
+              },
+              {
+                text: 'Black squares cannot be selected or typed into',
+                setup: { puzzle: E1 },
+                do: 'Click the black square at the top right, then press the on-screen A.',
+                expect:
+                  'The click does nothing and the selection stays on the top-left square; the A goes into the top-left square, never into a black one.',
+              },
+              {
+                text: 'The clue lists hold one clue per answer, in number order, Across then Down',
+                setup: { puzzle: E1 },
+                do: 'Read the two clue lists below the keyboard.',
+                expect:
+                  'Across lists 1, 4, 7, 8, 9 and Down lists 1, 2, 3, 5, 6 — ten clues for the ten answers, each list in number order.',
+              },
+              {
+                text: 'Every puzzle is well formed: symmetric, joined up, no answer under three letters, no repeated answer, and every answer a common word',
+                setup: { puzzle: 'hard-1' },
+                do: 'Read the "Puzzle check" line under the controls; it runs over every sketch puzzle when the page loads.',
+                expect:
+                  'It says all four sketch puzzles are well formed and every answer is in the built-in word list, with no problems listed.',
+              },
+            ],
+          },
+          {
+            group: 'Selecting and moving',
+            items: [
+              {
+                text: 'A new puzzle starts on the first square of 1 Across, direction Across',
+                setup: { puzzle: E1 },
+                do: 'Look at the grid and the clue bar without clicking.',
+                expect:
+                  'The top-left square has the heavy outline, the three squares of 1 Across are tinted and underlined, and the clue bar reads "1 Across: Curved path of a thrown ball".',
+              },
+              {
+                text: 'Clicking a white square selects it and keeps the direction',
+                setup: { puzzle: E1 },
+                do: 'Click the third square of the fourth row.',
+                expect:
+                  'That square is selected, still Across: the whole fourth row (8 Across, river swimmer) is highlighted.',
+              },
+              {
+                text: 'Clicking the selected square switches direction',
+                setup: { puzzle: E1, sel: [2, 2] },
+                do: 'Click the selected centre square.',
+                expect:
+                  'The direction becomes Down: the middle column is highlighted and the clue bar reads "3 Down: Wooden box for shipping fruit".',
+              },
+              {
+                text: 'Clicking a clue selects its first empty square, or its first square if the answer is full',
+                setup: {
+                  puzzle: E1,
+                  fill: ['...##', 'LU...', 'SNARE', '.....', '##...'],
+                },
+                do: 'Click "4. Sudden jolt…" in the Across list. Then click "7. Trap for a small animal".',
+                expect:
+                  'The first click selects the third square of the second row (the first empty one of 4 Across). The second selects the first square of row three, because 7 Across is already full.',
+              },
+              {
+                text: 'Next and previous clue go through Across then Down, and wrap around',
+                setup: { puzzle: E1, sel: [1, 4], dir: 'down' },
+                do: 'The last clue, 6 Down, is selected. Click › (next clue), then ‹ (previous clue).',
+                expect:
+                  'Next wraps round to 1 Across on the top-left square; previous goes back to 6 Down on the last square of the second row.',
+              },
+              {
+                text: 'Clicking the clue bar switches direction on the same square',
+                setup: { puzzle: E1 },
+                do: 'Click the clue text in the bar above the grid.',
+                expect:
+                  'The selection stays on the top-left square and the bar now reads "1 Down: In addition; too", with the first column highlighted.',
+              },
+              {
+                text: 'Arrow keys move and jump over black squares; an arrow across the direction switches direction first',
+                setup: { puzzle: 'medium-1', sel: [0, 1], focus: true },
+                do: 'The second square of the top row is selected and focused. Press Right twice, then Down twice.',
+                expect:
+                  'Right moves to the third square; the second Right jumps the black square to the fifth square (4 Across). The first Down only switches to Down (4 Down) without moving; the second moves one square down.',
+              },
+              {
+                text: 'Space switches direction; Enter and Shift with Enter move between clues',
+                setup: { puzzle: E1, focus: true },
+                do: 'With the grid focused, press Space, then Enter, then Shift and Enter together.',
+                expect:
+                  'Space switches to 1 Down; Enter moves to 2 Down (second square of the top row); Shift with Enter goes back to 1 Down.',
+              },
+              {
+                text: 'Tab leaves the grid instead of being trapped',
+                setup: { puzzle: E1, focus: true },
+                do: 'With the top-left square focused, press Tab.',
+                expect:
+                  'Focus moves out of the grid to the first letter key (Q). The selection and the letters do not change; the grid is a single stop in the Tab order.',
+              },
+            ],
+          },
+          {
+            group: 'Entering and erasing',
+            items: [
+              {
+                text: 'Typing a letter fills the selected square in capitals and moves to the next empty square of the answer',
+                setup: { puzzle: E1, focus: true },
+                do: 'Press the on-screen A (or type a lowercase a on the keyboard).',
+                expect:
+                  'A capital A appears in the top-left square, and the selection moves to the second square of 1 Across.',
+              },
+              {
+                text: 'Typing skips squares that are already filled',
+                setup: {
+                  puzzle: E1,
+                  fill: ['...##', '.UR..', '.....', '.....', '##...'],
+                  sel: [1, 0],
+                },
+                do: 'The first square of 4 Across is selected; U and R are already in the next two. Press L.',
+                expect:
+                  'L goes into the first square and the selection jumps over U and R to the fourth square of the row.',
+              },
+              {
+                text: 'Typing over a filled square replaces its letter',
+                setup: {
+                  puzzle: E1,
+                  fill: ['...##', 'LXRCH', '.....', '.....', '##...'],
+                  sel: [1, 1],
+                },
+                do: 'The X in the second row is selected. Press U.',
+                expect:
+                  'The X becomes U. The answer is now full, so the selection moves one square forward, onto the R.',
+              },
+              {
+                text: 'Typing on the last square of a full answer stays put and never jumps to another answer',
+                setup: {
+                  puzzle: E1,
+                  fill: ['...##', 'LURC.', '.....', '.....', '##...'],
+                  sel: [1, 4],
+                },
+                do: 'The last square of 4 Across is selected. Press H, then press K.',
+                expect:
+                  'H fills the square and the selection stays there, still on 4 Across. K then replaces the H in the same square.',
+              },
+              {
+                text: 'Erase on a filled square empties it and stays',
+                setup: { puzzle: E1, fill: LUR, sel: [1, 2] },
+                do: 'The R is selected. Press the erase key (⌫).',
+                expect:
+                  'The R disappears and the selection stays on that square.',
+              },
+              {
+                text: 'Erase on an empty square moves back one square and empties that one',
+                setup: { puzzle: E1, fill: LUR, sel: [1, 3] },
+                do: 'The empty square after R is selected. Press the erase key (⌫).',
+                expect:
+                  'The selection moves back to the R and the R is erased. L and U stay.',
+              },
+              {
+                text: 'Erase on the empty first square of an answer does nothing',
+                setup: { puzzle: E1 },
+                do: 'The empty top-left square is selected. Press the erase key (⌫).',
+                expect:
+                  'Nothing changes: the selection stays and no other answer is touched.',
+              },
+              {
+                text: 'Delete empties the selected square without moving',
+                setup: { puzzle: E1, fill: LUR, sel: [1, 1], focus: true },
+                do: 'The U is selected and focused. Press Delete on the keyboard.',
+                expect:
+                  'The U disappears and the selection stays on that square.',
+              },
+              {
+                text: 'Keys other than letters and the listed controls do nothing',
+                setup: { puzzle: E1, focus: true },
+                do: 'With the grid focused, press 5, a comma and a question mark.',
+                expect:
+                  'Nothing changes: no square is filled, the selection does not move, and the status still says 21 squares left to fill.',
+              },
+            ],
+          },
+          {
+            group: 'Solving',
+            items: [
+              {
+                text: 'Filling the last square correctly solves the puzzle',
+                setup: { puzzle: E1, fill: E1_ALMOST, sel: [4, 4] },
+                do: 'Only the last square is empty and selected. Press E.',
+                expect:
+                  'The status says "Solved! Every answer is right.", the highlight disappears, and the letter keys give way to New Puzzle and Back to Menu.',
+              },
+              {
+                text: 'A full grid with a wrong letter is not solved, and the game does not say where',
+                setup: { puzzle: E1, fill: E1_WRONG_ALMOST, sel: [4, 4] },
+                do: 'Row three spells SNORE instead of the answer. Press E to fill the last square.',
+                expect:
+                  'The status says the grid is full but at least one letter is wrong. No square is marked, the keys stay, and New Puzzle does not appear.',
+              },
+              {
+                text: 'Fixing the wrong letter on a full grid solves it',
+                setup: { puzzle: E1, fill: E1_WRONG_FULL, sel: [2, 2] },
+                do: 'The grid is full; the wrong O in the centre is selected. Press A.',
+                expect:
+                  'The status changes to "Solved! Every answer is right."',
+              },
+              {
+                text: 'Wrong letters are not marked while solving',
+                setup: { puzzle: E1 },
+                do: 'Press Z three times.',
+                expect:
+                  '1 Across fills with ZZZ and the squares look exactly like right letters would: no mark, no colour change, and the status counts 18 squares left.',
+              },
+              {
+                text: 'After the solve, the grid and the keys ignore input',
+                setup: { puzzle: E1, fill: E1_FULL },
+                do: 'The puzzle is already solved. Click squares and clues, and press letters or Backspace on the keyboard.',
+                expect:
+                  'Nothing changes. The letters stay, no square is selected, and the status still says Solved.',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'While solving, the status counts the empty squares and updates on every letter typed or erased',
+                setup: { puzzle: E1 },
+                do: 'Read the status, press A, then press the erase key (⌫) twice.',
+                expect:
+                  '21 squares left to fill; then 20 after the A; the first erase moves back and erases the A, giving 21 again; the second does nothing.',
+              },
+              {
+                text: 'The full-but-wrong message reads differently from both the count and the solve',
+                setup: { puzzle: E1, fill: E1_WRONG_ALMOST, sel: [4, 4] },
+                do: 'Press E, then press the erase key (⌫).',
+                expect:
+                  'After E: "The grid is full, but at least one letter is wrong." After erasing: "1 square left to fill." Neither mentions solving.',
+              },
+              {
+                text: 'Answers with every square filled are struck through in the clue list',
+                setup: {
+                  puzzle: E1,
+                  fill: ['AR.##', '.....', '.....', '.....', '##...'],
+                  sel: [0, 2],
+                },
+                do: 'Press C to finish 1 Across.',
+                expect:
+                  'Clue 1 Across is struck through and dimmed. No other clue is, because no other answer is full yet.',
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'New Puzzle and Back to Menu are hidden and unreachable until the solve, and their space is reserved',
+                setup: { puzzle: E1, fill: LUR, sel: [1, 3] },
+                do: 'Look below the keyboard, then press Tab through the page.',
+                expect:
+                  'No New Puzzle or Back to Menu is visible and Tab never reaches them; their space is already reserved, so nothing moves when they appear.',
+              },
+              {
+                text: 'New Puzzle gives a different puzzle of the same difficulty',
+                setup: { puzzle: E1, fill: E1_ALMOST, sel: [4, 4] },
+                do: 'Press E to solve, then click New Puzzle.',
+                expect:
+                  'Easy puzzle 2 loads: a different 5x5 grid, empty, with 1 Across (squashed lump of paper) selected on the third square of the top row.',
+              },
+              {
+                text: 'A puzzle does not repeat until every puzzle of that difficulty has been seen this session',
+                manual:
+                  'the sketch only has two Easy puzzles — check in the app',
+              },
+              {
+                text: 'Back to Menu starts over from the difficulty choice',
+                setup: {
+                  puzzle: 'medium-1',
+                  fill: [
+                    'LED#APE',
+                    'IVY#NAG',
+                    'PENDING',
+                    '##AIM##',
+                    'DESPAIR',
+                    'ART#TOE',
+                    'BAY#END',
+                  ],
+                },
+                do: 'The Medium puzzle is solved. Click Back to Menu.',
+                expect:
+                  "The controls return to Easy and Puzzle 1, focus moves to Difficulty (standing in for the app's difficulty screen), and an empty Easy grid is shown.",
+              },
+              {
+                text: 'The Menu button leaves at any time, and nothing is saved',
+                manual: 'the sketch has no game header — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Difficulty',
+            items: [
+              {
+                text: 'Easy is a 5x5 grid with plain definition clues',
+                setup: { puzzle: E1 },
+                do: 'Look at the grid and read the clues.',
+                expect:
+                  'A 5x5 grid with four black squares and ten short, direct clues such as "Female sheep".',
+              },
+              {
+                text: 'Medium is a 7x7 grid with less direct clues',
+                setup: { puzzle: 'medium-1' },
+                do: 'Look at the grid and read the clues.',
+                expect:
+                  'A 7x7 grid with 22 clues, several leaning on a second meaning, such as "Sweep a camera slowly across a scene".',
+              },
+              {
+                text: 'Hard is a 9x9 grid with full-width answers',
+                setup: { puzzle: 'hard-1' },
+                do: 'Look at the grid and read the clues.',
+                expect:
+                  'A 9x9 grid with 30 clues, including two answers that run the full height of the grid: 3 Down (mark a birthday…) and 4 Down (like a candidate with no rival).',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Each square\'s label gives its row, column, clue numbers, and its letter or "empty"',
+                setup: { puzzle: E1, fill: LUR, sel: [1, 0] },
+                do: 'Read the "Selected square" line under the status (it shows the selected square\'s label), then click the U.',
+                expect:
+                  'First: "Row 2, column 1, 4 Across, L". After the click: "Row 2, column 2, U" — no clue number, because no answer starts there.',
+              },
+              {
+                text: 'A whole puzzle can be solved with the on-screen keys alone',
+                setup: { puzzle: 'easy-2' },
+                do: 'Using only on-screen buttons, press W A D, then ›, D A T E, ›, W A G O N, ›, I T E M, ›, G A S.',
+                expect:
+                  'Each › moves to the first square of the next Across answer, and the last S solves the puzzle.',
+              },
+              {
+                text: 'The status line announces the solve to screen readers',
+                manual: 'needs a real screen reader — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400×600 the status, clue bar, grid and keyboard fit without scrolling, and the clue lists are reached by scrolling',
+                manual: 'this page is not the real screen — check in the app',
+              },
+              {
+                text: 'No square changes size when a letter is typed or erased, at every grid size',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The highlights and the struck-through clues read clearly in both light and dark palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          const p = PUZZLES.find((x) => x.id === s.puzzle)
+          diffSel.value = p.level
+          fillPuzzleOptions()
+          puzSel.value = p.id
+          loadPuzzle(p.id, s)
+          if (s.focus) squares[sel.r][sel.c].focus()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        // Exposed only so the planning harness can drive the rules.
+        window.__crossword = {
+          PUZZLES,
+          ANALYSED,
+          CASES,
+          problems,
+          state: () => ({ puz, entries, sel, dir, solved }),
+        }
+
+        fillPuzzleOptions()
+        restart()
+      })()
+    </script>
+  </body>
+</html>

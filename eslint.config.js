@@ -28,7 +28,7 @@ export default ts.config(
     },
   },
   {
-    files: ['*.config.{js,ts}', 'e2e/**/*.ts'],
+    files: ['*.config.{js,ts}', 'e2e/**/*.ts', 'scripts/**/*.{js,mjs}'],
     languageOptions: {
       globals: { ...globals.node },
     },
@@ -36,6 +36,7 @@ export default ts.config(
   {
     ignores: [
       'dist/',
+      '.claude/',
       'node_modules/',
       'target/',
       'src-tauri/',

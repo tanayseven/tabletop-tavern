@@ -1,0 +1,2854 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Darts — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --single-dark: color-mix(in srgb, var(--game-bg) 45%, var(--game-grid));
+        --reticle: color-mix(
+          in srgb,
+          var(--game-win-highlight) 80%,
+          var(--game-text)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      input[type='number'] {
+        width: 5em;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .btn:disabled {
+        cursor: default;
+        color: var(--text-muted);
+      }
+
+      .scoreboard {
+        width: min(90vw, 420px);
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        grid-template-rows: 1fr;
+        gap: 8px;
+      }
+
+      .seat {
+        min-width: 0;
+        min-height: 0;
+        padding: 6px 10px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        border: 2px solid var(--border);
+        border-radius: 8px;
+        text-align: center;
+        line-height: 1.3;
+      }
+
+      .seat.active {
+        border-color: var(--win);
+        box-shadow: inset 0 0 0 2px var(--win);
+      }
+
+      .seat-rem {
+        font-size: 26px;
+        font-weight: 700;
+      }
+
+      .seat-turn {
+        font-size: 14px;
+        font-weight: 600;
+        min-height: 1.3em;
+      }
+
+      .board-btn {
+        width: min(90vw, 55vh, 420px);
+        aspect-ratio: 1;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        cursor: crosshair;
+        touch-action: manipulation;
+      }
+
+      .board-btn canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      .aim-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-inline: auto;
+      }
+
+      .turn-line,
+      .aim-label {
+        margin: 0;
+        font-size: 15px;
+        color: var(--game-ink);
+        min-height: 1.6em;
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Darts — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A game of darts on a standard twenty-number board, played as 501 (or
+          the shorter 301) with the usual "finish on a double" rule. One player
+          plays another on the same device, or plays a computer opponent of a
+          chosen difficulty. A match is one, two or three legs to win. Throwing
+          is a short skill-and-timing action: the player picks where to aim, a
+          gently swaying sight shows where the hand is drifting, and the player
+          releases at the moment they choose. No networking, no money and no
+          wagering; the only thing counted is points.
+        </p>
+        <p>
+          This is the first game in the app that runs in real time rather than
+          waiting for a click, and the first whose outcome depends on aim and
+          timing rather than on a choice between legal moves. Those two facts
+          shape most of the differences from the other docs, which are called
+          out where they arise.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Player vs Player (local, taking turns at the same device) or Player
+            vs Computer, chosen before each match.
+          </li>
+          <li>Four computer difficulty levels — see "Computer difficulty".</li>
+          <li>
+            A coin toss for who throws first in the first leg; the toss winner
+            chooses to throw first or second.
+          </li>
+          <li>
+            Two starting scores: 501 (the default) and 301. Both finish on a
+            double or the bull.
+          </li>
+          <li>Match length: first to 1, 2 or 3 legs.</li>
+          <li>
+            The full scoring board: twenty numbered segments in the standard
+            order, single, double and treble rings, the outer bull (25) and the
+            bull (50).
+          </li>
+          <li>
+            Three darts per turn, bust rules, finishing on a double, and the
+            first thrower alternating from leg to leg.
+          </li>
+          <li>
+            Aiming by tap or click on the board, by the arrow keys, or by
+            picking a named target from a list; throwing with a Throw button or
+            Enter/Space.
+          </li>
+          <li>
+            A swaying aiming sight and a small landing scatter, so throws are
+            skilful but never certain.
+          </li>
+          <li>
+            Pause and resume during play, and a reduced-motion mode that
+            respects the system setting.
+          </li>
+          <li>
+            A scoreboard showing each side's remaining score and legs won, a
+            line listing this turn's darts, and a status line describing every
+            dart, bust and result.
+          </li>
+          <li>"Play Again" and "Back to Menu" once the match ends.</li>
+          <li>
+            Automated tests for the scoring geometry, the bust and finish rules,
+            leg and match flow, and the computer's choice of target.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Cricket and other darts games besides 501 and 301.</li>
+          <li>Round the Clock solo practice.</li>
+          <li>Double-in starts.</li>
+          <li>Three or more players, or doubles teams.</li>
+          <li>Checkout hints for the human player.</li>
+          <li>Sound effects.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Darts is a two-player game and reuses the app's shared setup flow,
+          with one step changed and two options added:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Choose the game</strong> — starting score (501 or 301) and
+            match length (first to 1, 2 or 3 legs). Both are shown on one
+            screen, with 501 and "first to 1" preselected, so a player in a
+            hurry presses one button.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 calls heads or tails, exactly
+            as in the other games.
+          </li>
+          <li>
+            <strong>Throw first or second</strong> — whoever wins the toss
+            chooses. If the computer wins the toss it always chooses to throw
+            first, and this screen is skipped.
+          </li>
+          <li><strong>Play</strong> — the match itself.</li>
+        </ol>
+        <p>
+          This differs from Tic Tac Toe and Advanced Tic Tac Toe, where the toss
+          winner picks a mark and then moves first. Darts has no marks; the only
+          thing worth choosing is the throwing order, so that is what the toss
+          winner picks. Throwing first is a real advantage in 501, which is also
+          why the first thrower alternates between legs.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button to the screen before it,
+          as in the other games. Leaving the Play screen mid-match is not
+          possible in the first version, matching the other games' current rule
+          (see Open questions); a Pause button is provided instead, because a
+          real-time game needs a way to stop without losing the match.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Darts cannot be "solved": even a perfect choice of target can miss.
+          Every computer level therefore throws with some scatter, and the
+          levels differ in how tightly their darts group and how cleverly they
+          choose where to aim. Hard is strong but beatable — a good player who
+          times their throws well will win some legs against it. This is a
+          different promise from Tic Tac Toe's Hard, which never loses because
+          that game can be searched to the end; it is the same kind of promise
+          as Advanced Tic Tac Toe's.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — aims at the large single 20 area while
+            it has more than 60 left, then at a sensible single or double to
+            finish. Its darts scatter widely (often into neighbouring numbers,
+            sometimes off the board), so it scores roughly like a beginner.
+          </li>
+          <li>
+            <strong>Easy</strong> — aims at the treble 20 while it has more than
+            60 left, then plays the same sensible finishes. Its darts still
+            scatter widely, so it hits the treble rarely and the single 20 or a
+            neighbour more often.
+          </li>
+          <li>
+            <strong>Medium</strong> — the same choice of targets as Easy (with
+            treble 19 instead of treble 20 when treble 20 would leave exactly
+            1), with a much tighter group. It hits the treble ring a fair share
+            of the time and finishes most legs within a few visits once it is on
+            a double.
+          </li>
+          <li>
+            <strong>Hard</strong> — a tight group, and smarter targets: with
+            between 61 and 100 or so left it looks for a treble that leaves a
+            double finish (for example treble 19 on 97, leaving 40) before
+            falling back on treble 20. It still misses doubles and trebles often
+            enough to be beaten.
+          </li>
+        </ul>
+        <p>
+          At every level, when the remaining score can be finished with one dart
+          it aims at that double (or the bull on 50). Otherwise, with 60 or less
+          left, it aims at the single that leaves the "friendliest" double — the
+          one that can be halved most often (32, then 16, then 40 and so on), so
+          a dart that lands in the single half of a double still leaves another
+          double. The computer pauses briefly before each dart (about two-thirds
+          of a second) so its throws can be followed, and its sight jumps
+          straight to its target rather than swaying.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The board</h3>
+        <ul>
+          <li>
+            The board is divided into twenty equal wedges numbered, clockwise
+            from the top: 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8,
+            11, 14, 9, 12, 5.
+          </li>
+          <li>
+            Each wedge has, from the centre outwards: an inner single area, the
+            thin treble ring (three times the number), an outer single area, and
+            the thin double ring at the edge of the scoring area (twice the
+            number).
+          </li>
+          <li>
+            In the centre, the bull scores 50 and the ring around it, the outer
+            bull, scores 25. The bull counts as a double for finishing; the
+            outer bull does not.
+          </li>
+          <li>
+            The board uses standard proportions: the scoring area is 170 units
+            in radius, the treble ring runs from 99 to 107, the double ring from
+            162 to 170, the outer bull to 15.9 and the bull to 6.35.
+          </li>
+          <li>
+            A dart outside the double ring scores nothing ("Miss") but still
+            counts as one of the turn's three darts.
+          </li>
+          <li>
+            A dart landing exactly on a circular wire counts for the area on the
+            inner side of it; a dart landing exactly on a straight wire between
+            two numbers counts for the next number clockwise. (A real board's
+            wires decide this physically; the app needs a fixed rule, and this
+            one is simple to state and test.)
+          </li>
+          <li>
+            Every dart sticks where it lands. There are no bounce-outs and no
+            darts falling out of the board.
+          </li>
+        </ul>
+        <h3>A leg of 501 or 301</h3>
+        <ul>
+          <li>
+            Both players start the leg on the chosen score (501 or 301). Each
+            dart's score is subtracted from the thrower's remaining score.
+          </li>
+          <li>
+            Players take turns ("visits") of up to three darts each. The visit
+            ends after the third dart, or earlier on a bust or a finish.
+          </li>
+          <li>
+            The leg is won by the first player to reach exactly zero with a dart
+            in a double ring or the bull. The highest possible one-visit finish
+            is therefore 170 (treble 20, treble 20, bull).
+          </li>
+          <li>
+            A dart that would leave the player below zero, at exactly 1, or at
+            exactly zero with a dart that is not a double or the bull is a
+            <strong>bust</strong>: the player's score goes back to what it was
+            at the start of that visit (every dart of the visit is cancelled,
+            not just the last one), the remaining darts of the visit are not
+            thrown, and play passes to the other player.
+          </li>
+          <li>
+            Exactly 1 is a bust because no double is worth 1, so the player
+            could never finish from it.
+          </li>
+          <li>
+            A finish with the first or second dart of a visit ends the leg at
+            once; the remaining darts are not thrown.
+          </li>
+        </ul>
+        <h3>A match</h3>
+        <ul>
+          <li>
+            The match is won by the first player to win the chosen number of
+            legs (1, 2 or 3).
+          </li>
+          <li>
+            The toss decides who throws first in the first leg. After that, the
+            first thrower alternates leg by leg, whoever won the previous leg.
+          </li>
+          <li>
+            Every leg starts both players back on the starting score with an
+            empty board.
+          </li>
+          <li>
+            Once the match is won, nothing more can be thrown and two options
+            appear: "Play Again" (a new match with the same setup and the same
+            first thrower as before, without a new toss) and "Back to Menu".
+          </li>
+          <li>
+            There is no limit on the number of visits; a leg always continues
+            until someone finishes.
+          </li>
+        </ul>
+        <h3>Throwing in the app</h3>
+        <p>
+          These are the app's own throwing rules, standing in for a real arm.
+        </p>
+        <ul>
+          <li>
+            The thrower sets an <strong>aim point</strong>: by tapping or
+            clicking anywhere on the board, by nudging it with the arrow keys
+            (small steps; larger steps with Shift held), or by choosing a named
+            target from a list (for example "Treble 20", "Double 16", "Bull").
+            The aim point stays where it was between darts and between visits.
+          </li>
+          <li>
+            While a human is aiming, a <strong>sight</strong> drifts in a slow,
+            smooth loop around the aim point, never more than about 10 units
+            away (a little more than the width of a treble ring). The loop is
+            the same every time; learning its rhythm is part of the skill.
+          </li>
+          <li>
+            Pressing <strong>Throw</strong> (or Enter or Space with the board
+            focused) releases the dart at the sight's position at that instant,
+            plus a small random scatter of a few units. Aiming alone never
+            throws.
+          </li>
+          <li>
+            The dart takes about a third of a second to arrive. While it is in
+            the air, and while the result of a visit is on show (about one
+            second), further throws are ignored.
+          </li>
+          <li>
+            Tapping the board only moves the aim point; it never throws. This
+            keeps a stray tap from wasting a dart.
+          </li>
+          <li>
+            In Player vs Computer, all input is ignored while the computer is
+            throwing.
+          </li>
+          <li>
+            <strong>Pause</strong> stops the sight, any dart in the air and the
+            computer, and disables throwing until resumed. It does not change
+            any score.
+          </li>
+          <li>
+            With <strong>reduced motion</strong> (the system setting), the sight
+            stays still on the aim point and darts appear at once where they
+            land. To keep the game equally hard, each throw still takes the
+            sight's offset from a random moment of its loop, so a reduced-motion
+            throw lands exactly as a normal throw released at a random instant
+            would.
+          </li>
+        </ul>
+        <h3>Status and display</h3>
+        <ul>
+          <li>
+            The status line always says whose throw it is, how many they have
+            left and how many darts remain in the visit; after each dart it
+            names what was hit and for how much; after a visit it gives the
+            visit's total, or "bust"; after a leg or the match it names the
+            winner and the legs score.
+          </li>
+          <li>
+            The scoreboard shows both sides' names, remaining scores and legs
+            won, with the side to throw marked by the word "Throwing" as well as
+            a highlighted border, so the turn is never shown by colour alone.
+          </li>
+          <li>
+            A line under the board lists the darts of the current visit, and
+            another names the area currently under the aim point (or, on the
+            computer's turn, the target it is aiming at).
+          </li>
+          <li>
+            Darts already thrown this visit stay drawn on the board until the
+            visit ends, each numbered 1, 2 or 3.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the first row of controls, and the coin
+            toss is replaced by choosing who throws first. Changing any setup
+            control starts a fresh match, standing in for "Back to Menu". The
+            second row holds the timing tools (Pause, Slow motion, Step one
+            frame), a reduced-motion switch that starts from your system
+            setting, "Rigged throws" (every dart, the computer's included, lands
+            exactly on its aim point) and a seed that fixes the random scatter,
+            so a test can be replayed identically. The board is drawn simply,
+            with no art.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Start
+              <select id="start">
+                <option value="501">501</option>
+                <option value="301">301</option>
+              </select>
+            </label>
+            <label
+              >Match
+              <select id="legs">
+                <option value="1">First to 1 leg</option>
+                <option value="2">First to 2 legs</option>
+                <option value="3">First to 3 legs</option>
+              </select>
+            </label>
+            <label
+              >Throws first
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+          </div>
+          <div class="controls">
+            <button class="btn" id="pause" type="button" aria-pressed="false">
+              Pause
+            </button>
+            <button class="btn" id="slow" type="button" aria-pressed="false">
+              Slow motion
+            </button>
+            <button class="btn" id="step" type="button">Step one frame</button>
+            <label><input type="checkbox" id="reduced" /> Reduced motion</label>
+            <label
+              >Throws
+              <select id="rig">
+                <option value="natural">Natural (sway and scatter)</option>
+                <option value="exact">Rigged: land exactly on the aim</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input type="number" id="seed" value="1" min="1" step="1" />
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="scoreboard" id="scoreboard">
+              <div class="seat" id="seat0">
+                <div id="seat0-name"></div>
+                <div class="seat-rem" id="seat0-rem"></div>
+                <div id="seat0-legs"></div>
+                <div class="seat-turn" id="seat0-turn"></div>
+              </div>
+              <div class="seat" id="seat1">
+                <div id="seat1-name"></div>
+                <div class="seat-rem" id="seat1-rem"></div>
+                <div id="seat1-legs"></div>
+                <div class="seat-turn" id="seat1-turn"></div>
+              </div>
+            </div>
+            <button class="board-btn" id="board" type="button">
+              <canvas id="canvas" aria-hidden="true"></canvas>
+            </button>
+            <p class="aim-label" id="aim-label"></p>
+            <p class="turn-line" id="turn-line"></p>
+            <div class="aim-row">
+              <label
+                >Aim at
+                <select
+                  id="aim-select"
+                  aria-label="Aim at a named target"
+                ></select>
+              </label>
+              <button
+                class="btn"
+                id="throw"
+                type="button"
+                aria-label="Throw a dart"
+              >
+                Throw
+              </button>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the match up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Darts is not in the menu today. Adding it makes it a new entry in the
+          "Tabletop &amp; sports" section, so it also turns up when a player
+          types "darts" (or part of it) into the menu's search bar. Until the
+          game is built, its entry would show the same grayed-out "Coming soon"
+          label as any other unfinished game; once built, the button leads into
+          the mode screen. Nothing about the other games, their order or the
+          menu's look changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board is round, so it fits the app's square board rule exactly: as
+          large as fits in nine-tenths of the window's width and a little over
+          half its height, and never more than the shared maximum. In the
+          default portrait window (600×900) that is the maximum, 420 pixels; at
+          the 400×600 minimum it is about 210 pixels, not the 330 the shared
+          rule would give, because Darts carries more below its board than any
+          other game (the aim and visit lines and the aim row) and at the shared
+          size the column would overflow and scroll the board away as the player
+          throws. Short landscape windows shrink it the same way; a 1280×720
+          window gives about 330 pixels. The drawn board includes the ring of
+          numbers around the scoring area, so the scoring area itself is about
+          three-quarters of that width.
+        </p>
+        <p>
+          That makes the targets small. In the default window the treble and
+          double rings are about 7 pixels thick and the bull about 12 pixels
+          across; at the minimum, about 4 pixels and 6 pixels. The width of one
+          treble box (along the ring) is about 30 pixels by default and 15 at
+          the minimum. This is far below a comfortable touch target, and it is
+          flagged as the one way Darts strains the window — not its shape, but
+          its scale. It is acceptable because the player never has to hit a ring
+          with a fingertip: a tap only places the aim point, the arrow keys and
+          the named-target list refine it precisely, and the sway and scatter
+          (about 10 and a few units) are larger than any error from tapping. The
+          numbers around the edge are drawn at about 15 pixels at the maximum
+          and 8 at the minimum, which stays legible.
+        </p>
+        <p>
+          Below the status line sits the scoreboard (one short row of two
+          boxes), then the board, then the aim and visit lines, the aim row
+          (target list and Throw) and the end-of-match row. In the default
+          window this all fits without scrolling. At 400×600 the column is
+          tight: the app should place the end-of-match buttons in the same
+          reserved space as the aim row, with one of the two hidden at any time,
+          rather than stacking both. Nothing is ever inserted into the column
+          during play, so the board never moves while a player is aiming. The
+          Pause button sits in the game header beside the theme switch, not in
+          the column.
+        </p>
+        <p>
+          Being real time adds two concerns the turn-based games don't have. The
+          sight is animated, so the board is redrawn continuously while a human
+          is aiming; the game updates at a fixed rate (sixty steps a second)
+          whatever the screen's refresh rate, so the sway's rhythm and the
+          dart's flight time are the same on every device. And the game must
+          stop when it is not visible: when the window is hidden or the app goes
+          to the background, it pauses itself, and resumes only when the player
+          presses Resume. The portrait window suits Darts well; a landscape
+          window would only add empty margin beside the board.
+        </p>
+        <p>
+          Every control works by keyboard and by touch. Nothing depends on
+          hover: the area under the aim point is always written out, and the
+          sight is drawn the same way whether a mouse is over the board or not.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The scoring geometry, the bust and finish rules, leg and match flow,
+          and the computer's choice of target are plain rules and should be
+          covered by automated tests that don't draw anything. The timing,
+          controls and layout are best checked by hand. Every case below should
+          be verified one way or the other.
+        </p>
+
+        <h3>Scoring the board</h3>
+        <ul>
+          <li>A dart in the bull scores 50.</li>
+          <li>A dart in the outer bull scores 25.</li>
+          <li>A dart in the treble 20 scores 60.</li>
+          <li>A dart in the double 20 scores 40.</li>
+          <li>Both single areas of a number score its face value.</li>
+          <li>
+            The numbers run 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8,
+            11, 14, 9, 12, 5 clockwise from the top.
+          </li>
+          <li>A dart off the board scores nothing but uses up a dart.</li>
+          <li>A dart exactly on a circular wire counts for the inner area.</li>
+          <li>
+            A dart exactly on a straight wire counts for the next number
+            clockwise.
+          </li>
+        </ul>
+
+        <h3>Turns and busts</h3>
+        <ul>
+          <li>Three darts make a visit, then the other player throws.</li>
+          <li>Going below zero is a bust.</li>
+          <li>Leaving exactly 1 is a bust.</li>
+          <li>Reaching zero with a single is a bust.</li>
+          <li>
+            A bust restores the score from the start of the visit, cancelling
+            earlier darts in it.
+          </li>
+          <li>A bust ends the visit at once, even with darts left.</li>
+        </ul>
+
+        <h3>Finishing and legs</h3>
+        <ul>
+          <li>Finishing on a double wins the leg.</li>
+          <li>Finishing on the bull wins the leg.</li>
+          <li>A finish with the first dart ends the visit at once.</li>
+          <li>The first thrower alternates from leg to leg.</li>
+          <li>The match ends at the chosen number of legs and stops play.</li>
+          <li>Choosing 301 starts both players on 301.</li>
+        </ul>
+
+        <h3>Throwing controls</h3>
+        <ul>
+          <li>
+            The sight sways around the aim point and Throw releases where it is.
+          </li>
+          <li>Pause freezes the sight, a dart in the air and the computer.</li>
+          <li>Step one frame advances exactly one update while paused.</li>
+          <li>Slow motion runs everything at a quarter of normal speed.</li>
+          <li>A second Throw while a dart is in the air does nothing.</li>
+          <li>The arrow keys move the aim and Enter throws.</li>
+          <li>A tap or click moves the aim but never throws.</li>
+          <li>Reduced motion keeps the sight still and lands darts at once.</li>
+          <li>
+            The game pauses itself when the window is hidden — check in the app.
+          </li>
+          <li>
+            The sway and flight run at the same speed on any screen refresh rate
+            — check in the app.
+          </li>
+        </ul>
+
+        <h3>Computer players</h3>
+        <ul>
+          <li>The computer throws by itself and ignores the player's input.</li>
+          <li>On 40 the computer aims at double 20.</li>
+          <li>On 41 the computer aims at single 9 to leave 32.</li>
+          <li>On 97 Hard aims at treble 19, leaving 40.</li>
+          <li>On 97 Medium aims at treble 20 and then sets up a double.</li>
+          <li>Far from finishing, Very Easy aims at the single 20.</li>
+          <li>
+            Each level's darts group more tightly than the level below — check
+            in the app, over many throws.
+          </li>
+          <li>
+            Hard is strong but beatable: a careful player wins some legs — check
+            in the app.
+          </li>
+        </ul>
+
+        <h3>Status and match end</h3>
+        <ul>
+          <li>
+            The status line names the thrower, their score and the darts left.
+          </li>
+          <li>The end-of-match buttons are hidden until the match ends.</li>
+          <li>
+            Play Again starts a new match with the same setup and first thrower.
+          </li>
+          <li>Back to Menu starts over from the setup.</li>
+        </ul>
+
+        <h3>Layout and palettes</h3>
+        <ul>
+          <li>
+            At 400×600 the whole Play screen fits without sideways scrolling and
+            the rings stay at least 5 pixels thick — check in the app.
+          </li>
+          <li>
+            The board, sight and darts are clear in both the light and the dark
+            palette — check in the app.
+          </li>
+          <li>
+            The board does not move or resize during a match, including when the
+            end-of-match buttons appear — check in the app.
+          </li>
+          <li>
+            Every control can be used by touch alone and by keyboard alone, with
+            no hover — check in the app.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>Cricket and other darts games besides 501 and 301.</h3>
+        <h4>Summary</h4>
+        <p>
+          Cricket is the most popular darts game after 501: players race to
+          "close" the numbers 15 to 20 and the bull while scoring points on
+          numbers they have closed and the opponent has not. It was left out
+          because it needs a different scoreboard, a different computer strategy
+          and its own tests, and the first version set out to prove the throwing
+          model on the simplest scoring game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The game list on the "Choose the game" screen gains "Cricket" beside
+            501 and 301. Match length (first to 1, 2 or 3 legs) applies to it
+            unchanged.
+          </li>
+          <li>
+            Only 15, 16, 17, 18, 19, 20 and the bull count. A single is one
+            mark, a double two, a treble three; the outer bull is one bull mark
+            and the bull two. Darts anywhere else score nothing but use a dart.
+          </li>
+          <li>
+            Three marks on a number "close" it for that player. Marks beyond the
+            third, on a number the opponent has not closed, score its value in
+            points (25 for the bull) for each extra mark.
+          </li>
+          <li>
+            Once both players have closed a number, it is dead: further hits on
+            it score nothing.
+          </li>
+          <li>
+            A player wins the leg when they have closed all seven targets and
+            have at least as many points as the opponent. If they close
+            everything while behind on points, play continues until they draw
+            level or ahead on points (by scoring on numbers still open for the
+            opponent) or the opponent closes everything with more points.
+          </li>
+          <li>
+            There are no busts and no double finish in Cricket. Visits are still
+            three darts, and the first thrower still alternates by leg.
+          </li>
+          <li>
+            Computer players use the same scatter per level as in 501. Their
+            target choice: close the highest number the opponent has open; score
+            on a number only they have closed when ahead on marks; and at Hard,
+            prefer to close a number on which the opponent is scoring. Very Easy
+            simply works down from 20 to 15, then the bull.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The scoreboard becomes a small table: one row per target (20 down to
+            15, then Bull), a marks column for each player, and a points total
+            at the bottom. Marks are shown as a written count ("2 of 3",
+            "Closed") so they never depend on symbols or colour.
+          </li>
+          <li>
+            Dead numbers are labelled "Closed by both" in the table; their
+            wedges on the board are not dimmed with transparency (which would
+            read differently in each palette) but drawn in the muted cell
+            colour.
+          </li>
+          <li>
+            The table is seven short rows; at 400×600 it does not fit above the
+            board, so it replaces the two-box scoreboard with a collapsible
+            summary line ("You: 4 closed, 35 pts — Computer: 3 closed, 20 pts")
+            and a "Show table" button that opens the full table over the aim
+            row. In the default window the full table sits beside the summary
+            without scrolling.
+          </li>
+          <li>Touch and keyboard control is unchanged.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version's board geometry and throwing model,
+            unchanged.
+          </li>
+          <li>
+            Changes the setup screen (a third game choice) and the scoreboard,
+            which becomes game-specific.
+          </li>
+          <li>
+            Risk: the extra table costs height in the portrait window, which is
+            already tight at the minimum. Risk: the computer's Cricket strategy
+            is a separate piece of work and must be tested on its own.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A single, double and treble on 20 add one, two and three marks.
+          </li>
+          <li>The outer bull adds one bull mark and the bull two.</li>
+          <li>Hits on 1 to 14 score nothing and still use a dart.</li>
+          <li>
+            The fourth mark on a number the opponent has open scores its value.
+          </li>
+          <li>Hits on a number both players have closed score nothing.</li>
+          <li>Closing everything while ahead on points wins the leg.</li>
+          <li>Closing everything while behind does not win; play continues.</li>
+          <li>Each computer level picks targets as described above.</li>
+          <li>
+            The marks table reads correctly by screen reader and at 400×600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should Cricket have a points-free "no score" variant? Assumed: no,
+            standard Cricket only.
+          </li>
+          <li>
+            Are other games (Killer, Halve-It) wanted? Assumed: not planned;
+            each would need its own plan.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the board and throwing are reused, but the rules, scoreboard
+          and computer strategy are all new.
+        </p>
+
+        <h3>Round the Clock solo practice.</h3>
+        <h4>Summary</h4>
+        <p>
+          A single-player practice game: hit 1, then 2, then 3 and so on up to
+          20 and finally the bull, in as few darts as possible. Left out because
+          the first version is a two-player game and the app's setup flow had no
+          solo branch for Darts.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Chosen from the mode screen as a third option, "Practice". It skips
+            difficulty, the coin toss and the throw-order step: choose options,
+            then play.
+          </li>
+          <li>
+            The current target starts at 1. Any hit on the current number
+            (single, double or treble) advances the target by one; other darts
+            do nothing. After 20 the target is the bull (outer bull or bull both
+            count).
+          </li>
+          <li>
+            Darts are still thrown in visits of three only for display; there is
+            no opponent and no bust.
+          </li>
+          <li>
+            Option "Doubles count extra" (off by default): a double advances two
+            numbers and a treble three, never past 20 before the bull.
+          </li>
+          <li>
+            The round ends when the bull is hit. The result is the number of
+            darts used. A running timer is shown for interest but does not
+            decide anything.
+          </li>
+          <li>
+            The best dart count for each option is kept on the device only if
+            the app ever gains saved data; otherwise each session starts fresh.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The scoreboard is replaced by one box: "Target: 7 — 18 darts used".
+            The current target's wedge is outlined on the board with a thick
+            border and named in the aim line, never shown by colour alone.
+          </li>
+          <li>
+            Fits the portrait window better than the two-player game, since the
+            scoreboard is smaller. Touch and keyboard as in the main game.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            At 400 by 600 the single box is shorter than the two-player
+            scoreboard, so the board keeps its 330 pixels with room to spare.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends on the first version's board and throwing model.</li>
+          <li>
+            Changes the mode screen, which today offers only the two two-player
+            modes.
+          </li>
+          <li>
+            Risk: a best-score record needs saved data on the device, which the
+            app does not have apart from the theme setting.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Practice skips difficulty, toss and throw order.</li>
+          <li>A hit on the current number advances the target by one.</li>
+          <li>A hit on any other number does not advance it.</li>
+          <li>With "Doubles count extra", a treble advances three numbers.</li>
+          <li>After 20 the target is the bull; either bull ring finishes.</li>
+          <li>The finish screen shows the number of darts used.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should practice offer a computer "ghost" to race? Assumed: no.
+          </li>
+          <li>
+            Should the target order be clockwise around the board instead of
+            numerical? Assumed: numerical, as is most common.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small — a simple counter on top of the existing board, plus one new
+          option on the mode screen.
+        </p>
+
+        <h3>Double-in starts.</h3>
+        <h4>Summary</h4>
+        <p>
+          A common 501/301 variant in which a player's score does not start
+          going down until they hit a double. Left out to keep the first
+          version's rules to the most widely played form.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            An on/off option on the "Choose the game" screen, off by default,
+            applying to both players.
+          </li>
+          <li>
+            Until a player hits a double (or the bull), their darts score
+            nothing. The dart that hits the double counts in full, and every
+            later dart counts as normal.
+          </li>
+          <li>
+            Once "in", a player stays in for the rest of the leg, even after a
+            bust. A bust in the same visit as the opening double cancels the
+            whole visit, so the player is out again.
+          </li>
+          <li>
+            Computer players aim at double 20 until they are in (Hard: the
+            double nearest its current aim; Very Easy: the double 20 only).
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            Each scoreboard box gains a line "Not in yet" until that player hits
+            a double. The status line names the opening double.
+          </li>
+          <li>No layout change beyond one extra short line per box.</li>
+        </ul>
+        <ul>
+          <li>
+            The switch on "Choose the game" is a labelled checkbox at least 44
+            pixels tall, reachable by Tab and toggled with Space.
+          </li>
+          <li>
+            At 400 by 600 "Not in yet" replaces the "Throwing" marker's spare
+            space in the box rather than adding a line, so the board keeps its
+            size. Aiming and throwing by touch and keyboard are unchanged.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Depends on the first version's scoring and bust rules.</li>
+          <li>Changes the setup screen by one switch.</li>
+          <li>
+            Risk: the bust-on-opening-visit edge case must be tested carefully.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Before the opening double, darts score nothing.</li>
+          <li>The opening double scores its full value.</li>
+          <li>A bust in a later visit does not put the player out again.</li>
+          <li>A bust in the opening visit cancels the opening double.</li>
+          <li>The computer aims at a double until it is in.</li>
+          <li>
+            The scoreboard shows "Not in yet" until the opening double and
+            removes it after.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the outer bull open? Assumed: no, only doubles and the bull.
+          </li>
+          <li>
+            Should the computer at Very Easy be allowed to stay out for a whole
+            leg? Assumed: yes; the leg simply continues until someone finishes.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — one flag per player and one setup switch.</p>
+
+        <h3>Three or more players, or doubles teams.</h3>
+        <h4>Summary</h4>
+        <p>
+          Up to four players taking turns, or two teams of two sharing a score.
+          Left out because the shared setup flow is built for two sides and a
+          coin toss, and a larger scoreboard does not fit the portrait window
+          without redesign.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The mode screen offers "2 to 4 players"; each seat is set to Human
+            or Computer (with its own difficulty). This replaces the coin toss
+            with a fixed order chosen on screen, as Ludo does.
+          </li>
+          <li>
+            Visits go round the seats in order. A leg ends when any one player
+            finishes; the first thrower moves on one seat each leg.
+          </li>
+          <li>
+            Teams (four players only): partners sit opposite in the order and
+            share one remaining score; any partner may finish it.
+          </li>
+          <li>All scoring, bust and finish rules are unchanged.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The scoreboard becomes a two-by-two grid of smaller boxes (name,
+            remaining, legs), keeping both grid axes fixed so the boxes stay
+            equal. At 400×600 each box is about 180 pixels wide, enough for a
+            short name and a three-digit score.
+          </li>
+          <li>
+            A "pass the device" pause is not needed, since nothing is hidden;
+            the status line names whose throw it is.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            Touch and keyboard: the extra seats are chosen on the setup screen
+            with the same large buttons; throwing is unchanged.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the first version, and on a seat-setup screen like
+            Ludo's.
+          </li>
+          <li>
+            Changes the setup flow for Darts only; the shared toss is unused.
+          </li>
+          <li>
+            Risk: a taller scoreboard pushes the board smaller at the minimum
+            window.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Visits go round all seats in order.</li>
+          <li>The first thrower moves on one seat per leg.</li>
+          <li>Partners share a score, and either can finish.</li>
+          <li>Several computer seats play in turn without stalling.</li>
+          <li>The four-box scoreboard fits at 400×600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Is four the right maximum? Assumed: yes.</li>
+          <li>
+            In teams, can both partners be computers? Assumed: yes, any seat can
+            be a computer.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules barely change, but setup and the scoreboard are
+          new.
+        </p>
+
+        <h3>Checkout hints for the human player.</h3>
+        <h4>Summary</h4>
+        <p>
+          When a player has 170 or less, a line suggests a way to finish in the
+          darts left (for example "T20, D20" on 100). Left out because the first
+          version wanted the player to work finishes out themselves, and because
+          the hint would need a table of preferred routes.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>An option, off by default; it never changes any score.</li>
+          <li>
+            Shown at the start of each dart, using the darts left in the visit.
+            If no finish is possible with the darts left (for example 169, or
+            any score above 170), it says "No finish this visit".
+          </li>
+          <li>
+            Routes prefer trebles of high numbers, then the double with most
+            halvings left (32, 16, 40), the same preference the computer uses.
+          </li>
+          <li>Hints are never shown for computer players.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One line under the visit line ("Finish: T20, D20"), always reserved
+            so the board never moves.
+          </li>
+          <li>
+            A "Use hint" button sets the aim to the first suggested target.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The "Use hint" button is at least 44 pixels tall and in the focus
+            order after Throw; the H key does the same.
+          </li>
+          <li>
+            At 400 by 600 the hint line and the visit line share one reserved
+            line ("Visit: T20 · Finish: T20, D20"), so the board keeps its 330
+            pixels. When hints are off, the line is still reserved so turning
+            them on never moves the board.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the computer's finishing logic, extended to three darts.
+          </li>
+          <li>Risk: one more line costs height at the minimum window.</li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>On 170 with three darts the hint is T20, T20, Bull.</li>
+          <li>On 169 the hint says there is no finish this visit.</li>
+          <li>On 40 with one dart the hint is D20.</li>
+          <li>The hint updates after each dart.</li>
+          <li>"Use hint" moves the aim to the suggested target.</li>
+          <li>With hints off, nothing is shown and the layout is unchanged.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Should hints be on by default at Very Easy? Assumed: no.</li>
+          <li>
+            Should the hint change if the player misses the first suggested
+            target? Assumed: yes, it is worked out again from the new score
+            after every dart.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — the routes are a small search over at most three darts.</p>
+
+        <h3>Sound effects.</h3>
+        <h4>Summary</h4>
+        <p>
+          Short sounds for a dart landing, a bust and a finish. Left out because
+          sound needs licensed assets and a shared on/off setting the app does
+          not yet have.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A soft thud when a dart lands (a duller one for a miss), a short low
+            cue on a bust, and a brighter cue for winning a leg and the match.
+          </li>
+          <li>Sound never changes timing or scoring and stops on Pause.</li>
+          <li>
+            Off until the player turns it on; the choice is remembered on the
+            device.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The app-wide sound button planned in the Tic Tac Toe doc, in the
+            game header. No change to the Play screen.
+          </li>
+        </ul>
+        <ul>
+          <li>
+            The sound button is labelled by state, at least 44 pixels square for
+            touch and reachable by keyboard. Nothing is added to the play
+            column, so the 400 by 600 layout is unchanged.
+          </li>
+          <li>
+            Everything a sound signals is already in the status line, so nothing
+            depends on hearing it.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Depends on the shared sound setting being built for the whole app.
+          </li>
+          <li>
+            Risk: sounds must be original or freely licensed; audio may be
+            blocked until the player interacts with the page.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>Sound is off on first launch.</li>
+          <li>
+            With sound on, each landing, bust and finish plays its cue once.
+          </li>
+          <li>No sound plays while paused.</li>
+          <li>The setting survives a reload.</li>
+          <li>A bust plays its cue once, as soon as the busting dart lands.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a 180 get a special cue? Assumed: yes, a short cheer-like
+            chord.
+          </li>
+          <li>
+            Should computer throws make sounds? Assumed: yes, the same as a
+            person's.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small, once the app-wide sound setting exists; Medium if it is built
+          for Darts first.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the toss winner choose the throwing order rather than throw
+            first automatically? Assumed: yes, they choose; the computer always
+            chooses to throw first.
+          </li>
+          <li>
+            Should the human's steadiness (the sway's size) be adjustable?
+            Assumed: no, one fixed steadiness for everyone in the first version;
+            difficulty applies only to the computer.
+          </li>
+          <li>
+            Should darts ever bounce out? Assumed: no, every dart sticks where
+            it lands.
+          </li>
+          <li>
+            What is the default match length? Assumed: first to 1 leg, so a game
+            is short.
+          </li>
+          <li>
+            Should leaving mid-match be allowed? Assumed: not in the first
+            version, the same as the other games; Pause covers stopping for a
+            while.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- Rules: plain functions, no page access ---------------------
+        const ORDER = [
+          20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5,
+        ]
+        const RING = {
+          bull: 6.35,
+          outer: 15.9,
+          trebleIn: 99,
+          trebleOut: 107,
+          doubleIn: 162,
+          doubleOut: 170,
+        }
+        const SIGMA = { 'very-easy': 32, easy: 22, medium: 14, hard: 8 }
+        const HUMAN_SIGMA = 4
+        const SWAY = 10
+        const KIND_R = { S: 58, O: 134, T: 103, D: 166 }
+
+        // x to the right, y upwards, in board units from the centre.
+        function hitAt(x, y) {
+          const r = Math.hypot(x, y)
+          if (r <= RING.bull)
+            return { label: 'Bull', short: 'Bull', value: 50, double: true }
+          if (r <= RING.outer)
+            return {
+              label: 'Outer bull',
+              short: '25',
+              value: 25,
+              double: false,
+            }
+          if (r > RING.doubleOut)
+            return { label: 'Miss', short: 'Miss', value: 0, double: false }
+          const deg = (Math.atan2(x, y) * 180) / Math.PI
+          const idx = Math.floor(((((deg + 9) % 360) + 360) % 360) / 18) % 20
+          const n = ORDER[idx]
+          if (r <= RING.trebleIn || (r > RING.trebleOut && r <= RING.doubleIn))
+            return {
+              label: 'Single ' + n,
+              short: 'S' + n,
+              value: n,
+              double: false,
+            }
+          if (r <= RING.trebleOut)
+            return {
+              label: 'Treble ' + n,
+              short: 'T' + n,
+              value: 3 * n,
+              double: false,
+            }
+          return {
+            label: 'Double ' + n,
+            short: 'D' + n,
+            value: 2 * n,
+            double: true,
+          }
+        }
+
+        function targetPoint(id) {
+          if (id === 'BULL') return { x: 0, y: 0 }
+          if (id === 'OB') return { x: 0, y: 11 }
+          if (id === 'MISS') return { x: 0, y: 200 }
+          const n = Number(id.slice(1))
+          const th = (ORDER.indexOf(n) * 18 * Math.PI) / 180
+          const r = KIND_R[id[0]]
+          return { x: r * Math.sin(th), y: r * Math.cos(th) }
+        }
+
+        function targetName(id) {
+          if (id === 'BULL') return 'Bull'
+          if (id === 'OB') return 'Outer bull'
+          if (id === 'MISS') return 'Off the board'
+          const n = id.slice(1)
+          return (
+            { S: 'Single ', O: 'Outer single ', T: 'Treble ', D: 'Double ' }[
+              id[0]
+            ] + n
+          )
+        }
+
+        function newLeg(start, starter) {
+          return {
+            rem: [start, start],
+            toThrow: starter,
+            turnStart: start,
+            darts: [],
+            done: false,
+            winner: null,
+          }
+        }
+
+        // Returns 'continue', 'turn-over', 'bust' or 'checkout'.
+        function applyDart(leg, hit) {
+          if (leg.done) throw new Error('leg is over')
+          const p = leg.toThrow
+          leg.darts.push(hit)
+          const after = leg.rem[p] - hit.value
+          if (after < 0 || after === 1 || (after === 0 && !hit.double)) {
+            leg.rem[p] = leg.turnStart
+            return 'bust'
+          }
+          leg.rem[p] = after
+          if (after === 0) {
+            leg.done = true
+            leg.winner = p
+            return 'checkout'
+          }
+          return leg.darts.length === 3 ? 'turn-over' : 'continue'
+        }
+
+        function nextTurn(leg) {
+          leg.toThrow = 1 - leg.toThrow
+          leg.turnStart = leg.rem[leg.toThrow]
+          leg.darts = []
+        }
+
+        function newMatch(start, target, starter) {
+          return {
+            start,
+            target,
+            legs: [0, 0],
+            legStarter: starter,
+            leg: newLeg(start, starter),
+            over: false,
+            winner: null,
+          }
+        }
+
+        function recordLeg(m) {
+          const w = m.leg.winner
+          m.legs[w]++
+          if (m.legs[w] >= m.target) {
+            m.over = true
+            m.winner = w
+          }
+          return m.over
+        }
+
+        function startNextLeg(m) {
+          m.legStarter = 1 - m.legStarter
+          m.leg = newLeg(m.start, m.legStarter)
+        }
+
+        const isFinish = (r) => r === 50 || (r >= 2 && r <= 40 && r % 2 === 0)
+        const halvings = (n) => {
+          let k = 0
+          while (n > 0 && n % 2 === 0) {
+            n /= 2
+            k++
+          }
+          return k
+        }
+
+        function setupSingle(r) {
+          let best = null
+          for (let s = 20; s >= 1; s--) {
+            const left = r - s
+            if (left >= 2 && left <= 40 && left % 2 === 0) {
+              const score = halvings(left) * 100 + left
+              if (!best || score > best.score) best = { s, score }
+            }
+          }
+          return best ? 'S' + best.s : 'S1'
+        }
+
+        function computerTarget(r, level) {
+          if (isFinish(r)) return r === 50 ? 'BULL' : 'D' + r / 2
+          if (r <= 60) return setupSingle(r)
+          if (level === 'very-easy') return 'S20'
+          if (level === 'easy') return r - 60 >= 2 ? 'T20' : 'S20'
+          if (level === 'hard')
+            for (let t = 20; t >= 10; t--)
+              if (isFinish(r - 3 * t)) return 'T' + t
+          return r - 60 >= 2 ? 'T20' : 'T19'
+        }
+
+        function rngFrom(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function gauss(rng) {
+          const u = 1 - rng()
+          const v = rng()
+          return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
+        }
+
+        function swayAt(t) {
+          return {
+            x: SWAY * Math.sin((2 * Math.PI * t) / 150),
+            y: 0.8 * SWAY * Math.sin((2 * Math.PI * t) / 97),
+          }
+        }
+        // --- End rules ---------------------------------------------------
+
+        const $ = (id) => document.getElementById(id)
+        const STEP = 1000 / 60
+        const FLIGHT = 18
+        const CPU_WAIT = 40
+        const REVIEW = 60
+        const HALF = 225 // board units from the centre to the canvas edge
+
+        let setup, match, phase, clock, aim, flight, reviewLeft, reviewNext
+        let paused = false
+        let slow = false
+        let reduced = false
+        let rng
+        let cpuTarget = null
+        let cpuWait = 0
+        let cpuToken = 0
+        let message = ''
+
+        const mq = window.matchMedia
+          ? window.matchMedia('(prefers-reduced-motion: reduce)')
+          : null
+        const systemReduced = Boolean(mq && mq.matches)
+        $('reduced').checked = systemReduced
+
+        // Aim list
+        const aimSelect = $('aim-select')
+        const AIM_IDS = ['BULL', 'OB']
+        for (const n of [...ORDER].sort((a, b) => b - a))
+          AIM_IDS.push('T' + n, 'D' + n, 'S' + n, 'O' + n)
+        aimSelect.append(new Option('Choose a target…', ''))
+        for (const id of AIM_IDS)
+          aimSelect.append(new Option(targetName(id), id))
+
+        function name(p) {
+          if (setup.mode === 'pvp') return p === 0 ? 'Player 1' : 'Player 2'
+          return p === 0 ? 'You' : 'The computer'
+        }
+        const isYou = (p) => setup.mode === 'pvc' && p === 0
+        const isCpu = (p) => setup.mode === 'pvc' && p === 1
+        const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
+
+        function upNow(p) {
+          if (isYou(p)) return 'Your throw'
+          if (isCpu(p)) return 'The computer is throwing'
+          return `${name(p)} to throw`
+        }
+        function upNext(p) {
+          if (isYou(p)) return 'Your throw next.'
+          return `${name(p)} throws next.`
+        }
+        function aimingText() {
+          const leg = match.leg
+          const p = leg.toThrow
+          return `${upNow(p)} — ${leg.rem[p]} left, ${plural(3 - leg.darts.length, 'dart')} to throw.`
+        }
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            start: Number($('start').value),
+            legs: Number($('legs').value),
+            first: $('first').value === 'p1' ? 0 : 1,
+            rig: $('rig').value,
+            seed: Math.max(1, Math.floor(Number($('seed').value) || 1)),
+          }
+          reduced = $('reduced').checked
+          $('difficulty').disabled = setup.mode === 'pvp'
+        }
+
+        function newGame(build) {
+          cpuToken++
+          rng = rngFrom(setup.seed)
+          match = newMatch(setup.start, setup.legs, setup.first)
+          if (build) build(match)
+          aim = targetPoint('T20')
+          clock = 0
+          flight = null
+          message = ''
+          beginDart()
+        }
+
+        function beginDart() {
+          if (match.over) {
+            phase = 'over'
+          } else if (isCpu(match.leg.toThrow)) {
+            phase = 'cpu'
+            cpuTarget = null
+            cpuWait = CPU_WAIT
+            const token = ++cpuToken
+            setTimeout(() => {
+              if (token !== cpuToken || phase !== 'cpu') return
+              cpuTarget = computerTarget(match.leg.rem[1], setup.difficulty)
+              aim = targetPoint(cpuTarget)
+              renderText()
+            }, 0)
+          } else {
+            phase = 'aim'
+          }
+          renderText()
+        }
+
+        function humanThrow() {
+          if (phase !== 'aim' || paused) return
+          let pt
+          if (setup.rig === 'exact') pt = { ...aim }
+          else {
+            const off = reduced
+              ? swayAt(Math.floor(rng() * 15000))
+              : swayAt(clock)
+            pt = {
+              x: aim.x + off.x + gauss(rng) * HUMAN_SIGMA,
+              y: aim.y + off.y + gauss(rng) * HUMAN_SIGMA,
+            }
+          }
+          launch(pt)
+        }
+
+        function cpuThrow() {
+          const s = setup.rig === 'exact' ? 0 : SIGMA[setup.difficulty]
+          launch({ x: aim.x + gauss(rng) * s, y: aim.y + gauss(rng) * s })
+        }
+
+        function launch(pt) {
+          if (reduced) {
+            land(pt)
+            return
+          }
+          phase = 'flight'
+          flight = { pt, left: FLIGHT }
+          renderText()
+        }
+
+        function land(pt) {
+          flight = null
+          const hit = { ...hitAt(pt.x, pt.y), x: pt.x, y: pt.y }
+          const leg = match.leg
+          const p = leg.toThrow
+          const before = leg.turnStart
+          const outcome = applyDart(leg, hit)
+          const what = `${hit.label}, ${hit.value}`
+          if (outcome === 'continue') {
+            message = `${what}. `
+            beginDart()
+            return
+          }
+          if (outcome === 'turn-over') {
+            message = `${what}. ${name(p)} scored ${before - leg.rem[p]} this visit, ${leg.rem[p]} left. ${upNext(1 - p)}`
+            review('turn')
+          } else if (outcome === 'bust') {
+            message = `${what}: bust! ${name(p)} ${isYou(p) ? 'go' : 'goes'} back to ${before}. ${upNext(1 - p)}`
+            review('turn')
+          } else {
+            const over = recordLeg(match)
+            const you = isYou(p)
+            if (over) {
+              const score = `${match.legs[p]}–${match.legs[1 - p]}`
+              message = you
+                ? `${what}: You win the match ${score}!`
+                : `${what}: ${name(p)} wins the match ${score}!`
+              phase = 'over'
+              renderText()
+            } else {
+              message = `${what}: ${name(p)} ${you ? 'check out and win' : 'checks out and wins'} the leg. Legs ${match.legs[0]}–${match.legs[1]}. ${name(1 - match.legStarter)} ${isYou(1 - match.legStarter) ? 'throw' : 'throws'} first in the next leg.`
+              review('leg')
+            }
+          }
+        }
+
+        function review(next) {
+          phase = 'review'
+          reviewLeft = REVIEW
+          reviewNext = next
+          renderText()
+        }
+
+        function advance() {
+          if (reviewNext === 'leg') startNextLeg(match)
+          else nextTurn(match.leg)
+          message = ''
+          beginDart()
+        }
+
+        function update() {
+          clock++
+          if (phase === 'flight') {
+            if (--flight.left <= 0) land(flight.pt)
+          } else if (phase === 'cpu') {
+            if (cpuTarget && --cpuWait <= 0) cpuThrow()
+          } else if (phase === 'review') {
+            if (--reviewLeft <= 0) advance()
+          }
+        }
+
+        function renderText() {
+          const leg = match.leg
+          let status
+          if (phase === 'review' || phase === 'over') status = message
+          else if (phase === 'flight') status = 'Dart in the air…'
+          else status = message + aimingText()
+          $('status').textContent = status
+          for (const p of [0, 1]) {
+            const active = !match.over && leg.toThrow === p
+            $('seat' + p).classList.toggle('active', active)
+            $('seat' + p + '-name').textContent = name(p)
+            $('seat' + p + '-rem').textContent = leg.rem[p]
+            $('seat' + p + '-legs').textContent = `Legs ${match.legs[p]}`
+            $('seat' + p + '-turn').textContent = active ? 'Throwing' : ''
+          }
+          $('turn-line').textContent =
+            'This visit: ' +
+            (leg.darts.length
+              ? leg.darts.map((d) => `${d.short} (${d.value})`).join(', ')
+              : 'no darts yet')
+          let aimText
+          if (phase === 'cpu')
+            aimText = cpuTarget
+              ? `The computer aims at ${targetName(cpuTarget)}.`
+              : 'The computer is choosing a target.'
+          else aimText = `Aim: ${hitAt(aim.x, aim.y).label}.`
+          $('aim-label').textContent = aimText
+          const canAim = phase === 'aim'
+          $('throw').disabled = !canAim || paused
+          aimSelect.disabled = !canAim
+          $('board').setAttribute(
+            'aria-label',
+            `Dartboard. ${aimText} Tap or click to move the aim, arrow keys to nudge it, Enter or Space to throw.`,
+          )
+          const over = phase === 'over'
+          $('endgame').classList.toggle('hidden', !over)
+          $('endgame').inert = !over
+          $('pause').textContent = paused ? 'Resume' : 'Pause'
+          $('pause').setAttribute('aria-pressed', String(paused))
+          $('slow').setAttribute('aria-pressed', String(slow))
+        }
+
+        // --- Drawing -----------------------------------------------------
+        const canvas = $('canvas')
+        const ctx = canvas.getContext ? canvas.getContext('2d') : null
+
+        function role(name) {
+          return getComputedStyle(document.documentElement)
+            .getPropertyValue(name)
+            .trim()
+        }
+
+        function draw() {
+          if (!ctx) return
+          const css = canvas.clientWidth || 300
+          const dpr = window.devicePixelRatio || 1
+          const px = Math.round(css * dpr)
+          if (canvas.width !== px) {
+            canvas.width = px
+            canvas.height = px
+          }
+          const s = px / 2 / HALF
+          const c = px / 2
+          const X = (x) => c + x * s
+          const Y = (y) => c - y * s
+          const col = {
+            grid: role('--grid'),
+            light: role('--board-bg'),
+            dark: role('--single-dark'),
+            a: role('--mark-x'),
+            b: role('--mark-o'),
+            ink: role('--game-ink'),
+            sight: role('--reticle'),
+          }
+          ctx.clearRect(0, 0, px, px)
+          ctx.fillStyle = col.grid
+          ctx.beginPath()
+          ctx.arc(c, c, 205 * s, 0, 2 * Math.PI)
+          ctx.fill()
+          const band = (r0, r1, a0, a1, fill) => {
+            ctx.fillStyle = fill
+            ctx.beginPath()
+            ctx.arc(c, c, r1 * s, a0, a1)
+            ctx.arc(c, c, r0 * s, a1, a0, true)
+            ctx.closePath()
+            ctx.fill()
+          }
+          for (let i = 0; i < 20; i++) {
+            const a0 = ((i * 18 - 9 - 90) * Math.PI) / 180
+            const a1 = a0 + (18 * Math.PI) / 180
+            const even = i % 2 === 0
+            const single = even ? col.dark : col.light
+            const ring = even ? col.a : col.b
+            band(RING.trebleOut, RING.doubleIn, a0, a1, single)
+            band(RING.outer, RING.trebleIn, a0, a1, single)
+            band(RING.trebleIn, RING.trebleOut, a0, a1, ring)
+            band(RING.doubleIn, RING.doubleOut, a0, a1, ring)
+            const th = (i * 18 * Math.PI) / 180
+            ctx.fillStyle = col.light
+            ctx.font = `700 ${Math.round(17 * s)}px system-ui, sans-serif`
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.fillText(
+              String(ORDER[i]),
+              X(187 * Math.sin(th)),
+              Y(187 * Math.cos(th)),
+            )
+          }
+          ctx.fillStyle = col.b
+          ctx.beginPath()
+          ctx.arc(c, c, RING.outer * s, 0, 2 * Math.PI)
+          ctx.fill()
+          ctx.fillStyle = col.a
+          ctx.beginPath()
+          ctx.arc(c, c, RING.bull * s, 0, 2 * Math.PI)
+          ctx.fill()
+
+          // Darts of this visit, numbered.
+          match.leg.darts.forEach((d, i) => {
+            ctx.fillStyle = col.ink
+            ctx.strokeStyle = col.light
+            ctx.lineWidth = Math.max(1, 1.5 * s)
+            ctx.beginPath()
+            ctx.arc(X(d.x), Y(d.y), 7 * s, 0, 2 * Math.PI)
+            ctx.fill()
+            ctx.stroke()
+            ctx.fillStyle = col.light
+            ctx.font = `700 ${Math.round(10 * s)}px system-ui, sans-serif`
+            ctx.fillText(String(i + 1), X(d.x), Y(d.y))
+          })
+
+          if (flight) {
+            const k = flight.left / FLIGHT
+            ctx.strokeStyle = col.ink
+            ctx.lineWidth = Math.max(1.5, 2 * s)
+            ctx.beginPath()
+            ctx.arc(
+              X(flight.pt.x),
+              Y(flight.pt.y),
+              (7 + 30 * k) * s,
+              0,
+              2 * Math.PI,
+            )
+            ctx.stroke()
+          }
+
+          if (phase === 'aim' || phase === 'cpu' || phase === 'flight') {
+            const sway =
+              phase === 'aim' && setup.rig !== 'exact' && !reduced
+                ? swayAt(clock)
+                : { x: 0, y: 0 }
+            const sx = X(aim.x + sway.x)
+            const sy = Y(aim.y + sway.y)
+            ctx.strokeStyle = col.sight
+            ctx.lineWidth = Math.max(2, 2.5 * s)
+            ctx.beginPath()
+            ctx.arc(sx, sy, 9 * s, 0, 2 * Math.PI)
+            ctx.moveTo(sx - 15 * s, sy)
+            ctx.lineTo(sx + 15 * s, sy)
+            ctx.moveTo(sx, sy - 15 * s)
+            ctx.lineTo(sx, sy + 15 * s)
+            ctx.stroke()
+            ctx.fillStyle = col.sight
+            ctx.beginPath()
+            ctx.arc(X(aim.x), Y(aim.y), 2.5 * s, 0, 2 * Math.PI)
+            ctx.fill()
+          }
+        }
+
+        // --- Loop: fixed-step updates on animation frames -----------------
+        let last = null
+        let acc = 0
+        function frame(ts) {
+          if (last === null) last = ts
+          const dt = Math.min(ts - last, 250)
+          last = ts
+          if (!paused) {
+            acc += dt * (slow ? 0.25 : 1)
+            let n = 0
+            while (acc >= STEP && n < 8) {
+              update()
+              acc -= STEP
+              n++
+            }
+            if (n === 8) acc = 0
+          }
+          draw()
+          requestAnimationFrame(frame)
+        }
+
+        // --- Input -------------------------------------------------------
+        const board = $('board')
+        board.addEventListener('click', (e) => {
+          if (e.detail === 0) {
+            humanThrow()
+            return
+          }
+          if (phase !== 'aim') return
+          const rect = board.getBoundingClientRect()
+          if (!rect.width) return
+          const k = rect.width / 2 / HALF
+          let x = (e.clientX - rect.left - rect.width / 2) / k
+          let y = -(e.clientY - rect.top - rect.height / 2) / k
+          const r = Math.hypot(x, y)
+          if (r > 215) {
+            x *= 215 / r
+            y *= 215 / r
+          }
+          aim = { x, y }
+          aimSelect.value = ''
+          renderText()
+        })
+        board.addEventListener('keydown', (e) => {
+          const d = e.shiftKey ? 10 : 2
+          const move = {
+            ArrowLeft: [-d, 0],
+            ArrowRight: [d, 0],
+            ArrowUp: [0, d],
+            ArrowDown: [0, -d],
+          }[e.key]
+          if (!move) return
+          e.preventDefault()
+          if (phase !== 'aim') return
+          aim = { x: aim.x + move[0], y: aim.y + move[1] }
+          aimSelect.value = ''
+          renderText()
+        })
+        aimSelect.addEventListener('change', () => {
+          if (aimSelect.value && phase === 'aim') {
+            aim = targetPoint(aimSelect.value)
+            renderText()
+          }
+        })
+        $('throw').addEventListener('click', humanThrow)
+        $('pause').addEventListener('click', () => {
+          paused = !paused
+          renderText()
+        })
+        $('slow').addEventListener('click', () => {
+          slow = !slow
+          renderText()
+        })
+        $('step').addEventListener('click', () => {
+          paused = true
+          update()
+          renderText()
+        })
+        $('reduced').addEventListener('change', () => {
+          reduced = $('reduced').checked
+          renderText()
+        })
+
+        function restart() {
+          clearCase()
+          readSetup()
+          newGame()
+        }
+        ;[
+          'mode',
+          'difficulty',
+          'start',
+          'legs',
+          'first',
+          'rig',
+          'seed',
+        ].forEach((id) => $(id).addEventListener('change', restart))
+        $('again').addEventListener('click', () => {
+          readSetup()
+          newGame()
+        })
+        $('menu').addEventListener('click', () => {
+          document
+            .querySelectorAll('.controls select')
+            .forEach((s) => (s.selectedIndex = s.id === 'difficulty' ? 2 : 0))
+          $('seed').value = '1'
+          $('reduced').checked = systemReduced
+          paused = false
+          slow = false
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Every preset is built by replaying darts through the same rules as
+        // a live match, from the starting score, so every position is
+        // reachable. "Rigged throws" makes darts land exactly on the aim.
+
+        function hitOf(id) {
+          const pt = targetPoint(id)
+          return { ...hitAt(pt.x, pt.y), x: pt.x, y: pt.y }
+        }
+        const BY_VALUE = new Map()
+        for (let n = 1; n <= 20; n++) BY_VALUE.set(n, 'S' + n)
+        for (let n = 1; n <= 20; n++) BY_VALUE.set(2 * n, 'D' + n)
+        for (let n = 1; n <= 20; n++) BY_VALUE.set(3 * n, 'T' + n)
+        BY_VALUE.set(25, 'OB')
+        BY_VALUE.set(50, 'BULL')
+
+        function plan(need) {
+          const out = []
+          while (need > 0) {
+            let v = Math.min(60, need)
+            while (!BY_VALUE.has(v)) v--
+            out.push(BY_VALUE.get(v))
+            need -= v
+          }
+          return out
+        }
+
+        // Play visits until each side has the given remaining score at the
+        // start of a visit and it is `toMove`'s throw, then throw `partial`.
+        function replayTo(m, target, toMove, partial = []) {
+          const leg = m.leg
+          const seqs = [0, 1].map((p) => plan(leg.rem[p] - target[p]))
+          while (seqs[0].length || seqs[1].length || leg.toThrow !== toMove) {
+            const p = leg.toThrow
+            for (let i = 0; i < 3; i++) {
+              const out = applyDart(leg, hitOf(seqs[p].shift() || 'MISS'))
+              if (out !== (i === 2 ? 'turn-over' : 'continue'))
+                throw new Error('preset is not a plain visit')
+            }
+            nextTurn(leg)
+          }
+          for (const id of partial)
+            if (applyDart(leg, hitOf(id)) !== 'continue')
+              throw new Error('preset partial visit failed')
+        }
+
+        function winLeg(m, p) {
+          const target = [m.leg.rem[0], m.leg.rem[1]]
+          target[p] = 40
+          replayTo(m, target, p)
+          if (applyDart(m.leg, hitOf('D20')) !== 'checkout')
+            throw new Error('preset leg did not finish')
+          if (recordLeg(m)) throw new Error('preset ended the match')
+          startNextLeg(m)
+        }
+
+        const on = (target, toMove, partial) => (m) =>
+          replayTo(m, target, toMove, partial)
+
+        const pvp = { mode: 'pvp', rig: 'exact' }
+        const pvc = (difficulty) => ({
+          mode: 'pvc',
+          difficulty,
+          first: 'p2',
+          rig: 'exact',
+          slow: true,
+        })
+
+        const CASES = [
+          {
+            group: 'Scoring the board',
+            items: [
+              {
+                text: 'A dart in the bull scores 50',
+                setup: { ...pvp, aim: 'BULL' },
+                do: 'Throws are rigged and the aim is on the bull. Press Throw.',
+                expect:
+                  'The status says "Bull, 50." and Player 1 has 451 left, 2 darts to throw.',
+              },
+              {
+                text: 'A dart in the outer bull scores 25',
+                setup: { ...pvp, aim: 'OB' },
+                do: 'Press Throw.',
+                expect: '"Outer bull, 25." Player 1 has 476 left.',
+              },
+              {
+                text: 'A dart in the treble 20 scores 60',
+                setup: { ...pvp, aim: 'T20' },
+                do: 'Press Throw.',
+                expect: '"Treble 20, 60." Player 1 has 441 left.',
+              },
+              {
+                text: 'A dart in the double 20 scores 40',
+                setup: { ...pvp, aim: 'D20' },
+                do: 'Press Throw.',
+                expect: '"Double 20, 40." Player 1 has 461 left.',
+              },
+              {
+                text: 'Both single areas of a number score its face value',
+                setup: { ...pvp, aim: 'S20' },
+                do: 'Press Throw. Then choose "Outer single 20" in Aim at and press Throw again.',
+                expect:
+                  'Both darts read "Single 20, 20". Player 1 has 461 left, 1 dart to throw.',
+              },
+              {
+                text: 'The numbers run 20, 1, 18, 4 … 12, 5 clockwise from the top',
+                setup: { ...pvp, aim: 'T20' },
+                do: 'Read the numbers round the edge of the board, starting at the top and going clockwise.',
+                expect:
+                  '20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5.',
+              },
+              {
+                text: 'A dart off the board scores nothing but uses up a dart',
+                setup: { ...pvp, aim: { x: 0, y: 190 } },
+                do: 'The aim is just above the board, among the numbers. Press Throw.',
+                expect:
+                  '"Miss, 0." Player 1 still has 501 left but only 2 darts to throw, and the visit line shows Miss (0).',
+              },
+              {
+                text: 'A dart exactly on a circular wire counts for the inner area',
+                setup: { ...pvp, aim: { x: 0, y: 99 } },
+                do: 'The aim sits exactly on the inner wire of the treble 20. Press Throw.',
+                expect: '"Single 20, 20", not a treble. Player 1 has 481 left.',
+              },
+              {
+                text: 'A dart exactly on a straight wire counts for the next number clockwise',
+                manual:
+                  'exact angles cannot be placed reliably by a sketch; check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Turns and busts',
+            items: [
+              {
+                text: 'Three darts make a visit, then the other player throws',
+                setup: {
+                  ...pvp,
+                  aim: 'T20',
+                  build: on([501, 501], 0, ['T20', 'T20']),
+                },
+                do: 'Player 1 has thrown two treble 20s. Press Throw.',
+                expect:
+                  '"Treble 20, 60. Player 1 scored 180 this visit, 321 left. Player 2 throws next." About a second later the darts clear and the status says Player 2 to throw — 501 left, 3 darts.',
+              },
+              {
+                text: 'Going below zero is a bust',
+                setup: { ...pvp, aim: 'T20', build: on([30, 501], 0) },
+                do: 'Player 1 is on 30. Press Throw.',
+                expect:
+                  '"Treble 20, 60: bust! Player 1 goes back to 30. Player 2 throws next."',
+              },
+              {
+                text: 'Leaving exactly 1 is a bust',
+                setup: { ...pvp, aim: 'S20', build: on([21, 501], 0) },
+                do: 'Player 1 is on 21. Press Throw.',
+                expect: '"Single 20, 20: bust! Player 1 goes back to 21."',
+              },
+              {
+                text: 'Reaching zero with a single is a bust',
+                setup: { ...pvp, aim: 'S20', build: on([20, 501], 0) },
+                do: 'Player 1 is on 20. Press Throw.',
+                expect:
+                  '"Single 20, 20: bust! Player 1 goes back to 20." No leg is won.',
+              },
+              {
+                text: 'A bust restores the score from the start of the visit',
+                setup: { ...pvp, aim: 'T20', build: on([50, 501], 0, ['S20']) },
+                do: 'Player 1 started this visit on 50 and has hit a single 20 (30 left). Press Throw.',
+                expect:
+                  '"Treble 20, 60: bust! Player 1 goes back to 50." — 50, not 30.',
+              },
+              {
+                text: 'A bust ends the visit at once, even with darts left',
+                setup: { ...pvp, aim: 'D20', build: on([12, 501], 0) },
+                do: 'Player 1 is on 12 with three darts. Press Throw.',
+                expect:
+                  'Bust on the first dart. About a second later it is Player 2 to throw; Player 1 does not get the other two darts.',
+              },
+            ],
+          },
+          {
+            group: 'Finishing and legs',
+            items: [
+              {
+                text: 'Finishing on a double wins the leg',
+                setup: {
+                  ...pvp,
+                  legs: '2',
+                  aim: 'D20',
+                  build: on([40, 501], 0),
+                },
+                do: 'Player 1 is on 40, first to 2 legs. Press Throw.',
+                expect:
+                  '"Double 20, 40: Player 1 checks out and wins the leg. Legs 1–0. Player 2 throws first in the next leg." Then both are back on 501 and Player 2 is throwing.',
+              },
+              {
+                text: 'Finishing on the bull wins the leg',
+                setup: { ...pvp, aim: 'BULL', build: on([50, 501], 0) },
+                do: 'Player 1 is on 50, first to 1 leg. Press Throw.',
+                expect:
+                  '"Bull, 50: Player 1 wins the match 1–0!" and Play Again / Back to Menu appear.',
+              },
+              {
+                text: 'A finish with the first dart ends the visit at once',
+                setup: {
+                  ...pvp,
+                  legs: '3',
+                  aim: 'D16',
+                  build: on([32, 501], 0),
+                },
+                do: 'Player 1 is on 32. Press Throw once.',
+                expect:
+                  'Player 1 wins the leg with one dart (Legs 1–0); the visit line lists only D16 (32), and no more darts are thrown in that leg.',
+              },
+              {
+                text: 'The first thrower alternates from leg to leg',
+                setup: {
+                  ...pvp,
+                  legs: '3',
+                  aim: 'D20',
+                  build: (m) => {
+                    winLeg(m, 0)
+                    replayTo(m, [200, 40], 1)
+                  },
+                },
+                do: 'Player 1 won leg 1, so Player 2 threw first in leg 2 and is now on 40. Press Throw.',
+                expect:
+                  '"Player 2 checks out and wins the leg. Legs 1–1. Player 1 throws first in the next leg." Leg 3 starts with Player 1 throwing.',
+              },
+              {
+                text: 'The match ends at the chosen number of legs and stops play',
+                setup: {
+                  ...pvp,
+                  legs: '2',
+                  aim: 'D20',
+                  build: (m) => {
+                    winLeg(m, 0)
+                    replayTo(m, [40, 100], 0)
+                  },
+                },
+                do: 'First to 2; Player 1 leads 1–0 and is on 40. Press Throw, then try Throw, the board and Enter again.',
+                expect:
+                  '"Double 20, 40: Player 1 wins the match 2–0!" Throw stays greyed out, nothing more can be thrown, and the end-of-match buttons appear.',
+              },
+              {
+                text: 'Choosing 301 starts both players on 301',
+                setup: { ...pvp, start: '301', aim: 'T20' },
+                do: 'Look at the scoreboard.',
+                expect:
+                  'Both sides show 301, and the status says Player 1 to throw — 301 left, 3 darts to throw.',
+              },
+            ],
+          },
+          {
+            group: 'Throwing controls',
+            items: [
+              {
+                text: 'The sight sways around the aim point and Throw releases where it is',
+                setup: { mode: 'pvp', rig: 'natural', seed: 7, aim: 'T20' },
+                do: 'Watch the sight for a few seconds, then press Throw when it crosses the small aim dot.',
+                expect:
+                  'The sight traces the same slow loop round the dot, never far from it. The dart lands close to where the sight was when you pressed Throw, give or take a few units.',
+              },
+              {
+                text: 'Pause freezes the sight, a dart in the air and the computer',
+                setup: {
+                  mode: 'pvp',
+                  rig: 'natural',
+                  seed: 7,
+                  slow: true,
+                  aim: 'T20',
+                },
+                do: 'Slow motion is on. Press Throw, then Pause while the dart is still in the air. Wait, then press Resume.',
+                expect:
+                  'While paused, the shrinking ring of the dart and the sight both stop and Throw is greyed out. After Resume the dart lands and is scored.',
+              },
+              {
+                text: 'Step one frame advances exactly one update while paused',
+                setup: {
+                  mode: 'pvp',
+                  rig: 'natural',
+                  seed: 7,
+                  paused: true,
+                  aim: 'T20',
+                },
+                do: 'The game is paused. Press Step one frame several times.',
+                expect:
+                  'The sight moves a tiny step along its loop on each press and is still between presses. The score does not change.',
+              },
+              {
+                text: 'Slow motion runs everything at a quarter of normal speed',
+                setup: {
+                  mode: 'pvp',
+                  rig: 'natural',
+                  seed: 7,
+                  slow: true,
+                  aim: 'T20',
+                },
+                do: 'Watch the sight, press Throw, then turn Slow motion off and throw again.',
+                expect:
+                  'In slow motion the sight loops four times more slowly and the dart takes over a second to land; without it, about a third of a second.',
+              },
+              {
+                text: 'A second Throw while a dart is in the air does nothing',
+                setup: { ...pvp, slow: true, aim: 'T20' },
+                do: 'Press Throw, then press Throw again (or focus the board and press Enter) before the dart lands.',
+                expect:
+                  'Throw is greyed out during the flight. Only one dart lands: "Treble 20, 60", 441 left, 2 darts to throw.',
+              },
+              {
+                text: 'The arrow keys move the aim and Enter throws',
+                setup: { ...pvp, aim: 'T20' },
+                do: 'Tab to the dartboard. Press Shift and Left Arrow twice (Left Arrow alone moves a smaller step), then press Enter.',
+                expect:
+                  'The aim line changes from Treble 20 to Treble 5. Enter throws: "Treble 5, 15", 486 left.',
+              },
+              {
+                text: 'A tap or click moves the aim but never throws',
+                setup: { mode: 'pvp', rig: 'natural', seed: 7, aim: 'T20' },
+                do: 'Click or tap the centre of the board, then somewhere else.',
+                expect:
+                  'The aim dot jumps to each spot and the aim line names the area (Bull or Outer bull, then wherever you clicked). No dart is thrown; still 501 left, 3 darts.',
+              },
+              {
+                text: 'Reduced motion keeps the sight still and lands darts at once',
+                setup: {
+                  mode: 'pvp',
+                  rig: 'natural',
+                  seed: 11,
+                  reduced: true,
+                  aim: 'T20',
+                },
+                do: 'Reduced motion is on. Watch the board, then press Throw.',
+                expect:
+                  'The sight stays still on the aim dot. The dart appears at once, near but usually not exactly on the dot, with no flight animation.',
+              },
+              {
+                text: 'The game pauses itself when the window is hidden',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The sway and flight run at the same speed on any screen refresh rate',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Computer players',
+            items: [
+              {
+                text: 'The computer throws by itself and ignores the player’s input',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'medium',
+                  first: 'p2',
+                  rig: 'natural',
+                  seed: 3,
+                },
+                do: 'The computer throws first. Click the board, press Throw and use the arrow keys while it throws.',
+                expect:
+                  'Nothing you do has an effect and Throw is greyed out. The computer throws three darts about two-thirds of a second apart, then it is your throw.',
+              },
+              {
+                text: 'On 40 the computer aims at double 20',
+                setup: { ...pvc('hard'), build: on([501, 40], 1), aim: 'T20' },
+                do: 'Slow motion and rigged throws are on. Read the aim line, then let it throw.',
+                expect:
+                  '"The computer aims at Double 20." The dart lands there: "Double 20, 40: The computer wins the match 1–0!"',
+              },
+              {
+                text: 'On 41 the computer aims at single 9 to leave 32',
+                setup: {
+                  ...pvc('medium'),
+                  build: on([501, 41], 1),
+                  aim: 'T20',
+                },
+                do: 'Read the aim line before each dart.',
+                expect:
+                  'First "The computer aims at Single 9." ("Single 9, 9", 32 left) rather than single 1 for 40, because 32 halves more often; then "aims at Double 16", which wins the match.',
+              },
+              {
+                text: 'On 97 Hard aims at treble 19, leaving 40',
+                setup: { ...pvc('hard'), build: on([501, 97], 1), aim: 'T20' },
+                do: 'Read the aim line before each dart.',
+                expect:
+                  'First "aims at Treble 19" ("Treble 19, 57", 40 left), then "aims at Double 20", which wins.',
+              },
+              {
+                text: 'On 97 Medium aims at treble 20 and then sets up a double',
+                setup: {
+                  ...pvc('medium'),
+                  build: on([501, 97], 1),
+                  aim: 'T20',
+                },
+                do: 'Read the aim line before each dart.',
+                expect:
+                  'Treble 20 (37 left), then Single 5 (32 left), then Double 16, which wins.',
+              },
+              {
+                text: 'Far from finishing, Very Easy aims at the single 20',
+                setup: { ...pvc('very-easy'), aim: 'T20' },
+                do: 'Read the aim line before each of the computer’s three darts.',
+                expect:
+                  'Every dart: "The computer aims at Single 20." It scores 60 for the visit and has 441 left.',
+              },
+              {
+                text: 'Each level’s darts group more tightly than the level below',
+                manual: 'check in the app, over many throws',
+              },
+              {
+                text: 'Hard is strong but beatable: a careful player wins some legs',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Status and match end',
+            items: [
+              {
+                text: 'The status line names the thrower, their score and the darts left',
+                setup: { mode: 'pvp', rig: 'natural', seed: 1, aim: 'T20' },
+                do: 'Look at the status line and scoreboard, then throw one dart.',
+                expect:
+                  '"Player 1 to throw — 501 left, 3 darts to throw." Player 1’s box says Throwing. After the dart the status names what was hit and says 2 darts to throw.',
+              },
+              {
+                text: 'The end-of-match buttons are hidden until the match ends',
+                setup: { ...pvp, aim: 'T20', build: on([140, 200], 0) },
+                do: 'Look below the board, then press Tab through the page.',
+                expect:
+                  'No Play Again or Back to Menu yet; their space is already reserved and Tab skips it.',
+              },
+              {
+                text: 'Play Again starts a new match with the same setup and first thrower',
+                setup: {
+                  ...pvp,
+                  first: 'p1',
+                  aim: 'D20',
+                  build: on([300, 40], 1),
+                },
+                do: 'Player 2 is on 40. Press Throw, then Play Again.',
+                expect:
+                  '"Player 2 wins the match 1–0!", then after Play Again both are on 501, legs 0–0, and Player 1 throws first again with no new toss.',
+              },
+              {
+                text: 'Back to Menu starts over from the setup',
+                setup: {
+                  ...pvp,
+                  first: 'p2',
+                  aim: 'D20',
+                  build: on([300, 40], 1),
+                },
+                do: 'Player 2 is on 40. Press Throw, then Back to Menu.',
+                expect:
+                  'Every setup control returns to its default (Player vs Computer, Medium, 501, first to 1, Player 1 first), focus moves to Mode, and a fresh match starts.',
+              },
+            ],
+          },
+          {
+            group: 'Layout and palettes',
+            items: [
+              {
+                text: 'At 400×600 the whole Play screen fits without sideways scrolling and the rings stay at least 5 pixels thick',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The board, sight and darts are clear in both the light and the dark palette',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The board does not move or resize during a match, including when the end-of-match buttons appear',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Every control can be used by touch alone and by keyboard alone, with no hover',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty || 'medium'
+          $('start').value = s.start || '501'
+          $('legs').value = s.legs || '1'
+          $('first').value = s.first || 'p1'
+          $('rig').value = s.rig || 'natural'
+          $('seed').value = String(s.seed || 1)
+          $('reduced').checked = Boolean(s.reduced)
+          paused = Boolean(s.paused)
+          slow = Boolean(s.slow)
+          readSetup()
+          newGame(s.build)
+          if (s.aim && phase === 'aim')
+            aim = typeof s.aim === 'string' ? targetPoint(s.aim) : { ...s.aim }
+          aimSelect.value = typeof s.aim === 'string' ? s.aim : ''
+          renderText()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+        requestAnimationFrame(frame)
+      })()
+    </script>
+  </body>
+</html>

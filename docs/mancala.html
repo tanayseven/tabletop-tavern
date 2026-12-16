@@ -1,0 +1,2126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mancala — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --pit-bg: color-mix(in srgb, var(--game-bg) 85%, var(--game-grid));
+        --store-bg: color-mix(
+          in srgb,
+          var(--game-bg) 75%,
+          var(--game-win-highlight)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Mancala --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .row-label {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        text-align: center;
+      }
+
+      .board.mancala {
+        width: min(90vw, 420px);
+        aspect-ratio: 10 / 3;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(2, 1fr);
+      }
+
+      .pit,
+      .store {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+        background: var(--pit-bg);
+        color: var(--game-ink);
+        font-size: clamp(14px, 4.5vw, 22px);
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .pit {
+        border: 2px solid transparent;
+        padding: 0;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .store {
+        grid-row: 1 / 3;
+        border-radius: 18px;
+        background: var(--store-bg);
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .store-name {
+        font-size: 11px;
+        font-weight: 400;
+      }
+
+      .pit-num {
+        position: absolute;
+        top: 2px;
+        left: 0;
+        right: 0;
+        font-size: 10px;
+        font-weight: 400;
+        text-align: center;
+      }
+
+      .pit.playable {
+        border-color: var(--game-ink);
+      }
+
+      .pit.last,
+      .store.last {
+        background: var(--win);
+      }
+
+      .pit.last::after,
+      .store.last::after {
+        content: '▲';
+        position: absolute;
+        bottom: 1px;
+        left: 0;
+        right: 0;
+        font-size: 9px;
+        text-align: center;
+      }
+
+      .pit[aria-disabled='true'] {
+        cursor: default;
+      }
+
+      .game-status {
+        min-height: 3.2em;
+        max-width: 420px;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Mancala — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A new "Mancala" button in the menu's Board &amp; strategy section,
+          leading to a game of Mancala played by the Kalah rules: two rows of
+          six pits, four seeds in each pit to start, and a store at each end.
+          Players take turns scooping up the seeds from one of their pits and
+          sowing them one at a time around the board, aiming to gather more
+          seeds in their store than the opponent. It is played with mouse, touch
+          or keyboard, either hot-seat against another local player or against a
+          computer opponent of a chosen difficulty. No networking, and nothing
+          is kept once the player leaves the game.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each game.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            The shared coin toss, after which the toss winner chooses whether to
+            move first or second.
+          </li>
+          <li>
+            The full Kalah rules: sowing, skipping the opponent's store, extra
+            turns, captures, laps of 13 or more seeds, and the end-of-game
+            sweep.
+          </li>
+          <li>
+            Seed counts shown as numbers in every pit and store, with the pit
+            the last seed landed in marked by shape as well as colour.
+          </li>
+          <li>
+            A status line describing each move (how many seeds were sown, extra
+            turns, captures) and then whose turn it is, or the result.
+          </li>
+          <li>
+            "Play Again" (same setup, same first player) and "Back to Menu"
+            buttons once the game ends.
+          </li>
+          <li>
+            Automated tests for the rules and for the computer's choices at
+            every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Animated sowing, seed drawings and sound.</li>
+          <li>Rule variants: other seed counts and the empty-capture rule.</li>
+          <li>Score tracking that survives leaving the game.</li>
+          <li>A Hard level that plays perfectly.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as Tic Tac Toe, Advanced Tic Tac Toe and
+          Chess, so a player who knows one knows them all. Clicking the
+          "Mancala" button starts this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose to go first or second</strong> — this screen takes
+            the place of choosing X or O. The two rows of a Mancala board are
+            identical, so picking a side would mean nothing; what matters is who
+            sows first, which is a real advantage in this game. If the computer
+            wins the toss it always chooses to go first, and this screen is
+            skipped.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          This differs from Tic Tac Toe, where the toss winner always moves
+          first and only chooses a mark. Here the toss winner always gets a
+          choice, and could choose to go second.
+        </p>
+        <p>
+          Player 1 always has the bottom row, with their store at the right end;
+          Player 2 (or the computer) has the top row, with their store at the
+          left end. The board does not turn round between turns in hot-seat
+          play: nothing in Mancala is hidden, and both players can read the
+          board from one side. Each setup screen has its own "Back" button,
+          exactly as in the other games (stepping back from the toss or the
+          first-or-second choice un-does the toss). "Back to Menu" appears once
+          the game ends; starting Mancala again from the menu always begins this
+          sequence from the top.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games. The computer
+          always plays the top row.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — sows one of its non-empty pits at
+            random.
+          </li>
+          <li>
+            <strong>Easy</strong> — greedy. If a pit ends its sowing in its own
+            store, it takes that move (choosing the pit nearest its store if
+            there are several). Otherwise, if a move captures, it takes the
+            biggest capture. Otherwise it moves at random. It never considers
+            what the opponent can do next.
+          </li>
+          <li>
+            <strong>Medium</strong> — for each of its moves, follows any extra
+            turns that move earns, then looks at every reply the opponent could
+            make (again following their extra turns), and picks the move that
+            leaves its store furthest ahead after the opponent's best reply.
+            Ties are broken at random. It will not walk into a capture it can
+            see one move away, but it does not plan beyond that.
+          </li>
+          <li>
+            <strong>Hard</strong> — looks as many turns ahead as it can within a
+            fixed amount of thinking, usually eight to twelve sowings in the
+            middle game and to the very end once few seeds are left. It counts
+            seeds still on each side of the board as well as seeds in the
+            stores, because seeds left on a row go to that row's owner at the
+            end. Its thinking is capped, so it always answers within about a
+            second.
+          </li>
+        </ul>
+        <p>
+          An honest note, as in the Advanced Tic Tac Toe and Chess documents.
+          Tic Tac Toe's Hard plays <em>perfectly</em> because that game can be
+          examined to the end inside the app. This game cannot: its positions
+          number in the billions, and although researchers with large computer
+          searches have worked out that the first player can always win with
+          perfect play, that knowledge needs far more stored data than the app
+          should carry. So Hard is <strong>strong but beatable</strong>. It
+          should beat Medium in most games and an unpractised player almost
+          always, but a player who plans further ahead than it looks can beat
+          it. The difficulty screen must not promise otherwise. A perfect Hard
+          is planned below as an out-of-scope item.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>The board</h3>
+        <ul>
+          <li>
+            Each player owns a row of six pits and the store to the right of
+            that row, from their own point of view. On screen, Player 1's row is
+            the bottom row with their store at the right end; Player 2's is the
+            top row with their store at the left end.
+          </li>
+          <li>
+            At the start, every pit holds four seeds and both stores are empty:
+            48 seeds in all. No seed is ever added or removed, so the two stores
+            and twelve pits always add up to 48.
+          </li>
+          <li>
+            Each player's pits are numbered 1 to 6 in the direction seeds
+            travel: Player 1's from left to right, Player 2's from right to
+            left. Pit 6 is always the pit next to its owner's store. Pit 1 of
+            one player is opposite pit 6 of the other, pit 2 opposite pit 5, and
+            so on.
+          </li>
+        </ul>
+        <h3>A turn</h3>
+        <ul>
+          <li>
+            On their turn, a player chooses one of their own pits that holds at
+            least one seed. They may not choose an empty pit, any of the
+            opponent's pits, or either store. If a player has no seeds on their
+            row, the game has already ended (see below), so there is always a
+            legal move while the game is in progress.
+          </li>
+          <li>
+            All the seeds are lifted from the chosen pit and sown one at a time,
+            one into each following place, going counter-clockwise: along the
+            player's own row towards their store, into their own store, then
+            along the opponent's row, and round again.
+          </li>
+          <li>
+            The opponent's store is always skipped: no seed is ever sown into
+            it.
+          </li>
+          <li>
+            A pit with 13 or more seeds sows all the way round the board. The
+            chosen pit is not skipped: on the way round it receives a seed like
+            any other pit. Exactly 13 seeds land the last seed back in the
+            chosen pit itself.
+          </li>
+        </ul>
+        <h3>Extra turns</h3>
+        <ul>
+          <li>
+            If the last seed lands in the player's own store, they take another
+            turn straight away. There is no limit on how many extra turns can
+            follow one another.
+          </li>
+          <li>
+            The exception is when that same move leaves either row empty: the
+            game ends instead (see below), and the extra turn is not taken.
+          </li>
+        </ul>
+        <h3>Captures</h3>
+        <ul>
+          <li>
+            If the last seed lands in one of the player's own pits that was
+            empty before it arrived, and the opponent's pit directly opposite
+            holds at least one seed, the player captures: that last seed and
+            every seed in the opposite pit go into the player's store, and both
+            pits are left empty. The turn then passes to the opponent.
+          </li>
+          <li>
+            A pit emptied by this very move counts as empty, so a sowing of
+            exactly 13 seeds, which lands back in its own pit, captures when the
+            pit opposite holds seeds.
+          </li>
+          <li>
+            If the pit opposite is empty, nothing is captured: the last seed
+            simply stays where it landed. (Some tables play a variant where the
+            lone seed is still captured; this plan does not — see the
+            out-of-scope plans.)
+          </li>
+          <li>Landing in an empty pit on the opponent's row never captures.</li>
+          <li>Only the last seed of a sowing can trigger a capture.</li>
+        </ul>
+        <h3>End of the game and scoring</h3>
+        <ul>
+          <li>
+            After every move — including its capture, if any — check both rows.
+            As soon as either row is completely empty, the game ends.
+          </li>
+          <li>
+            When it ends, each player moves every seed still on their own row
+            into their own store. In practice one row is empty, so the owner of
+            the other row collects all its seeds. Note that this means emptying
+            your own row hands the rest of the board to your opponent.
+          </li>
+          <li>
+            The player with more seeds in their store wins. Since there are 48
+            seeds, 24 each is a draw.
+          </li>
+          <li>
+            Every game ends: stores only ever grow, and play cannot go round in
+            circles forever, so there is no move limit and no draw by
+            repetition.
+          </li>
+          <li>
+            The status line describes each move — how many seeds were sown from
+            which pit, whether it earned an extra turn or captured, and how many
+            — followed by whose turn it is. At the end it gives the winner and
+            both totals, or says it is a draw.
+          </li>
+          <li>
+            Once the game ends, two options appear: start a new game on a fresh
+            board (keeping the same mode, difficulty and first player), or
+            return to the menu.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row, and the coin
+            toss is replaced by choosing who sows first directly. Changing a
+            control starts a fresh game, standing in for "Back to Menu". Seeds
+            are shown as numbers only, and sowing is instant.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >First move
+              <select id="first">
+                <option value="p1">Player 1</option>
+                <option value="p2">Player 2 / Computer</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <p class="row-label" id="top-label"></p>
+            <div
+              class="board mancala"
+              id="board"
+              role="group"
+              aria-label="Mancala board"
+            ></div>
+            <p class="row-label" id="bottom-label"></p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Each position is reached by
+              replaying real moves from the opening, so it is one the game can
+              actually produce. Cases marked "check in the app" can't be shown
+              in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Mancala is not in the menu today. It gains a new button in the Board
+          &amp; strategy section with the title "Mancala", leading into the
+          setup sequence above. The other games' buttons, their order and their
+          behaviour do not change. Because the rules followed are Kalah, any way
+          of finding a game by name in the menu should also find this one when a
+          player looks for "Kalah".
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board follows the same width rule as the other games — centred,
+          shrinking with the window, and no wider than the shared maximum — but
+          it is not square. It is eight columns across (a store, six pits, a
+          store) and two rows deep, about three and a third times as wide as it
+          is tall. In the default 600×900 window the board reaches the shared
+          420-pixel cap: about 125 pixels tall, with each column about 50 pixels
+          wide; at the 400×600 minimum the board is about 330 pixels wide and
+          each pit about 36 pixels wide and 45 pixels tall — roomier than
+          Advanced Tic Tac Toe's smallest cells, and still a fair fingertip
+          target.
+        </p>
+        <p>
+          This game does not strain the portrait window; if anything it
+          under-uses it, leaving empty height above and below a short board.
+          That is accepted for the first version so that all games keep one
+          sizing rule. A tall board (rows running down the screen, stores at top
+          and bottom) would use a phone's height better and is listed in the
+          open questions.
+        </p>
+        <p>
+          Every pit and store must stay exactly the same size whatever it holds:
+          counts run from 0 to 48, so the number is sized to fit two digits from
+          the start, and the pit number and the last-seed marker are laid over
+          the pit rather than sized into it. The status line describes the last
+          move in a sentence or two, so it reserves room for two lines and the
+          board never jumps when it wraps. The end-of-game buttons keep their
+          space reserved throughout, as in the other games.
+        </p>
+        <p>
+          Nothing is shown by colour alone. Whose pits are whose is given by the
+          row labels and each pit's name; the pits that can be played have a
+          thicker outline as well as being named "can be played" to screen
+          readers; and the pit the last seed landed in has a marker shape as
+          well as a tint, and is named in the status line. The pit and store
+          colours are blends of the existing game palette, and read the same in
+          both themes.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules should be covered by automated tests that need no screen,
+          since sowing, captures and the end-of-game sweep are where the real
+          logic is. The computer's choices at each difficulty should also be
+          tested on fixed positions. Every case below should be verified,
+          whether by an automated test or by hand; each can be loaded from the
+          Test cases panel in the mockup above.
+        </p>
+
+        <h3>Sowing</h3>
+        <ul>
+          <li>Sowing drops one seed in each following pit.</li>
+          <li>Sowing skips the opponent's store.</li>
+          <li>A pit of 13 seeds laps the board and lands back in itself.</li>
+          <li>An empty pit cannot be chosen.</li>
+          <li>The opponent's pits cannot be chosen.</li>
+        </ul>
+
+        <h3>Extra turns</h3>
+        <ul>
+          <li>The last seed in your own store earns another turn.</li>
+          <li>Extra turns can follow one another.</li>
+        </ul>
+
+        <h3>Captures</h3>
+        <ul>
+          <li>
+            Landing in your own empty pit captures it and the pit opposite.
+          </li>
+          <li>No capture when the pit opposite is empty.</li>
+          <li>
+            No capture when landing in an empty pit on the opponent's side.
+          </li>
+        </ul>
+
+        <h3>End of the game</h3>
+        <ul>
+          <li>
+            Emptying your own row ends the game and the opponent keeps their
+            seeds.
+          </li>
+          <li>Capturing the opponent's last seeds ends the game.</li>
+          <li>
+            A last seed in the store that empties your row ends the game with no
+            extra turn.
+          </li>
+          <li>Equal stores at the end is a draw.</li>
+          <li>Pits ignore clicks once the game is over.</li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>The toss winner moves first.</li>
+          <li>
+            In Player vs Computer, clicks are ignored on the computer's turn.
+          </li>
+          <li>
+            Play Again restores four seeds a pit and the same first player.
+          </li>
+          <li>
+            Back to Menu and re-entering starts again from mode selection.
+          </li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>The status names the player to move.</li>
+          <li>The status gives the result, the final score and the sweep.</li>
+          <li>Each move summary is announced by a screen reader.</li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>Very Easy only ever plays legal pits.</li>
+          <li>Easy takes an extra turn when it can.</li>
+          <li>Easy takes the biggest capture on offer.</li>
+          <li>Medium avoids handing you a capture or an extra turn.</li>
+          <li>Hard replies promptly in a busy middle game.</li>
+          <li>
+            Hard is strong but beatable: a careful player can win against it,
+            and it never claims or behaves as if it were perfect.
+          </li>
+          <li>
+            Each level beats the one below it in most games, checked by letting
+            the levels play many games against one another.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every pit is a button naming its owner, number and seed count.
+          </li>
+          <li>A whole game can be played with the keyboard alone.</li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400×600 every pit stays at least about 36 pixels wide and nothing
+            scrolls sideways.
+          </li>
+          <li>
+            Two-digit counts fit in a pit and the board never changes size as
+            counts change.
+          </li>
+          <li>
+            The board reads correctly in both the light and dark palettes.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>Animated sowing, seed drawings and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Showing seeds as small pebbles in each pit, and sowing them one by one
+          so the player can follow where they went, with a soft click per seed.
+          Left out because counts alone are enough to play correctly, and
+          animation has to be designed carefully so it never slows play down or
+          hides the result.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The rules do not change. The move is decided the instant the pit is
+            chosen; the animation only replays it.
+          </li>
+          <li>
+            Each seed takes a short, fixed time to travel (about a tenth of a
+            second), so even a 13-seed lap finishes in under two seconds. A
+            capture then moves the captured seeds to the store as one group.
+          </li>
+          <li>
+            Clicking or pressing a key during an animation skips to the end of
+            it. No new move is accepted until it has finished or been skipped.
+          </li>
+          <li>
+            The computer's move waits until the player's animation is done, then
+            animates the same way.
+          </li>
+          <li>
+            When the player has asked for reduced motion, seeds jump straight to
+            their final places and no animation plays.
+          </li>
+          <li>
+            Sound is off by default, has its own on/off switch, and plays one
+            click per seed (thinned out to a few clicks for long sowings) and a
+            short chime for a capture or an extra turn.
+          </li>
+          <li>
+            Seed drawings sit alongside the counts, never in place of them: a
+            pit with many seeds shows a heap plus the number.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          No new setup screen. A sound switch sits beside the theme switch in
+          the game header. Seeds are drawn over each pit without changing its
+          size; above about a dozen seeds the drawing stops growing and only the
+          number changes. At the 400×600 minimum, pits are about 36 pixels wide,
+          so seeds are drawn small and may overlap; the number stays the thing
+          to read. Screen readers hear only the result of each move, not each
+          seed.
+        </p>
+        <p>
+          Everything happens inside the board's existing box, so the 420-pixel
+          cap, the default 600×900 portrait window and the 400×600 minimum are
+          all unaffected, and no pit or store ever resizes mid-animation. The
+          sound switch is an ordinary button, reached by Tab and pressed with
+          Enter, Space or a tap. Skipping works the same way from every input: a
+          tap anywhere on the board, a click, or Enter, Space or Escape while
+          the board has focus. Focus stays on the pit that was played, so a
+          keyboard player does not lose their place while seeds move.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing beyond the first version. It changes how the board shows a
+          move but not the rules. Risks: animations that drift out of step with
+          the true counts if a move is skipped part-way, and sounds, which must
+          be original or properly licensed.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>After any animation finishes, every count matches the rules.</li>
+          <li>
+            Skipping an animation part-way shows the final position at once.
+          </li>
+          <li>No move is accepted while an animation is running.</li>
+          <li>With reduced motion requested, nothing animates.</li>
+          <li>
+            Sound is off on first visit and the switch is remembered for the
+            session.
+          </li>
+          <li>A 13-seed lap animates in under two seconds.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the sound choice be shared with other games? Assumed yes, one
+            app-wide switch.
+          </li>
+          <li>
+            Should seeds have varied colours like real pebbles? Assumed no: one
+            seed colour from the palette, so nothing reads as meaningful.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are untouched, but timing, skipping and reduced
+          motion all need care and testing.
+        </p>
+
+        <h3>Rule variants: other seed counts and the empty-capture rule.</h3>
+        <h4>Summary</h4>
+        <p>
+          Letting players start with three, five or six seeds per pit instead of
+          four, and choose the variant where landing in your own empty pit
+          captures the lone seed even when the pit opposite is empty. Left out
+          to keep the first version to one well-known rule set and one setup
+          flow.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Seed count: 3, 4, 5 or 6 per pit, so 36, 48, 60 or 72 seeds in all.
+            A draw is half the total. Everything else is unchanged.
+          </li>
+          <li>
+            Empty-capture rule: if the last seed lands in your own empty pit and
+            the pit opposite is empty, that single seed goes to your store
+            anyway. With seeds opposite, the capture is exactly as now.
+          </li>
+          <li>
+            Both choices are fixed for the whole game and kept by Play Again.
+          </li>
+          <li>
+            The computer plays every variant with the same difficulty
+            descriptions; Hard's look-ahead is still capped by thinking time, so
+            with six seeds per pit it sees a little less far.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          One extra setup screen, "Rules", after choosing the mode: a seed count
+          picker and an on/off switch for the empty-capture rule, with
+          "Standard" (four seeds, rule off) preselected so a player can press
+          straight through. The current rules are shown in a short line under
+          the board. Counts up to 72 still fit as two digits, so the board does
+          not change. The screen is two large controls and fits the 400×600
+          minimum; both are reachable by keyboard.
+        </p>
+        <p>
+          The seed count is four large buttons in a row, about 70 pixels each at
+          the minimum width, chosen by a tap, or by Tab and the arrow keys; the
+          empty-capture rule is a single on/off button with its state in words
+          ("On" or "Off"), not shown by colour alone. The rules line under the
+          board uses the space the portrait window already leaves spare below
+          this short board, so nothing else moves. Screen readers hear the rules
+          line once when the game starts.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The shared setup flow must allow a game to add its own screen. The
+          rules need a place to hold the chosen options. Risk: more combinations
+          for the computer and the tests to cover.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Each seed count starts every pit with that count and stores at 0.
+          </li>
+          <li>With six seeds a pit, 36 each is a draw.</li>
+          <li>
+            With the empty-capture rule on, landing in your own empty pit
+            opposite an empty pit moves that one seed to your store.
+          </li>
+          <li>With the rule off, the same move captures nothing.</li>
+          <li>Play Again keeps the chosen rules.</li>
+          <li>
+            Hard still answers within about a second with six seeds a pit.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should three seeds be offered? Assumed yes, as a quicker game for
+            beginners.
+          </li>
+          <li>
+            Should the rules screen be skipped unless asked for? Assumed no; it
+            is shown with the standard rules preselected.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small to Medium — the rule changes are tiny, but the extra setup
+          screen and test combinations add work.
+        </p>
+
+        <h3>Score tracking that survives leaving the game.</h3>
+        <h4>Summary</h4>
+        <p>
+          Remembering wins, losses and draws against each computer difficulty,
+          and best winning margin, across visits. Left out because the first
+          version keeps nothing once the player leaves, like the other games.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Only Player vs Computer games are recorded, per difficulty: played,
+            won, lost, drawn, and the largest winning margin.
+          </li>
+          <li>
+            A game counts only when it ends; leaving mid-game records nothing.
+          </li>
+          <li>
+            Hot-seat games are not recorded, since the app cannot tell who
+            played.
+          </li>
+          <li>A "Reset record" button clears it after a confirmation.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The record for the chosen difficulty appears on the difficulty screen
+          as one short line under each level, and on the game-over screen as one
+          line above the buttons (its space reserved so the board does not
+          move). Both fit within the 400×600 minimum.
+        </p>
+        <p>
+          The record is plain text and adds nothing to the focus order except
+          the "Reset record" button, which sits at the bottom of the difficulty
+          screen, is reached by Tab or a tap, and asks for a second press to
+          confirm, as Resign does in Go. Each level's button keeps its full
+          height with the extra line beneath it, so it stays an easy target at
+          400×600. Screen readers hear the record as part of each level's
+          description, after its name.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Somewhere to keep data between visits, which the app does not yet use
+          for games; this should be shared with other games that want a record.
+          Risks: stored data from an older version must be read safely or
+          discarded, and clearing site data loses it.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>A won game against Medium adds one win under Medium only.</li>
+          <li>A draw adds one draw.</li>
+          <li>Leaving before the end records nothing.</li>
+          <li>Hot-seat games record nothing.</li>
+          <li>The record survives reloading the app.</li>
+          <li>Reset clears it only after confirming.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the record be per difficulty or overall? Assumed per
+            difficulty.
+          </li>
+          <li>
+            Should going first or second be recorded separately, since the first
+            player has an edge? Assumed no for a first version.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the counting is simple, but saved data is new to the app's
+          games and needs a shared approach.
+        </p>
+
+        <h3>A Hard level that plays perfectly.</h3>
+        <h4>Summary</h4>
+        <p>
+          A level that never loses a game it can win or draw. Left out because
+          it needs a large table of solved positions, far bigger than the rest
+          of the app, or thinking far longer than a player will wait.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Named "Perfect", added above Hard rather than replacing it, so Hard
+            stays beatable for players who want a strong but fair opponent.
+          </li>
+          <li>
+            In positions covered by the solved table it plays the best move
+            exactly. Outside the table it falls back to Hard's look-ahead,
+            searching deeper since it may take longer.
+          </li>
+          <li>
+            Its promise depends on coverage. If the table covers the whole game
+            from the opening, the screen may say it cannot be beaten when it
+            moves first; if not, it must say only that it is the strongest
+            level.
+          </li>
+          <li>Only the four-seed standard rules are covered.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A fifth button on the difficulty screen, offered only when the table
+          has been downloaded; a one-time download note explains its size. Moves
+          may take up to a few seconds, shown by "The computer is thinking…" in
+          the status line. No change to the board.
+        </p>
+        <p>
+          The download is started from a button on the difficulty screen that
+          shows the size first and asks for a second press to confirm; while it
+          runs a progress line replaces the button and the other levels stay
+          usable. The fifth level button has the same size as the others, so the
+          difficulty screen still fits the portrait window and the 400×600
+          minimum without scrolling. Keyboard and touch play are unchanged; as
+          on any computer turn, presses are ignored while it thinks, and the
+          thinking message is announced once rather than repeated.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A solved-position table built offline, a way to download and keep it
+          on the device, and a decision about the app's download size. Risks:
+          the size of the table, how long it takes to build, and making sure the
+          published solution is matched exactly by the app's rules.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            In a set of known positions, Perfect chooses a move with the known
+            best result.
+          </li>
+          <li>
+            Perfect never loses to Hard over many games where it moves first.
+          </li>
+          <li>Without the table, the level is not offered.</li>
+          <li>
+            The status shows the computer is thinking during long searches.
+          </li>
+          <li>Presses on the board are ignored while Perfect is thinking.</li>
+          <li>
+            Cancelling or failing the download leaves the four usual levels
+            working.
+          </li>
+          <li>Hard is still offered, unchanged, alongside Perfect.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Is a large download acceptable for one level? Assumed yes only as an
+            optional download the player asks for, never bundled with the app,
+            so players who never choose Perfect pay nothing for it.
+          </li>
+          <li>Should Perfect also work with other seed counts? Assumed no.</li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — building, storing and verifying a solved table is far more
+          work than the game itself.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Kalah rules, or another member of the Mancala family? Assumed Kalah,
+            the best-known version with a store at each end.
+          </li>
+          <li>
+            Does the game end only when the player to move has no seeds, or as
+            soon as either row is empty? Assumed as soon as either row is empty,
+            as in the standard Kalah rules; some tables let the other player
+            move first, which can change the result.
+          </li>
+          <li>
+            Should the toss winner choose to go first or second, or simply go
+            first? Assumed they choose, since going first is an advantage worth
+            deciding.
+          </li>
+          <li>
+            Should the board stand upright in a tall window, with stores at the
+            top and bottom? Assumed no for now; one sizing rule across all games
+            matters more.
+          </li>
+          <li>
+            Should a player be able to leave mid-game? Assumed no, as in the
+            other games: "Back to Menu" appears once the game ends.
+          </li>
+          <li>
+            Should there be an undo for a mis-click in hot-seat play? Assumed
+            no; not in the first version.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // --- Rules ----------------------------------------------------------
+        // Holes 0-5 are South's pits (Player 1, bottom row, left to right),
+        // 6 is South's store, 7-12 North's pits (top row, right to left),
+        // 13 North's store. Sowing runs 0 -> 13 and round again.
+        const SOUTH = 0
+        const NORTH = 1
+        const storeOf = (side) => (side === SOUTH ? 6 : 13)
+        const baseOf = (side) => (side === SOUTH ? 0 : 7)
+        const sideOfPit = (i) => (i < 6 ? SOUTH : i > 6 && i < 13 ? NORTH : -1)
+        const pitsOf = (side) => [0, 1, 2, 3, 4, 5].map((k) => baseOf(side) + k)
+        const rowSum = (b, side) => pitsOf(side).reduce((s, i) => s + b[i], 0)
+
+        function startState(first) {
+          const b = []
+          for (let i = 0; i < 14; i++) b.push(i === 6 || i === 13 ? 0 : 4)
+          return { b, turn: first, over: false }
+        }
+
+        function legalMoves(st) {
+          if (st.over) return []
+          return pitsOf(st.turn).filter((i) => st.b[i] > 0)
+        }
+
+        // Plays pit i for the side to move. Returns the new state and what
+        // happened, or null if the move is illegal.
+        function play(st, i) {
+          if (st.over || sideOfPit(i) !== st.turn || st.b[i] === 0) return null
+          const side = st.turn
+          const b = st.b.slice()
+          const skip = storeOf(1 - side)
+          const store = storeOf(side)
+          let n = b[i]
+          const sown = n
+          b[i] = 0
+          let pos = i
+          let passedSkip = false
+          while (n > 0) {
+            pos = (pos + 1) % 14
+            if (pos === skip) {
+              passedSkip = true
+              continue
+            }
+            b[pos]++
+            n--
+          }
+          let capture = null
+          if (sideOfPit(pos) === side && b[pos] === 1 && b[12 - pos] > 0) {
+            capture = { pit: pos, opposite: 12 - pos, count: b[12 - pos] + 1 }
+            b[store] += capture.count
+            b[pos] = 0
+            b[12 - pos] = 0
+          }
+          const extra = pos === store
+          let over = false
+          let sweep = null
+          if (rowSum(b, SOUTH) === 0 || rowSum(b, NORTH) === 0) {
+            over = true
+            sweep = [rowSum(b, SOUTH), rowSum(b, NORTH)]
+            for (const s of [SOUTH, NORTH])
+              for (const p of pitsOf(s)) {
+                b[storeOf(s)] += b[p]
+                b[p] = 0
+              }
+          }
+          const turn = over ? side : extra ? side : 1 - side
+          return {
+            st: { b, turn, over },
+            info: {
+              side,
+              pit: i,
+              sown,
+              last: pos,
+              passedSkip,
+              capture,
+              extra: extra && !over,
+              landedInStore: extra,
+              over,
+              sweep,
+            },
+          }
+        }
+
+        function winner(st) {
+          if (!st.over) return null
+          const s = st.b[6]
+          const n = st.b[13]
+          return s > n ? SOUTH : n > s ? NORTH : 'draw'
+        }
+
+        // --- Computer -------------------------------------------------------
+        function evaluate(st, me, deep) {
+          const diff = st.b[storeOf(me)] - st.b[storeOf(1 - me)]
+          if (st.over) return diff * 1000
+          if (!deep) return diff
+          return diff + 0.25 * (rowSum(st.b, me) - rowSum(st.b, 1 - me))
+        }
+
+        // Search counts depth in turns: an extra turn continues the same turn.
+        function search(st, depth, alpha, beta, me, budget, deep) {
+          budget.nodes++
+          if (st.over || depth === 0 || budget.nodes > budget.cap)
+            return evaluate(st, me, deep)
+          const maximizing = st.turn === me
+          let best = maximizing ? -Infinity : Infinity
+          for (const m of orderMoves(st)) {
+            const r = play(st, m).st
+            const d = r.turn === st.turn && !r.over ? depth : depth - 1
+            const v = search(r, d, alpha, beta, me, budget, deep)
+            if (maximizing) {
+              if (v > best) best = v
+              if (best > alpha) alpha = best
+            } else {
+              if (v < best) best = v
+              if (best < beta) beta = best
+            }
+            if (alpha >= beta) break
+          }
+          return best
+        }
+
+        // Pits nearest the store first: extra turns are found early.
+        function orderMoves(st) {
+          return legalMoves(st).reverse()
+        }
+
+        function scoreMoves(st, depth, cap, deep) {
+          const me = st.turn
+          const budget = { nodes: 0, cap }
+          return legalMoves(st).map((m) => {
+            const r = play(st, m).st
+            const d = r.turn === me && !r.over ? depth : depth - 1
+            return {
+              m,
+              v: search(r, d, -Infinity, Infinity, me, budget, deep),
+              budget,
+            }
+          })
+        }
+
+        function pickBest(scored, rand) {
+          const top = Math.max(...scored.map((s) => s.v))
+          const best = scored.filter((s) => s.v === top)
+          return best[Math.floor(rand() * best.length)].m
+        }
+
+        function easyMove(st, rand) {
+          const moves = legalMoves(st)
+          const extras = moves.filter((m) => play(st, m).info.landedInStore)
+          if (extras.length) return extras[extras.length - 1]
+          let best = null
+          let bestCount = 0
+          for (const m of moves) {
+            const c = play(st, m).info.capture
+            if (c && c.count >= bestCount) {
+              best = m
+              bestCount = c.count
+            }
+          }
+          if (best !== null) return best
+          return moves[Math.floor(rand() * moves.length)]
+        }
+
+        function hardMove(st, rand) {
+          let choice = null
+          for (let depth = 1; depth <= 14; depth++) {
+            const scored = scoreMoves(st, depth, 250000, true)
+            if (scored[0].budget.nodes > scored[0].budget.cap) break
+            choice = pickBest(scored, rand)
+            if (Math.abs(Math.max(...scored.map((s) => s.v))) >= 1000) break
+          }
+          return choice === null
+            ? pickBest(scoreMoves(st, 1, 250000, true), rand)
+            : choice
+        }
+
+        function computerMove(st, level, rand) {
+          const moves = legalMoves(st)
+          if (level === 'very-easy')
+            return moves[Math.floor(rand() * moves.length)]
+          if (level === 'easy') return easyMove(st, rand)
+          if (level === 'medium')
+            return pickBest(scoreMoves(st, 2, 1e9, false), rand)
+          return hardMove(st, rand)
+        }
+
+        // --- Mockup ---------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        const boardEl = $('board')
+        const statusEl = $('status')
+        const endgameEl = $('endgame')
+        const pitEls = []
+        const storeEls = []
+
+        let st, setup, lastInfo
+        let generation = 0
+        let computerDelay = 500
+
+        const seeds = (n) => `${n} seed${n === 1 ? '' : 's'}`
+        const pitNumber = (i) => (i < 6 ? i + 1 : i - 6)
+        const isComputer = (side) => setup.mode === 'pvc' && side === NORTH
+        const computerToMove = () => !st.over && isComputer(st.turn)
+
+        function who(side) {
+          if (setup.mode === 'pvc')
+            return side === SOUTH ? 'You' : 'The computer'
+          return side === SOUTH ? 'Player 1' : 'Player 2'
+        }
+
+        function whose(side) {
+          if (setup.mode === 'pvc')
+            return side === SOUTH ? 'your' : "the computer's"
+          return side === SOUTH ? "Player 1's" : "Player 2's"
+        }
+
+        const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
+
+        function readSetup() {
+          setup = {
+            mode: $('mode').value,
+            difficulty: $('difficulty').value,
+            first: $('first').value === 'p1' ? SOUTH : NORTH,
+          }
+        }
+
+        function summary(info) {
+          let s = `${who(info.side)} sowed ${seeds(info.sown)} from ${whose(info.side)} pit ${pitNumber(info.pit)}.`
+          if (info.capture)
+            s += ` The last seed landed in an empty pit of ${whose(info.side)}, capturing ${seeds(info.capture.count)}.`
+          else if (info.landedInStore)
+            s += info.over
+              ? ' The last seed landed in the store.'
+              : ` The last seed landed in the store, so ${who(info.side).toLowerCase() === 'you' ? 'you go' : who(info.side) + ' goes'} again.`
+          if (info.over) {
+            const emptySide = info.sweep[SOUTH] === 0 ? SOUTH : NORTH
+            const other = 1 - emptySide
+            s += ` ${cap(whose(emptySide))} row is empty, so the game is over`
+            s += info.sweep[other]
+              ? ` and ${who(other) === 'You' ? 'you add your' : who(other) + ' adds their'} remaining ${seeds(info.sweep[other])} to ${who(other) === 'You' ? 'your' : 'their'} store.`
+              : '.'
+          }
+          return s
+        }
+
+        function resultText() {
+          const s = st.b[6]
+          const n = st.b[13]
+          const w = winner(st)
+          if (w === 'draw') return `Game over: a draw, ${s} seeds each.`
+          const hi = Math.max(s, n)
+          const lo = Math.min(s, n)
+          if (setup.mode === 'pvc')
+            return w === SOUTH
+              ? `Game over: you win, ${hi} to ${lo}.`
+              : `Game over: the computer wins, ${hi} to ${lo}.`
+          return `Game over: ${who(w)} wins, ${hi} to ${lo}.`
+        }
+
+        function turnText() {
+          if (computerToMove()) return 'The computer is thinking…'
+          if (setup.mode === 'pvc')
+            return 'Your turn: choose one of your pits on the bottom row.'
+          return st.turn === SOUTH
+            ? "Player 1's turn: choose a pit on the bottom row."
+            : "Player 2's turn: choose a pit on the top row."
+        }
+
+        function render() {
+          for (let i = 0; i < 14; i++) {
+            const n = st.b[i]
+            const last = lastInfo && lastInfo.last === i && !lastInfo.over
+            if (i === 6 || i === 13) {
+              const side = i === 6 ? SOUTH : NORTH
+              const el = storeEls[side]
+              el.querySelector('.store-count').textContent = n
+              el.querySelector('.store-name').textContent =
+                setup.mode === 'pvc'
+                  ? side === SOUTH
+                    ? 'Your store'
+                    : 'Computer'
+                  : side === SOUTH
+                    ? 'P1 store'
+                    : 'P2 store'
+              el.classList.toggle('last', !!last)
+              el.setAttribute(
+                'aria-label',
+                `${cap(whose(side))} store, ${seeds(n)}${last ? ', last seed landed here' : ''}`,
+              )
+              continue
+            }
+            const side = sideOfPit(i)
+            const btn = pitEls[i]
+            const playable =
+              !st.over && st.turn === side && !isComputer(side) && n > 0
+            btn.querySelector('.seeds').textContent = n
+            btn.classList.toggle('playable', playable)
+            btn.classList.toggle('last', !!last)
+            btn.setAttribute('aria-disabled', playable ? 'false' : 'true')
+            btn.setAttribute(
+              'aria-label',
+              `${cap(whose(side))} pit ${pitNumber(i)}, ${seeds(n)}${last ? ', last seed landed here' : ''}${playable ? ', can be played' : ''}`,
+            )
+          }
+          $('top-label').textContent =
+            `Top row: ${setup.mode === 'pvc' ? 'the computer' : 'Player 2'}, pits 1 to 6 from right to left, store on the left.`
+          $('bottom-label').textContent =
+            `Bottom row: ${setup.mode === 'pvc' ? 'you' : 'Player 1'}, pits 1 to 6 from left to right, store on the right.`
+          const parts = []
+          if (lastInfo) parts.push(summary(lastInfo))
+          parts.push(st.over ? resultText() : turnText())
+          statusEl.textContent = parts.join(' ')
+          endgameEl.classList.toggle('hidden', !st.over)
+          endgameEl.inert = !st.over
+          if (!st.over) endgameEl.setAttribute('inert', '')
+          else endgameEl.removeAttribute('inert')
+        }
+
+        function apply(i) {
+          const r = play(st, i)
+          if (!r) return false
+          st = r.st
+          lastInfo = r.info
+          return true
+        }
+
+        function humanClick(i) {
+          if (st.over || isComputer(st.turn)) return
+          if (!apply(i)) return
+          render()
+          maybeComputer()
+        }
+
+        function maybeComputer() {
+          if (!computerToMove()) return
+          const g = generation
+          setTimeout(() => {
+            if (g !== generation || !computerToMove()) return
+            apply(computerMove(st, setup.difficulty, Math.random))
+            render()
+            maybeComputer()
+          }, computerDelay)
+        }
+
+        function newRound() {
+          generation++
+          st = startState(setup.first)
+          lastInfo = null
+          render()
+          maybeComputer()
+        }
+
+        function restart() {
+          computerDelay = 500
+          clearCase()
+          readSetup()
+          newRound()
+        }
+
+        function makeStore(side, col) {
+          const el = document.createElement('div')
+          el.className = 'store'
+          el.style.gridColumn = String(col)
+          el.setAttribute('role', 'img')
+          const name = document.createElement('span')
+          name.className = 'store-name'
+          name.setAttribute('aria-hidden', 'true')
+          const count = document.createElement('span')
+          count.className = 'store-count'
+          count.setAttribute('aria-hidden', 'true')
+          el.append(name, count)
+          storeEls[side] = el
+          return el
+        }
+
+        function makePit(i, row, col) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'pit'
+          btn.style.gridRow = String(row)
+          btn.style.gridColumn = String(col)
+          const num = document.createElement('span')
+          num.className = 'pit-num'
+          num.setAttribute('aria-hidden', 'true')
+          num.textContent = pitNumber(i)
+          const count = document.createElement('span')
+          count.className = 'seeds'
+          count.setAttribute('aria-hidden', 'true')
+          btn.append(num, count)
+          btn.addEventListener('click', () => humanClick(i))
+          pitEls[i] = btn
+          return btn
+        }
+
+        boardEl.append(makeStore(NORTH, 1))
+        for (let k = 0; k < 6; k++) boardEl.append(makePit(12 - k, 1, k + 2))
+        for (let k = 0; k < 6; k++) boardEl.append(makePit(k, 2, k + 2))
+        boardEl.append(makeStore(SOUTH, 8))
+
+        ;['mode', 'difficulty', 'first'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('again').addEventListener('click', newRound)
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('first').value = 'p1'
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Every preset is a list of pits played in order from the opening
+        // position, replayed through the same rules as a real game, so each
+        // position is one the game can actually reach. Pits are numbered
+        // 0-5 for the bottom row (left to right) and 7-12 for the top row
+        // (right to left), in sowing order.
+
+        const pvp = { mode: 'pvp', first: SOUTH }
+        const CHAIN = [5, 11]
+        const CAPTURE = [0, 10, 1]
+        const LAND_OPP_EMPTY = [1, 10]
+        const NO_CAPTURE = [5, 7]
+        const SKIP_STORE = [2, 3, 11, 4, 9, 1]
+        const LAP = [0, 7, 1, 3, 11, 5, 7, 1, 12, 1, 10, 0, 8]
+        const END_OWN_ROW = [
+          4, 7, 3, 8, 1, 7, 5, 11, 0, 5, 3, 2, 10, 3, 12, 1, 7, 3, 8, 4, 8,
+        ]
+        const END_BY_CAPTURE = [
+          4, 11, 3, 10, 0, 2, 12, 1, 7, 4, 12, 9, 1, 11, 3, 7, 5, 10, 11, 7, 4,
+          12,
+        ]
+        const END_IN_STORE = [
+          2, 4, 9, 3, 8, 0, 5, 9, 1, 4, 11, 5, 7, 2, 0, 8, 5, 4, 1, 10, 5, 2, 9,
+          3, 10, 5, 4,
+        ]
+        const DRAW = [
+          4, 10, 2, 5, 12, 3, 10, 2, 8, 4, 5, 11, 0, 10, 5, 7, 0, 10, 2, 9, 3,
+          10, 5, 12, 1, 7, 4, 9, 0, 7,
+        ]
+        const EASY_CAPTURE = [4, 9, 7, 0, 10, 1]
+        const MEDIUM_AVOIDS = [3, 7, 2, 4]
+        const BUSY_MIDDLE = [0, 7, 1, 3, 11, 5, 7, 1, 12, 1, 10, 0]
+
+        const CASES = [
+          {
+            group: 'Sowing',
+            items: [
+              {
+                text: 'Sowing drops one seed in each following pit',
+                setup: { ...pvp, moves: [] },
+                do: 'Click your pit 1 (bottom row, far left, 4 seeds).',
+                expect:
+                  "Pit 1 empties, your pits 2 to 5 show 5 each, pit 6 still shows 4, your store stays at 0, and it is Player 2's turn.",
+              },
+              {
+                text: "Sowing skips the opponent's store",
+                setup: { ...pvp, moves: SKIP_STORE },
+                do: 'Click your pit 6 (8 seeds).',
+                expect:
+                  "One seed goes into your store (4 becomes 5), one into each of Player 2's six pits, none into Player 2's store (stays 2), and the eighth lands in your pit 1 (6 becomes 7). Player 2's turn.",
+              },
+              {
+                text: 'A pit of 13 seeds laps the board and lands back in itself',
+                setup: { ...pvp, moves: LAP },
+                do: 'Click your pit 3 (13 seeds).',
+                expect:
+                  "Every other pit gains one seed, your store gains one, Player 2's store is skipped, and the 13th seed lands back in pit 3, which the move emptied. That counts as an empty pit, so it captures that seed and the 2 in Player 2's pit 4 opposite: your store ends on 7.",
+              },
+              {
+                text: 'An empty pit cannot be chosen',
+                setup: { ...pvp, moves: CAPTURE },
+                do: 'Click your pit 2, which is empty.',
+                expect:
+                  'Nothing changes: no seeds move, it is still your turn, and the status line is unchanged.',
+              },
+              {
+                text: "The opponent's pits cannot be chosen",
+                setup: { ...pvp, moves: [] },
+                do: "On Player 1's first turn, click any pit on the top row.",
+                expect: "Nothing changes and it is still Player 1's turn.",
+              },
+            ],
+          },
+          {
+            group: 'Extra turns',
+            items: [
+              {
+                text: 'The last seed in your own store earns another turn',
+                setup: { ...pvp, moves: [] },
+                do: 'Click your pit 3 (4 seeds).',
+                expect:
+                  'Pits 4 to 6 show 5, your store shows 1, and the status says Player 1 goes again.',
+              },
+              {
+                text: 'Extra turns can follow one another',
+                setup: { ...pvp, moves: CHAIN },
+                do: 'Click your pit 2 (5 seeds), then your pit 6 (1 seed).',
+                expect:
+                  "Both moves end in your store (1, then 2, then 3) and it is still Player 1's turn after both.",
+              },
+            ],
+          },
+          {
+            group: 'Captures',
+            items: [
+              {
+                text: 'Landing in your own empty pit captures it and the pit opposite',
+                setup: { ...pvp, moves: CAPTURE },
+                do: 'Click your pit 1 (1 seed).',
+                expect:
+                  "The seed lands in your empty pit 2. It and the 5 seeds in Player 2's pit 5 opposite go to your store (1 becomes 7); both pits are left empty. Player 2's turn.",
+              },
+              {
+                text: 'No capture when the pit opposite is empty',
+                setup: { ...pvp, moves: NO_CAPTURE },
+                do: 'Click your pit 2 (4 seeds).',
+                expect:
+                  "The last seed lands in your empty pit 6, but Player 2's pit 1 opposite is empty, so nothing is captured: pit 6 keeps its 1 seed and your store stays at 1. Player 2's turn.",
+              },
+              {
+                text: "No capture when landing in an empty pit on the opponent's side",
+                setup: { ...pvp, moves: LAND_OPP_EMPTY },
+                do: 'Click your pit 6 (5 seeds).',
+                expect:
+                  "Your store gains 1; Player 2's pits 1 to 4 gain one each, and the last seed lands in Player 2's empty pit 4, where it stays. Nothing is captured. Player 2's turn.",
+              },
+            ],
+          },
+          {
+            group: 'End of the game',
+            items: [
+              {
+                text: 'Emptying your own row ends the game and the opponent keeps their seeds',
+                setup: { ...pvp, moves: END_OWN_ROW },
+                do: 'Click your pit 6 (7 seeds), your only non-empty pit.',
+                expect:
+                  'Your row is now empty, so the game ends at once: Player 2 adds the 25 seeds left on their row to their store. Player 2 wins, 39 to 9, and Play Again and Back to Menu appear.',
+              },
+              {
+                text: "Capturing the opponent's last seeds ends the game",
+                setup: { ...pvp, moves: END_BY_CAPTURE },
+                do: 'Click your pit 4 (1 seed).',
+                expect:
+                  "It lands in your empty pit 5 and captures 13 (12 from Player 2's pit 2). Player 2's row is now empty, so the game ends and your remaining 14 seeds go to your store. Player 1 wins, 38 to 10.",
+              },
+              {
+                text: 'A last seed in the store that empties your row ends the game with no extra turn',
+                setup: { ...pvp, moves: END_IN_STORE },
+                do: 'Click your pit 6 (1 seed).',
+                expect:
+                  "The seed goes into your store, but your row is now empty, so there is no extra turn: the game ends, Player 2's 10 remaining seeds go to their store, and Player 1 wins, 34 to 14.",
+              },
+              {
+                text: 'Equal stores at the end is a draw',
+                setup: { ...pvp, moves: DRAW },
+                do: 'Click your pit 6 (1 seed).',
+                expect:
+                  "Your store reaches 24, Player 2's 5 remaining seeds bring theirs to 24, and the status says the game is a draw with 24 seeds each.",
+              },
+              {
+                text: 'Pits ignore clicks once the game is over',
+                setup: { ...pvp, moves: END_IN_STORE.concat([5]) },
+                do: 'Click any pit on either row, several times.',
+                expect:
+                  'Nothing changes: the counts, the result and the status line stay as they are.',
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: 'The toss winner moves first',
+                setup: { mode: 'pvp', first: NORTH, moves: [] },
+                do: 'Read the status line, then click a pit on the bottom row.',
+                expect:
+                  "The status says it is Player 2's turn and the bottom-row click does nothing. A top-row pit can be played.",
+              },
+              {
+                text: "In Player vs Computer, clicks are ignored on the computer's turn",
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'medium',
+                  first: NORTH,
+                  moves: [],
+                  delay: 2500,
+                },
+                do: 'While the status says the computer is thinking, click pits on both rows.',
+                expect:
+                  'Nothing happens until the computer moves, after about two and a half seconds; then it is your turn (unless it earned an extra turn).',
+              },
+              {
+                text: 'Play Again restores four seeds a pit and the same first player',
+                setup: { ...pvp, moves: END_IN_STORE.concat([5]) },
+                do: 'Click Play Again.',
+                expect:
+                  "Every pit shows 4, both stores show 0, the end-of-game buttons hide again, and it is Player 1's turn, as it was at the start of the finished game.",
+              },
+              {
+                text: 'Back to Menu and re-entering starts again from mode selection',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'The status names the player to move',
+                setup: { ...pvp, moves: [] },
+                do: "Click your pit 1, then Player 2's pit 1 (top row, far right).",
+                expect:
+                  "The status reads Player 1's turn, then describes each move and names Player 2, then Player 1, as the player to move.",
+              },
+              {
+                text: 'The status gives the result, the final score and the sweep',
+                setup: { ...pvp, moves: END_BY_CAPTURE },
+                do: 'Click your pit 4.',
+                expect:
+                  "The status describes the capture, says Player 2's row is empty and that Player 1 adds their remaining 14 seeds, and ends with Player 1 winning 38 to 10. It no longer names a player to move.",
+              },
+              {
+                text: 'Each move summary is announced by a screen reader',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy only ever plays legal pits',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'very-easy',
+                  first: NORTH,
+                  moves: [],
+                },
+                do: 'Watch its move; load this case several times.',
+                expect:
+                  'It always sows one of its own non-empty pits on the top row, and the choice varies.',
+              },
+              {
+                text: 'Easy takes an extra turn when it can',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'easy',
+                  first: NORTH,
+                  moves: [],
+                },
+                do: 'Watch the computer open the game.',
+                expect:
+                  'It sows its pit 3 every time; the last seed lands in its store, and it moves again before your turn.',
+              },
+              {
+                text: 'Easy takes the biggest capture on offer',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'easy',
+                  first: SOUTH,
+                  moves: EASY_CAPTURE,
+                },
+                do: 'Watch the computer move.',
+                expect:
+                  'It sows the single seed in its pit 3 into its empty pit 4 and captures 8 seeds, including the 7 in your pit 3. Its store goes from 2 to 10.',
+              },
+              {
+                text: 'Medium avoids handing you a capture or an extra turn',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'medium',
+                  first: SOUTH,
+                  moves: MEDIUM_AVOIDS,
+                },
+                do: 'Watch the computer move; load the case again a few times.',
+                expect:
+                  'It always sows its pit 2 (6 seeds). Every other pit would let you capture 7 or 8 seeds, or reach your store for an extra turn, next move.',
+              },
+              {
+                text: 'Hard replies promptly in a busy middle game',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'hard',
+                  first: SOUTH,
+                  moves: BUSY_MIDDLE,
+                  delay: 50,
+                },
+                do: 'Watch the status line.',
+                expect:
+                  'The computer has moved within about a second and the page never freezes.',
+              },
+              {
+                text: 'Hard is strong but beatable',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Each level beats the one below it in most games',
+                manual: 'check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Every pit is a button naming its owner, number and seed count',
+                setup: { ...pvp, moves: CAPTURE },
+                do: 'Tab through the board with a screen reader or inspect the pit labels.',
+                expect:
+                  'Each pit is announced like "Player 1\'s pit 2, 0 seeds"; pits that can be played add "can be played". Stores are announced with their owner and count, and the last pit sown into says so.',
+              },
+              {
+                text: 'A whole game can be played with the keyboard alone',
+                setup: {
+                  mode: 'pvc',
+                  difficulty: 'very-easy',
+                  first: SOUTH,
+                  moves: [],
+                },
+                do: 'Press Tab to reach a bottom-row pit and Enter or Space to sow it; keep going.',
+                expect:
+                  'Each move plays from the keyboard, the computer answers, and focus stays on the board.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400×600 every pit stays at least about 36 pixels wide and nothing scrolls sideways',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Two-digit counts fit in a pit and the board never changes size as counts change',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The board reads correctly in both the light and dark palettes',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          if (activeButton) activeButton.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty || 'medium'
+          $('first').value = s.first === SOUTH ? 'p1' : 'p2'
+          readSetup()
+          generation++
+          st = startState(setup.first)
+          lastInfo = null
+          s.moves.forEach(apply)
+          lastInfo = null
+          computerDelay = s.delay || 500
+          render()
+          maybeComputer()
+
+          if (activeButton) activeButton.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

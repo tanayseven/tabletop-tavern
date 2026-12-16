@@ -1,0 +1,3014 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Backgammon — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --tri-a: color-mix(in srgb, var(--game-x) 40%, var(--game-bg));
+        --tri-b: color-mix(in srgb, var(--game-o) 40%, var(--game-bg));
+        --piece-light: var(--tavern-bg);
+        --piece-dark: var(--tavern-text-primary);
+        --target-ring: var(--game-win-highlight);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Backgammon --- */
+      /* Checkers keep the same lightness in both themes, so "Light" and
+         "Dark" never swap meaning when the theme changes. */
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --piece-light: var(--tavern-text-primary);
+          --piece-dark: var(--tavern-bg);
+        }
+      }
+
+      .bg-board {
+        width: min(92vw, 420px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(6, 1fr) 0.9fr repeat(6, 1fr) 1fr;
+        grid-template-rows: repeat(2, 1fr);
+        column-gap: 2px;
+        row-gap: 12px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .pt {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1px;
+        padding: 1px 1px 4px;
+        border: 0;
+        border-radius: 2px;
+        background: var(--board-bg);
+        font-size: 10px;
+        cursor: pointer;
+      }
+
+      .pt.bottom {
+        flex-direction: column-reverse;
+        padding: 4px 1px 1px;
+      }
+
+      .pt::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: var(--tri-a);
+        clip-path: polygon(0 0, 100% 0, 50% 88%);
+      }
+
+      .pt.bottom::before {
+        clip-path: polygon(0 100%, 100% 100%, 50% 12%);
+      }
+
+      .pt.alt::before {
+        background: var(--tri-b);
+      }
+
+      .pt.bar::before,
+      .pt.tray::before {
+        content: none;
+      }
+
+      .pt.bar,
+      .pt.tray {
+        background: var(--muted-cell);
+      }
+
+      .pt > * {
+        position: relative;
+      }
+
+      .num {
+        flex: none;
+        line-height: 1.1;
+        color: var(--game-ink);
+      }
+
+      .chk {
+        flex: none;
+        width: 88%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .chk.light {
+        background: var(--piece-light);
+        border: 2px solid var(--piece-dark);
+        color: var(--piece-dark);
+      }
+
+      /* Dark checkers carry an inner ring, so the two sides differ in shape
+         as well as shade. */
+      .chk.dark {
+        background: var(--piece-dark);
+        border: 2px solid var(--piece-light);
+        box-shadow:
+          inset 0 0 0 3px var(--piece-dark),
+          inset 0 0 0 4px var(--piece-light);
+        color: var(--piece-light);
+      }
+
+      .pt.sel {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: -3px;
+      }
+
+      .pt.target {
+        outline: 2px dashed var(--target-ring);
+        outline-offset: -2px;
+      }
+
+      .pt.target::after {
+        content: '●';
+        position: absolute;
+        left: 50%;
+        bottom: 30%;
+        transform: translateX(-50%);
+        color: var(--target-ring);
+        font-size: 14px;
+      }
+
+      .pt.bottom.target::after {
+        bottom: auto;
+        top: 30%;
+      }
+
+      .tray-count {
+        flex: none;
+        font-weight: 700;
+        color: var(--game-ink);
+      }
+
+      .dice-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+      }
+
+      .die {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        border: 2px solid var(--grid);
+        border-radius: 6px;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-weight: 700;
+      }
+
+      .die.used {
+        border-style: dashed;
+        text-decoration: line-through;
+        color: var(--text-muted);
+      }
+
+      .btn:disabled {
+        cursor: default;
+        color: var(--text-muted);
+        background: var(--muted-cell);
+      }
+
+      .info {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Backgammon — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A complete game of backgammon behind the "Backgammon" menu button: two
+          sides race fifteen checkers each around a board of 24 points and off
+          it, with the dice deciding how far they may move. It can be played
+          hot-seat by two people sharing the screen, or against a computer
+          opponent of a chosen difficulty. Each game is worth one, two or three
+          points depending on how decisively it was won, and the points add up
+          for as long as the players keep pressing "Play Again". No networking
+          and nothing saved after leaving the game.
+        </p>
+        <p>
+          This is the first game in the app with dice, and so the first where
+          luck decides part of the result. That changes two promises the earlier
+          games make: the order of play is decided by the game's own opening
+          roll rather than by the coin toss, and no computer level can be
+          unbeatable — even perfect play loses to bad enough dice.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            A choice of Player vs Player (local hot-seat) or Player vs Computer
+            before each match.
+          </li>
+          <li>
+            Four computer difficulty levels — see "Computer difficulty" below.
+          </li>
+          <li>
+            The shared coin toss, whose winner picks Light or Dark; the game's
+            own opening roll then decides who moves first.
+          </li>
+          <li>
+            The full standard rules: the starting position, moving by each die,
+            doubles, blocked points, hitting, the bar and entering, the rule
+            that the dice must be used in full, bearing off, and the three ways
+            a game can be won.
+          </li>
+          <li>
+            Moving by pressing a checker's point and then a marked destination,
+            one die at a time, with every illegal move simply not offered.
+          </li>
+          <li>Undo for the moves made so far in the current turn.</li>
+          <li>
+            A status line naming whose turn it is, what was just played, and the
+            result; a line showing both pip counts and the points tally.
+          </li>
+          <li>
+            Points kept across "Play Again" for as long as the same setup is
+            kept (single game 1, gammon 2, backgammon 3).
+          </li>
+          <li>
+            "Play Again" and "Back to Menu" once the game ends, as in the other
+            games.
+          </li>
+          <li>
+            Automated tests for every rule above and for the computer's move
+            choice at every difficulty.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>The doubling cube.</li>
+          <li>Match play to a set number of points.</li>
+          <li>Saving a game in progress and resuming it later.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          The same pre-game screens as the other two-player games, so a player
+          who knows one knows them all. Clicking the "Backgammon" button starts
+          this sequence:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a mode</strong> — Player vs Player, or Player vs
+            Computer.
+          </li>
+          <li>
+            <strong>Choose a difficulty</strong> (Player vs Computer only) — see
+            below.
+          </li>
+          <li>
+            <strong>Coin toss</strong> — Player 1 (the human) calls heads or
+            tails. If the call is right, Player 1 won the toss; otherwise the
+            other side (Player 2, or the computer) did.
+          </li>
+          <li>
+            <strong>Choose a side</strong> — whoever won the toss picks Light or
+            Dark. This screen takes the place of choosing X or O. If the
+            computer wins the toss, it picks its side automatically and this
+            screen is skipped.
+          </li>
+          <li>
+            <strong>Play</strong> — starting with the opening roll described
+            under "Game rules".
+          </li>
+        </ol>
+        <p>
+          This is where backgammon differs from every earlier game. In Tic Tac
+          Toe the toss winner moves first; in Chess, choosing Light means moving
+          first. In backgammon
+          <strong>neither side has the first move by right</strong>: the rules
+          settle it with an opening roll, in which each side throws one die. So
+          the toss here decides only which colour each player has, which carries
+          no advantage at all. The side screen must say so in a sentence ("Who
+          moves first is decided by the opening roll"), or a player who expects
+          the other games' behaviour will think the toss was ignored. Keeping
+          the toss at all is a choice made for consistency — see "Open
+          questions".
+        </p>
+        <p>
+          The board is drawn from Player 1's side: Player 1's checkers travel
+          along the top from right to left and then along the bottom from left
+          to right, finishing in the bottom-right quarter, which is their home
+          board. Player 2 (or the computer) travels the other way and finishes
+          top right. The board never turns round in hot-seat play, for the same
+          reason as in Chess.
+        </p>
+        <p>
+          Each setup screen has its own "Back" button exactly as in Tic Tac Toe
+          (stepping back from the toss or the side choice un-does the toss).
+          "Back to Menu" appears once a game has ended; starting Backgammon
+          again from the menu always begins this sequence from the top and
+          clears the points.
+        </p>
+
+        <h2>Computer difficulty</h2>
+        <p>
+          Four levels with the same names as the other games. Every level plays
+          only legal moves and always uses the dice in full, because the rules
+          do not allow anything else.
+        </p>
+        <ul>
+          <li>
+            <strong>Very Easy</strong> — picks one of its legal plays completely
+            at random.
+          </li>
+          <li>
+            <strong>Easy</strong> — greedy: picks a play that hits as many of
+            the opponent's lone checkers as possible, then one that bears off as
+            many checkers as possible, and otherwise moves at random. It hits
+            even when hitting leaves its own checkers exposed, and does not
+            notice danger.
+          </li>
+          <li>
+            <strong>Medium</strong> — judges every play it could make by the
+            position it leaves behind: how far ahead it is in the race, which
+            points it holds (its home board and long walls of points count
+            most), and how many of the opponent's rolls would hit a lone checker
+            it leaves, weighted by how much ground that checker would lose. It
+            takes the best-judged play, choosing at random only between plays
+            judged exactly equal.
+          </li>
+          <li>
+            <strong>Hard</strong> — takes Medium's six best-looking plays and,
+            for each, looks at all 21 different rolls the opponent could throw
+            next, assumes the opponent answers each with its best-looking reply,
+            and picks the play that comes out best on average. It weighs risk
+            and reward far better than Medium and beats it more often than not.
+            Its thinking is capped so it always answers within about a second.
+          </li>
+        </ul>
+        <p>
+          An honest note, in the same spirit as the Advanced Tic Tac Toe and
+          Chess plans: Hard is <strong>strong but beatable</strong>. It looks
+          only one roll ahead, and the app cannot work out perfect backgammon.
+          And unlike the earlier games, even perfect play is not unbeatable
+          here: the dice can hand any single game to the weaker player. The
+          difficulty screen must not suggest otherwise; over a long run of
+          games, Hard should win clearly more points than it loses against a
+          casual player.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>
+          These are the standard rules of backgammon, without the doubling cube
+          (see "Out of scope").
+        </p>
+        <h3>The board and the checkers</h3>
+        <ul>
+          <li>
+            The board has 24 narrow triangles called <em>points</em>, in four
+            quarters of six. A divider down the middle is the <em>bar</em>. Each
+            side has fifteen checkers of its own colour.
+          </li>
+          <li>
+            Each side numbers the points from its own point of view: its point 1
+            is the one deepest in its home board and its point 24 is the
+            furthest away. One side's point 1 is the other side's point 24, and
+            in general one side's point n is the other side's point 25 − n.
+            Points 1 to 6 are a side's <em>home board</em>.
+          </li>
+          <li>
+            The two sides move in opposite directions, always from higher
+            numbers to lower numbers in their own counting, towards their own
+            home board and then off the board.
+          </li>
+          <li>
+            Each side starts with two checkers on its 24 point, five on its 13,
+            three on its 8 and five on its 6. The board labels the points with
+            Player 1's numbers; the status line uses the same numbers for both
+            sides so that it can always be read against the board.
+          </li>
+          <li>
+            A side's <em>pip count</em> is the total distance its checkers still
+            have to travel: each checker counts its point number, a checker on
+            the bar counts 25, and a borne-off checker counts nothing. Both
+            start at 167. It is shown as information only.
+          </li>
+        </ul>
+        <h3>The opening roll and the turns</h3>
+        <ul>
+          <li>
+            To begin, each side rolls one die. If the numbers match, both roll
+            again. The side with the higher number moves first, and its first
+            move uses the two numbers just rolled — it does not roll again.
+          </li>
+          <li>
+            After that the sides take turns. A turn begins by rolling two dice
+            (with the "Roll" button; the computer rolls for itself), then moving
+            by the numbers rolled.
+          </li>
+        </ul>
+        <h3>Moving</h3>
+        <ul>
+          <li>
+            Each die is a separate move: one checker moves forward exactly that
+            many points. The two numbers may be played by two checkers or by the
+            same checker twice. A roll of 5 and 3 is not "move 8": a single
+            checker using both dice stops on the point in between, and that
+            point must itself be open.
+          </li>
+          <li>
+            Rolling a double (both dice the same) gives four moves of that
+            number instead of two.
+          </li>
+          <li>
+            A checker may land on any <em>open</em> point: an empty one, one
+            holding the mover's own checkers (any number may stack), or one
+            holding exactly one opposing checker. A point holding two or more
+            opposing checkers is <em>blocked</em> and can't be landed on, though
+            checkers may pass over it.
+          </li>
+          <li>
+            Landing on a point with a single opposing checker (a
+            <em>blot</em>) <em>hits</em> it: that checker is taken off its point
+            and put on the bar. Hitting is never compulsory in itself, but it
+            happens whenever a chosen move lands there.
+          </li>
+        </ul>
+        <h3>The bar</h3>
+        <ul>
+          <li>
+            A side with any checker on the bar must bring all of them back into
+            play before it moves any other checker.
+          </li>
+          <li>
+            A checker re-enters in the opponent's home board: a die of n puts it
+            on the mover's own point 25 − n (a 1 on its 24 point, a 6 on its 19
+            point), and only if that point is open.
+          </li>
+          <li>
+            If a die cannot enter, it cannot be used while a checker is still
+            waiting on the bar. If no waiting checker can enter at all — for
+            example because all six of the opponent's home points are blocked —
+            the turn is lost. Once every checker is back in, any dice left are
+            played normally.
+          </li>
+        </ul>
+        <h3>Using the dice in full</h3>
+        <ul>
+          <li>
+            A player must use both dice if there is any way to do so, even if
+            that means choosing a particular order or a particular checker. A
+            move that would leave the other die unplayable is not allowed when
+            another way plays both.
+          </li>
+          <li>
+            If either die could be played but not both, the larger one must be
+            played whenever it can be.
+          </li>
+          <li>
+            With a double, as many of the four moves as possible must be played.
+          </li>
+          <li>
+            If no move is possible at all, the turn passes, and the status line
+            says so. Dice that cannot be used are simply lost.
+          </li>
+          <li>
+            The game enforces all of this: only moves that keep a full use of
+            the dice possible are offered. The turn ends by itself as soon as no
+            more dice can be played; until then, Undo takes moves back one at a
+            time.
+          </li>
+        </ul>
+        <h3>Bearing off</h3>
+        <ul>
+          <li>
+            Once all fifteen of a side's checkers are in its home board
+            (checkers already borne off count as home), it may start
+            <em>bearing off</em>: removing checkers from the board.
+          </li>
+          <li>
+            A die of n bears off a checker from point n. A player may instead
+            use that die to move a checker forward inside the home board.
+          </li>
+          <li>
+            A die higher than the highest occupied point bears off a checker
+            from the highest occupied point. But while any checker sits on a
+            higher point than the die's number, the die must be used to move a
+            checker forward instead — it cannot bear off from a lower point.
+          </li>
+          <li>
+            If a checker is hit during bearing off, it goes to the bar as usual.
+            Its side can bear off again only once that checker has re-entered
+            and travelled all the way back to the home board.
+          </li>
+        </ul>
+        <h3>Winning and scoring</h3>
+        <ul>
+          <li>
+            The first side to bear off all fifteen checkers wins the game, at
+            once — even with dice left unplayed.
+          </li>
+          <li>
+            A <strong>single game</strong> is worth 1 point: the loser has borne
+            off at least one checker.
+          </li>
+          <li>
+            A <strong>gammon</strong> is worth 2 points: the loser has not borne
+            off any checker.
+          </li>
+          <li>
+            A <strong>backgammon</strong> is worth 3 points: the loser has not
+            borne off any checker <em>and</em> still has a checker on the bar or
+            in the winner's home board.
+          </li>
+          <li>
+            Points are only a tally for the current run of games — there are no
+            stakes of any kind. A draw is impossible.
+          </li>
+          <li>
+            Once a game ends, two options appear: "Play Again" (a fresh board
+            and a new opening roll, keeping the mode, difficulty, sides and
+            points) or "Back to Menu".
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The setup
+            screens are shortened to the controls on the first row: there is no
+            coin toss, you simply pick the colour Player 1 plays, and Player 1
+            is always the bottom side. Changing Mode, Difficulty or "Player 1
+            plays" starts a fresh game, standing in for "Back to Menu". All the
+            rules are enforced; the computer levels follow the descriptions
+            above but are rough sketches of their final strength. "Next roll"
+            rigs the next roll (for the opening roll, the first number is Player
+            1's die). To move, press a point holding your checker, then a point
+            marked with a dot, or the "off" tray when bearing off.
+          </p>
+          <div class="controls">
+            <label
+              >Mode
+              <select id="mode">
+                <option value="pvc">Player vs Computer</option>
+                <option value="pvp">Player vs Player</option>
+              </select>
+            </label>
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="very-easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Player 1 plays
+              <select id="side">
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <label
+              >Next roll
+              <select id="next-roll">
+                <option value="random">Random</option>
+              </select>
+            </label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="bg-board"
+              id="board"
+              role="group"
+              aria-label="Backgammon board, numbered from Player 1's side"
+            ></div>
+            <div class="dice-row">
+              <span id="dice" aria-label="Dice"></span>
+              <button class="btn" id="roll" type="button">Opening roll</button>
+              <button class="btn" id="undo" type="button">Undo</button>
+            </div>
+            <p class="info" id="info"></p>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Play Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Backgammon" is currently a placeholder with a "Coming soon" label. It
+          becomes a playable entry like the other finished games, leading into
+          the setup sequence above. Its title does not change. Because the menu
+          lists playable games first, it moves up to join them; the remaining
+          placeholders keep their order and behave as before.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          <strong
+            >This game strains the portrait window more than any game so
+            far.</strong
+          >
+          A backgammon board is naturally wider than it is tall, and across its
+          width it needs twelve points plus the bar plus a tray for borne-off
+          checkers. It still follows the shared sizing rule — a square board,
+          centred, capped at the same maximum as every other game — so there
+          remains one number to reason about.
+        </p>
+        <ul>
+          <li>
+            At the 420-pixel maximum (the default 600 by 900 window), each point
+            is about 28 pixels wide and about 200 pixels tall, and a checker is
+            about 25 pixels across.
+          </li>
+          <li>
+            At the 400 by 600 minimum the board is about 330 pixels square, so
+            each point narrows to about 22 pixels and a checker to about 19.
+            That is the narrowest target in the app — narrower than Advanced Tic
+            Tac Toe's 29-pixel cells — though each point is a tall strip of
+            around 150 pixels, and the <em>whole strip</em> is what is pressed,
+            never the individual checker. That keeps it usable with a mouse and
+            workable with a finger. If testing on a phone shows it is not, the
+            first remedy is to drop the bar and trays below the board rather
+            than grow this board past the shared maximum.
+          </li>
+          <li>
+            Height is the other pressure: the screen stacks the status line, the
+            board, a row with the dice and the Roll and Undo buttons, the pips
+            and points line, and the reserved end-of-game row. At 400 by 600
+            that leaves under 100 pixels to spare. Nothing else may be added to
+            this screen without moving something off it.
+          </li>
+          <li>
+            A point shows at most five checkers; from the sixth on, the fifth
+            checker carries the count instead, so a tall stack never grows its
+            point or overflows into the other half of the board.
+          </li>
+          <li>
+            All points stay exactly equal whatever stands on them: both axes of
+            the board's grid are set, every point is allowed to shrink below its
+            content, and the selection outline, the destination dots and the
+            dice row never change any size. The end-of-game row keeps its space
+            throughout, as in the other games.
+          </li>
+          <li>
+            The two sides must be told apart by more than colour: the Dark
+            checkers carry an inner ring, the two sides keep the same lightness
+            in both themes, and every point names its checkers to a screen
+            reader. A selected point has a thick outline and a destination has a
+            dashed outline and a dot, so neither depends on colour. Used dice
+            are struck through and dashed, not just dimmed.
+          </li>
+          <li>
+            Keyboard: the points are buttons in board order, and in the app the
+            arrow keys move between them (left and right along a row, up and
+            down between the halves), Enter or Space picks and drops, and the
+            Roll and Undo buttons follow the board. No part of the game needs
+            hover.
+          </li>
+        </ul>
+        <p>
+          The landscape alternative was considered and rejected for now: a wide
+          board would suit this game, but the app's window, its shared sizing
+          rule and nine square-board games all argue for portrait. Like
+          Solitaire, this is a game to revisit if the window shape is ever
+          reconsidered.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — above all the rule that the dice must be used in full, and
+          bearing off — are where a subtle mistake would hide, so they get
+          thorough automated coverage independent of the screen, along with the
+          computer's move choice at every level. The dice are always rigged in
+          these tests so that every result is repeatable. The cases below should
+          all be verified, by an automated test or by hand; the mockup's test
+          cases load a position for each one that a sketch can show.
+        </p>
+
+        <h3>Setup and the opening roll</h3>
+        <ul>
+          <li>
+            The starting position is correct: Light (bottom side) has 2 on point
+            24, 5 on 13, 3 on 8 and 5 on 6. Dark has 2 on point 1, 5 on 12, 3 on
+            17 and 5 on 19 (its own 24, 13, 8 and 6). Pips read 167 each, and
+            the button says "Opening roll".
+          </li>
+          <li>
+            A tied opening roll is rolled again: First press: both sides rolled
+            3 — roll again; no dice are shown and nobody moves. Second press:
+            Light 6, Dark 1, so Light starts and plays 6-1.
+          </li>
+          <li>
+            The higher opening die starts, using both dice: Light rolled 2 and
+            Dark 5, so Dark (Player 2) starts with the 5 and the 2 together; the
+            dice show 5 and 2 and Dark’s checkers are the ones that can be
+            picked.
+          </li>
+          <li>
+            A computer that wins the opening roll moves by itself: Dark
+            (computer) wins 4 to 1, plays its 4-1 without any input, and the
+            status then says Light (you) to roll.
+          </li>
+          <li>
+            The coin-toss winner picks Light or Dark, and this does not decide
+            who moves first.
+          </li>
+        </ul>
+
+        <h3>Moving checkers</h3>
+        <ul>
+          <li>
+            A checker moves exactly the number on a die: After pressing 8,
+            exactly two points are marked with a dot: 2 (the 6) and 7 (the 1).
+            The checker lands on 2 and the 6 is shown as used.
+          </li>
+          <li>
+            A point held by two or more opposing checkers is blocked: Only point
+            18 is marked. Point 19, five away, holds five Dark checkers and is
+            never offered.
+          </li>
+          <li>
+            Doubles are played four times: Four 3s are shown. The turn passes to
+            Dark only after the fourth move.
+          </li>
+          <li>
+            Landing on a lone opposing checker hits it: The lone Dark checker on
+            point 3 goes to the bar (the lower bar cell), the status shows the
+            move as 6/3*, and Dark’s pip count rises from 164 to 167.
+          </li>
+          <li>
+            One checker can use both dice, stopping on an open point: The
+            checker runs 24 to 18 to 13. Going 5 first was never possible,
+            because point 19 is blocked.
+          </li>
+        </ul>
+
+        <h3>The bar</h3>
+        <ul>
+          <li>
+            A checker on the bar must enter before anything else moves: Point 13
+            does nothing. The bar can be picked, and points 21 (the 4) and 23
+            (the 2) are marked — entry is into Dark’s home board, the top right
+            quarter.
+          </li>
+          <li>
+            A closed home board means no entry, and the turn passes: Light
+            rolled 6-3 and has no legal move; Dark is to roll. Nothing on the
+            board changed.
+          </li>
+          <li>
+            With two checkers on the bar, only dice that enter can be used: Only
+            point 21 is offered (19 is blocked). After one checker enters, the
+            turn passes to Dark: the other checker is still on the bar and the 6
+            cannot be used.
+          </li>
+        </ul>
+
+        <h3>Using the dice in full</h3>
+        <ul>
+          <li>
+            Both dice must be used when possible: Point 3 cannot be picked:
+            moving 3 to 2 would leave the 6 unplayable. The checker on 7 moves
+            to 6 with the 1, every checker is then home, and the 6 bears it off.
+          </li>
+          <li>
+            If only one die can be played, it must be the larger: Only point 6
+            is marked (the 6); point 7 (the 5) is not, even though it is open,
+            because either die could be played but not both. After the move the
+            turn passes with the 5 unused.
+          </li>
+          <li>
+            Doubles: play as many as possible: After those two moves the turn
+            passes with two 1s unused: points 1 and 5 are blocked and nothing
+            may bear off by 1.
+          </li>
+          <li>
+            With no legal move the turn passes: Light rolled 6-6 and has no
+            legal move (point 1 is blocked and a checker is still outside home);
+            Dark is to roll.
+          </li>
+        </ul>
+
+        <h3>Bearing off</h3>
+        <ul>
+          <li>
+            No bearing off until all 15 checkers are home: The first press on 2
+            does nothing — one checker is still on 7. After 7 to 1 every checker
+            is home, and point 2 now offers the "off" tray for the 2.
+          </li>
+          <li>
+            An exact roll bears off from that point: The tray is marked; the
+            checker leaves and the tray count reads 1.
+          </li>
+          <li>
+            A higher roll bears off from the highest occupied point: Both times
+            the tray is offered: nothing is on 4, 5 or 6, so the 6 and the 5
+            each bear off a checker from 3. The tray reads 8.
+          </li>
+          <li>
+            A higher roll must move a checker from a higher point when there is
+            one: Point 2 cannot be picked at first: the checker on 5 must be
+            moved. After 5 to 1, the 3 bears a checker off from 2.
+          </li>
+          <li>
+            A checker hit during bearing off must come home before bearing off
+            resumes: The checker enters on 20. Pressing 6 offers point 3
+            (hitting the Dark checker there) but never the "off" tray, because a
+            checker is still outside home.
+          </li>
+        </ul>
+
+        <h3>Winning and scoring</h3>
+        <ul>
+          <li>
+            Winning a single game scores 1 point: Light wins a single game — 1
+            point (Dark had borne off 3). Play Again and Back to Menu appear.
+          </li>
+          <li>
+            A gammon scores 2 points: Light wins a gammon — 2 points: Dark has
+            borne off nothing, but every Dark checker is in its own home board.
+          </li>
+          <li>
+            A backgammon scores 3 points: Light wins a backgammon — 3 points:
+            Dark has borne off nothing and still has a checker on point 4, in
+            Light’s home board.
+          </li>
+          <li>
+            Points add up across Play Again: The points line goes from Light 1,
+            Dark 2 to Light 4, Dark 2. Play Again resets the board to the start
+            with the "Opening roll" button, and the points stay at 4 and 2.
+          </li>
+          <li>
+            The end-of-game buttons stay hidden until the game ends: The space
+            for Play Again and Back to Menu is reserved but empty, and Tab moves
+            on to the test cases without stopping on them.
+          </li>
+        </ul>
+
+        <h3>Turn order and input handling</h3>
+        <ul>
+          <li>
+            Opposing checkers and blocked points ignore presses: Point 1 is not
+            selected. With 24 selected, pressing 19 does nothing: the checker
+            stays and both dice stay unused.
+          </li>
+          <li>
+            Undo takes back moves made this turn: Each Undo puts one checker
+            back on 8 and marks one more 3 as unused; after two Undos the board
+            is as it started and Undo is greyed out.
+          </li>
+          <li>
+            The turn ends by itself once the dice are used: The status reads
+            Light (Player 1) played 13/7 8/7, Dark (Player 2) to roll, and the
+            Roll button is ready for Dark.
+          </li>
+          <li>
+            The computer moves only on its own turn: Nothing responds. After
+            about three seconds the computer plays its 6-4 and it is Light (you)
+            to roll.
+          </li>
+        </ul>
+
+        <h3>The computer opponent</h3>
+        <ul>
+          <li>
+            Very Easy plays any legal move at random: Every move is legal, but
+            they differ from load to load, including poor ones that leave lone
+            checkers.
+          </li>
+          <li>
+            Easy always hits when it can: Every time, the Dark checker from
+            point 1 hits on 5 and again on 11 (shown as 1/5* 5/11*), and both
+            Light checkers go to the bar.
+          </li>
+          <li>
+            Medium makes a safe point rather than leaving a lone checker: It
+            plays 17/20 19/20 (its own 8/5 6/5), making a new point with no lone
+            checker left behind.
+          </li>
+          <li>
+            Hard answers promptly: It plays four 5s within about a second of the
+            usual pause, and it is then Light (you) to roll.
+          </li>
+          <li>
+            A computer with no legal move passes: Dark (computer) rolled 6-3 and
+            has no legal move — Light holds every point of its home board — and
+            it is Light (you) to roll.
+          </li>
+          <li>
+            Hard beats Medium more often than not over a long run of games.
+          </li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every point announces its number and checkers: It is read as "Point
+            13: 5 Light checkers"; after Enter it adds "selected", and point 7
+            is read as "Point 7: empty, move here with the 6".
+          </li>
+          <li>
+            Arrow keys move between points, and each status change is announced.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            All 24 points, the bar and both trays stay visible, equal and
+            unscrolled at 400 by 600.
+          </li>
+          <li>
+            A sixth or later checker on a point shows a count instead of growing
+            the point.
+          </li>
+          <li>
+            Nothing moves when the dice, the selection or the end-of-game row
+            change.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions already made
+          in this plan.
+        </p>
+
+        <h3>The doubling cube.</h3>
+        <h4>Summary</h4>
+        <p>
+          The doubling cube lets a player who feels ahead offer to double the
+          value of the current game; the opponent must either accept and play on
+          for twice the points, or decline and lose the game at its current
+          value. It is part of modern backgammon and the source of much of its
+          skill, but it was left out because it adds a decision outside the
+          moves themselves, needs its own computer judgement at every level, and
+          its whole point — raising what a game is worth — must be handled
+          carefully in an app that keeps points only as a friendly tally.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The cube starts in the middle at 1, owned by nobody. Either side may
+            offer a double at the start of its own turn, before rolling, as long
+            as it owns the cube or nobody does.
+          </li>
+          <li>
+            When doubled, the other side chooses: <em>take</em> — the game's
+            value doubles and the taker now owns the cube, so only the taker may
+            offer the next double — or <em>pass</em> — the game ends at once and
+            the doubler wins its value before the double.
+          </li>
+          <li>
+            Gammons and backgammons multiply the cube's value: a gammon with the
+            cube on 4 is worth 8 points. A passed double is never a gammon.
+          </li>
+          <li>
+            The cube can go up to 64; there is no further doubling after that.
+            The opening roll never doubles the cube automatically, and beavers,
+            raccoons and the Jacoby rule are not included (see Open questions).
+          </li>
+          <li>
+            The computer gets a cube decision at each level: Very Easy never
+            doubles and always takes; Easy doubles when its pip count is well
+            ahead and takes unless far behind; Medium and Hard use their
+            position judgement to estimate their winning chances, doubling at
+            roughly 70 per cent and taking when their chances are above roughly
+            25 per cent. Hard is still beatable here.
+          </li>
+          <li>
+            The cube is an option chosen in setup (off by default), so the first
+            version's games stay exactly as they are for anyone who does not
+            want it. Points stay a tally — the cube changes the tally, not any
+            kind of stake.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The cube is shown beside the board as a labelled square ("Cube: 2,
+            Light owns it"), at the side of whoever owns it, or in the middle.
+            In the portrait window it sits in the dice row, so the board does
+            not shrink.
+          </li>
+          <li>
+            On a turn where doubling is allowed, a "Double" button appears in
+            the dice row next to "Roll". When doubled, the other player sees a
+            short panel over the board — "Light doubles to 2. Take or pass?" —
+            with "Take" and "Pass" buttons. In hot-seat, the panel names the
+            player who must answer.
+          </li>
+          <li>
+            Setup gains one screen after the difficulty: "Doubling cube: on or
+            off". At 400 by 600 the dice row already holds the dice and two
+            buttons, so the cube label and "Double" must fit beside them; if
+            they don't, the pips line gives way to the cube.
+          </li>
+          <li>
+            Keyboard and touch: "Double", "Take" and "Pass" are ordinary
+            buttons; focus moves into the panel when it opens and back to the
+            dice row when it closes. The status line announces every offer and
+            answer.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version's scoring, which already counts 1, 2 or 3 points
+            per game; the cube multiplies it.
+          </li>
+          <li>
+            The setup flow needs an optional extra screen, which no game has
+            yet; that is a change to the shared setup flow and must not affect
+            the other games.
+          </li>
+          <li>
+            Risk: the cube is closely associated with gambling. It must only
+            ever multiply an on-screen tally; the app must never use words like
+            stake, bet or wager, and must never connect points to anything of
+            value.
+          </li>
+          <li>
+            Risk: good cube decisions are hard for a computer; a weak cube
+            strategy makes the computer feel unfair or foolish. Its levels need
+            the same honest wording as its moves.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the cube off, no "Double" button or cube label ever appears.
+          </li>
+          <li>
+            A side can double only at the start of its own turn, before rolling,
+            and only when it owns the cube or the cube is in the middle.
+          </li>
+          <li>
+            Taking doubles the value and moves ownership to the taker; the
+            doubler cannot double again until it is redoubled.
+          </li>
+          <li>
+            Passing ends the game at once, scoring the value before the double.
+          </li>
+          <li>
+            A gammon with the cube on 4 scores 8; a backgammon on 2 scores 6.
+          </li>
+          <li>The cube cannot go above 64.</li>
+          <li>
+            Very Easy never doubles and always takes; Medium passes a double in
+            a position where it is clearly lost (for example, far behind in a
+            race with no contact left).
+          </li>
+          <li>"Play Again" puts the cube back in the middle at 1.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the Jacoby rule (gammons count only once the cube has been
+            turned) be offered? Assumed <strong>no</strong> — it matters only in
+            money-style play, which this app never imitates.
+          </li>
+          <li>
+            Should beavers (an immediate redouble on taking) be allowed? Assumed
+            <strong>no</strong> — a niche rule that complicates the panel.
+          </li>
+          <li>
+            Should automatic doubles on a tied opening roll be offered? Assumed
+            <strong>no</strong> — they are an optional house rule.
+          </li>
+          <li>
+            Should the cube default to on once it exists? Assumed
+            <strong>off</strong>, so players who learned the first version see
+            no change unless they ask for it.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are short, but the extra setup screen, the panel,
+          and a believable cube decision at four levels each take real work.
+        </p>
+
+        <h3>Match play to a set number of points.</h3>
+        <h4>Summary</h4>
+        <p>
+          Instead of an open-ended tally, the players agree to play to a target
+          such as 3, 5 or 7 points, and whoever reaches it first wins the match.
+          It was left out because it needs a separate setup choice, a match-over
+          screen, and — to be worth doing properly — the doubling cube with its
+          match-only Crawford rule.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Setup offers "Single games" (the first version's behaviour) or
+            "Match to 3, 5, 7 or 11 points".
+          </li>
+          <li>
+            Each game is scored as in the first version (1, 2 or 3, times the
+            cube if the cube is on). The first side whose total reaches or
+            passes the target wins the match. Points beyond the target are
+            ignored.
+          </li>
+          <li>
+            With the cube on, the Crawford rule applies: in the first game after
+            either side comes within one point of winning, nobody may double. In
+            later games doubling is allowed again.
+          </li>
+          <li>
+            Without the cube, match play is simply a target on the tally; the
+            Crawford rule has nothing to restrict.
+          </li>
+          <li>
+            The opening roll decides who starts every game of the match, as in
+            the first version. The computer's move choice is unchanged; with the
+            cube on, its cube decisions take the match score into account
+            (doubling more readily when behind late in a match).
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One extra setup choice: single games or a match length. The points
+            line becomes "Match to 5 — Light 3, Dark 1", and announces "Crawford
+            game" when that rule applies.
+          </li>
+          <li>
+            When a game ends without ending the match, the end-of-game row shows
+            "Next game" in place of "Play Again". When the match ends, the
+            status names the match winner and the row shows "New match" and
+            "Back to Menu". The row keeps its reserved space, so the portrait
+            layout and the 400 by 600 minimum are unaffected.
+          </li>
+          <li>Keyboard and touch use the same buttons as the first version.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The first version's scoring. It is most valuable with the doubling
+            cube, but can ship before it.
+          </li>
+          <li>
+            It changes "Play Again": inside a match, it becomes "Next game", and
+            a fresh tally starts only with a new match.
+          </li>
+          <li>
+            Risk: a long match against the computer is a long session; without
+            saving, leaving the screen loses the match. This is a reason to pair
+            it with saving a game in progress.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A match to 3 ends as soon as either side's total reaches 3 or more.
+          </li>
+          <li>A gammon at 2–2 in a match to 3 ends the match.</li>
+          <li>
+            "Next game" keeps the match score; "New match" resets it to 0–0.
+          </li>
+          <li>
+            With the cube on, the game after a side reaches match point minus
+            one allows no doubling, and the game after that allows it again.
+          </li>
+          <li>Single-games setup behaves exactly as the first version.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Which match lengths? Assumed <strong>3, 5, 7 and 11</strong> — odd
+            lengths are traditional, and anything longer is unlikely to be
+            finished in one sitting.
+          </li>
+          <li>
+            Should "Back to Menu" be allowed between games of a match without
+            losing it? Assumed <strong>no</strong> until saving exists.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Small without the cube, Medium with it — the scoring is simple, but
+          the Crawford rule and the match-aware computer only make sense with
+          the cube in place.
+        </p>
+
+        <h3>Saving a game in progress and resuming it later.</h3>
+        <h4>Summary</h4>
+        <p>
+          A backgammon game, and even more a match, can outlast a sitting. This
+          would keep the game going if the player leaves for the menu or closes
+          the app, and offer to resume it next time. It was left out because no
+          game in the app saves anything yet, so it raises questions for the
+          whole app, not just this game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The game is saved automatically at the end of every turn: the board,
+            whose turn it is, the mode, difficulty and sides, the points and,
+            once they exist, the cube and the match score. A half-played turn is
+            not saved; resuming starts that turn again from its roll, with the
+            same dice, so a player cannot re-roll by quitting.
+          </li>
+          <li>
+            Choosing "Backgammon" from the menu when a saved game exists asks
+            "Resume your game?" with "Resume" and "New game". "New game" throws
+            the saved game away and starts the usual setup.
+          </li>
+          <li>
+            Only one saved game is kept. A finished game is removed from storage
+            as soon as it ends.
+          </li>
+          <li>
+            The computer's level is part of the save, so resuming can't quietly
+            change the opponent.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            One new small screen before setup: the resume question with two
+            buttons, using the same layout as the setup screens, so it fits the
+            portrait window and the 400 by 600 minimum without change.
+          </li>
+          <li>
+            The Play screen gains a "Back to Menu" that is available mid-game
+            (today it appears only once the game ends), with a reassurance that
+            the game will be kept.
+          </li>
+          <li>
+            Keyboard and touch: ordinary buttons; focus starts on "Resume".
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Somewhere to keep data between visits, on the web and in the desktop
+            app; the app has none yet besides the theme choice.
+          </li>
+          <li>
+            It changes the Play screen's rule that there is no way out mid-game,
+            which every game so far shares; this should be decided for the app
+            as a whole.
+          </li>
+          <li>
+            Risk: saved data outlives app updates. The saved form must carry a
+            version, and a save from an older version that can't be read must be
+            discarded cleanly rather than crashing the game.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Leaving mid-game and choosing Backgammon again offers to resume.
+          </li>
+          <li>
+            Resuming restores the board, the turn, the mode, the difficulty, the
+            sides and the points exactly.
+          </li>
+          <li>
+            Leaving in the middle of a turn and resuming restarts that turn with
+            the same dice, not a new roll.
+          </li>
+          <li>"New game" discards the saved game; it is not offered again.</li>
+          <li>A finished game is never offered for resuming.</li>
+          <li>
+            A damaged or out-of-date save is ignored and a new game starts.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should hot-seat games be saved, or only games against the computer?
+            Assumed <strong>both</strong> — two people may stop for dinner too.
+          </li>
+          <li>
+            Should several saved games be kept? Assumed <strong>no</strong>, one
+            is enough and avoids a list screen.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the game state is small, but adding storage, a resume screen
+          and a mid-game exit touches the whole app, not just this game.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Dice that tumble before settling, checkers that slide from point to
+          point, a hit checker that flies to the bar, and quiet sounds for
+          rolling, landing and hitting. Left out to keep the first version to
+          the rules, and because no game in the app has sound yet.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never change the rules or the order of play. Input is
+            accepted the moment a move is legal; a press during an animation
+            finishes the animation at once and then acts.
+          </li>
+          <li>
+            The computer's moves play one checker at a time, about a third of a
+            second each, so a player can follow them; the status line still
+            lists the whole move.
+          </li>
+          <li>
+            The dice tumble for about half a second; the result is decided
+            before the animation starts, and rigged dice in tests are
+            unaffected.
+          </li>
+          <li>
+            Sounds: a dice rattle, a soft click when a checker lands, a sharper
+            one for a hit, and a short phrase at the end of a game. Sound is off
+            until switched on, and is silent whenever the device is.
+          </li>
+          <li>
+            When the system asks for reduced motion, checkers and dice jump
+            straight to their places.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A sound switch beside the theme toggle in the game header. All
+            movement happens inside the board's existing box, so nothing about
+            the layout or the 400 by 600 minimum changes, and no track ever
+            resizes during an animation.
+          </li>
+          <li>Keyboard and touch input are unchanged.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            An app-wide decision on sound, shared with the other games' plans
+            for the same item.
+          </li>
+          <li>
+            Original sounds only — recorded or made for this app, with their
+            source written down; nothing taken from other games.
+          </li>
+          <li>
+            Risk: slow animations make long computer turns tedious; every
+            animation must be short and skippable.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The result of a roll is the same whether animations are on or off.
+          </li>
+          <li>
+            Pressing during an animation completes it and acts on the press,
+            with no lost or doubled input.
+          </li>
+          <li>With reduced motion requested, nothing slides or tumbles.</li>
+          <li>With sound off (the default), nothing is ever heard.</li>
+          <li>No point or tray changes size while a checker is moving.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the player's own moves animate, or only the computer's?
+            Assumed <strong>only the computer's and hits</strong> — the player
+            already knows where their checker went.
+          </li>
+          <li>
+            Should sound default to on? Assumed <strong>off</strong>, as in the
+            other games' plans.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the movements are simple, but sound needs an app-wide switch
+          that doesn't exist yet.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should the coin toss be kept, given that it only decides colours?
+            Assumed <strong>yes</strong>, for the same setup flow as every other
+            two-player game; the side screen explains that the opening roll
+            decides who starts. Dropping the toss for this game alone is the
+            alternative.
+          </li>
+          <li>
+            Should the turn end by itself once the dice are used, or wait for a
+            "Done" press so the last move can still be undone? Assumed
+            <strong>ends by itself</strong>, which keeps play quick; a "Done"
+            step is the most likely change if players complain about slips.
+          </li>
+          <li>
+            Should the status line name points from the mover's own side, as
+            written backgammon notation does, rather than with Player 1's
+            numbers printed on the board? Assumed
+            <strong>Player 1's numbers</strong>, so every move can be checked
+            against the board.
+          </li>
+          <li>
+            Should a player be able to move a checker by the total of both dice
+            in a single press when the in-between point is open? Assumed
+            <strong>no</strong> for the first version — one press per die is
+            simpler to explain and to make accessible.
+          </li>
+          <li>
+            Should a player be able to resign, and should the computer resign
+            hopeless positions? Assumed <strong>no</strong>, matching the other
+            games; a backgammon game rarely runs long.
+          </li>
+          <li>
+            Should the pip counts be shown? Assumed <strong>yes</strong> — they
+            are standard information that experienced players count anyway, and
+            they make the race visible to newcomers.
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        // ---- Rules ----
+        // Each side counts its own points: 24 is furthest from home, 1 is the
+        // deepest home point, 25 is the bar and 0 is borne off. A side's point
+        // n is the other side's point 25 - n.
+        const BAR = 25
+        const OFF = 0
+        const START = { 24: 2, 13: 5, 8: 3, 6: 5 }
+
+        const emptyBoard = () => [new Array(26).fill(0), new Array(26).fill(0)]
+        function layout(a, z) {
+          const b = emptyBoard()
+          ;[a, z].forEach((m, p) => {
+            let n = 0
+            for (const k in m) {
+              b[p][+k] = m[k]
+              n += m[k]
+            }
+            if (n > 15) throw new Error('more than 15 checkers')
+            b[p][OFF] = 15 - n
+          })
+          return b
+        }
+        const startBoard = () => layout(START, START)
+        const clone = (b) => [b[0].slice(), b[1].slice()]
+        const keyOf = (b) => b[0].join(',') + '|' + b[1].join(',')
+        const uniq = (a) => [...new Set(a)]
+        function removeOne(a, d) {
+          const i = a.indexOf(d)
+          return a.slice(0, i).concat(a.slice(i + 1))
+        }
+        function allHome(b, p) {
+          for (let i = 7; i <= BAR; i++) if (b[p][i]) return false
+          return true
+        }
+        function highest(b, p) {
+          for (let i = BAR; i >= 1; i--) if (b[p][i]) return i
+          return 0
+        }
+        // Where a checker of side p on point s lands with die d: a point,
+        // 0 for borne off, or -1 if the move is not allowed.
+        function target(b, p, s, d) {
+          if (s < 1 || s > BAR || !b[p][s]) return -1
+          if (b[p][BAR] && s !== BAR) return -1
+          const t = s - d
+          if (t >= 1) return b[1 - p][25 - t] >= 2 ? -1 : t
+          if (!allHome(b, p)) return -1
+          if (t === 0) return 0
+          return highest(b, p) === s ? 0 : -1
+        }
+        function play(b, p, s, d) {
+          const t = target(b, p, s, d)
+          const n = clone(b)
+          const o = 1 - p
+          let hit = false
+          n[p][s]--
+          if (t === 0) n[p][OFF]++
+          else {
+            if (n[o][25 - t] === 1) {
+              n[o][25 - t] = 0
+              n[o][BAR]++
+              hit = true
+            }
+            n[p][t]++
+          }
+          return { board: n, t, hit }
+        }
+        const diceFor = (x, y) => (x === y ? [x, x, x, x] : [x, y])
+
+        let memo = new Map()
+        // The most dice side p can use from this position.
+        function maxUse(b, p, dice) {
+          if (!dice.length) return 0
+          const k = p + ':' + dice.join('') + ':' + keyOf(b)
+          const seen = memo.get(k)
+          if (seen !== undefined) return seen
+          let best = 0
+          outer: for (const d of uniq(dice)) {
+            const rest = removeOne(dice, d)
+            for (let s = BAR; s >= 1; s--) {
+              if (target(b, p, s, d) < 0) continue
+              const u = 1 + maxUse(play(b, p, s, d).board, p, rest)
+              if (u > best) {
+                best = u
+                if (best === dice.length) break outer
+              }
+            }
+          }
+          if (memo.size > 200000) memo = new Map()
+          memo.set(k, best)
+          return best
+        }
+        // Single-checker moves that keep a full use of the dice possible.
+        function legalSteps(b, p, dice) {
+          const m = maxUse(b, p, dice)
+          if (!m) return []
+          let out = []
+          for (const d of uniq(dice)) {
+            const rest = removeOne(dice, d)
+            for (let s = BAR; s >= 1; s--) {
+              const t = target(b, p, s, d)
+              if (t < 0) continue
+              if (1 + maxUse(play(b, p, s, d).board, p, rest) === m)
+                out.push({ s, d, t })
+            }
+          }
+          if (m === 1 && dice.length === 2 && dice[0] !== dice[1]) {
+            const big = Math.max(dice[0], dice[1])
+            if (out.some((x) => x.d === big))
+              out = out.filter((x) => x.d === big)
+          }
+          return out
+        }
+        // Every distinct finished position side p can reach with these dice.
+        function allPlays(b, p, dice) {
+          const out = new Map()
+          const seen = new Set()
+          ;(function rec(bb, ds, steps, hits) {
+            const k = keyOf(bb) + ds.length
+            if (seen.has(k)) return
+            seen.add(k)
+            const ls = legalSteps(bb, p, ds)
+            if (!ls.length) {
+              const fk = keyOf(bb)
+              if (!out.has(fk)) out.set(fk, { steps, board: bb, hits })
+              return
+            }
+            for (const st of ls) {
+              const r = play(bb, p, st.s, st.d)
+              rec(
+                r.board,
+                removeOne(ds, st.d),
+                steps.concat([st]),
+                hits + (r.hit ? 1 : 0),
+              )
+            }
+          })(b, dice, [], 0)
+          return [...out.values()]
+        }
+        // 1 for a single game, 2 for a gammon, 3 for a backgammon.
+        function resultOf(b, w) {
+          const o = 1 - w
+          if (b[o][OFF] > 0) return 1
+          if (b[o][BAR]) return 3
+          for (let i = 19; i <= 24; i++) if (b[o][i]) return 3
+          return 2
+        }
+        function pips(b, p) {
+          let s = 0
+          for (let i = 1; i <= BAR; i++) s += i * b[p][i]
+          return s
+        }
+
+        // ---- Computer ----
+        // Rolls (out of 36) that hit a checker n pips away, ignoring blocks.
+        const SHOTS = [
+          0, 11, 12, 14, 15, 15, 17, 6, 6, 5, 3, 2, 3, 0, 0, 1, 1, 0, 1, 0, 1,
+          0, 0, 0, 1,
+        ]
+        const contact = (b) => highest(b, 0) + highest(b, 1) > 25
+        // How much side p stands to lose to the other side's next roll.
+        function risk(b, p) {
+          const o = 1 - p
+          let v = 0
+          const hitters = []
+          for (let j = 1; j <= BAR; j++) if (b[o][j]) hitters.push(25 - j)
+          for (let i = 1; i <= 24; i++) {
+            if (b[p][i] !== 1) continue
+            let sh = 0
+            for (const m of hitters) {
+              const d = i - m
+              if (d >= 1 && d <= 24) sh += SHOTS[d]
+            }
+            v += (Math.min(36, sh) / 36) * (25 - i + 2)
+          }
+          return v
+        }
+        function features(b, p) {
+          const o = 1 - p
+          let v = 0
+          let run = 0
+          let bestRun = 0
+          for (let i = 1; i <= 24; i++) {
+            if (b[p][i] >= 2) {
+              run++
+              bestRun = Math.max(bestRun, run)
+              v += i <= 6 ? 4 : i <= 9 ? 2.5 : i >= 19 ? 1.5 : 1
+            } else run = 0
+            if (b[p][i] > 3) v -= 0.4 * (b[p][i] - 3)
+          }
+          if (bestRun >= 3) v += (bestRun - 2) * 3
+          if (b[o][BAR]) {
+            let made = 0
+            for (let i = 1; i <= 6; i++) if (b[p][i] >= 2) made++
+            v += b[o][BAR] * made * 1.2
+          }
+          return v
+        }
+        // Side p has just moved; the other side rolls next.
+        function evaluate(b, p) {
+          const o = 1 - p
+          if (b[p][OFF] === 15) return 1e4 * resultOf(b, p)
+          if (b[o][OFF] === 15) return -1e4 * resultOf(b, o)
+          const race = pips(b, o) - pips(b, p)
+          if (!contact(b)) return race + 2 * (b[p][OFF] - b[o][OFF])
+          return race + features(b, p) - features(b, o) - risk(b, p)
+        }
+        const ROLLS = []
+        for (let x = 1; x <= 6; x++)
+          for (let y = x; y <= 6; y++) ROLLS.push([x, y, x === y ? 1 : 2])
+        // Expected value for p once the other side has rolled and answered
+        // with its best-looking play.
+        function lookahead(b, p) {
+          if (b[p][OFF] === 15) return evaluate(b, p)
+          const o = 1 - p
+          let tot = 0
+          for (const [x, y, w] of ROLLS) {
+            const plays = allPlays(b, o, diceFor(x, y))
+            let best = b
+            let bv = -Infinity
+            for (const pl of plays) {
+              const v = evaluate(pl.board, o)
+              if (v > bv) {
+                bv = v
+                best = pl.board
+              }
+            }
+            tot += w * (plays.length ? -evaluate(best, o) : evaluate(best, p))
+          }
+          return tot / 36
+        }
+        const pick = (a, rnd) => a[Math.floor(rnd() * a.length)]
+        function choosePlay(b, p, dice, level, rnd) {
+          const plays = allPlays(b, p, dice)
+          if (!plays.length) return null
+          if (level === 'very-easy') return pick(plays, rnd)
+          if (level === 'easy') {
+            const score = (pl) => pl.hits * 100 + pl.board[p][OFF]
+            const top = Math.max(...plays.map(score))
+            return pick(
+              plays.filter((pl) => score(pl) === top),
+              rnd,
+            )
+          }
+          const scored = plays
+            .map((pl) => ({ pl, v: evaluate(pl.board, p) }))
+            .sort((a, z) => z.v - a.v)
+          if (level === 'medium') {
+            const near = scored.filter((x) => x.v >= scored[0].v - 0.01)
+            return pick(near, rnd).pl
+          }
+          const t0 = Date.now()
+          let best = scored[0]
+          let bv = -Infinity
+          for (const c of scored.slice(0, 6)) {
+            const v = lookahead(c.pl.board, p)
+            if (v > bv) {
+              bv = v
+              best = c
+            }
+            if (Date.now() - t0 > 700) break
+          }
+          return best.pl
+        }
+        // ---- end rules ----
+
+        // ---- Screen ----
+        const $ = (id) => document.getElementById(id)
+        const S = {
+          b: startBoard(),
+          turn: null,
+          roll: null,
+          dice: [],
+          phase: 'opening',
+          sel: null,
+          undo: [],
+          log: [],
+          note: '',
+          score: [0, 0],
+          queue: [],
+          delay: 700,
+          token: 0,
+          side: ['light', 'dark'],
+          winner: null,
+        }
+
+        const mode = () => $('mode').value
+        const isComputer = (p) => mode() === 'pvc' && p === 1
+        const isHuman = (p) => p !== null && !isComputer(p)
+        const sideName = (p) => (S.side[p] === 'light' ? 'Light' : 'Dark')
+        const who = (p) =>
+          mode() === 'pvc'
+            ? p === 0
+              ? 'you'
+              : 'computer'
+            : p === 0
+              ? 'Player 1'
+              : 'Player 2'
+        const nm = (p) => `${sideName(p)} (${who(p)})`
+        // Points are named from Player 1's side, as printed on the board.
+        const ptName = (p, s) =>
+          s === BAR ? 'bar' : s === OFF ? 'off' : String(p === 0 ? s : 25 - s)
+        const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
+
+        function rollDie() {
+          return S.queue.length
+            ? S.queue.shift()
+            : 1 + Math.floor(Math.random() * 6)
+        }
+        function rollPair() {
+          const chosen = $('next-roll').value
+          if (!S.queue.length && chosen !== 'random') {
+            $('next-roll').value = 'random'
+            return chosen.split('-').map(Number)
+          }
+          return [rollDie(), rollDie()]
+        }
+
+        // -- Board elements, built once and refreshed by render() --
+        const cells = {}
+        function makeCell(key, cls) {
+          const el = document.createElement('button')
+          el.type = 'button'
+          el.className = 'pt ' + cls
+          el.addEventListener('click', () => press(key))
+          cells[key] = el
+          return el
+        }
+        function buildBoard() {
+          const board = $('board')
+          const top = [
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            'bar0',
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            'off1',
+          ]
+          const bottom = [12, 11, 10, 9, 8, 7, 'bar1', 6, 5, 4, 3, 2, 1, 'off0']
+          top.forEach((k, i) => board.append(cellFor(k, 'top', i)))
+          bottom.forEach((k, i) => board.append(cellFor(k, 'bottom', i)))
+        }
+        function cellFor(k, row, i) {
+          if (typeof k === 'number')
+            return makeCell(
+              'p' + k,
+              row + (i % 2 === (row === 'top' ? 1 : 0) ? ' alt' : ''),
+            )
+          return makeCell(k, row + (k.startsWith('bar') ? ' bar' : ' tray'))
+        }
+
+        // Own point index of a board cell for side p, or 'off', or null.
+        function indexFor(key, p) {
+          if (key === 'bar' + p) return BAR
+          if (key === 'off' + p) return 'off'
+          if (key[0] === 'p') {
+            const pt = +key.slice(1)
+            return p === 0 ? pt : 25 - pt
+          }
+          return null
+        }
+        function keyFor(p, s) {
+          if (s === BAR) return 'bar' + p
+          if (s === OFF) return 'off' + p
+          return 'p' + (p === 0 ? s : 25 - s)
+        }
+
+        function steps() {
+          return S.phase === 'move' && isHuman(S.turn)
+            ? legalSteps(S.b, S.turn, S.dice)
+            : []
+        }
+
+        function press(key) {
+          if (S.phase !== 'move' || !isHuman(S.turn)) return
+          const p = S.turn
+          const ls = legalSteps(S.b, p, S.dice)
+          const idx = indexFor(key, p)
+          if (S.sel !== null && idx !== null) {
+            const t = idx === 'off' ? 0 : idx
+            const cand = ls.filter((x) => x.s === S.sel && x.t === t)
+            if (cand.length) {
+              const st = cand.reduce((a, z) => (z.d < a.d ? z : a))
+              doStep(st)
+              return
+            }
+          }
+          if (idx !== null && idx !== 'off' && ls.some((x) => x.s === idx)) {
+            S.sel = S.sel === idx ? null : idx
+            render()
+          }
+        }
+
+        function stepText(p, st, hit) {
+          return `${ptName(p, st.s)}/${ptName(p, st.t)}${hit ? '*' : ''}`
+        }
+
+        function doStep(st) {
+          const p = S.turn
+          S.undo.push({ b: S.b, dice: S.dice, log: S.log })
+          const r = play(S.b, p, st.s, st.d)
+          S.b = r.board
+          S.dice = removeOne(S.dice, st.d)
+          S.log = S.log.concat([stepText(p, st, r.hit)])
+          S.sel = null
+          if (S.b[p][OFF] === 15) return finish(p)
+          if (!legalSteps(S.b, p, S.dice).length) {
+            S.note = `${nm(p)} played ${S.log.join(' ')}${S.dice.length ? ` (no move for the ${S.dice.join(' and ')})` : ''}.`
+            return passTurn()
+          }
+          render()
+        }
+
+        function undo() {
+          const u = S.undo.pop()
+          if (!u) return
+          S.b = u.b
+          S.dice = u.dice
+          S.log = u.log
+          S.sel = null
+          render()
+        }
+
+        function finish(p) {
+          const pts = resultOf(S.b, p)
+          S.score[p] += pts
+          S.winner = p
+          S.phase = 'over'
+          S.dice = []
+          const kind = ['', 'a single game', 'a gammon', 'a backgammon'][pts]
+          S.note = `${nm(p)} wins ${kind} — ${plural(pts, 'point')}.`
+          render()
+        }
+
+        function passTurn() {
+          S.turn = 1 - S.turn
+          S.phase = 'roll'
+          S.dice = []
+          S.sel = null
+          S.undo = []
+          render()
+          if (isComputer(S.turn)) {
+            const tok = S.token
+            setTimeout(() => {
+              if (tok !== S.token) return
+              startTurn(S.turn, rollPair())
+            }, S.delay)
+          }
+        }
+
+        function startTurn(p, pair, note) {
+          S.turn = p
+          S.roll = pair
+          S.dice = diceFor(pair[0], pair[1])
+          S.undo = []
+          S.log = []
+          S.sel = null
+          if (!legalSteps(S.b, p, S.dice).length) {
+            S.note = `${nm(p)} rolled ${pair.join('-')} and has no legal move.`
+            return passTurn()
+          }
+          S.phase = 'move'
+          S.note = note || ''
+          render()
+          if (isComputer(p)) {
+            const tok = S.token
+            setTimeout(() => {
+              if (tok !== S.token) return
+              computerMove()
+            }, S.delay)
+          }
+        }
+
+        function computerMove() {
+          const p = S.turn
+          const pl = choosePlay(
+            S.b,
+            p,
+            S.dice,
+            $('difficulty').value,
+            Math.random,
+          )
+          let b = S.b
+          const words = []
+          for (const st of pl.steps) {
+            const r = play(b, p, st.s, st.d)
+            words.push(stepText(p, st, r.hit))
+            b = r.board
+          }
+          S.b = b
+          if (b[p][OFF] === 15) return finish(p)
+          S.note = `${nm(p)} rolled ${S.roll.join('-')} and played ${words.join(' ')}.`
+          passTurn()
+        }
+
+        function pressRoll() {
+          if (S.phase === 'opening') {
+            const pair = rollPair()
+            if (pair[0] === pair[1]) {
+              S.note = `Opening roll: both sides rolled ${pair[0]} — roll again.`
+              render()
+              return
+            }
+            const first = pair[0] > pair[1] ? 0 : 1
+            const hi = Math.max(...pair)
+            const lo = Math.min(...pair)
+            startTurn(
+              first,
+              [hi, lo],
+              `Opening roll: ${sideName(0)} ${pair[0]}, ${sideName(1)} ${pair[1]}. ${nm(first)} starts, playing ${hi}-${lo}.`,
+            )
+            return
+          }
+          if (S.phase === 'roll' && isHuman(S.turn))
+            startTurn(S.turn, rollPair())
+        }
+
+        function prompt() {
+          if (S.phase === 'opening')
+            return 'Press "Opening roll": each side rolls one die and the higher number starts.'
+          if (S.phase === 'over') return ''
+          if (S.phase === 'roll')
+            return isComputer(S.turn)
+              ? `${nm(S.turn)} is rolling…`
+              : `${nm(S.turn)} to roll.`
+          if (isComputer(S.turn)) return `${nm(S.turn)} is thinking…`
+          if (S.b[S.turn][BAR])
+            return `${nm(S.turn)} to move — enter from the bar first.`
+          return `${nm(S.turn)} to move.`
+        }
+
+        function render() {
+          $('status').textContent = [S.note, prompt()].filter(Boolean).join(' ')
+          const ls = steps()
+          const targets = new Map()
+          if (S.sel !== null)
+            for (const x of ls)
+              if (x.s === S.sel) {
+                const k = keyFor(S.turn, x.t)
+                if (!targets.has(k) || x.d < targets.get(k)) targets.set(k, x.d)
+              }
+          for (let pt = 1; pt <= 24; pt++) {
+            const n0 = S.b[0][pt]
+            const n1 = S.b[1][25 - pt]
+            const owner = n0 ? 0 : n1 ? 1 : null
+            paint('p' + pt, owner, n0 || n1, String(pt), `Point ${pt}`, targets)
+          }
+          for (const p of [0, 1]) {
+            paint(
+              'bar' + p,
+              p,
+              S.b[p][BAR],
+              'bar',
+              `Bar, ${sideName(p)}`,
+              targets,
+            )
+            const off = cells['off' + p]
+            off.replaceChildren()
+            const c = document.createElement('span')
+            c.className = 'tray-count'
+            c.textContent = S.b[p][OFF]
+            const w = document.createElement('span')
+            w.className = 'num'
+            w.textContent = 'off'
+            off.append(w, c)
+            const d = targets.get('off' + p)
+            off.classList.toggle('target', d !== undefined)
+            off.setAttribute(
+              'aria-label',
+              `${sideName(p)} borne off: ${S.b[p][OFF]} of 15` +
+                (d !== undefined ? `, bear off here with the ${d}` : ''),
+            )
+          }
+          // Dice
+          const row = $('dice')
+          row.replaceChildren()
+          if (
+            S.roll &&
+            (S.phase === 'move' || S.phase === 'roll' || S.phase === 'over')
+          ) {
+            const all = diceFor(S.roll[0], S.roll[1])
+            let left = S.phase === 'move' ? S.dice.slice() : []
+            for (const d of all) {
+              const el = document.createElement('span')
+              el.className = 'die'
+              el.textContent = d
+              const i = left.indexOf(d)
+              if (i >= 0) left.splice(i, 1)
+              else el.classList.add('used')
+              el.setAttribute('aria-label', `${d}${i >= 0 ? '' : ', used'}`)
+              row.append(el)
+            }
+          }
+          const rollBtn = $('roll')
+          rollBtn.textContent = S.phase === 'opening' ? 'Opening roll' : 'Roll'
+          rollBtn.disabled = !(
+            S.phase === 'opening' ||
+            (S.phase === 'roll' && isHuman(S.turn))
+          )
+          $('undo').disabled = !(
+            S.phase === 'move' &&
+            isHuman(S.turn) &&
+            S.undo.length
+          )
+          $('info').textContent =
+            `Pips: ${sideName(0)} ${pips(S.b, 0)}, ${sideName(1)} ${pips(S.b, 1)}. ` +
+            `Points: ${sideName(0)} ${S.score[0]}, ${sideName(1)} ${S.score[1]}.`
+          const end = $('endgame')
+          const over = S.phase === 'over'
+          end.classList.toggle('hidden', !over)
+          end.inert = !over
+          if (over) end.removeAttribute('aria-hidden')
+          else end.setAttribute('aria-hidden', 'true')
+        }
+
+        function paint(key, owner, n, label, name, targets) {
+          const el = cells[key]
+          el.replaceChildren()
+          const num = document.createElement('span')
+          num.className = 'num'
+          num.textContent = label
+          el.append(num)
+          for (let i = 0; i < Math.min(n, 5); i++) {
+            const c = document.createElement('span')
+            c.className = 'chk ' + S.side[owner]
+            if (i === 4 && n > 5) c.textContent = n
+            el.append(c)
+          }
+          const mover = S.turn
+          const sel =
+            S.phase === 'move' && S.sel !== null && keyFor(mover, S.sel) === key
+          const d = targets.get(key)
+          el.classList.toggle('sel', sel)
+          el.classList.toggle('target', d !== undefined)
+          el.setAttribute(
+            'aria-label',
+            `${name}: ` +
+              (n ? plural(n, `${sideName(owner)} checker`) : 'empty') +
+              (sel ? ', selected' : '') +
+              (d !== undefined ? `, move here with the ${d}` : ''),
+          )
+          el.setAttribute('aria-pressed', sel ? 'true' : 'false')
+        }
+
+        function readSides() {
+          S.side[0] = $('side').value
+          S.side[1] = S.side[0] === 'light' ? 'dark' : 'light'
+        }
+
+        function newGame(keepScore) {
+          S.token++
+          readSides()
+          S.b = startBoard()
+          S.turn = null
+          S.roll = null
+          S.dice = []
+          S.phase = 'opening'
+          S.sel = null
+          S.undo = []
+          S.log = []
+          S.note = ''
+          S.winner = null
+          S.queue = []
+          S.delay = 700
+          if (!keepScore) S.score = [0, 0]
+          render()
+        }
+
+        function restart() {
+          clearCase()
+          newGame(false)
+        }
+
+        // Next-roll control: every ordered pair, so the opening roll can be
+        // rigged too (the first number is Player 1's die).
+        for (let x = 6; x >= 1; x--)
+          for (let y = 6; y >= 1; y--) {
+            const o = document.createElement('option')
+            o.value = `${x}-${y}`
+            o.textContent = `${x}-${y}`
+            $('next-roll').append(o)
+          }
+
+        buildBoard()
+        ;['mode', 'difficulty', 'side'].forEach((id) =>
+          $(id).addEventListener('change', restart),
+        )
+        $('roll').addEventListener('click', pressRoll)
+        $('undo').addEventListener('click', undo)
+        $('again').addEventListener('click', () => {
+          clearCase()
+          newGame(true)
+        })
+        $('menu').addEventListener('click', () => {
+          $('mode').value = 'pvc'
+          $('difficulty').value = 'medium'
+          $('side').value = 'light'
+          $('next-roll').value = 'random'
+          restart()
+          $('mode').focus()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset is a fixed layout of all 30 checkers (any checker not
+        // placed counts as borne off) and, where it matters, the dice already
+        // rolled and the dice still to come. Every layout is one ordinary
+        // play can reach; the rules above enforce every move from there.
+        // Layouts are written in each side's own numbering: Light is Player 1
+        // (the bottom side), so its numbers match the board; Dark's point n
+        // is printed on the board as 25 - n.
+        const pvp = { mode: 'pvp' }
+        const pvc = (difficulty) => ({ mode: 'pvc', difficulty })
+        const FULL = { 7: 1, 3: 1, 2: 13 }
+        const FULL_DARK = { 24: 2, 21: 2, 20: 2, 6: 9 }
+        const RACE_DARK = { 13: 5, 8: 5, 6: 5 }
+        const HOME_DARK_SAFE = { 6: 5, 5: 5, 4: 2 }
+        const CLOSED = { 6: 2, 5: 2, 4: 2, 3: 2, 2: 2, 1: 2, 8: 3 }
+
+        const CASES = [
+          {
+            group: 'Setup and the opening roll',
+            items: [
+              {
+                text: 'The starting position is correct',
+                setup: { ...pvp },
+                do: 'Count the checkers on each point and read the line under the dice.',
+                expect:
+                  'Light (bottom side) has 2 on point 24, 5 on 13, 3 on 8 and 5 on 6. Dark has 2 on point 1, 5 on 12, 3 on 17 and 5 on 19 (its own 24, 13, 8 and 6). Pips read 167 each, and the button says "Opening roll".',
+              },
+              {
+                text: 'A tied opening roll is rolled again',
+                setup: { ...pvp, queue: [3, 3, 6, 1] },
+                do: 'Press "Opening roll", read the status, then press it again.',
+                expect:
+                  'First press: both sides rolled 3 — roll again; no dice are shown and nobody moves. Second press: Light 6, Dark 1, so Light starts and plays 6-1.',
+              },
+              {
+                text: 'The higher opening die starts, using both dice',
+                setup: { ...pvp, queue: [2, 5] },
+                do: 'Press "Opening roll".',
+                expect:
+                  'Light rolled 2 and Dark 5, so Dark (Player 2) starts with the 5 and the 2 together; the dice show 5 and 2 and Dark’s checkers are the ones that can be picked.',
+              },
+              {
+                text: 'A computer that wins the opening roll moves by itself',
+                setup: { ...pvc('medium'), queue: [1, 4] },
+                do: 'Press "Opening roll" and wait a moment.',
+                expect:
+                  'Dark (computer) wins 4 to 1, plays its 4-1 without any input, and the status then says Light (you) to roll.',
+              },
+              {
+                text: 'The coin-toss winner picks Light or Dark, and this does not decide who moves first',
+                manual: 'the sketch has no coin toss — check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Moving checkers',
+            items: [
+              {
+                text: 'A checker moves exactly the number on a die',
+                setup: { ...pvp, turn: 0, roll: [6, 1] },
+                do: 'Press point 8, then press point 2.',
+                expect:
+                  'After pressing 8, exactly two points are marked with a dot: 2 (the 6) and 7 (the 1). The checker lands on 2 and the 6 is shown as used.',
+              },
+              {
+                text: 'A point held by two or more opposing checkers is blocked',
+                setup: { ...pvp, turn: 0, roll: [6, 5] },
+                do: 'Press point 24.',
+                expect:
+                  'Only point 18 is marked. Point 19, five away, holds five Dark checkers and is never offered.',
+              },
+              {
+                text: 'Doubles are played four times',
+                setup: { ...pvp, turn: 0, roll: [3, 3] },
+                do: 'Move four checkers by 3: for example 8 to 5 twice, then 6 to 3 twice.',
+                expect:
+                  'Four 3s are shown. The turn passes to Dark only after the fourth move.',
+              },
+              {
+                text: 'Landing on a lone opposing checker hits it',
+                setup: {
+                  ...pvp,
+                  board: [START, { 23: 1, 22: 1, 13: 5, 8: 3, 6: 5 }],
+                  turn: 0,
+                  roll: [3, 1],
+                },
+                do: 'Press point 6, then point 3.',
+                expect:
+                  'The lone Dark checker on point 3 goes to the bar (the lower bar cell), the status shows the move as 6/3*, and Dark’s pip count rises from 164 to 167.',
+              },
+              {
+                text: 'One checker can use both dice, stopping on an open point',
+                setup: { ...pvp, turn: 0, roll: [6, 5] },
+                do: 'Press 24, then 18, then 18 again, then 13.',
+                expect:
+                  'The checker runs 24 to 18 to 13. Going 5 first was never possible, because point 19 is blocked.',
+              },
+            ],
+          },
+          {
+            group: 'The bar',
+            items: [
+              {
+                text: 'A checker on the bar must enter before anything else moves',
+                setup: {
+                  ...pvp,
+                  board: [
+                    { 25: 1, 24: 1, 13: 5, 8: 3, 6: 5 },
+                    { 24: 2, 13: 4, 8: 3, 6: 5, 5: 1 },
+                  ],
+                  turn: 0,
+                  roll: [4, 2],
+                },
+                do: 'Press point 13, then press the upper bar cell.',
+                expect:
+                  'Point 13 does nothing. The bar can be picked, and points 21 (the 4) and 23 (the 2) are marked — entry is into Dark’s home board, the top right quarter.',
+              },
+              {
+                text: 'A closed home board means no entry, and the turn passes',
+                setup: {
+                  ...pvp,
+                  board: [{ 25: 1, 13: 5, 8: 4, 7: 5 }, CLOSED],
+                  turn: 0,
+                  roll: [6, 3],
+                },
+                do: 'Read the status line.',
+                expect:
+                  'Light rolled 6-3 and has no legal move; Dark is to roll. Nothing on the board changed.',
+              },
+              {
+                text: 'With two checkers on the bar, only dice that enter can be used',
+                setup: {
+                  ...pvp,
+                  board: [
+                    { 25: 2, 13: 5, 8: 3, 6: 5 },
+                    { 24: 2, 13: 4, 8: 3, 6: 4, 5: 2 },
+                  ],
+                  turn: 0,
+                  roll: [6, 4],
+                },
+                do: 'Press the upper bar cell, then point 21.',
+                expect:
+                  'Only point 21 is offered (19 is blocked). After one checker enters, the turn passes to Dark: the other checker is still on the bar and the 6 cannot be used.',
+              },
+            ],
+          },
+          {
+            group: 'Using the dice in full',
+            items: [
+              {
+                text: 'Both dice must be used when possible',
+                setup: {
+                  ...pvp,
+                  board: [FULL, FULL_DARK],
+                  turn: 0,
+                  roll: [6, 1],
+                },
+                do: 'Press point 3, then point 7 and point 6; then press 6 and the "off" tray.',
+                expect:
+                  'Point 3 cannot be picked: moving 3 to 2 would leave the 6 unplayable. The checker on 7 moves to 6 with the 1, every checker is then home, and the 6 bears it off.',
+              },
+              {
+                text: 'If only one die can be played, it must be the larger',
+                setup: {
+                  ...pvp,
+                  board: [
+                    { 12: 1, 2: 14 },
+                    { 24: 2, 6: 5, 5: 4, 4: 4 },
+                  ],
+                  turn: 0,
+                  roll: [6, 5],
+                },
+                do: 'Press point 12.',
+                expect:
+                  'Only point 6 is marked (the 6); point 7 (the 5) is not, even though it is open, because either die could be played but not both. After the move the turn passes with the 5 unused.',
+              },
+              {
+                text: 'Doubles: play as many as possible',
+                setup: {
+                  ...pvp,
+                  board: [FULL, FULL_DARK],
+                  turn: 0,
+                  roll: [1, 1],
+                },
+                do: 'Move 7 to 6, then 3 to 2.',
+                expect:
+                  'After those two moves the turn passes with two 1s unused: points 1 and 5 are blocked and nothing may bear off by 1.',
+              },
+              {
+                text: 'With no legal move the turn passes',
+                setup: {
+                  ...pvp,
+                  board: [FULL, FULL_DARK],
+                  turn: 0,
+                  roll: [6, 6],
+                },
+                do: 'Read the status line.',
+                expect:
+                  'Light rolled 6-6 and has no legal move (point 1 is blocked and a checker is still outside home); Dark is to roll.',
+              },
+            ],
+          },
+          {
+            group: 'Bearing off',
+            items: [
+              {
+                text: 'No bearing off until all 15 checkers are home',
+                setup: {
+                  ...pvp,
+                  board: [{ 7: 1, 6: 4, 5: 4, 4: 3, 3: 2, 2: 1 }, RACE_DARK],
+                  turn: 0,
+                  roll: [6, 2],
+                },
+                do: 'Press point 2. Then press 7, then 1. Then press 2 again.',
+                expect:
+                  'The first press on 2 does nothing — one checker is still on 7. After 7 to 1 every checker is home, and point 2 now offers the "off" tray for the 2.',
+              },
+              {
+                text: 'An exact roll bears off from that point',
+                setup: {
+                  ...pvp,
+                  board: [{ 6: 3, 5: 3, 4: 3, 3: 2, 2: 2, 1: 2 }, RACE_DARK],
+                  turn: 0,
+                  roll: [4, 1],
+                },
+                do: 'Press point 4, then the "off" tray in the bottom right.',
+                expect:
+                  'The tray is marked; the checker leaves and the tray count reads 1.',
+              },
+              {
+                text: 'A higher roll bears off from the highest occupied point',
+                setup: {
+                  ...pvp,
+                  board: [{ 3: 3, 2: 4, 1: 2 }, RACE_DARK],
+                  turn: 0,
+                  roll: [6, 5],
+                },
+                do: 'Press point 3, then the tray; again press 3, then the tray.',
+                expect:
+                  'Both times the tray is offered: nothing is on 4, 5 or 6, so the 6 and the 5 each bear off a checker from 3. The tray reads 8.',
+              },
+              {
+                text: 'A higher roll must move a checker from a higher point when there is one',
+                setup: {
+                  ...pvp,
+                  board: [{ 5: 1, 2: 2, 1: 3 }, RACE_DARK],
+                  turn: 0,
+                  roll: [4, 3],
+                },
+                do: 'Press point 2; then press 5, then 1; then press 2 and the tray.',
+                expect:
+                  'Point 2 cannot be picked at first: the checker on 5 must be moved. After 5 to 1, the 3 bears a checker off from 2.',
+              },
+              {
+                text: 'A checker hit during bearing off must come home before bearing off resumes',
+                setup: {
+                  ...pvp,
+                  board: [
+                    { 25: 1, 6: 3, 5: 3, 4: 2 },
+                    { 22: 1, 13: 5, 8: 5, 6: 4 },
+                  ],
+                  turn: 0,
+                  roll: [5, 3],
+                },
+                do: 'Press the upper bar cell, then point 20; then press 6.',
+                expect:
+                  'The checker enters on 20. Pressing 6 offers point 3 (hitting the Dark checker there) but never the "off" tray, because a checker is still outside home.',
+              },
+            ],
+          },
+          {
+            group: 'Winning and scoring',
+            items: [
+              {
+                text: 'Winning a single game scores 1 point',
+                setup: {
+                  ...pvp,
+                  board: [{ 2: 1 }, { 6: 5, 5: 5, 4: 2 }],
+                  turn: 0,
+                  roll: [6, 5],
+                },
+                do: 'Press point 2, then the tray.',
+                expect:
+                  'Light wins a single game — 1 point (Dark had borne off 3). Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'A gammon scores 2 points',
+                setup: {
+                  ...pvp,
+                  board: [{ 2: 1 }, { 6: 5, 5: 5, 4: 5 }],
+                  turn: 0,
+                  roll: [6, 5],
+                },
+                do: 'Press point 2, then the tray.',
+                expect:
+                  'Light wins a gammon — 2 points: Dark has borne off nothing, but every Dark checker is in its own home board.',
+              },
+              {
+                text: 'A backgammon scores 3 points',
+                setup: {
+                  ...pvp,
+                  board: [{ 2: 1 }, { 21: 1, 6: 5, 5: 5, 4: 4 }],
+                  turn: 0,
+                  roll: [6, 5],
+                },
+                do: 'Press point 2, then the tray.',
+                expect:
+                  'Light wins a backgammon — 3 points: Dark has borne off nothing and still has a checker on point 4, in Light’s home board.',
+              },
+              {
+                text: 'Points add up across Play Again',
+                setup: {
+                  ...pvp,
+                  board: [{ 2: 1 }, { 21: 1, 6: 5, 5: 5, 4: 4 }],
+                  turn: 0,
+                  roll: [6, 5],
+                  score: [1, 2],
+                },
+                do: 'Press point 2 and the tray, then press Play Again.',
+                expect:
+                  'The points line goes from Light 1, Dark 2 to Light 4, Dark 2. Play Again resets the board to the start with the "Opening roll" button, and the points stay at 4 and 2.',
+              },
+              {
+                text: 'The end-of-game buttons stay hidden until the game ends',
+                setup: { ...pvp, turn: 0, roll: [6, 1] },
+                do: 'Look below the points line and press Tab from the Undo button.',
+                expect:
+                  'The space for Play Again and Back to Menu is reserved but empty, and Tab moves on to the test cases without stopping on them.',
+              },
+            ],
+          },
+          {
+            group: 'Turn order and input handling',
+            items: [
+              {
+                text: 'Opposing checkers and blocked points ignore presses',
+                setup: { ...pvp, turn: 0, roll: [6, 5] },
+                do: 'Press point 1 (Dark’s). Then press 24, then 19.',
+                expect:
+                  'Point 1 is not selected. With 24 selected, pressing 19 does nothing: the checker stays and both dice stay unused.',
+              },
+              {
+                text: 'Undo takes back moves made this turn',
+                setup: { ...pvp, turn: 0, roll: [3, 3] },
+                do: 'Move 8 to 5 twice, then press Undo twice.',
+                expect:
+                  'Each Undo puts one checker back on 8 and marks one more 3 as unused; after two Undos the board is as it started and Undo is greyed out.',
+              },
+              {
+                text: 'The turn ends by itself once the dice are used',
+                setup: { ...pvp, turn: 0, roll: [6, 1] },
+                do: 'Move 13 to 7, then 8 to 7.',
+                expect:
+                  'The status reads Light (Player 1) played 13/7 8/7, Dark (Player 2) to roll, and the Roll button is ready for Dark.',
+              },
+              {
+                text: 'The computer moves only on its own turn',
+                setup: { ...pvc('medium'), turn: 1, roll: [6, 4], delay: 3000 },
+                do: 'While the status says the computer is thinking, press several points and the Roll button.',
+                expect:
+                  'Nothing responds. After about three seconds the computer plays its 6-4 and it is Light (you) to roll.',
+              },
+            ],
+          },
+          {
+            group: 'The computer opponent',
+            items: [
+              {
+                text: 'Very Easy plays any legal move at random',
+                setup: { ...pvc('very-easy'), turn: 1, roll: [6, 5] },
+                do: 'Read the computer’s move, then load this case a few more times.',
+                expect:
+                  'Every move is legal, but they differ from load to load, including poor ones that leave lone checkers.',
+              },
+              {
+                text: 'Easy always hits when it can',
+                setup: {
+                  ...pvc('easy'),
+                  board: [{ 24: 2, 13: 4, 11: 1, 8: 3, 6: 4, 5: 1 }, START],
+                  turn: 1,
+                  roll: [6, 4],
+                },
+                do: 'Wait for the computer’s move. Load the case again a few times.',
+                expect:
+                  'Every time, the Dark checker from point 1 hits on 5 and again on 11 (shown as 1/5* 5/11*), and both Light checkers go to the bar.',
+              },
+              {
+                text: 'Medium makes a safe point rather than leaving a lone checker',
+                setup: { ...pvc('medium'), turn: 1, roll: [3, 1] },
+                do: 'Wait for the computer’s opening 3-1.',
+                expect:
+                  'It plays 17/20 19/20 (its own 8/5 6/5), making a new point with no lone checker left behind.',
+              },
+              {
+                text: 'Hard answers promptly',
+                setup: { ...pvc('hard'), turn: 1, roll: [5, 5] },
+                do: 'Wait for the computer’s 5-5.',
+                expect:
+                  'It plays four 5s within about a second of the usual pause, and it is then Light (you) to roll.',
+              },
+              {
+                text: 'A computer with no legal move passes',
+                setup: {
+                  ...pvc('medium'),
+                  board: [CLOSED, { 25: 1, 13: 5, 8: 5, 6: 4 }],
+                  turn: 1,
+                  roll: [6, 3],
+                },
+                do: 'Read the status line.',
+                expect:
+                  'Dark (computer) rolled 6-3 and has no legal move — Light holds every point of its home board — and it is Light (you) to roll.',
+              },
+              {
+                text: 'Hard beats Medium more often than not over a long run of games',
+                manual: 'needs many full games — check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Every point announces its number and checkers',
+                setup: { ...pvp, turn: 0, roll: [6, 1] },
+                do: 'Tab into the board, or inspect point 13 with a screen reader; then press Enter on it.',
+                expect:
+                  'It is read as "Point 13: 5 Light checkers"; after Enter it adds "selected", and point 7 is read as "Point 7: empty, move here with the 6".',
+              },
+              {
+                text: 'Arrow keys move between points, and each status change is announced',
+                manual: 'the sketch uses plain Tab order — check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'All 24 points, the bar and both trays stay visible, equal and unscrolled at 400 by 600',
+                manual: 'check in the app.',
+              },
+              {
+                text: 'A sixth or later checker on a point shows a count instead of growing the point',
+                manual:
+                  'the sketch shows a count too, but the sizing must be confirmed — check in the app.',
+              },
+              {
+                text: 'Nothing moves when the dice, the selection or the end-of-game row change',
+                manual: 'check in the app.',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('mode').value = s.mode
+          $('difficulty').value = s.difficulty ?? 'medium'
+          $('side').value = 'light'
+          $('next-roll').value = 'random'
+          newGame(false)
+          const b = s.board ? layout(s.board[0], s.board[1]) : startBoard()
+          S.b = b
+          S.queue = (s.queue ?? []).slice()
+          S.delay = s.delay ?? 700
+          S.score = (s.score ?? [0, 0]).slice()
+          if (s.turn !== undefined) {
+            S.turn = s.turn
+            startTurn(s.turn, s.roll)
+          }
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        restart()
+      })()
+    </script>
+  </body>
+</html>

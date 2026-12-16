@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-const GAME_COUNT = 10
+const GAME_COUNT = 50
 
 test('shows the splash, then the menu', async ({ page }) => {
   await page.goto('/')
@@ -22,16 +22,40 @@ test('lists every game', async ({ page }) => {
   await expect(page.locator('.grid button')).toHaveCount(GAME_COUNT)
 })
 
+test('the search box narrows the menu and Escape restores it', async ({
+  page,
+}) => {
+  await page.goto('/#/menu')
+  const search = page.getByRole('searchbox', { name: 'Search games' })
+
+  await search.fill('sudoku')
+  await expect(page.locator('.grid button')).toHaveCount(3)
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Puzzles' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Board & strategy' }),
+  ).toHaveCount(0)
+
+  await search.press('Escape')
+  await expect(page.locator('.grid button')).toHaveCount(GAME_COUNT)
+})
+
 test('work-in-progress games do not navigate', async ({ page }) => {
   await page.goto('/#/menu')
-  const ludo = page.getByRole('button', { name: 'Ludo' })
-  await expect(ludo).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.locator('.grid button').first()).toBeVisible()
+  // Which games are unfinished changes as they ship, so take the first one
+  // the menu marks rather than naming it; skip once every game is playable.
+  const wip = page.locator('.grid button[aria-disabled="true"]')
+  test.skip((await wip.count()) === 0, 'every game is playable')
+  const first = wip.first()
+  await expect(first).toHaveAttribute('aria-disabled', 'true')
 
   // `force` bypasses Playwright's actionability check, which would otherwise
   // refuse to click an aria-disabled element. That refusal proves the markup
   // is right; forcing through proves the click handler guards as well, so the
   // behaviour doesn't rest on the attribute alone.
-  await ludo.click({ force: true })
+  await first.click({ force: true })
   await expect(page).toHaveURL(/#\/menu$/)
 })
 
@@ -39,7 +63,7 @@ test('plays a hot-seat round of Tic Tac Toe', async ({ page }) => {
   await page.goto('/#/menu')
   await page.getByRole('button', { name: 'Tic Tac Toe', exact: true }).click()
 
-  // The setup sequence from docs/tic-tac-toe.md: mode, then the coin toss
+  // The setup sequence from docs/tic-tac-toe.html: mode, then the coin toss
   // (no difficulty screen for hot-seat), then the mark choice.
   await page.getByRole('button', { name: 'Player vs Player' }).click()
   await page.getByRole('button', { name: 'Heads' }).click()
@@ -57,8 +81,20 @@ test('plays a hot-seat round of Tic Tac Toe', async ({ page }) => {
   await cells.nth(3).click() // O
   await cells.nth(1).click() // X
   await cells.nth(4).click() // O
+  const strike = board.locator('svg.strike')
+  await expect(strike).toHaveCount(0)
   await cells.nth(2).click() // X completes the top row
   await expect(page.getByText('X wins!')).toBeVisible()
+
+  // A line is struck through the winning row: it runs across all three cells
+  // and sits at the height of the top one.
+  await expect(strike).toHaveCount(1)
+  const drawn = (await strike.locator('line').boundingBox())!
+  const first = (await cells.nth(0).boundingBox())!
+  const last = (await cells.nth(2).boundingBox())!
+  expect(drawn.x).toBeLessThan(first.x + first.width / 2)
+  expect(drawn.x + drawn.width).toBeGreaterThan(last.x + last.width / 2)
+  expect(drawn.y + drawn.height / 2).toBeCloseTo(first.y + first.height / 2, -1)
 
   // The session scoreboard counts the round.
   await expect(page.getByText(/Games played: 1/)).toBeVisible()
@@ -272,6 +308,13 @@ test('the Advanced Tic Tac Toe board plays out to a match win', async ({
 
   await expect(page.getByText('X wins the match!')).toBeVisible()
   await expect(page.getByText('Boards won — X: 3, O: 0')).toBeVisible()
+  // One strike-through on each of the three boards X won, and one over the
+  // three boards that won the match.
+  await expect(
+    page
+      .getByRole('group', { name: 'Advanced Tic Tac Toe board' })
+      .locator('svg.strike'),
+  ).toHaveCount(4)
   await expect(page.getByRole('button', { name: 'Play Again' })).toBeVisible()
 })
 

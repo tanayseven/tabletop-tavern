@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tabletop Tavern — Game Design Docs</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      .games {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        gap: 12px;
+      }
+
+      .games li {
+        margin: 0;
+        padding: 12px 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .games a {
+        font-size: 20px;
+        font-weight: 600;
+        margin-right: 8px;
+      }
+
+      .games p {
+        margin: 4px 0 0;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>Tabletop Tavern — Game Design Docs</h1>
+        <p>
+          One design document per game in the menu, grouped and ordered as the
+          menu is. Each one describes the game's scope, rules and behaviour, and
+          includes an interactive mockup for trying those rules out. The mockups
+          are sketches for exploring the design; they are not the games
+          themselves.
+        </p>
+        <p>
+          Every game here is <strong>implemented</strong>: playable in the app,
+          built to its document, which remains its specification. Each document
+          also plans the items it leaves out of scope.
+        </p>
+        <h2>Games</h2>
+        <h3>Board &amp; strategy</h3>
+        <ul class="games">
+          <li>
+            <a href="tic-tac-toe.html">Tic Tac Toe</a>
+            <span class="status">implemented</span>
+            <p>
+              Three in a row on a 3x3 board, against a friend or a computer at
+              four difficulties.
+            </p>
+          </li>
+          <li>
+            <a href="advanced-tic-tac-toe.html">Advanced Tic Tac Toe</a>
+            <span class="status">implemented</span>
+            <p>
+              Nine small boards in one; where you play decides where your
+              opponent must play next.
+            </p>
+          </li>
+          <li>
+            <a href="chess.html">Chess</a>
+            <span class="status">implemented</span>
+            <p>
+              Full chess rules, against a friend or a computer at four
+              difficulties.
+            </p>
+          </li>
+          <li>
+            <a href="checkers.html">Checkers</a>
+            <span class="status">implemented</span>
+            <p>
+              English draughts with forced captures and kings, against a friend
+              or a computer.
+            </p>
+          </li>
+          <li>
+            <a href="four-in-a-row.html">Four in a Row</a>
+            <span class="status">implemented</span>
+            <p>Drop discs into a 7x6 frame and be first to line up four.</p>
+          </li>
+          <li>
+            <a href="reversi.html">Reversi</a>
+            <span class="status">implemented</span>
+            <p>
+              Flank your opponent&#x27;s discs to turn them your colour on an
+              8x8 board.
+            </p>
+          </li>
+          <li>
+            <a href="gomoku.html">Gomoku</a>
+            <span class="status">implemented</span>
+            <p>Five stones in a row on a 15x15 board wins.</p>
+          </li>
+          <li>
+            <a href="go.html">Go</a>
+            <span class="status">implemented</span>
+            <p>
+              Surround territory and capture stones on a 9x9 or 13x13 board,
+              scored by area.
+            </p>
+          </li>
+          <li>
+            <a href="backgammon.html">Backgammon</a>
+            <span class="status">implemented</span>
+            <p>
+              Race fifteen checkers home with two dice, hitting blots on the
+              way.
+            </p>
+          </li>
+          <li>
+            <a href="mancala.html">Mancala</a>
+            <span class="status">implemented</span>
+            <p>Sow seeds round six pits a side and capture into your store.</p>
+          </li>
+          <li>
+            <a href="dots-and-boxes.html">Dots and Boxes</a>
+            <span class="status">implemented</span>
+            <p>
+              Take turns drawing lines; close a box to score it and move again.
+            </p>
+          </li>
+          <li>
+            <a href="sea-battle.html">Sea Battle</a>
+            <span class="status">implemented</span>
+            <p>
+              Hide a fleet and hunt the other side&#x27;s ships one shot at a
+              time.
+            </p>
+          </li>
+          <li>
+            <a href="dominoes.html">Dominoes</a>
+            <span class="status">implemented</span>
+            <p>Double-six dominoes in the Block and Draw games.</p>
+          </li>
+          <li>
+            <a href="chinese-checkers.html">Chinese Checkers</a>
+            <span class="status">implemented</span>
+            <p>Hop marbles across a six-pointed star to the opposite corner.</p>
+          </li>
+          <li>
+            <a href="nine-mens-morris.html">Nine Men&#x27;s Morris</a>
+            <span class="status">implemented</span>
+            <p>
+              Place and move nine pieces; form a mill to take an opponent&#x27;s
+              piece.
+            </p>
+          </li>
+          <li>
+            <a href="shogi.html">Shogi</a>
+            <span class="status">implemented</span>
+            <p>
+              Japanese chess, where captured pieces can be dropped back in as
+              your own.
+            </p>
+          </li>
+          <li>
+            <a href="xiangqi.html">Xiangqi</a>
+            <span class="status">implemented</span>
+            <p>Chinese chess on the points of a board split by a river.</p>
+          </li>
+        </ul>
+        <h3>Dice &amp; race</h3>
+        <ul class="games">
+          <li>
+            <a href="ludo.html">Ludo</a>
+            <span class="status">implemented</span>
+            <p>
+              Race four tokens home on a cross-shaped board, for two to four
+              players or computers.
+            </p>
+          </li>
+          <li>
+            <a href="snakes-and-ladders.html">Snakes and Ladders</a>
+            <span class="status">implemented</span>
+            <p>
+              A dice race up the board with a choice of layouts, for two to four
+              players.
+            </p>
+          </li>
+          <li>
+            <a href="yacht.html">Yacht</a>
+            <span class="status">implemented</span>
+            <p>
+              Roll five dice up to three times a turn and fill in a scorecard of
+              categories.
+            </p>
+          </li>
+          <li>
+            <a href="farkle.html">Farkle</a>
+            <span class="status">implemented</span>
+            <p>
+              Push your luck rolling six dice for scoring combinations before
+              you bank.
+            </p>
+          </li>
+          <li>
+            <a href="liars-dice.html">Liar&#x27;s Dice</a>
+            <span class="status">implemented</span>
+            <p>
+              Bid on the dice hidden under everyone&#x27;s cups, or call the
+              last bid a lie.
+            </p>
+          </li>
+        </ul>
+        <h3>Tabletop &amp; sports</h3>
+        <ul class="games">
+          <li>
+            <a href="carrom.html">Carrom</a>
+            <span class="status">implemented</span>
+            <p>
+              Flick a striker to pocket your coins and the queen on a square
+              board.
+            </p>
+          </li>
+          <li>
+            <a href="8-ball-pool.html">8-Ball Pool</a>
+            <span class="status">implemented</span>
+            <p>Pot your group of balls, then the black, on a pool table.</p>
+          </li>
+          <li>
+            <a href="mini-golf.html">Mini Golf</a>
+            <span class="status">implemented</span>
+            <p>
+              Putt round a short course of original holes in as few strokes as
+              you can.
+            </p>
+          </li>
+          <li>
+            <a href="air-hockey.html">Air Hockey</a>
+            <span class="status">implemented</span>
+            <p>Strike the puck into the other goal on a frictionless table.</p>
+          </li>
+          <li>
+            <a href="bowling.html">Bowling</a>
+            <span class="status">implemented</span>
+            <p>
+              Ten frames of tenpin bowling with strikes, spares and a running
+              score.
+            </p>
+          </li>
+          <li>
+            <a href="darts.html">Darts</a>
+            <span class="status">implemented</span>
+            <p>
+              Throw at a dartboard to count down from 501 and finish on a
+              double.
+            </p>
+          </li>
+        </ul>
+        <h3>Puzzles</h3>
+        <ul class="games">
+          <li>
+            <a href="mini-sudoku.html">Mini Sudoku</a>
+            <span class="status">implemented</span>
+            <p>
+              A 6x6 number puzzle with a single solution, at three difficulties.
+            </p>
+          </li>
+          <li>
+            <a href="sudoku.html">Sudoku</a>
+            <span class="status">implemented</span>
+            <p>The classic 9x9 number puzzle, playable by touch or keyboard.</p>
+          </li>
+          <li>
+            <a href="minesweeper.html">Minesweeper</a>
+            <span class="status">implemented</span>
+            <p>
+              Clear a minefield using the numbers; the first reveal is always
+              safe.
+            </p>
+          </li>
+          <li>
+            <a href="killer-sudoku.html">Killer Sudoku</a>
+            <span class="status">implemented</span>
+            <p>A sudoku whose dotted cages must add up to their totals.</p>
+          </li>
+          <li>
+            <a href="nonograms.html">Nonograms</a>
+            <span class="status">implemented</span>
+            <p>
+              Fill in a picture grid using the number clues for each row and
+              column.
+            </p>
+          </li>
+          <li>
+            <a href="kakuro.html">Kakuro</a>
+            <span class="status">implemented</span>
+            <p>A cross-sum puzzle: fill runs of digits to match each clue.</p>
+          </li>
+          <li>
+            <a href="merge-tiles.html">Merge Tiles</a>
+            <span class="status">implemented</span>
+            <p>
+              Slide numbered tiles to merge matching pairs and reach the target
+              tile.
+            </p>
+          </li>
+          <li>
+            <a href="fifteen-puzzle.html">Fifteen Puzzle</a>
+            <span class="status">implemented</span>
+            <p>Slide fifteen numbered tiles back into order on a 4x4 frame.</p>
+          </li>
+          <li>
+            <a href="code-breaker.html">Code Breaker</a>
+            <span class="status">implemented</span>
+            <p>
+              Deduce a hidden colour code from the clue pegs after each guess.
+            </p>
+          </li>
+        </ul>
+        <h3>Word games</h3>
+        <ul class="games">
+          <li>
+            <a href="five-letter-word-guess.html">Five-Letter Word Guess</a>
+            <span class="status">implemented</span>
+            <p>
+              Six tries to find a hidden five-letter word from letter-by-letter
+              feedback.
+            </p>
+          </li>
+          <li>
+            <a href="hangman.html">Hangman</a>
+            <span class="status">implemented</span>
+            <p>
+              Guess the hidden word a letter at a time before the drawing is
+              finished.
+            </p>
+          </li>
+          <li>
+            <a href="word-search.html">Word Search</a>
+            <span class="status">implemented</span>
+            <p>
+              Find the listed words hidden in a grid of letters in any
+              direction.
+            </p>
+          </li>
+          <li>
+            <a href="crossword.html">Crossword</a>
+            <span class="status">implemented</span>
+            <p>
+              Small original crosswords, solved alone at a chosen difficulty.
+            </p>
+          </li>
+        </ul>
+        <h3>Card games</h3>
+        <ul class="games">
+          <li>
+            <a href="solitaire.html">Solitaire</a>
+            <span class="status">implemented</span>
+            <p>
+              Klondike patience with draw-one or draw-three, playable without
+              dragging.
+            </p>
+          </li>
+          <li>
+            <a href="spider-solitaire.html">Spider Solitaire</a>
+            <span class="status">implemented</span>
+            <p>
+              Build full suit runs from king to ace across ten columns, with
+              one, two or four suits.
+            </p>
+          </li>
+          <li>
+            <a href="freecell.html">FreeCell</a>
+            <span class="status">implemented</span>
+            <p>
+              Patience with all cards face up and four free cells to work with.
+            </p>
+          </li>
+          <li>
+            <a href="pyramid-solitaire.html">Pyramid Solitaire</a>
+            <span class="status">implemented</span>
+            <p>
+              Clear a pyramid of cards by pairing cards that add up to thirteen.
+            </p>
+          </li>
+          <li>
+            <a href="tripeaks-solitaire.html">TriPeaks Solitaire</a>
+            <span class="status">implemented</span>
+            <p>
+              Clear three peaks of cards by playing one higher or one lower than
+              the waste card.
+            </p>
+          </li>
+          <li>
+            <a href="hearts.html">Hearts</a>
+            <span class="status">implemented</span>
+            <p>
+              Four-player trick-taking where every heart and the queen of spades
+              count against you.
+            </p>
+          </li>
+          <li>
+            <a href="blackjack.html">Blackjack</a>
+            <span class="status">implemented</span>
+            <p>
+              Play against the dealer to get closer to 21 without going over,
+              for points only.
+            </p>
+          </li>
+          <li>
+            <a href="memory-match.html">Memory Match</a>
+            <span class="status">implemented</span>
+            <p>Turn over cards two at a time to find all the matching pairs.</p>
+          </li>
+          <li>
+            <a href="mahjong-solitaire.html">Mahjong Solitaire</a>
+            <span class="status">implemented</span>
+            <p>
+              Remove matching pairs of free tiles from an original stacked
+              layout.
+            </p>
+          </li>
+        </ul>
+      </article>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,2541 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Code Breaker — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --peg-1: var(--game-x);
+        --peg-2: var(--game-o);
+        --peg-3: var(--game-win-highlight);
+        --peg-4: var(--game-grid);
+        --peg-5: color-mix(in srgb, var(--game-x) 50%, var(--game-o));
+        --peg-6: color-mix(in srgb, var(--game-o) 45%, var(--game-bg));
+        --peg-7: color-mix(in srgb, var(--game-x) 45%, var(--game-bg));
+        --peg-8: color-mix(
+          in srgb,
+          var(--game-win-highlight) 45%,
+          var(--game-grid)
+        );
+        --peg-empty: color-mix(in srgb, var(--game-grid) 35%, var(--game-bg));
+        --row-current: color-mix(
+          in srgb,
+          var(--game-win-highlight) 22%,
+          var(--game-bg)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Code Breaker --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      input[type='number'] {
+        font: inherit;
+        color: var(--text);
+        width: 6em;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      input:focus-visible,
+      .cb-board:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .cb-board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: repeat(11, minmax(0, 1fr));
+        gap: 2px;
+        padding: 6px;
+        background: var(--board-bg);
+        border: 2px solid var(--grid);
+        border-radius: 8px;
+      }
+
+      .cb-row {
+        display: grid;
+        grid-template-columns: 1.8em repeat(4, minmax(0, 1fr)) 2.6em;
+        grid-template-rows: minmax(0, 1fr);
+        gap: 4px;
+        align-items: center;
+        min-width: 0;
+        min-height: 0;
+        border-radius: 4px;
+      }
+
+      .cb-row.current {
+        background: var(--row-current);
+      }
+
+      .cb-row.code-row {
+        border-bottom: 2px solid var(--grid);
+      }
+
+      .cb-label {
+        min-width: 0;
+        min-height: 0;
+        font-size: 11px;
+        text-align: right;
+        color: var(--game-ink);
+      }
+
+      .cb-cell {
+        min-width: 0;
+        min-height: 0;
+        height: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        place-items: center;
+      }
+
+      .peg {
+        height: 88%;
+        max-height: 30px;
+        aspect-ratio: 1;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        border: 3px solid var(--peg-empty);
+        border-radius: 50%;
+        background: var(--board-bg);
+        color: var(--game-ink);
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      button.peg {
+        cursor: pointer;
+      }
+
+      .peg.empty {
+        border-style: dashed;
+      }
+
+      .peg.secret {
+        border-color: var(--grid);
+        background: var(--muted-cell);
+      }
+
+      .c1 {
+        border-color: var(--peg-1);
+      }
+      .c2 {
+        border-color: var(--peg-2);
+      }
+      .c3 {
+        border-color: var(--peg-3);
+      }
+      .c4 {
+        border-color: var(--peg-4);
+      }
+      .c5 {
+        border-color: var(--peg-5);
+      }
+      .c6 {
+        border-color: var(--peg-6);
+      }
+      .c7 {
+        border-color: var(--peg-7);
+      }
+      .c8 {
+        border-color: var(--peg-8);
+      }
+
+      .cb-fb {
+        min-width: 0;
+        min-height: 0;
+        height: 80%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        gap: 2px;
+        place-items: center;
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        min-width: 0;
+        min-height: 0;
+        border-radius: 50%;
+      }
+
+      .dot.right {
+        background: var(--game-ink);
+        border: 2px solid var(--game-ink);
+      }
+
+      .dot.near {
+        background: var(--board-bg);
+        border: 2px solid var(--game-ink);
+      }
+
+      .dot.none {
+        width: 4px;
+        height: 4px;
+        background: var(--peg-empty);
+      }
+
+      .cb-bottom {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        width: min(80vw, 320px);
+      }
+
+      .cb-bottom > * {
+        grid-area: 1 / 1;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .cb-input {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        gap: 8px;
+      }
+
+      .cb-input.hidden {
+        visibility: hidden;
+      }
+
+      .palette {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-rows: minmax(0, 1fr);
+        gap: 4px;
+      }
+
+      .palette .peg {
+        height: auto;
+        width: 100%;
+        max-width: 44px;
+        max-height: none;
+        justify-self: center;
+        border-width: 4px;
+        font-size: 15px;
+      }
+
+      .cb-actions {
+        display: flex;
+        gap: 8px;
+        justify-content: space-between;
+      }
+
+      .cb-actions .btn {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .btn:disabled {
+        cursor: not-allowed;
+        color: var(--text-muted);
+      }
+
+      .cb-bottom .endgame {
+        align-self: center;
+        justify-content: space-between;
+      }
+
+      .cb-bottom .endgame .btn {
+        flex: 1;
+        min-width: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Code Breaker — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A solo deduction puzzle behind the "Code Breaker" menu button. The
+          computer hides a secret code — a short row of coloured pegs — and the
+          player has a limited number of guesses to work it out. After each
+          guess the game says how many pegs are the right colour in the right
+          place, and how many are a right colour in the wrong place, but never
+          which ones. The player wins by guessing the code exactly before the
+          guesses run out. Three fixed difficulty presets change the length of
+          the code, the number of colours and whether a colour may repeat.
+          Played with mouse, touch or keyboard; no networking, no saved data.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Three difficulty presets — Easy, Medium and Hard — chosen before
+            each game (see "Difficulty").
+          </li>
+          <li>
+            A secret code picked at random by the computer, uniformly from every
+            code the preset allows, and kept hidden until the game ends.
+          </li>
+          <li>
+            Building a guess by choosing colours from a palette, emptying a
+            slot, deleting the last colour, and submitting a complete guess.
+          </li>
+          <li>
+            Feedback after every guess: a count of pegs in the right place and a
+            count of right colours in the wrong place, scored by the standard
+            rules including repeated colours.
+          </li>
+          <li>
+            Every past guess and its feedback stays on screen for the rest of
+            the game.
+          </li>
+          <li>
+            Win when a guess matches the code exactly; lose when the last
+            allowed guess is wrong, at which point the code is revealed.
+          </li>
+          <li>
+            Status line showing the guess number and what is left to do, or the
+            result.
+          </li>
+          <li>
+            "Play Again" (a new code at the same difficulty) and "Back to Menu"
+            once the game ends; the game screen's "Menu" button leaves at any
+            time.
+          </li>
+          <li>
+            Full keyboard play: number keys pick colours, Backspace deletes,
+            Enter submits.
+          </li>
+          <li>
+            Automated tests for the scoring rules (especially repeated colours),
+            code generation at each preset, and the win and loss conditions.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Two players: one sets the code, the other breaks it.</li>
+          <li>The player setting a code for the computer to break.</li>
+          <li>Hints, or a count of the codes still possible.</li>
+          <li>A timer, best results or any score across games.</li>
+          <li>Blank slots as an extra colour, and other rule variants.</li>
+          <li>Animations/sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          Code Breaker is a solo puzzle, so it does <strong>not</strong> use the
+          pre-game setup flow the two Tic Tac Toe games share (mode, then
+          difficulty, then coin toss, then mark, then play). There is nobody to
+          toss against and no side or mark to choose, and the computer is not an
+          opponent: it only picks the secret code, at random, and then scores
+          guesses. There are therefore no computer difficulty levels; the
+          difficulty presets describe the puzzle instead. Clicking the "Code
+          Breaker" button starts this shorter sequence, the same shape as
+          Sudoku's:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose a difficulty</strong> — Easy, Medium or Hard, each
+            with a one-line description of its code ("4 pegs, 6 colours, no
+            repeats" and so on). This screen has a "Back" button that returns to
+            the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — a new secret code of that difficulty, with
+            an empty board.
+          </li>
+        </ol>
+        <p>
+          The game screen's "Menu" button leaves at any time, as in Sudoku and
+          Minesweeper and unlike the Tic Tac Toe docs, which keep the player in
+          until a round ends: a puzzle has no opponent waiting on a move.
+          Leaving abandons the game — nothing is saved, and the code is not
+          shown — and starting Code Breaker again from the menu always begins at
+          the difficulty choice. "Play Again" at the end of a game skips the
+          difficulty choice and deals a new code at the same difficulty.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          Three presets. Each describes the code, not an opponent. There is no
+          "Very Easy": below Easy the puzzle has nothing left to deduce (a
+          three-peg code from four colours is solved by trying colours one at a
+          time), and a level that can't be lost is not worth a menu choice.
+        </p>
+        <ul>
+          <li>
+            <strong>Easy</strong> — 4 pegs, 6 colours, every colour in the code
+            different, 10 guesses. With no repeats there are 360 possible codes,
+            and a player who knows each colour appears at most once can narrow
+            them quickly.
+          </li>
+          <li>
+            <strong>Medium</strong> — 4 pegs, 6 colours, colours may repeat
+            (including all four the same), 10 guesses. This is the classic form
+            of the game: 1,296 possible codes. Careful play always cracks it in
+            well under 10 guesses, so the allowance is generous; the challenge
+            is reading the feedback, not racing the limit.
+          </li>
+          <li>
+            <strong>Hard</strong> — 5 pegs, 8 colours, colours may repeat, 12
+            guesses. 32,768 possible codes. Solvable well within 12 guesses by
+            reasoning alone, but sloppy guesses use the allowance up fast.
+          </li>
+        </ul>
+        <p>
+          On every preset the computer picks each allowed code with equal
+          chance. It never changes the code mid-game and never chooses a code in
+          response to the player's guesses.
+        </p>
+
+        <h2>Game rules</h2>
+        <ul>
+          <li>
+            <strong>Pegs and colours.</strong> A preset has 6 or 8 colours. The
+            colours are numbered from 1, and every peg shows its number as well
+            as its colour, so no rule ever depends on telling colours apart.
+          </li>
+          <li>
+            <strong>The code.</strong> At the start of a game the computer picks
+            a secret code: a row of 4 pegs (5 on Hard), each one of the preset's
+            colours. On Easy no colour appears twice in the code; on Medium and
+            Hard any colour may appear any number of times. The code stays
+            hidden until the game ends.
+          </li>
+          <li>
+            <strong>Guessing.</strong> The player builds a guess of the same
+            length, one colour per slot, then submits it. A guess may repeat
+            colours on every preset — even on Easy, where the code itself never
+            does. A guess can only be submitted once every slot is filled. There
+            is no rule against guessing something that is already ruled out, or
+            repeating an earlier guess; it simply uses up a guess.
+          </li>
+          <li>
+            <strong>Feedback.</strong> After each guess the game gives two
+            counts:
+            <ul>
+              <li>
+                <strong>Right place</strong> (traditionally a black key peg):
+                the number of slots where the guess has exactly the code's
+                colour.
+              </li>
+              <li>
+                <strong>Wrong place</strong> (traditionally a white key peg):
+                the number of further pegs that are a right colour but in the
+                wrong slot.
+              </li>
+            </ul>
+            The feedback never says which slots it refers to. It is shown as
+            solid marks for right place followed by ring marks for wrong place,
+            always in that order, then faint dots for the rest — so its layout
+            carries no positional information either.
+          </li>
+          <li>
+            <strong>Scoring with repeated colours.</strong> Each peg in the code
+            and each peg in the guess can be counted at most once, and right
+            place is counted first. Precisely: first count the slots that match
+            exactly — that is right place. Then, for each colour, take the
+            smaller of how many times it appears in the guess and how many times
+            in the code, and add these up across all colours; subtract the
+            right-place count, and the remainder is wrong place. Examples with
+            code 1 2 3 4: a guess of 1 1 1 1 scores 1 right place and 0 wrong
+            place (the code has only one 1, and it has already been counted).
+            With code 1 1 2 3, a guess of 1 2 1 1 scores 1 right place and 2
+            wrong place.
+          </li>
+          <li>
+            The two counts always add up to no more than the code length, and
+            right place equals the code length only when the guess is the code.
+          </li>
+          <li>
+            <strong>Winning.</strong> A guess with every peg in the right place
+            wins at once, whichever guess it is — including the very last one.
+            The status line says how many guesses it took.
+          </li>
+          <li>
+            <strong>Losing.</strong> If the last allowed guess (the 10th, or the
+            12th on Hard) is not the code, the game is lost and the code is
+            revealed in the status line and on the board.
+          </li>
+          <li>
+            Once a game is won or lost nothing more can be entered. The board
+            stays visible, with the code shown, until the player chooses "Play
+            Again" or "Back to Menu".
+          </li>
+          <li>
+            There is no score, no points and nothing carried between games.
+          </li>
+        </ul>
+
+        <h3>Entering a guess</h3>
+        <ul>
+          <li>
+            The current guess row is highlighted. Below the board is a palette
+            with one button per colour, each showing its number.
+          </li>
+          <li>
+            Pressing a colour puts it in the leftmost empty slot of the current
+            row. If the row is full, pressing a colour does nothing.
+          </li>
+          <li>
+            Pressing a filled slot in the current row empties it, leaving the
+            other slots where they are; the next colour pressed fills that gap
+            first, since it is now the leftmost empty slot.
+          </li>
+          <li>
+            "Delete" empties the rightmost filled slot. With nothing filled it
+            does nothing.
+          </li>
+          <li>
+            "Submit" is unavailable until every slot is filled. Submitting
+            scores the guess, fixes it in place with its feedback, and moves the
+            highlight to the next row.
+          </li>
+          <li>Submitted rows can't be changed.</li>
+          <li>
+            Keyboard: with the board focused, the number keys 1 to 6 (1 to 8 on
+            Hard) press that colour, Backspace or Delete is "Delete", and Enter
+            is "Submit". Number keys for colours the preset doesn't have do
+            nothing.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The
+            difficulty screen is shortened to the first control. The "Seed"
+            number makes the random codes repeatable: the same seed and
+            difficulty always give the same sequence of codes, and changing
+            either starts a new game. "Show code" is a testing aid only — the
+            real game never shows the code before the game ends. "Back to Menu"
+            here just starts a fresh game, standing in for leaving and coming
+            back. Colours are drawn from the game palette and every peg carries
+            its number.
+          </p>
+          <div class="controls">
+            <label
+              >Difficulty
+              <select id="difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label
+              >Seed
+              <input id="seed" type="number" min="0" step="1" value="1" />
+            </label>
+            <label><input id="show-code" type="checkbox" /> Show code</label>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div
+              class="cb-board"
+              id="board"
+              role="group"
+              tabindex="0"
+              aria-label="Code board. Type colour numbers, Backspace to delete, Enter to submit."
+            ></div>
+            <div class="cb-bottom">
+              <div class="cb-input" id="input">
+                <div
+                  class="palette"
+                  id="palette"
+                  role="group"
+                  aria-label="Colours"
+                ></div>
+                <div class="cb-actions">
+                  <button
+                    class="btn"
+                    id="delete"
+                    type="button"
+                    aria-label="Delete the last colour"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    class="btn"
+                    id="submit"
+                    type="button"
+                    aria-label="Submit guess"
+                  >
+                    Submit
+                  </button>
+                </div>
+              </div>
+              <div class="endgame hidden" id="endgame" inert>
+                <button
+                  class="btn"
+                  id="again"
+                  type="button"
+                  aria-label="Play Again"
+                >
+                  Play Again
+                </button>
+                <button
+                  class="btn"
+                  id="menu"
+                  type="button"
+                  aria-label="Back to Menu"
+                >
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the board up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          Code Breaker is a new entry in the "Logic puzzles" group of the menu.
+          Until it is built its button shows the usual "Coming soon" label and
+          does nothing; once built it leads to the difficulty choice described
+          in "Flow". Nothing else about the menu or the other games changes.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          The board is a column of rows: the hidden code at the top, then one
+          row per allowed guess (10, or 12 on Hard), each with its guess number,
+          its pegs and a small block of feedback marks. Every row is drawn from
+          the start, empty until used, so the board never grows or reflows
+          during a game. The board uses the app's shared board size — the
+          smaller of 90% of the window width, 55% of its height, and 420 pixels
+          — as a square, and the rows share its height equally.
+        </p>
+        <ul>
+          <li>
+            <strong>Default window (600×900):</strong> the board is 420 pixels.
+            Medium's 11 rows are about 38 pixels each, with pegs about 32 pixels
+            across; Hard's 13 rows are about 32 pixels, with pegs about 27
+            pixels.
+          </li>
+          <li>
+            <strong>Minimum window (400×600):</strong> the board is 330 pixels
+            (55% of the height). Medium's rows are about 30 pixels with pegs
+            about 25 pixels; Hard's rows are about 25 pixels with pegs about 21
+            pixels. Past rows are only read, never pressed, so small pegs there
+            are fine as long as their numbers stay legible.
+          </li>
+          <li>
+            <strong>Touch targets.</strong> The main input is the palette below
+            the board, not the slots: at 400 pixels wide its 8 Hard buttons are
+            about 40 pixels each, and Medium's 6 are about 44 pixels (capped).
+            Pressing a filled slot to empty it is a convenience; at the minimum
+            window those slots are about 21 pixels on Hard, below a comfortable
+            touch size, which is why "Delete" also exists and does the same job
+            for the last slot.
+          </li>
+          <li>
+            <strong>Input and end-of-game rows share one space.</strong> Below
+            the board sit the palette and the Delete/Submit row. The end-of-game
+            buttons ("Play Again", "Back to Menu") are always rendered in the
+            same space, hidden and out of the focus order until the game ends;
+            at that moment the input rows are hidden the same way and the
+            end-of-game buttons are shown. The two never appear together, so
+            nothing below the board moves when the game ends, and the screen
+            needs height for only one of them.
+          </li>
+          <li>
+            <strong>Height budget at 400×600:</strong> header, status line,
+            330-pixel board, palette and the action row come to roughly 560
+            pixels, so the screen fits without scrolling, but with little to
+            spare. This game
+            <strong>strains the minimum window a little</strong>
+            on Hard: if the header or status line grows, the palette is what
+            should shrink (down to about 36 pixels), never the board.
+          </li>
+          <li>
+            Rows are drawn top to bottom, first guess nearest the code. Every
+            grid on the board sets both its row and column tracks, and every
+            cell is allowed to shrink below its content, so a row with pegs in
+            it is never taller than an empty one.
+          </li>
+          <li>
+            Nothing relies on colour alone: pegs carry their numbers, the two
+            kinds of feedback mark differ in shape (solid versus ring), and each
+            row is announced to screen readers as text, for example "Guess 3: 5
+            5 6 1 — 2 right place, 0 wrong place".
+          </li>
+          <li>
+            No hover-only affordances: the current row's highlight, the palette
+            and the disabled state of "Submit" are all visible without a
+            pointer.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          The scoring rule — especially with repeated colours — and code
+          generation are the real logic here and should be covered by automated
+          tests independent of the screen. The rest is checked by playing. Every
+          case below should be verified, by an automated test or by hand.
+        </p>
+
+        <h3>Code setup</h3>
+        <ul>
+          <li>
+            A new game hides the code and starts at guess 1 with an empty board.
+          </li>
+          <li>Easy codes never repeat a colour.</li>
+          <li>Medium codes may repeat a colour.</li>
+          <li>Hard uses five slots, eight colours and twelve guesses.</li>
+          <li>
+            The same seed and difficulty always give the same code (for
+            automated tests; players never see a seed).
+          </li>
+          <li>
+            Over many games every colour appears in every slot, and no preset
+            ever produces a colour outside its range — check in the app (an
+            automated test over thousands of codes).
+          </li>
+        </ul>
+
+        <h3>Entering a guess</h3>
+        <ul>
+          <li>A colour fills the leftmost empty slot.</li>
+          <li>Pressing a filled slot empties it.</li>
+          <li>Delete empties the rightmost filled slot.</li>
+          <li>Submit is unavailable until every slot is filled.</li>
+          <li>A full row ignores further colours.</li>
+          <li>Guesses may repeat colours, even on Easy.</li>
+          <li>Keyboard entry with number keys, Backspace and Enter.</li>
+          <li>Submitted rows cannot be changed.</li>
+        </ul>
+
+        <h3>Feedback scoring</h3>
+        <ul>
+          <li>Every peg right: four in the right place.</li>
+          <li>Right colours all misplaced: four in the wrong place.</li>
+          <li>No colour in the code: no marks.</li>
+          <li>Extra copies in the guess are counted once.</li>
+          <li>Repeated colours in the code, all misplaced.</li>
+          <li>Right place is counted before wrong place.</li>
+          <li>Feedback marks are ordered, not positional.</li>
+        </ul>
+
+        <h3>Winning and losing</h3>
+        <ul>
+          <li>Cracking the code wins.</li>
+          <li>A correct last guess is a win, not a loss.</li>
+          <li>A wrong last guess loses and reveals the code.</li>
+          <li>Hard allows twelve guesses.</li>
+          <li>Nothing can be entered after the game ends.</li>
+        </ul>
+
+        <h3>Status line</h3>
+        <ul>
+          <li>The status counts guesses and empty slots.</li>
+          <li>A one-guess win says "1 guess", not "1 guesses".</li>
+        </ul>
+
+        <h3>Round end and reset</h3>
+        <ul>
+          <li>The end-of-game row appears only when the game ends.</li>
+          <li>Play Again deals a new code at the same difficulty.</li>
+          <li>
+            The "Menu" button leaves mid-game without revealing the code — check
+            in the app.
+          </li>
+          <li>
+            Coming back from the menu starts at the difficulty choice — check in
+            the app.
+          </li>
+        </ul>
+
+        <h3>Accessibility</h3>
+        <ul>
+          <li>Every peg shows its number and feedback differs by shape.</li>
+          <li>
+            Each submitted guess and its feedback is announced as text — check
+            in the app with a screen reader.
+          </li>
+          <li>
+            The whole game can be played without a pointer — check in the app.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 400×600 on Hard the whole game screen fits without scrolling —
+            check in the app.
+          </li>
+          <li>
+            The board does not change size as rows fill up — check in the app.
+          </li>
+          <li>
+            Swapping the input rows for the end-of-game row does not move the
+            board — check in the app.
+          </li>
+          <li>
+            Both palettes keep every peg number legible — check in the app in
+            light and dark.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups for the items listed as out of scope
+          above. None of them is part of the first version; each is written so
+          it can be picked up later without reopening the decisions made in this
+          plan.
+        </p>
+
+        <h3>Two players: one sets the code, the other breaks it.</h3>
+        <h4>Summary</h4>
+        <p>
+          The original two-person form of the game, played hot-seat on one
+          device: the code maker secretly enters a code, hands the device over,
+          and the code breaker guesses. Left out because the first version is a
+          solo puzzle and this needs a secret-entry screen, a hand-over screen
+          and match scoring, none of which the solo game has.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The game rules are unchanged; only who chooses the code changes. The
+            maker may pick any code the chosen preset allows — on Easy that
+            means the code-entry screen refuses a repeated colour and says why.
+          </li>
+          <li>
+            A match is an even number of rounds (2 by default, so each player
+            makes once and breaks once). The maker scores one point for every
+            guess the breaker uses, plus one bonus point if the breaker fails
+            altogether — the traditional scoring. Highest total after the last
+            round wins; equal totals are a draw.
+          </li>
+          <li>
+            Who makes first is decided by the app's shared coin toss; the toss
+            winner chooses "make" or "break" instead of a mark. Roles swap every
+            round.
+          </li>
+          <li>
+            The maker's code is entered on a covered screen. After confirming
+            it, a "Pass the device to the code breaker" screen appears, and the
+            board appears only when the breaker presses "I'm the breaker". The
+            code is never on screen while the breaker is playing.
+          </li>
+          <li>
+            Feedback is computed by the game, not the maker, so there is no
+            possibility of mis-scoring and no need for a "cheating" rule.
+          </li>
+          <li>Leaving mid-match abandons it; nothing is saved.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The difficulty screen gains a mode choice above it: "Solo" or "Two
+            players". Two players then goes through the coin toss and the
+            make-or-break choice before the first round.
+          </li>
+          <li>
+            The code-entry screen reuses the guess row and palette, with
+            "Confirm code" in place of "Submit"; it fits the same space.
+          </li>
+          <li>
+            A one-line match score ("Ana 4 – Ben 6 · Round 2 of 2") sits above
+            the status line; at 400 pixels wide it must fit on one line, so
+            player names are shortened to "Player 1" and "Player 2".
+          </li>
+          <li>
+            Keyboard play is unchanged; the hand-over screen's single button is
+            focused when it appears.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The shared pre-game setup flow (mode, coin toss) already used by Tic
+            Tac Toe.
+          </li>
+          <li>
+            It changes the Flow section: solo stays the default and keeps its
+            short path.
+          </li>
+          <li>
+            Risk: hot-seat secrecy relies on the players' honesty; the hand-over
+            screen only stops accidental peeking.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            On Easy the code-entry screen refuses a code with a repeated colour.
+          </li>
+          <li>
+            The code is never visible between confirming it and the end of the
+            round.
+          </li>
+          <li>The hand-over screen appears after every code is confirmed.</li>
+          <li>
+            A breaker who cracks the code on guess 4 gives the maker 4 points.
+          </li>
+          <li>
+            A breaker who fails gives the maker the guess allowance plus 1.
+          </li>
+          <li>
+            Roles swap each round, and the match ends after the last round with
+            the right winner or a draw.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should match length be selectable? Assumed <strong>yes</strong>: 2,
+            4 or 6 rounds.
+          </li>
+          <li>
+            Should players be able to enter names? Assumed <strong>no</strong>;
+            "Player 1" and "Player 2" fit the narrow window.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the rules are unchanged, but the mode
+          choice, hand-over screen and match scoring are new screens.
+        </p>
+
+        <h3>The player setting a code for the computer to break.</h3>
+        <h4>Summary</h4>
+        <p>
+          The reverse game: the player thinks of a code and the computer guesses
+          it. Left out because it needs a computer code breaker, which is real
+          work, and because watching the computer solve is less of a game than
+          solving.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The player enters a code, which the game keeps and uses to score the
+            computer's guesses automatically, so feedback is always right.
+          </li>
+          <li>
+            The computer guesses at a pace the player can follow (about one
+            guess a second), with a "Next guess" option to step through instead.
+          </li>
+          <li>
+            The computer has difficulty levels describing how well it breaks
+            codes:
+            <ul>
+              <li>
+                <strong>Very Easy</strong> — guesses at random among all codes,
+                ignoring feedback, so it often fails.
+              </li>
+              <li>
+                <strong>Easy</strong> — guesses at random among the codes that
+                fit all feedback so far, but only remembers the last three
+                guesses.
+              </li>
+              <li>
+                <strong>Medium</strong> — always guesses a code that fits all
+                feedback so far.
+              </li>
+              <li>
+                <strong>Hard</strong> — on 4-peg presets, plays the guess that
+                leaves the fewest possible codes in the worst case, which always
+                cracks any code within 5 or 6 guesses; this can be worked out in
+                the app because there are only 1,296 codes. On Hard's 5-peg,
+                8-colour codes that search is too slow on a phone, so Hard there
+                plays a code that fits all feedback, chosen to split the
+                remaining codes well from a sample. It is strong but not
+                perfect, and says so.
+              </li>
+            </ul>
+          </li>
+          <li>
+            The player "wins" if the computer fails to crack the code within the
+            allowance; otherwise the status line says how many guesses it took.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The mode choice gains "Computer breaks my code", followed by the
+            computer difficulty, then the code-entry screen.
+          </li>
+          <li>
+            The board is unchanged; the palette is hidden while the computer
+            plays and replaced by "Next guess" and a pause/resume button.
+          </li>
+          <li>
+            Fits the existing space at 400×600; nothing new on the board itself.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            The mode choice and code-entry screen from the two-player plan.
+          </li>
+          <li>
+            Risk: Hard's search must be bounded so a guess never freezes the
+            page; it must run in small slices or with a time cap.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Every computer guess, at every level but Very Easy, fits all
+            feedback given so far.
+          </li>
+          <li>
+            Hard on Medium codes cracks every one of the 1,296 codes within its
+            proven worst case.
+          </li>
+          <li>
+            Hard on 5-peg codes never takes longer than the time cap for one
+            guess.
+          </li>
+          <li>
+            The computer stops at once when it cracks the code or uses its last
+            guess.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the player have to give feedback by hand, as at a real table?
+            Assumed <strong>no</strong>; the game scores, so mistakes are
+            impossible.
+          </li>
+          <li>
+            Is Very Easy worth offering? Assumed <strong>yes</strong>, for
+            younger players who want to win.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Medium</strong> — the screens are small, but a good Hard
+          breaker with a bounded search is the bulk of the work.
+        </p>
+
+        <h3>Hints, or a count of the codes still possible.</h3>
+        <h4>Summary</h4>
+        <p>
+          Helps for a stuck player: a running count of how many codes still fit
+          all the feedback, and a "Hint" that points out a problem with the
+          current guess. Left out because the first version, like Sudoku, only
+          shows what the player could work out for themselves.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Count</strong>: an optional line "Codes still possible: 14",
+            updated after each guess. It never lists them.
+          </li>
+          <li>
+            <strong>Hint</strong>: if the current guess contradicts earlier
+            feedback, it says which earlier guess it contradicts ("This can't be
+            the code — compare with guess 2"). If it doesn't, Hint fills one
+            slot with a colour that is right in every remaining possible code,
+            if there is such a slot; otherwise it says "No certain slot yet".
+          </li>
+          <li>
+            Hints never reveal the code outright and are unavailable once the
+            game ends.
+          </li>
+          <li>The end-of-game status says how many hints were used.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            "Hint" becomes a third button in the Delete/Submit row; at 400
+            pixels each is about 110 pixels wide, which fits.
+          </li>
+          <li>
+            The count, if switched on, replaces the second half of the status
+            line, keeping it to one line.
+          </li>
+          <li>Hint is in the normal tab order; no single-key shortcut.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Working out the possible codes, the same logic the computer breaker
+            needs.
+          </li>
+          <li>
+            Risk: on Hard, counting 32,768 codes after each guess must stay
+            fast; it is a simple filter, so this is manageable.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            The count after a guess matches the number of codes that fit every
+            feedback.
+          </li>
+          <li>
+            Hint on a contradicting guess names the earliest contradicted guess.
+          </li>
+          <li>Hint fills a slot only when that colour is certain.</li>
+          <li>Hint never fills every slot and never shows the code.</li>
+          <li>The final status reports the number of hints used.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the count be on by default? Assumed <strong>no</strong>; it
+            is a setting on the difficulty screen.
+          </li>
+          <li>
+            Should hints be limited? Assumed <strong>no</strong>; they are
+            counted instead.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — a filter over possible codes and one button,
+          once the computer breaker's logic exists.
+        </p>
+
+        <h3>A timer, best results or any score across games.</h3>
+        <h4>Summary</h4>
+        <p>
+          A game clock and a per-difficulty record of fewest guesses and fastest
+          time, plus a simple win streak. Left out because the first version
+          keeps no data between games.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The clock starts on the first colour entered and stops when the game
+            ends.
+          </li>
+          <li>
+            Best results are kept per difficulty: fewest guesses, then fastest
+            time among those.
+          </li>
+          <li>
+            A streak counts consecutive wins at one difficulty and resets on a
+            loss or an abandoned game.
+          </li>
+          <li>
+            Games using hints (if hints exist) don't count toward best results.
+          </li>
+          <li>
+            Results are kept on the device only, with a "Clear records" option.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            The clock sits at the right of the status line; at 400 pixels the
+            status text must stay short enough to share the line.
+          </li>
+          <li>
+            Best results appear on the difficulty screen beside each preset, and
+            on the end-of-game status ("New best!").
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>
+            Saved data on the device, which the app has not needed so far beyond
+            the theme choice.
+          </li>
+          <li>
+            Risk: abandoned games counting against a streak may feel harsh; see
+            open questions.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>The clock does not start until the first colour is entered.</li>
+          <li>
+            A win with fewer guesses replaces the best result; an equal count
+            with a faster time also does.
+          </li>
+          <li>A loss resets the streak; a win increases it.</li>
+          <li>
+            Records survive closing and reopening the app, and "Clear records"
+            empties them.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should leaving mid-game break a streak? Assumed
+            <strong>yes</strong>, or the streak means nothing.
+          </li>
+          <li>
+            Should the clock be optional? Assumed <strong>yes</strong>, off by
+            default.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p><strong>Small</strong> — a clock and a few saved numbers.</p>
+
+        <h3>Blank slots as an extra colour, and other rule variants.</h3>
+        <h4>Summary</h4>
+        <p>
+          Common variants: blanks allowed as a "colour" in the code, a 6-peg
+          version, and a "positional feedback" helper mode for beginners. Left
+          out to keep the first version to the standard rules.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Blanks</strong>: an empty peg counts as one more colour, so
+            a 4-peg, 6-colour game becomes 7 options per slot. Blanks score
+            exactly like any other colour. Guesses may also contain blanks; a
+            guess is complete when every slot holds a colour or an explicit
+            blank, so "Submit" rules are unchanged.
+          </li>
+          <li>
+            <strong>Six pegs</strong>: 6 pegs, 9 colours, repeats allowed, 14
+            guesses — an "Expert" preset.
+          </li>
+          <li>
+            <strong>Positional feedback</strong>: feedback marks sit under the
+            slot they describe. This is a beginner mode only and is labelled as
+            a different, easier game.
+          </li>
+          <li>
+            Variants are chosen on the difficulty screen and shown in the status
+            line.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>
+            A blank is a dedicated palette button showing a dash, so it is never
+            confused with an empty slot.
+          </li>
+          <li>
+            Six pegs and 14 guesses is 15 rows on a 330-pixel board at the
+            minimum window: about 22-pixel rows and 18-pixel pegs. That is the
+            limit of legibility, and would need the shared board size raised for
+            this game alone or the minimum window raised.
+          </li>
+          <li>
+            Nine palette buttons at 400 pixels are about 36 pixels each — the
+            smallest acceptable size.
+          </li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Nothing new; it extends the presets and the palette.</li>
+          <li>
+            Risk: the six-peg layout strains the portrait window, as noted
+            above.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Blanks score like any other colour, including repeated blanks.
+          </li>
+          <li>
+            A blank slot and an unfilled slot look and are announced
+            differently.
+          </li>
+          <li>Positional feedback marks sit under the slots they describe.</li>
+          <li>The six-peg board fits without scrolling at 400×600.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should blanks be a separate toggle or only part of a preset? Assumed
+            <strong>a toggle</strong> on Medium and Hard.
+          </li>
+          <li>
+            Should six pegs ship if it doesn't fit 400×600 cleanly? Assumed
+            <strong>no</strong>.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — the rules generalise easily; the layout check
+          for six pegs is the main work.
+        </p>
+
+        <h3>Animations/sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Pegs dropping into place, feedback marks appearing one by one, and the
+          code lifting into view at the end, with matching sounds. Left out to
+          keep the first version small, and because the app has no sound setting
+          yet; that belongs to the whole app rather than to one game.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Animations never delay input: the next guess can be built while
+            feedback is still appearing.
+          </li>
+          <li>
+            Feedback appears all at once for screen readers, regardless of the
+            animation.
+          </li>
+          <li>
+            Sounds are off by default and switchable; all animation is skipped
+            when the system asks for reduced motion.
+          </li>
+          <li>
+            Feedback marks animate in their fixed order (right place, then wrong
+            place), never in slot order, so the animation leaks no positional
+            information.
+          </li>
+          <li>
+            Feedback sounds are the same whatever the result, so the sound
+            itself gives nothing away before the marks are seen; only a win and
+            a loss have their own sounds.
+          </li>
+          <li>
+            The status line, the win or loss and the end-of-game buttons take
+            effect at once; the code-reveal animation plays alongside them,
+            never before them.
+          </li>
+          <li>
+            Difficulty changes nothing: Hard's fifth peg and extra rows animate
+            exactly like the others.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <ul>
+          <li>A sound toggle beside the theme toggle in the game header.</li>
+          <li>
+            No layout change; animations stay inside the existing pegs' boxes,
+            so on Hard at 400 by 600, where pegs are about 21 pixels, nothing
+            grows past its slot or nudges a row.
+          </li>
+          <li>
+            The toggle is a normal button for touch and keyboard, reachable by
+            Tab, and its label says whether sound is on.
+          </li>
+          <li>Nothing about the setup flow changes.</li>
+        </ul>
+        <h4>What it depends on</h4>
+        <ul>
+          <li>Original sounds, made or licensed for the app.</li>
+          <li>
+            An app-wide sound setting, shared with every other game, which does
+            not exist yet.
+          </li>
+          <li>
+            Risk: sound playback in the desktop and mobile shells needs checking
+            on each platform; some block audio until the first interaction.
+          </li>
+        </ul>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Entering and submitting at full speed never drops or reorders input.
+          </li>
+          <li>Feedback marks appear in fixed order, not by slot.</li>
+          <li>With reduced motion requested, nothing animates.</li>
+          <li>With sound off, nothing plays.</li>
+          <li>
+            The sound setting is off on first launch and survives reloading the
+            app.
+          </li>
+          <li>
+            A guess with 2 right place and a guess with 0 marks make the same
+            submit sound.
+          </li>
+          <li>
+            The status and end-of-game buttons appear at once on a win or loss,
+            while the code is still being revealed.
+          </li>
+          <li>
+            No peg or row changes size during any animation, on Hard at 400 by
+            600.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a win play a short tune? Assumed <strong>yes</strong>, if
+            sound is on.
+          </li>
+          <li>
+            Should each feedback mark have its own sound as it appears? Assumed
+            <strong>no</strong> — counting sounds would let a player hear the
+            score before seeing it, which is harmless but noisy; one sound per
+            submitted guess is enough.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          <strong>Small</strong> — a few transitions and sound cues on existing
+          elements.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should Easy refuse a guess that repeats a colour, since the code
+            never does? Assumed <strong>no</strong>: a repeated guess is legal
+            in the standard game and sometimes a useful probe; it just can't be
+            the code.
+          </li>
+          <li>
+            Should the guess allowance be smaller on Easy to make it feel
+            different from Medium? Assumed <strong>no</strong> — 10 on both; the
+            no-repeat rule is what makes Easy easier.
+          </li>
+          <li>
+            Should colours have names as well as numbers? Assumed
+            <strong>numbers only</strong>: the palette re-themes between light
+            and dark, so names like "red" would not always be true, and numbers
+            read the same for everyone.
+          </li>
+          <li>
+            Should rows fill bottom to top, as on a physical board? Assumed
+            <strong>top to bottom</strong>, with the code row at the top, so the
+            first guesses sit nearest the code and reading order matches play
+            order.
+          </li>
+          <li>
+            Should leaving mid-game ask for confirmation? Assumed
+            <strong>no</strong>, matching Sudoku; a game is short enough that
+            losing one costs little.
+          </li>
+          <li>
+            Should the game warn when a guess contradicts earlier feedback?
+            Assumed <strong>no</strong> in the first version; that is a hint,
+            planned under "Hints, or a count of the codes still possible."
+          </li>
+        </ol>
+      </article>
+    </main>
+
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+
+        const LEVELS = {
+          easy: {
+            name: 'Easy',
+            slots: 4,
+            colours: 6,
+            repeats: false,
+            guesses: 10,
+          },
+          medium: {
+            name: 'Medium',
+            slots: 4,
+            colours: 6,
+            repeats: true,
+            guesses: 10,
+          },
+          hard: {
+            name: 'Hard',
+            slots: 5,
+            colours: 8,
+            repeats: true,
+            guesses: 12,
+          },
+        }
+
+        // --- Rules --------------------------------------------------------
+
+        // Right place first; then, per colour, the smaller of the two counts,
+        // summed, less the right-place count, is wrong place.
+        function score(code, guess) {
+          let right = 0
+          const inCode = {}
+          const inGuess = {}
+          for (let i = 0; i < code.length; i++) {
+            if (code[i] === guess[i]) right++
+            inCode[code[i]] = (inCode[code[i]] || 0) + 1
+            inGuess[guess[i]] = (inGuess[guess[i]] || 0) + 1
+          }
+          let common = 0
+          for (const c in inGuess)
+            common += Math.min(inGuess[c], inCode[c] || 0)
+          return { right, near: common - right }
+        }
+
+        function mulberry32(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function randomCode(level, rand) {
+          const pool = []
+          for (let c = 1; c <= level.colours; c++) pool.push(c)
+          const code = []
+          for (let i = 0; i < level.slots; i++) {
+            if (level.repeats) {
+              code.push(pool[Math.floor(rand() * pool.length)])
+            } else {
+              const k = Math.floor(rand() * pool.length)
+              code.push(pool[k])
+              pool.splice(k, 1)
+            }
+          }
+          return code
+        }
+
+        // --- State --------------------------------------------------------
+
+        let level = LEVELS.medium
+        let rand = mulberry32(1)
+        let code = []
+        let rows = [] // { guess, right, near }
+        let current = []
+        let over = null // null | 'won' | 'lost'
+
+        function reseed() {
+          const n = Math.floor(Number($('seed').value))
+          rand = mulberry32(Number.isFinite(n) ? n : 0)
+        }
+
+        function newGame(fixedCode) {
+          level = LEVELS[$('difficulty').value] || LEVELS.medium
+          code = fixedCode ? fixedCode.slice() : randomCode(level, rand)
+          rows = []
+          current = new Array(level.slots).fill(0)
+          over = null
+          buildPalette()
+          render()
+        }
+
+        function place(c) {
+          if (over || !(c >= 1 && c <= level.colours)) return false
+          const i = current.indexOf(0)
+          if (i < 0) return false
+          current[i] = c
+          render()
+          return true
+        }
+
+        function clearSlot(i) {
+          if (over || !current[i]) return false
+          current[i] = 0
+          render()
+          return true
+        }
+
+        function deleteLast() {
+          if (over) return false
+          for (let i = current.length - 1; i >= 0; i--) {
+            if (current[i]) {
+              current[i] = 0
+              render()
+              return true
+            }
+          }
+          return false
+        }
+
+        function submit() {
+          if (over || current.includes(0)) return false
+          const guess = current.slice()
+          const r = score(code, guess)
+          rows.push({ guess, right: r.right, near: r.near })
+          if (r.right === level.slots) over = 'won'
+          else if (rows.length >= level.guesses) over = 'lost'
+          current = new Array(level.slots).fill(0)
+          render()
+          return true
+        }
+
+        // --- Rendering ----------------------------------------------------
+
+        const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 'es'}`
+
+        function statusText() {
+          if (over === 'won')
+            return `Code cracked in ${plural(rows.length, 'guess')}!`
+          if (over === 'lost')
+            return `Out of guesses — the code was ${code.join(' ')}.`
+          const left = current.filter((c) => !c).length
+          const what = left
+            ? `${left} slot${left === 1 ? '' : 's'} to fill`
+            : 'ready to submit'
+          return `Guess ${rows.length + 1} of ${level.guesses} — ${what}`
+        }
+
+        function peg(c, tag) {
+          const el = document.createElement(tag || 'span')
+          el.className = c ? `peg c${c}` : 'peg empty'
+          el.textContent = c ? String(c) : ''
+          return el
+        }
+
+        function feedback(r) {
+          const fb = document.createElement('span')
+          fb.className = 'cb-fb'
+          const cols = Math.ceil(level.slots / 2)
+          fb.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`
+          fb.style.gridTemplateRows = 'repeat(2, minmax(0, 1fr))'
+          for (let i = 0; i < level.slots; i++) {
+            const d = document.createElement('span')
+            if (!r) d.className = 'dot none'
+            else if (i < r.right) d.className = 'dot right'
+            else if (i < r.right + r.near) d.className = 'dot near'
+            else d.className = 'dot none'
+            d.setAttribute('aria-hidden', 'true')
+            fb.append(d)
+          }
+          return fb
+        }
+
+        function row(labelText) {
+          const el = document.createElement('div')
+          el.className = 'cb-row'
+          el.setAttribute('role', 'group')
+          el.style.gridTemplateColumns = `1.8em repeat(${level.slots}, minmax(0, 1fr)) 2.6em`
+          const label = document.createElement('span')
+          label.className = 'cb-label'
+          label.textContent = labelText
+          label.setAttribute('aria-hidden', 'true')
+          el.append(label)
+          return el
+        }
+
+        function cell(child) {
+          const c = document.createElement('span')
+          c.className = 'cb-cell'
+          c.append(child)
+          return c
+        }
+
+        function render() {
+          const board = $('board')
+          board.replaceChildren()
+          board.style.gridTemplateRows = `repeat(${level.guesses + 1}, minmax(0, 1fr))`
+
+          const reveal = over || $('show-code').checked
+          const codeRow = row('Code')
+          codeRow.classList.add('code-row')
+          codeRow.setAttribute(
+            'aria-label',
+            reveal ? `Code: ${code.join(' ')}` : 'Code: hidden',
+          )
+          for (let i = 0; i < level.slots; i++) {
+            let p
+            if (reveal) p = peg(code[i])
+            else {
+              p = peg(0)
+              p.className = 'peg secret'
+              p.textContent = '?'
+            }
+            p.setAttribute('aria-hidden', 'true')
+            codeRow.append(cell(p))
+          }
+          codeRow.append(cell(document.createElement('span')))
+          board.append(codeRow)
+
+          for (let n = 0; n < level.guesses; n++) {
+            const r = row(String(n + 1))
+            const done = rows[n]
+            const isCurrent = !over && n === rows.length
+            if (done) {
+              r.setAttribute(
+                'aria-label',
+                `Guess ${n + 1}: ${done.guess.join(' ')} — ${done.right} right place, ${done.near} wrong place`,
+              )
+              for (const c of done.guess) {
+                const p = peg(c)
+                p.setAttribute('aria-hidden', 'true')
+                r.append(cell(p))
+              }
+              r.append(cell(feedback(done)))
+            } else if (isCurrent) {
+              r.classList.add('current')
+              r.setAttribute('aria-label', `Guess ${n + 1}, being entered`)
+              current.forEach((c, i) => {
+                const b = peg(c, 'button')
+                b.type = 'button'
+                b.setAttribute(
+                  'aria-label',
+                  c
+                    ? `Slot ${i + 1}: colour ${c}, press to empty`
+                    : `Slot ${i + 1}: empty`,
+                )
+                b.addEventListener('click', () => clearSlot(i))
+                r.append(cell(b))
+              })
+              r.append(cell(feedback(null)))
+            } else {
+              r.setAttribute('aria-label', `Guess ${n + 1}: not used`)
+              for (let i = 0; i < level.slots; i++) {
+                const p = peg(0)
+                p.setAttribute('aria-hidden', 'true')
+                r.append(cell(p))
+              }
+              r.append(cell(feedback(null)))
+            }
+            board.append(r)
+          }
+
+          $('status').textContent = statusText()
+          $('submit').disabled = !!over || current.includes(0)
+          const input = $('input')
+          const end = $('endgame')
+          input.classList.toggle('hidden', !!over)
+          input.inert = !!over
+          end.classList.toggle('hidden', !over)
+          end.inert = !over
+        }
+
+        function buildPalette() {
+          const pal = $('palette')
+          pal.replaceChildren()
+          pal.style.gridTemplateColumns = `repeat(${level.colours}, minmax(0, 1fr))`
+          pal.style.gridTemplateRows = 'minmax(0, 1fr)'
+          for (let c = 1; c <= level.colours; c++) {
+            const b = peg(c, 'button')
+            b.type = 'button'
+            b.setAttribute('aria-label', `Colour ${c}`)
+            b.addEventListener('click', () => place(c))
+            pal.append(b)
+          }
+        }
+
+        // --- Wiring -------------------------------------------------------
+
+        $('difficulty').addEventListener('change', () => {
+          clearCase()
+          reseed()
+          newGame()
+        })
+        $('seed').addEventListener('change', () => {
+          reseed()
+          newGame()
+        })
+        $('show-code').addEventListener('change', render)
+        $('delete').addEventListener('click', deleteLast)
+        $('submit').addEventListener('click', submit)
+        $('again').addEventListener('click', () => {
+          clearCase()
+          newGame()
+          $('board').focus()
+        })
+        $('menu').addEventListener('click', () => {
+          clearCase()
+          reseed()
+          newGame()
+          $('difficulty').focus()
+        })
+        $('board').addEventListener('keydown', (e) => {
+          if (/^[1-9]$/.test(e.key)) place(Number(e.key))
+          else if (e.key === 'Backspace' || e.key === 'Delete') deleteLast()
+          else if (e.key === 'Enter') submit()
+          else return
+          e.preventDefault()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset fixes the difficulty, the seed and (usually) the code,
+        // then replays its guesses through the same submit rule a real game
+        // uses, so every position here is one the game can actually reach.
+
+        const MEDIUM_MISSES = [
+          [5, 5, 5, 5],
+          [6, 6, 6, 6],
+          [1, 1, 2, 2],
+          [3, 3, 4, 4],
+          [2, 1, 4, 3],
+          [1, 2, 4, 3],
+          [1, 3, 2, 4],
+          [4, 3, 2, 1],
+          [1, 2, 3, 5],
+        ]
+        const HARD_MISSES = [
+          [6, 6, 6, 6, 6],
+          [7, 7, 7, 7, 7],
+          [8, 8, 8, 8, 8],
+          [1, 1, 1, 1, 1],
+          [2, 2, 2, 2, 2],
+          [5, 4, 3, 2, 1],
+          [1, 2, 3, 5, 4],
+          [2, 1, 3, 4, 5],
+          [1, 2, 3, 4, 6],
+          [6, 2, 3, 4, 5],
+          [1, 2, 4, 3, 5],
+        ]
+        const scoreCase = (code, guess, expect, text) => ({
+          text,
+          setup: { level: 'medium', code, current: guess },
+          do: `The code is ${code.join(' ')} (shown) and the guess ${guess.join(' ')} is entered. Press Submit.`,
+          expect,
+        })
+
+        const CASES = [
+          {
+            group: 'Code setup',
+            items: [
+              {
+                text: 'A new game hides the code and starts at guess 1 with an empty board.',
+                setup: { level: 'medium', seed: 1, showCode: false },
+                do: 'Look at the board, the status line and the buttons below the board.',
+                expect:
+                  'The Code row shows four question marks; all ten guess rows are empty with the first highlighted; the status says "Guess 1 of 10 — 4 slots to fill"; the palette shows colours 1 to 6, Submit is unavailable, and there are no end-of-game buttons.',
+              },
+              {
+                text: 'Easy codes never repeat a colour.',
+                setup: { level: 'easy', seed: 7, showCode: true },
+                do: 'Read the Code row, then change the Seed number several times (8, 9, 10, …) and read it each time.',
+                expect:
+                  'Every code is four different numbers from 1 to 6; no number ever appears twice in one code.',
+              },
+              {
+                text: 'Medium codes may repeat a colour.',
+                setup: { level: 'medium', code: [1, 1, 2, 2], showCode: true },
+                do: 'This Medium code is rigged to 1 1 2 2. Press colours 1, 1, 2, 2, then Submit.',
+                expect:
+                  'The guess scores four solid marks and the status says "Code cracked in 1 guess!" — a code with repeated colours is a legal Medium code.',
+              },
+              {
+                text: 'Hard uses five slots, eight colours and twelve guesses.',
+                setup: { level: 'hard', seed: 3 },
+                do: 'Look at the board, the palette and the status line.',
+                expect:
+                  'Every row has five pegs, the palette shows colours 1 to 8, there are twelve guess rows, and the status says "Guess 1 of 12 — 5 slots to fill".',
+              },
+              {
+                text: 'The same seed and difficulty always give the same code (for automated tests; players never see a seed).',
+                setup: { level: 'medium', seed: 42, showCode: true },
+                do: 'Note the code, change the Seed to 43, then back to 42.',
+                expect:
+                  'Seed 43 shows a different code; returning to 42 shows exactly the code you noted.',
+              },
+              {
+                text: 'Over many games every colour appears in every slot, and no preset ever produces a colour outside its range',
+                manual:
+                  'check in the app (an automated test over thousands of codes).',
+              },
+            ],
+          },
+          {
+            group: 'Entering a guess',
+            items: [
+              {
+                text: 'A colour fills the leftmost empty slot.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  current: [3, 0, 6, 0],
+                },
+                do: 'The current row is 3, empty, 6, empty. Press colour 5.',
+                expect:
+                  'The row becomes 3 5 6 and one empty slot (the gap is filled first), and the status says "1 slot to fill".',
+              },
+              {
+                text: 'Pressing a filled slot empties it.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  current: [3, 4, 6, 1],
+                },
+                do: 'The current row is full: 3 4 6 1. Press its second slot (the 4).',
+                expect:
+                  'The row becomes 3, empty, 6, 1; the other slots stay put; Submit becomes unavailable and the status says "1 slot to fill".',
+              },
+              {
+                text: 'Delete empties the rightmost filled slot.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  current: [3, 0, 6, 0],
+                },
+                do: 'The current row is 3, empty, 6, empty. Press Delete, then Delete again, then Delete once more.',
+                expect:
+                  'First the 6 goes, then the 3; the third Delete does nothing. The status ends at "4 slots to fill".',
+              },
+              {
+                text: 'Submit is unavailable until every slot is filled.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  current: [1, 2, 3, 0],
+                },
+                do: 'Try Submit, then press colour 6, then Submit.',
+                expect:
+                  'The first Submit can\'t be pressed and nothing happens. After colour 6 it becomes available, and the guess 1 2 3 6 is scored: three solid marks, no rings; the status says "Guess 2 of 10".',
+              },
+              {
+                text: 'A full row ignores further colours.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  current: [6, 5, 6, 5],
+                },
+                do: 'The current row is full: 6 5 6 5. Press colour 1.',
+                expect:
+                  'Nothing changes; the row is still 6 5 6 5 and the status says "ready to submit".',
+              },
+              {
+                text: 'Guesses may repeat colours, even on Easy.',
+                setup: {
+                  level: 'easy',
+                  code: [1, 2, 3, 4],
+                  current: [1, 1, 1, 1],
+                  showCode: true,
+                },
+                do: 'On Easy with code 1 2 3 4, the guess 1 1 1 1 is entered. Press Submit.',
+                expect:
+                  'The guess is accepted and scores one solid mark and no rings; the status says "Guess 2 of 10 — 4 slots to fill".',
+              },
+              {
+                text: 'Keyboard entry with number keys, Backspace and Enter.',
+                setup: { level: 'medium', code: [2, 4, 6, 1], showCode: true },
+                do: 'Click on the board (or tab to it), then type 5 5 6 6, press Backspace, type 1 and press Enter. Then type 9.',
+                expect:
+                  'Row 1 becomes 5 5 6 1 and is scored with two solid marks and no rings. Typing 9 does nothing (there is no colour 9).',
+              },
+              {
+                text: 'Submitted rows cannot be changed.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  guesses: [[5, 6, 5, 6]],
+                },
+                do: 'Row 1 holds 5 6 5 6. Try pressing its pegs, then press Delete.',
+                expect:
+                  "Row 1's pegs are not buttons and nothing changes; Delete does nothing because the current row (row 2) is empty.",
+              },
+            ],
+          },
+          {
+            group: 'Feedback scoring',
+            items: [
+              scoreCase(
+                [1, 2, 3, 4],
+                [1, 2, 3, 4],
+                'Four solid marks; the status says "Code cracked in 1 guess!".',
+                'Every peg right: four in the right place.',
+              ),
+              scoreCase(
+                [1, 2, 3, 4],
+                [4, 3, 2, 1],
+                'No solid marks and four rings: 0 right place, 4 wrong place.',
+                'Right colours all misplaced: four in the wrong place.',
+              ),
+              scoreCase(
+                [1, 2, 3, 4],
+                [5, 5, 6, 6],
+                'No solid marks and no rings — only four faint dots.',
+                'No colour in the code: no marks.',
+              ),
+              scoreCase(
+                [1, 2, 3, 4],
+                [1, 1, 1, 1],
+                'One solid mark and no rings: the single 1 in the code is counted once.',
+                'Extra copies in the guess are counted once.',
+              ),
+              scoreCase(
+                [1, 1, 2, 2],
+                [2, 2, 1, 1],
+                'No solid marks and four rings.',
+                'Repeated colours in the code, all misplaced.',
+              ),
+              scoreCase(
+                [1, 1, 2, 3],
+                [1, 2, 1, 1],
+                'One solid mark and two rings (the first 1 is right; one more 1 and the 2 are misplaced; the last 1 has nothing left to match).',
+                'Right place is counted before wrong place.',
+              ),
+              scoreCase(
+                [6, 2, 2, 5],
+                [2, 2, 5, 5],
+                "Two solid marks then one ring, always solid marks first — the marks don't line up with the slots that earned them.",
+                'Feedback marks are ordered, not positional.',
+              ),
+            ],
+          },
+          {
+            group: 'Winning and losing',
+            items: [
+              {
+                text: 'Cracking the code wins.',
+                setup: {
+                  level: 'medium',
+                  code: [3, 1, 4, 1],
+                  guesses: [
+                    [1, 1, 2, 2],
+                    [3, 3, 4, 4],
+                  ],
+                  current: [3, 1, 4, 1],
+                },
+                do: 'Two guesses are on the board and the third, 3 1 4 1, is entered. Press Submit.',
+                expect:
+                  'Four solid marks; the status says "Code cracked in 3 guesses!"; the Code row shows 3 1 4 1; the palette and Delete/Submit are replaced by Play Again and Back to Menu.',
+              },
+              {
+                text: 'A correct last guess is a win, not a loss.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  guesses: MEDIUM_MISSES,
+                  current: [1, 2, 3, 4],
+                },
+                do: 'Nine wrong guesses are on the board; the tenth, 1 2 3 4, is entered. Press Submit.',
+                expect:
+                  'The status says "Code cracked in 10 guesses!" — not "Out of guesses".',
+              },
+              {
+                text: 'A wrong last guess loses and reveals the code.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  guesses: MEDIUM_MISSES,
+                  current: [4, 3, 2, 1],
+                },
+                do: 'Nine wrong guesses are on the board; the tenth, 4 3 2 1, is entered. Press Submit.',
+                expect:
+                  'Row 10 gets four rings; the status says "Out of guesses — the code was 1 2 3 4."; the Code row shows 1 2 3 4; Play Again and Back to Menu appear.',
+              },
+              {
+                text: 'Hard allows twelve guesses.',
+                setup: {
+                  level: 'hard',
+                  code: [1, 2, 3, 4, 5],
+                  guesses: HARD_MISSES,
+                  current: [1, 2, 3, 4, 8],
+                },
+                do: 'Eleven wrong guesses are on the board and the status says guess 12 of 12. Press Submit.',
+                expect:
+                  'The game was still going after the 10th and 11th wrong guesses; only now does the status say "Out of guesses — the code was 1 2 3 4 5."',
+              },
+              {
+                text: 'Nothing can be entered after the game ends.',
+                setup: {
+                  level: 'medium',
+                  code: [3, 1, 4, 1],
+                  guesses: [
+                    [1, 1, 2, 2],
+                    [3, 1, 4, 1],
+                  ],
+                },
+                do: 'The game is already won. Click on the board and type 1 2 3 4, Backspace and Enter.',
+                expect:
+                  'Nothing changes: no new row is filled, and the status still says "Code cracked in 2 guesses!". The palette is hidden and can\'t be reached with Tab.',
+              },
+            ],
+          },
+          {
+            group: 'Status line',
+            items: [
+              {
+                text: 'The status counts guesses and empty slots.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  guesses: [
+                    [5, 5, 6, 6],
+                    [1, 1, 2, 2],
+                  ],
+                  current: [5, 0, 0, 0],
+                },
+                do: 'Read the status, then press colours 1, 2 and 3 one at a time, reading it after each.',
+                expect:
+                  '"Guess 3 of 10 — 3 slots to fill", then 2, then "1 slot to fill", then "Guess 3 of 10 — ready to submit".',
+              },
+              {
+                text: 'A one-guess win says "1 guess", not "1 guesses".',
+                setup: {
+                  level: 'easy',
+                  code: [6, 5, 4, 3],
+                  current: [6, 5, 4, 3],
+                  showCode: true,
+                },
+                do: 'Press Submit.',
+                expect: 'The status says "Code cracked in 1 guess!".',
+              },
+            ],
+          },
+          {
+            group: 'Round end and reset',
+            items: [
+              {
+                text: 'The end-of-game row appears only when the game ends.',
+                setup: {
+                  level: 'medium',
+                  code: [1, 2, 3, 4],
+                  guesses: [[5, 5, 6, 6]],
+                  current: [1, 2, 3, 4],
+                },
+                do: 'Check below the board: no Play Again or Back to Menu. Then press Submit.',
+                expect:
+                  "Before Submit, only the palette and Delete/Submit are there. After it, they are replaced in the same space by Play Again and Back to Menu, and the board doesn't move.",
+              },
+              {
+                text: 'Play Again deals a new code at the same difficulty.',
+                setup: {
+                  level: 'hard',
+                  seed: 5,
+                  code: [8, 1, 8, 2, 7],
+                  guesses: [[8, 1, 8, 2, 7]],
+                  showCode: false,
+                },
+                do: 'A Hard game has just been won in one guess. Press Play Again.',
+                expect:
+                  'Twelve empty rows of five slots, the status says "Guess 1 of 12 — 5 slots to fill", the Code row shows question marks again, and Difficulty is still Hard.',
+              },
+              {
+                text: 'The "Menu" button leaves mid-game without revealing the code',
+                manual: 'check in the app.',
+              },
+              {
+                text: 'Coming back from the menu starts at the difficulty choice',
+                manual: 'check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Accessibility',
+            items: [
+              {
+                text: 'Every peg shows its number and feedback differs by shape.',
+                setup: {
+                  level: 'hard',
+                  code: [1, 2, 3, 4, 5],
+                  guesses: [
+                    [1, 2, 6, 7, 8],
+                    [2, 1, 3, 3, 3],
+                    [5, 4, 3, 2, 1],
+                  ],
+                },
+                do: 'Look at the board, in light and in dark theme if you can, and imagine it in greyscale.',
+                expect:
+                  'Every peg, in the rows and the palette, shows its number. Row 1 has two solid marks; row 2 has one solid mark and two rings; row 3 has one solid mark and four rings — told apart by shape, not colour.',
+              },
+              {
+                text: 'Each submitted guess and its feedback is announced as text',
+                manual: 'check in the app with a screen reader.',
+              },
+              {
+                text: 'The whole game can be played without a pointer',
+                manual: 'check in the app.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 400×600 on Hard the whole game screen fits without scrolling',
+                manual: 'check in the app.',
+              },
+              {
+                text: 'The board does not change size as rows fill up',
+                manual: 'check in the app.',
+              },
+              {
+                text: 'Swapping the input rows for the end-of-game row does not move the board',
+                manual: 'check in the app.',
+              },
+              {
+                text: 'Both palettes keep every peg number legible',
+                manual: 'check in the app in light and dark.',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          const s = item.setup
+          $('difficulty').value = s.level
+          $('seed').value = String(s.seed ?? 1)
+          $('show-code').checked = s.showCode ?? !!s.code
+          reseed()
+          newGame(s.code)
+          for (const g of s.guesses || []) {
+            current = g.slice()
+            submit()
+          }
+          if (s.current) current = s.current.slice()
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} — ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        reseed()
+        newGame()
+      })()
+    </script>
+  </body>
+</html>

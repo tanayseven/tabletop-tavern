@@ -1,0 +1,2444 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spider Solitaire — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --brief-bg: color-mix(
+          in srgb,
+          var(--game-win-highlight) 18%,
+          var(--tavern-bg)
+        );
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --card-face: var(--tavern-bg);
+        --suit-red: var(--game-x);
+        --suit-black: var(--game-text);
+        --card-back: var(--game-x);
+        --card-back-stripe: color-mix(
+          in srgb,
+          var(--game-x) 55%,
+          var(--game-bg)
+        );
+        --slot-line: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Spider Solitaire --- */
+      h4 {
+        font-size: 16px;
+        margin: 16px 0 4px;
+      }
+
+      .controls .btn {
+        min-width: 0;
+      }
+
+      .controls .btn:disabled {
+        cursor: default;
+        color: var(--text-muted);
+      }
+
+      .moves {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .table {
+        --gap: 4px;
+        --card-w: calc((100cqw - 9 * var(--gap)) / 10);
+        --card-h: calc(var(--card-w) * 1.4);
+        --fan-down: calc(var(--card-w) * 0.16);
+        --fan-up: calc(var(--card-w) * 0.44);
+        width: min(100%, 600px);
+        container-type: inline-size;
+        padding: 6px;
+        background: var(--felt);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+
+      .top-row,
+      .tableau {
+        display: grid;
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        gap: var(--gap);
+      }
+
+      .top-row {
+        grid-template-rows: var(--card-h);
+        margin-bottom: 10px;
+      }
+
+      .tableau {
+        grid-template-rows: minmax(var(--card-h), auto);
+        align-items: start;
+      }
+
+      .pile,
+      .column {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .pile {
+        height: var(--card-h);
+      }
+
+      .card {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: var(--card-w);
+        height: var(--card-h);
+        padding: 0;
+        border: 1px solid var(--grid);
+        border-radius: calc(var(--card-w) * 0.1);
+        background: var(--card-face);
+        font-size: calc(var(--card-w) * 0.3);
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .card.red {
+        color: var(--suit-red);
+      }
+
+      .card.black {
+        color: var(--suit-black);
+      }
+
+      .card .idx {
+        position: absolute;
+        top: 4%;
+        left: 6%;
+        font-weight: 700;
+        white-space: nowrap;
+        letter-spacing: -0.04em;
+      }
+
+      .card .pip {
+        position: absolute;
+        inset: 30% 0 0;
+        display: grid;
+        place-items: center;
+        font-size: calc(var(--card-w) * 0.5);
+      }
+
+      @container (max-width: 480px) {
+        .card .pip {
+          display: none;
+        }
+      }
+
+      .card.down {
+        background: repeating-linear-gradient(
+          45deg,
+          var(--card-back) 0 4px,
+          var(--card-back-stripe) 4px 8px
+        );
+      }
+
+      .card.selected {
+        outline: 3px solid var(--win);
+        outline-offset: -2px;
+        transform: translateX(calc(var(--card-w) * 0.12));
+      }
+
+      .card.slot {
+        display: grid;
+        place-items: center;
+        border: 2px dashed var(--slot-line);
+        background: transparent;
+        color: var(--slot-line);
+        font-size: calc(var(--card-w) * 0.24);
+      }
+
+      .card.slot:disabled {
+        cursor: default;
+      }
+
+      .stock-n {
+        position: absolute;
+        inset: auto 10% 8% auto;
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: var(--card-face);
+        color: var(--game-ink);
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Spider Solitaire — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          A "Spider Solitaire" entry in the menu's card games: the two-deck
+          patience game played across ten columns, where the aim is to build
+          eight complete runs from King down to Ace, each in a single suit, and
+          clear them all off the table. It is played alone, with a mouse, a
+          finger or a keyboard. The player chooses how many suits are in play
+          (one, two or four), which is the game's difficulty. A game can be
+          abandoned and redealt at any time. No networking, no score kept
+          between games.
+        </p>
+        <p>
+          It follows the Solitaire (Klondike) page closely in how cards are
+          picked up and put down, and it differs from it in its rules and in its
+          shape: ten columns instead of seven, which makes it the widest table
+          in the collection. "Layout notes" works through what that costs in the
+          tall, narrow window.
+        </p>
+
+        <h2>Scope</h2>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            Standard Spider with 104 cards (two decks' worth), as described
+            below.
+          </li>
+          <li>A choice of one, two or four suits before each deal.</li>
+          <li>
+            Moving cards by selecting a card and then selecting the column it
+            should go to.
+          </li>
+          <li>
+            Moving a run of cards of one suit, in order, between columns in one
+            go.
+          </li>
+          <li>Dealing a new row of ten cards from the stock.</li>
+          <li>
+            Completed King-to-Ace runs of one suit leaving the table on their
+            own.
+          </li>
+          <li>Face-down cards turning over on their own once uncovered.</li>
+          <li>
+            Undo, back to the start of the deal, including deals from the stock.
+          </li>
+          <li>A move counter and a count of completed runs.</li>
+          <li>
+            A status line describing what is selected, why a move was refused,
+            each completed run, and the win.
+          </li>
+          <li>"Deal Again" and "Back to Menu" once the game is won.</li>
+          <li>Automated tests for the rules.</li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>Dragging cards.</li>
+          <li>Points scoring and statistics across games.</li>
+          <li>A hint button, or detecting that no moves are left.</li>
+          <li>Guaranteeing that every deal can be won.</li>
+          <li>Animations of cards flying, and sound.</li>
+          <li>
+            Relaxed house rules, such as dealing from the stock while a column
+            is empty.
+          </li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Spider Solitaire does not use the app's shared setup flow</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark). It
+          is a solo game: there is no second player, no computer opponent,
+          nobody to toss against and no mark to choose. There are no hidden
+          hands and no hot-seat play to manage. The sequence is:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose the suits</strong> — one, two or four (see
+            "Difficulty"). The screen has a "Back" button to the menu.
+          </li>
+          <li>
+            <strong>Deal</strong> — the cards are shuffled and laid out at once;
+            there is no separate screen.
+          </li>
+          <li><strong>Play</strong> — the game itself.</li>
+        </ol>
+        <p>
+          During play, "New Deal" abandons the game and deals again with the
+          same number of suits, and "Back to Menu" in the header leaves at any
+          time. As with Solitaire, leaving mid-game is allowed without
+          finishing: a game of patience can stall with no way forward, and the
+          player should never be trapped in it.
+        </p>
+
+        <h2>Difficulty</h2>
+        <p>
+          There is no opponent, so there are no computer players and no Very
+          Easy to Hard ladder. The difficulty is the number of suits the 104
+          cards are drawn from, which is how Spider is traditionally made easier
+          or harder. The total is always 104 cards: eight full runs of Ace to
+          King.
+        </p>
+        <ul>
+          <li>
+            <strong>One suit</strong> (the easiest) — all 104 cards are spades,
+            eight of each rank. Any card that fits by rank also keeps a run in
+            one suit, so every legal build is a useful one. Most deals can be
+            won with care.
+          </li>
+          <li>
+            <strong>Two suits</strong> — spades and hearts, four of each rank in
+            each suit. Building on the wrong suit is often necessary, and those
+            mixed runs then cannot be moved as a block until they are untangled.
+          </li>
+          <li>
+            <strong>Four suits</strong> (the hardest) — spades, hearts, diamonds
+            and clubs, two of each rank in each suit, exactly two ordinary
+            decks. Many deals cannot be won, even by a careful player.
+          </li>
+        </ul>
+        <p>
+          Three levels rather than four, because these are the three ways the
+          game is actually played; inventing a fourth (three suits, say) would
+          not divide the 104 cards into whole runs evenly. The choice defaults
+          to One suit the first time and remembers the last choice for the rest
+          of the session.
+        </p>
+
+        <h2>Game rules</h2>
+        <p>The cards and the deal:</p>
+        <ul>
+          <li>
+            104 cards, made of eight complete sets of Ace to King. Which suits
+            those sets are depends on the difficulty, as above. Ace is low: the
+            ranks run Ace, 2, 3 … 10, Jack, Queen, King.
+          </li>
+          <li>
+            The <strong>tableau</strong> is ten columns. 54 cards are dealt into
+            it: six cards in each of the first four columns and five in each of
+            the other six. The last card of each column is face up; the rest are
+            face down.
+          </li>
+          <li>
+            The other 50 cards form the <strong>stock</strong>, face down. It is
+            dealt out later in five rows of ten.
+          </li>
+          <li>
+            There are no foundations to play onto. Instead, beside the stock are
+            eight spaces where <strong>completed runs</strong> are put, all
+            empty to begin with.
+          </li>
+        </ul>
+        <p>Building on the tableau:</p>
+        <ul>
+          <li>
+            A face-up card can go on the last card of any column if that card is
+            <strong>exactly one rank higher, of any suit</strong> — a 7 of
+            hearts on an 8 of spades, a Queen of clubs on a King of diamonds.
+            Colour does not matter, unlike Solitaire.
+          </li>
+          <li>Nothing can go on an Ace, since there is no lower rank.</li>
+          <li>
+            <strong
+              >Any card, or any movable run, can go into an empty column</strong
+            >
+            — not only a King. This differs from Solitaire, where only a King
+            may fill a space.
+          </li>
+          <li>
+            A group of cards can be moved together only if it is a
+            <strong>run of one suit in descending order</strong>: for example 9,
+            8, 7 of hearts. A run may be picked up from any card in it, so the 8
+            and 7 can be moved without the 9. If the cards below the one picked
+            are out of order or include another suit, nothing moves and the
+            status line says why. Cards that are in order but in mixed suits are
+            allowed to sit together on the table; they just cannot be moved as
+            one.
+          </li>
+          <li>
+            When the last face-up card of a column moves away and a face-down
+            card is left on top, it turns face up straight away.
+          </li>
+          <li>Face-down cards can never be moved or selected.</li>
+        </ul>
+        <p>Dealing from the stock:</p>
+        <ul>
+          <li>
+            Clicking the stock deals one card face up onto the end of every
+            column, from the first column to the tenth, ten cards in all. This
+            is allowed at any time, whether or not other moves are available.
+          </li>
+          <li>
+            <strong>It is refused while any column is empty</strong>; the status
+            line says that every column needs at least one card first. This is
+            the standard rule. A player who has emptied a column must fill it
+            (with any card) before dealing.
+          </li>
+          <li>
+            After the fifth deal the stock is gone, and clicking its place does
+            nothing except say that no deals are left.
+          </li>
+          <li>Clicking the stock always clears any selection first.</li>
+        </ul>
+        <p>Completed runs:</p>
+        <ul>
+          <li>
+            Whenever the last thirteen cards of a column are a run of King down
+            to Ace, all face up and all the same suit, that run leaves the table
+            at once and goes to the next empty completed-run space. The player
+            does not have to ask for it.
+          </li>
+          <li>
+            This can happen after a move or after a deal from the stock (if the
+            card dealt onto a column is the Ace that finishes it). A single deal
+            can finish more than one run.
+          </li>
+          <li>
+            A King-to-Ace sequence in mixed suits is not a completed run and
+            stays where it is.
+          </li>
+          <li>
+            If the run leaving uncovers a face-down card, it turns face up.
+          </li>
+        </ul>
+        <p>Moving cards:</p>
+        <ul>
+          <li>
+            Click (or tap) a face-up card to select it, together with every card
+            on top of it. Then click the column it should go to — any card in
+            that column, or the empty space if it has none.
+          </li>
+          <li>
+            Clicking the selected card again deselects it. Clicking a different
+            face-up card in the same column selects that one instead.
+          </li>
+          <li>
+            A move that breaks the rules does nothing except clear the selection
+            and say why on the status line ("A 5 can only go on a 6, of any
+            suit, or into an empty column").
+          </li>
+          <li>
+            There is no double-click shortcut, as there is in Solitaire: with no
+            foundations there is no obvious single place for a card to go.
+          </li>
+        </ul>
+        <p>Undo and the move counter:</p>
+        <ul>
+          <li>
+            Every move between columns and every deal from the stock counts as
+            one move.
+          </li>
+          <li>
+            Undo takes back the last move or deal, including any card that
+            turned face up and any run that left the table because of it, and
+            takes the counter back too. It can be repeated back to the deal.
+            Undo is not available once the game is won.
+          </li>
+          <li>
+            There is no penalty for undoing in the first version, since there is
+            no points score.
+          </li>
+        </ul>
+        <p>Winning and ending:</p>
+        <ul>
+          <li>
+            The game is won when the eighth run leaves the table, which empties
+            the tableau and the stock completely.
+          </li>
+          <li>
+            The status line announces the win and the number of moves, and the
+            "Deal Again" and "Back to Menu" buttons appear.
+          </li>
+          <li>
+            There is no losing position announced. When a player is stuck, they
+            use Undo, "New Deal" or "Back to Menu". Detecting that no moves are
+            left is planned separately.
+          </li>
+          <li>
+            Scoring is the move counter only: fewer moves is better. The common
+            points score is planned separately.
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A playable sketch of the Play screen, with every rule above
+            enforced. The choose-the-suits screen is shortened to the first row
+            of controls; changing it deals again. "New Deal" shuffles at random,
+            while the test cases load fixed, prepared layouts (built from a
+            fixed shuffle) and say what to click. "Back to Menu" here only deals
+            again. There are no animations, and no computer players because the
+            game has none.
+          </p>
+          <div class="controls">
+            <label
+              >Suits
+              <select id="suits">
+                <option value="1">One suit</option>
+                <option value="2">Two suits</option>
+                <option value="4">Four suits</option>
+              </select>
+            </label>
+            <button class="btn" id="deal" type="button">New Deal</button>
+            <button class="btn" id="undo" type="button">Undo</button>
+            <span class="moves" id="moves">Moves: 0</span>
+            <span class="moves" id="runs">Runs: 0 of 8</span>
+          </div>
+          <div class="play-area">
+            <p class="game-status" id="status" aria-live="polite"></p>
+            <div class="table" id="table">
+              <div
+                class="top-row"
+                id="top-row"
+                role="group"
+                aria-label="Stock and completed runs"
+              ></div>
+              <div
+                class="tableau"
+                id="tableau"
+                role="group"
+                aria-label="Tableau"
+              ></div>
+            </div>
+            <div class="endgame hidden" id="endgame" inert>
+              <button class="btn" id="again" type="button">Deal Again</button>
+              <button class="btn" id="menu" type="button">Back to Menu</button>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the table up,
+              then follow its instructions. Cases marked "check in the app"
+              can't be shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          "Spider Solitaire" is a new entry in the menu, in the card games
+          beside "Solitaire". Until it is built it shows the grayed-out "Coming
+          soon" label like the other unbuilt games; once built it leads to the
+          choose-the-suits screen. Nothing about the other games changes.
+        </p>
+        <p>
+          <strong>This differs from the Solitaire page.</strong> That page's
+          plan for "other patience games" put Spider behind the Solitaire
+          button, reached through a choose-the-game screen. This page gives
+          Spider its own entry instead, so that each menu button leads to one
+          game, it can be found by name, and the Solitaire flow stays as it is.
+          Where the two pages disagree about Spider, this one is the newer and
+          should be followed.
+        </p>
+
+        <h2>Layout notes</h2>
+        <p>
+          Spider is the widest table in the collection: ten columns of cards
+          side by side, against Klondike's seven. The app's window opens tall
+          and narrow (600 by 900, no smaller than 400 by 600) because almost
+          every game is a square board. Working it through:
+        </p>
+        <ul>
+          <li>
+            <strong>It cannot use the board rule.</strong> The square games size
+            their board at 90% of the width, 55% of the height or 420 pixels,
+            whichever is smallest. At 420 pixels across, ten cards would be
+            under 40 pixels wide even in the default window. Like Solitaire,
+            Spider is sized by the width available instead, up to its own cap of
+            about 600 pixels for the table.
+          </li>
+          <li>
+            <strong>At the default 600-pixel width</strong>, allowing a margin
+            either side and a small gap between columns, each card is about 53
+            pixels wide and 74 tall. That holds the rank and suit in the corner
+            and a suit symbol in the middle.
+          </li>
+          <li>
+            <strong>At the 400-pixel minimum</strong>, each card is about 33
+            pixels wide and 46 tall. The middle symbol is dropped and only the
+            corner index ("10♠") shows, at about 10 pixels. A fanned face-up
+            card shows a strip about 14 pixels tall.
+            <strong
+              >This is the smallest card in the collection and the smallest
+              target of any game</strong
+            >, below the usual comfortable touch size, though every card can
+            still be reached and read.
+          </li>
+          <li>
+            <strong>Height.</strong> Columns in Spider get long: five face-down
+            cards with twenty face-up cards on them is possible late in a game.
+            At the default size that column is about 550 pixels, which fits
+            under the stock row in 900 pixels. At 400 by 600 there is room for
+            about 380 pixels of column, so a long column squeezes its face-up
+            cards closer together (never below the height of the corner index)
+            rather than making the screen scroll.
+          </li>
+          <li>
+            <strong>Width beyond 600.</strong> Cards stop growing at about 56
+            pixels wide. A wider window, or a phone turned sideways, gets empty
+            margin either side, the same as the square boards.
+          </li>
+        </ul>
+        <p>
+          <strong
+            >Conclusion: Spider strains the portrait window, more than Klondike
+            does, but does not force it to change.</strong
+          >
+          At the default size it plays comfortably. At the 400 by 600 minimum it
+          is playable but cramped, and it is the game that would most benefit if
+          the app ever opened wider. The app's notes already name Solitaire as
+          the reason to revisit the window shape; Spider is a stronger reason,
+          and this page records it rather than quietly living with it.
+        </p>
+        <p>
+          The other lessons still apply: the ten columns are fixed equal tracks
+          that never resize as cards arrive, the end-of-game buttons keep their
+          space reserved so the table does not move, and nothing depends on
+          hover. Red and black suits use the palette's mark colours, but every
+          card also shows its suit symbol, and in two- and four-suit games the
+          symbol is the only thing that matters, so suit is never shown by
+          colour alone. Face-down cards use a patterned back made from the
+          palette. A selected run is outlined and also shifted sideways, so the
+          selection does not rely on colour either.
+        </p>
+
+        <h2>Testing</h2>
+        <p>
+          The rules — which moves are allowed, deals from the stock, completed
+          runs, flipping, undo and the win — are the real logic and should be
+          covered by automated tests that do not need the screen, using fixed
+          deals rather than random ones. The cases below should all be verified,
+          whether by an automated test or by hand.
+        </p>
+
+        <h3>Dealing</h3>
+        <ul>
+          <li>
+            A new deal puts six cards in each of the first four columns and five
+            in each of the other six, only the last of each face up.
+          </li>
+          <li>A new deal leaves 50 cards in the stock: five deals of ten.</li>
+          <li>Every deal uses each of the 104 cards exactly once.</li>
+        </ul>
+
+        <h3>Suits</h3>
+        <ul>
+          <li>One suit deals only spades.</li>
+          <li>Two suits deals only spades and hearts.</li>
+          <li>Four suits deals all four suits.</li>
+          <li>Changing the number of suits deals a fresh game.</li>
+        </ul>
+
+        <h3>Building and moving</h3>
+        <ul>
+          <li>A card goes on a card one rank higher of a different suit.</li>
+          <li>A card of the wrong rank is refused, with a reason.</li>
+          <li>A run of one suit moves together.</li>
+          <li>Part of a run can be moved from the middle.</li>
+          <li>A run in mixed suits cannot be picked up, with a reason.</li>
+          <li>Any card, not only a King, goes into an empty column.</li>
+          <li>Nothing can go on an Ace.</li>
+          <li>Uncovering a face-down card turns it face up.</li>
+          <li>Face-down cards cannot be selected.</li>
+          <li>Clicking the selected card again deselects it.</li>
+        </ul>
+
+        <h3>Dealing from the stock</h3>
+        <ul>
+          <li>
+            A deal puts one face-up card on every column and counts as a move.
+          </li>
+          <li>A deal is refused while any column is empty, with a reason.</li>
+          <li>
+            After the fifth deal the stock is empty and clicking it does
+            nothing.
+          </li>
+        </ul>
+
+        <h3>Completing runs</h3>
+        <ul>
+          <li>
+            A King-to-Ace run of one suit leaves the table, and the card under
+            it turns face up.
+          </li>
+          <li>A King-to-Ace sequence in mixed suits stays on the table.</li>
+          <li>A deal from the stock that finishes a run removes it.</li>
+        </ul>
+
+        <h3>Undo and the move counter</h3>
+        <ul>
+          <li>
+            Undo reverses the last move, turns back down any card it uncovered,
+            and takes the counter back.
+          </li>
+          <li>Undo reverses a deal from the stock, returning the ten cards.</li>
+          <li>Undo puts a completed run back on the table.</li>
+          <li>Undo is unavailable at the start of the deal.</li>
+        </ul>
+
+        <h3>Winning</h3>
+        <ul>
+          <li>
+            Completing the eighth run wins; the move count is announced and the
+            end-of-game buttons appear.
+          </li>
+          <li>Undo is unavailable once the game is won.</li>
+        </ul>
+
+        <h3>Screen reader and keyboard</h3>
+        <ul>
+          <li>
+            Every face-up card announces its rank, suit and column; every
+            face-down card announces only that it is face down.
+          </li>
+          <li>The stock announces how many deals are left.</li>
+          <li>
+            A whole game can be played with the keyboard alone, using the same
+            select-then-place moves.
+          </li>
+          <li>
+            Refused moves and completed runs are announced on the status line.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>
+            At 600 by 900 the table fits without scrolling, cards about 53 wide.
+          </li>
+          <li>
+            At 400 by 600 the table fits without sideways scrolling, and cards
+            show corner indices only.
+          </li>
+          <li>
+            A long column squeezes its fan instead of scrolling the screen.
+          </li>
+          <li>
+            Red and black suits, and the card backs, read clearly in both
+            palettes.
+          </li>
+          <li>The end-of-game buttons appearing does not move the table.</li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each is
+          written so it can be picked up on its own later, and says what in the
+          first version it would change. Nothing here alters the rules, flow or
+          layout above until it is actually built.
+        </p>
+
+        <h3>Dragging cards.</h3>
+        <h4>Summary</h4>
+        <p>
+          Pressing a face-up card and dragging it, with the cards on top of it,
+          to another column, then letting go to make the move. It was left out
+          because select-then-place already does every move for mouse, touch,
+          keyboard and screen-reader players alike, while dragging serves mouse
+          players best and is fiddly with Spider's small cards under a finger.
+          It would be a second way of making the same moves, never the only one.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A drag is exactly a select followed by a place. Whatever
+            select-then-place allows, a drag allows; whatever it refuses, a drag
+            refuses with the same reason.
+          </li>
+          <li>
+            Pressing a card that does not start a run of one suit (mixed suits
+            or out of order below it) picks up nothing and shows the usual
+            reason. Face-down cards cannot be dragged.
+          </li>
+          <li>
+            The drag starts only after the pointer moves a few pixels; a press
+            and release without moving is an ordinary click.
+          </li>
+          <li>
+            The target column is the one the dragged card's centre is over, not
+            the pointer, so a finger does not hide the target. Letting go
+            outside any column, or over an illegal one, returns the cards; no
+            move is counted.
+          </li>
+          <li>
+            A successful drag is one move and one step of undo, and can complete
+            a run exactly as a click move does.
+          </li>
+          <li>The stock cannot be dragged; dealing stays a click.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The picked-up cards follow the pointer, slightly raised, with faint
+          outlines where they were. No targets are highlighted in advance (that
+          would be a hint, planned separately). At 400 by 600, where a fanned
+          strip is about 14 pixels tall, a drag can start from any visible part
+          of a card. The page must not scroll under a finger while dragging.
+          Keyboard players keep select-then-place. The setup flow is unchanged
+          and there is no setting.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's select-then-place rules. It changes no rules. The
+          risks are touch screens mistaking a drag for a tap or a scroll, and
+          the very small cards at the minimum window making drops imprecise.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Dragging a legal run onto a column moves it and counts one move.
+          </li>
+          <li>
+            Dragging onto an illegal column returns the cards with the same
+            reason a click gives.
+          </li>
+          <li>Dropping on empty felt returns the cards and counts nothing.</li>
+          <li>A mixed-suit run cannot be picked up by dragging.</li>
+          <li>A press without movement still selects, as a click does.</li>
+          <li>
+            A drag that finishes a run removes it and can be undone in one step.
+          </li>
+          <li>
+            At 400 by 600 on a touch screen, dragging does not scroll the page.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should dragging be switchable off? Assumed no; a click without
+            movement already behaves as before.
+          </li>
+          <li>
+            Should a drop near, but not over, a column snap to it? Assumed no;
+            the centre rule is enough.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the rules are reused untouched, but pointer handling on touch
+          and mouse, with small targets, needs careful work and testing.
+        </p>
+
+        <h3>Points scoring and statistics across games.</h3>
+        <h4>Summary</h4>
+        <p>
+          A points score for each game and a record of games played and won,
+          kept between visits. It was left out because the first version proves
+          the rules, and the move counter already gives a measure of a good
+          game. Saved statistics also need stored data, which nothing in the app
+          keeps yet beyond the theme choice.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The common Spider score: every game starts at 500 points. Each move
+            and each deal from the stock costs one point. Each completed run
+            earns 100 points. Undo restores the points of the move it takes back
+            but costs one point itself, so undoing is never free.
+          </li>
+          <li>
+            The score can go below zero in a long game; it is shown as it is.
+          </li>
+          <li>
+            Statistics are kept separately for one, two and four suits: games
+            played, games won, best score, fewest moves in a win, current and
+            longest winning streak.
+          </li>
+          <li>
+            A game counts as played once its first move is made. Abandoning it
+            with "New Deal" or "Back to Menu" counts as a loss and ends a
+            streak. A game never moved counts as nothing.
+          </li>
+          <li>
+            A "Reset statistics" button clears them, after a confirmation.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The controls row gains "Score: 500" beside the move counter; at 400
+          pixels wide the row wraps to two lines, which is reserved space and
+          never shifts the table during play. The win message adds the score. A
+          "Statistics" button on the choose-the-suits screen opens a simple
+          table for the three suit choices, readable by screen readers as a
+          table and reachable by keyboard.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Saved data on the device (the same kind the theme choice uses). It
+          changes the status line and controls row of the first version, and the
+          meaning of Undo slightly (it now costs a point). Risks: lost or
+          cleared browser storage losing statistics, and counting abandoned
+          games fairly.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A new game shows 500; a move shows 499; a deal shows one less again.
+          </li>
+          <li>Completing a run adds 100.</li>
+          <li>Undo restores the move's point and then takes one more.</li>
+          <li>
+            Winning records a win, best score and fewest moves for that suit
+            choice only.
+          </li>
+          <li>
+            Abandoning a moved game records a loss and ends the streak;
+            abandoning an untouched one records nothing.
+          </li>
+          <li>Statistics survive closing and reopening the app.</li>
+          <li>Reset asks first, then clears all three suit choices.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should undo cost a point? Assumed yes, which is the common rule.
+          </li>
+          <li>
+            Should the statistics be shared with Solitaire's? Assumed no; they
+            are different games.
+          </li>
+          <li>
+            Should abandoning count as a loss? Assumed yes, once a move has been
+            made.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the scoring is simple, but saved statistics need storage, a
+          new screen and careful rules about what counts as a game.
+        </p>
+
+        <h3>A hint button, or detecting that no moves are left.</h3>
+        <h4>Summary</h4>
+        <p>
+          A "Hint" button that points out a useful move, and a message when no
+          move between columns remains. Left out because choosing a good hint
+          takes real judgement in Spider, and a poor hint is worse than none.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A hint picks one legal move and outlines the cards and the target
+            column; pressing again shows the next suggestion, cycling.
+          </li>
+          <li>
+            Suggestions are ordered: moves that keep or build a run in one suit
+            first; then moves that uncover a face-down card; then moves into an
+            empty column; then any other legal move; then dealing from the
+            stock. Moves that just shuttle a run back and forth are never
+            suggested.
+          </li>
+          <li>
+            When there is no move between columns that changes anything and the
+            stock is empty, the status line says no moves are left and offers
+            Undo or a new deal. It does not end the game by itself.
+          </li>
+          <li>
+            When only dealing is left, the hint points at the stock (unless a
+            column is empty, in which case it suggests filling it).
+          </li>
+          <li>
+            A hint is not a move: it costs nothing on the move counter and is
+            not undone.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Hint" button in the controls row. The suggested cards are outlined
+          and shifted like a selection, but with a different outline pattern
+          (dashed) and the status line names the move in words, so it is not
+          shown by colour alone and is announced to screen readers. It fits the
+          existing row at every window size.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's move rules. If points scoring exists, a hint could
+          cost points (an open question). Risk: a hint that is legal but poor
+          gives players a false sense that the deal is lost.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            A position with a one-suit build available hints that build first.
+          </li>
+          <li>
+            A position whose only useful move uncovers a face-down card hints
+            it.
+          </li>
+          <li>
+            Pressing Hint repeatedly cycles through all suggestions and back to
+            the first.
+          </li>
+          <li>With no moves and an empty stock, the status line says so.</li>
+          <li>
+            With an empty column and only dealing left, the hint suggests
+            filling the column.
+          </li>
+          <li>A hint does not change the move counter or undo history.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should a hint cost points once scoring exists? Assumed yes, five
+            points.
+          </li>
+          <li>
+            Should "no moves left" look ahead several moves? Assumed no; only
+            the immediate position.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — listing legal moves is easy; ranking them well and avoiding
+          pointless shuffles takes tuning.
+        </p>
+
+        <h3>Guaranteeing that every deal can be won.</h3>
+        <h4>Summary</h4>
+        <p>
+          Dealing only games that are known to be winnable. Left out because
+          proving a Spider deal winnable means searching a very large number of
+          positions, especially with four suits, which is too slow to do while
+          the player waits.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A "Winnable deals only" option on the choose-the-suits screen. When
+            on, every deal is one a solver has already won.
+          </li>
+          <li>
+            Winnable deals come from a fixed list of shuffles checked ahead of
+            time, kept with the app, separately for one, two and four suits;
+            deals are drawn from the list without repeating until it runs out.
+          </li>
+          <li>
+            The rules do not change. The guarantee is that the deal can be won,
+            not that it will be: a player can still make it impossible.
+          </li>
+          <li>Undo, New Deal and every other control behave as before.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          One switch on the choose-the-suits screen, with a short line under it
+          explaining what it means. During play a small "Winnable deal" note
+          sits in the controls row. No other changes, and nothing new at the 400
+          by 600 minimum beyond the note wrapping.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A solver run ahead of time, outside the app, and a list of deals
+          shipped with it. It changes how the first version shuffles when the
+          option is on. Risks: the list size (a few thousand deals is small),
+          and the solver being wrong; each listed deal should keep its winning
+          line so it can be rechecked.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With the option on, each listed deal replays to a win from its
+            stored winning line.
+          </li>
+          <li>The same deal is not given twice until the list is used up.</li>
+          <li>With the option off, deals are random as before.</li>
+          <li>The note appears only when the option is on.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the option be on by default for One suit? Assumed no; random
+            deals stay the default.
+          </li>
+          <li>
+            Should the deal's number be shown so players can replay it? Assumed
+            yes, in the note.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Large — the work is mostly the solver and building a trustworthy list
+          of deals, not the app change.
+        </p>
+
+        <h3>Animations of cards flying, and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Cards sliding between columns, a deal fanning out across the ten
+          columns, completed runs sweeping off the table, and quiet sound
+          effects. Left out because they add polish, not play, and must be
+          gentle enough not to slow a fast player down.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            A move slides the cards to their new place in about a tenth of a
+            second; a deal sends the ten cards out one after another, finishing
+            within half a second; a completed run sweeps to its space.
+          </li>
+          <li>
+            The rules take effect at once: the state is already updated when an
+            animation starts, so a click during an animation applies to the new
+            state. A new move finishes any running animation instantly.
+          </li>
+          <li>
+            Undo plays the move backwards, or instantly if several are undone
+            quickly.
+          </li>
+          <li>
+            Sounds are short: a card placed, a deal, a run completed, a win.
+            Sound is off by default.
+          </li>
+          <li>
+            Players who ask their device for reduced motion get no movement;
+            cards simply appear in place.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A sound on/off button beside the theme toggle. Animations never change
+          the size of the table or columns, so nothing shifts at any window
+          size. Keyboard and screen-reader play is unchanged; the status line
+          still announces every move.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Nothing in the rules. Sound needs original or freely licensed effects,
+          and the setting would be saved like the theme. Risk: animations hiding
+          where a card went at the small minimum size.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>A move animates and the card ends where the rules put it.</li>
+          <li>Clicking during an animation acts on the finished position.</li>
+          <li>With reduced motion requested, nothing moves.</li>
+          <li>Sound is off until switched on, and the choice is remembered.</li>
+          <li>A completed run and the win each play their sound once.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the win have a celebration? Assumed a short, gentle one,
+            skipped under reduced motion.
+          </li>
+          <li>
+            Should the sound setting be shared across games? Assumed yes, one
+            app-wide setting.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — straightforward per effect, but there are several, and each
+          must behave with fast clicking and undo.
+        </p>
+
+        <h3>
+          Relaxed house rules, such as dealing from the stock while a column is
+          empty.
+        </h3>
+        <h4>Summary</h4>
+        <p>
+          Optional variations that many players use: dealing while a column is
+          empty, moving any ordered run regardless of suit, and a single-deck
+          version. Left out because the first version should play the standard
+          game, and every option multiplies what must be tested.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            <strong>Deal onto empty columns:</strong> the stock can be dealt at
+            any time; an empty column receives its card like any other.
+          </li>
+          <li>
+            <strong>Move any ordered run:</strong> a run in descending order can
+            be moved together even in mixed suits. A completed run still has to
+            be one suit to leave the table.
+          </li>
+          <li>
+            <strong>Single deck:</strong> 52 cards in four suits, seven columns
+            dealt like Solitaire's tableau, the rest in the stock dealt seven at
+            a time (the last deal three cards); four runs to win.
+          </li>
+          <li>
+            Each option is chosen before the deal and fixed for that game. Undo
+            and the move counter work the same. If scoring exists, games with
+            relaxed rules keep separate statistics.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "House rules" section on the choose-the-suits screen with one switch
+          per option, all off by default. The single-deck version has seven
+          columns and so fits the window better than the standard game. During
+          play the controls row shows which options are on, so the rules in
+          force are always visible.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's rules, made switchable. Risk: players confusing a
+          refused move with a rule they turned off elsewhere, which the status
+          line's reasons must address.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            With empty-column dealing on, a deal with an empty column succeeds
+            and fills it.
+          </li>
+          <li>With it off, the same deal is refused as before.</li>
+          <li>
+            With any-ordered-run on, a mixed-suit run moves; a mixed King-to-Ace
+            still stays.
+          </li>
+          <li>
+            The single-deck game deals 28 cards to seven columns and wins after
+            four runs.
+          </li>
+          <li>The controls row lists the options in force.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the single-deck version be a separate menu entry? Assumed no;
+            it is an option here.
+          </li>
+          <li>
+            Should options be remembered? Assumed yes, for the session, like the
+            suit choice.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — each option is a small rule change, but the combinations all
+          need testing.
+        </p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Should completed runs leave the table on their own, or only when the
+            player asks? Assumed on their own, as most versions do; there is no
+            reason to keep a finished run.
+          </li>
+          <li>
+            Should Undo be able to take back a deal from the stock? Assumed yes;
+            some versions forbid it, but the first version has no score to
+            protect.
+          </li>
+          <li>
+            Should "New Deal" mid-game ask for confirmation? Assumed no, as in
+            Solitaire; Undo cannot bring the old game back, but a patience game
+            is cheap to lose.
+          </li>
+          <li>
+            Should the suit choice be remembered between visits? Assumed only
+            for the session; it defaults to One suit at each launch.
+          </li>
+          <li>
+            Should a deal be allowed when no column is empty but the player
+            still has moves? Assumed yes; dealing is always the player's choice.
+          </li>
+          <li>
+            Is the 400 by 600 minimum acceptable for ten columns? Assumed yes
+            for now, with the strain flagged in "Layout notes"; revisit with the
+            window shape if a wide card game is built next.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        const $ = (id) => document.getElementById(id)
+        const SUIT = {
+          S: { sym: '♠', name: 'spades', red: false },
+          H: { sym: '♥', name: 'hearts', red: true },
+          D: { sym: '♦', name: 'diamonds', red: true },
+          C: { sym: '♣', name: 'clubs', red: false },
+        }
+        const SETS = { 1: ['S'], 2: ['S', 'H'], 4: ['S', 'H', 'D', 'C'] }
+        const RANK = [
+          '',
+          'A',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'J',
+          'Q',
+          'K',
+        ]
+        const RANK_NAME = [
+          '',
+          'Ace',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+          'Jack',
+          'Queen',
+          'King',
+        ]
+        const INITIAL = [6, 6, 6, 6, 5, 5, 5, 5, 5, 5]
+
+        const cardName = (c) => `${RANK_NAME[c.r]} of ${SUIT[c.s].name}`
+        const article = (r) => (r === 1 || r === 8 ? 'an' : 'a')
+
+        // --- Rules -----------------------------------------------------------
+        function fullDeck(suits) {
+          const out = []
+          const copies = 8 / suits
+          for (const s of SETS[suits])
+            for (let k = 0; k < copies; k++)
+              for (let r = 1; r <= 13; r++) out.push({ r, s })
+          return out
+        }
+
+        function rng(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function shuffle(a, rand) {
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(rand() * (i + 1))
+            ;[a[i], a[j]] = [a[j], a[i]]
+          }
+          return a
+        }
+
+        // A real deal: round by round across the columns, last card face up.
+        function newGame(suits, seed) {
+          const d = shuffle(fullDeck(suits), rng(seed))
+          const cols = INITIAL.map(() => [])
+          let i = 0
+          for (let round = 0; round < 6; round++)
+            for (let c = 0; c < 10; c++)
+              if (cols[c].length < INITIAL[c])
+                cols[c].push({ ...d[i++], up: false })
+          for (const col of cols) col[col.length - 1].up = true
+          return { suits, cols, stock: d.slice(i), done: [], moves: 0 }
+        }
+
+        function runError(g, c, i) {
+          const col = g.cols[c]
+          if (!col[i].up) return 'Face-down cards cannot be moved.'
+          for (let k = i + 1; k < col.length; k++) {
+            const a = col[k - 1]
+            const b = col[k]
+            if (b.s !== a.s || b.r !== a.r - 1)
+              return `Only cards of one suit in order can move together: the ${cardName(a)} has the ${cardName(b)} on it.`
+          }
+          return null
+        }
+
+        function moveError(g, from, i, to) {
+          const target = g.cols[to]
+          if (!target.length) return null
+          const top = target[target.length - 1]
+          const card = g.cols[from][i]
+          if (top.r === 1) return 'Nothing can go on an Ace.'
+          if (top.r === card.r + 1) return null
+          if (card.r === 13) return 'A King can only go into an empty column.'
+          const n = RANK_NAME[card.r]
+          return `${article(card.r) === 'an' ? 'An' : 'A'} ${n} can only go on ${article(card.r + 1)} ${RANK_NAME[card.r + 1]}, of any suit, or into an empty column.`
+        }
+
+        function flip(col) {
+          const top = col[col.length - 1]
+          if (top && !top.up) {
+            top.up = true
+            return true
+          }
+          return false
+        }
+
+        function completeRun(g, c) {
+          const col = g.cols[c]
+          if (col.length < 13) return null
+          const run = col.slice(-13)
+          const s = run[0].s
+          if (!run.every((x, k) => x.up && x.s === s && x.r === 13 - k))
+            return null
+          col.splice(-13)
+          g.done.push(s)
+          flip(col)
+          return s
+        }
+
+        function move(g, from, i, to) {
+          const cards = g.cols[from].splice(i)
+          g.cols[to].push(...cards)
+          const flipped = flip(g.cols[from])
+          g.moves++
+          return { cards, flipped, run: completeRun(g, to) }
+        }
+
+        function dealError(g) {
+          if (!g.stock.length) return 'No deals left in the stock.'
+          if (g.cols.some((c) => !c.length))
+            return 'Every column needs at least one card before you can deal.'
+          return null
+        }
+
+        function dealRow(g) {
+          const cards = g.stock.splice(0, 10)
+          cards.forEach((c, k) => g.cols[k].push({ ...c, up: true }))
+          g.moves++
+          const runs = []
+          for (let c = 0; c < 10; c++) {
+            const s = completeRun(g, c)
+            if (s) runs.push(s)
+          }
+          return runs
+        }
+
+        const won = (g) => g.done.length === 8
+
+        // --- Presets -----------------------------------------------------------
+        // A fixed layout: face-down counts and face-up cards per column,
+        // completed runs, and optionally the next cards in the stock. The
+        // remaining cards are shuffled with a fixed seed. Counts are checked
+        // so every layout is one the game can reach.
+        function parse(str) {
+          return { r: RANK.indexOf(str.slice(0, -1)), s: str.slice(-1) }
+        }
+
+        function layout(spec) {
+          const pool = fullDeck(spec.suits)
+          const take = (str) => {
+            const c = parse(str)
+            const k = pool.findIndex((p) => p.r === c.r && p.s === c.s)
+            if (c.r < 1 || k < 0) throw new Error('Preset uses too many ' + str)
+            return pool.splice(k, 1)[0]
+          }
+          const done = (spec.done || []).map((s) => {
+            for (let r = 1; r <= 13; r++) take(RANK[r] + s)
+            return s
+          })
+          const ups = spec.cols.map(([, up]) =>
+            (up ? up.split(' ') : []).map((x) => ({ ...take(x), up: true })),
+          )
+          const next = spec.next ? spec.next.split(' ').map(take) : []
+          shuffle(pool, rng(spec.seed || 1))
+          const cols = spec.cols.map(([down], c) => {
+            if (down > INITIAL[c] - 1 || (down && !ups[c].length))
+              throw new Error('Preset column ' + (c + 1) + ' is unreachable')
+            return pool
+              .splice(0, down)
+              .map((x) => ({ ...x, up: false }))
+              .concat(ups[c])
+          })
+          const stock = next.concat(pool)
+          if (stock.length % 10 || stock.length > 50)
+            throw new Error('Preset stock has ' + stock.length + ' cards')
+          return { suits: spec.suits, cols, stock, done, moves: 0 }
+        }
+
+        // A seeded deal followed by actions replayed through the rules.
+        function replay(suits, seed, actions) {
+          const g = newGame(suits, seed)
+          for (const a of actions || []) {
+            if (a === 'deal') {
+              if (dealError(g)) throw new Error(dealError(g))
+              dealRow(g)
+            } else {
+              const [from, i, to] = a
+              const err = runError(g, from, i) || moveError(g, from, i, to)
+              if (err) throw new Error(err)
+              move(g, from, i, to)
+            }
+          }
+          g.moves = 0
+          return g
+        }
+
+        // --- Screen ------------------------------------------------------------
+        const statusEl = $('status')
+        const topRow = $('top-row')
+        const tableau = $('tableau')
+        const endgameEl = $('endgame')
+        const undoBtn = $('undo')
+        let game
+        let history
+        let sel
+
+        const say = (text) => {
+          statusEl.textContent = text
+        }
+
+        function start(g, message) {
+          game = g
+          history = []
+          sel = null
+          $('suits').value = String(g.suits)
+          say(
+            message ||
+              'Select a face-up card, or click the stock to deal a row.',
+          )
+          render()
+        }
+
+        function randomDeal() {
+          start(
+            newGame(Number($('suits').value), Math.floor(Math.random() * 1e9)),
+          )
+        }
+
+        function face(btn, c) {
+          btn.classList.add(SUIT[c.s].red ? 'red' : 'black')
+          const idx = document.createElement('span')
+          idx.className = 'idx'
+          idx.textContent = RANK[c.r] + SUIT[c.s].sym
+          const pip = document.createElement('span')
+          pip.className = 'pip'
+          pip.textContent = SUIT[c.s].sym
+          btn.append(idx, pip)
+        }
+
+        function render() {
+          const over = won(game)
+          $('moves').textContent = `Moves: ${game.moves}`
+          $('runs').textContent = `Runs: ${game.done.length} of 8`
+          undoBtn.disabled = over || !history.length
+          endgameEl.classList.toggle('hidden', !over)
+          endgameEl.inert = !over
+
+          topRow.replaceChildren()
+          const stockPile = document.createElement('div')
+          stockPile.className = 'pile'
+          const stockBtn = document.createElement('button')
+          stockBtn.type = 'button'
+          const left = game.stock.length / 10
+          stockBtn.dataset.stock = ''
+          if (left) {
+            stockBtn.className = 'card down'
+            const n = document.createElement('span')
+            n.className = 'stock-n'
+            n.textContent = String(left)
+            stockBtn.append(n)
+            stockBtn.setAttribute(
+              'aria-label',
+              `Stock, ${left} deal${left > 1 ? 's' : ''} left`,
+            )
+          } else {
+            stockBtn.className = 'card slot'
+            stockBtn.textContent = 'none'
+            stockBtn.setAttribute('aria-label', 'Stock, no deals left')
+          }
+          stockBtn.addEventListener('click', clickStock)
+          stockPile.append(stockBtn)
+          const gap = document.createElement('div')
+          gap.className = 'pile'
+          gap.setAttribute('aria-hidden', 'true')
+          topRow.append(stockPile, gap)
+          for (let k = 0; k < 8; k++) {
+            const pile = document.createElement('div')
+            pile.className = 'pile'
+            const slot = document.createElement('button')
+            slot.type = 'button'
+            slot.disabled = true
+            const s = game.done[k]
+            if (s) {
+              slot.className = 'card'
+              face(slot, { r: 13, s })
+              slot.setAttribute(
+                'aria-label',
+                `Completed run ${k + 1}: ${SUIT[s].name}`,
+              )
+            } else {
+              slot.className = 'card slot'
+              slot.textContent = String(k + 1)
+              slot.setAttribute('aria-label', `Completed run ${k + 1}: empty`)
+            }
+            pile.append(slot)
+            topRow.append(pile)
+          }
+
+          tableau.replaceChildren()
+          game.cols.forEach((col, c) => {
+            const colEl = document.createElement('div')
+            colEl.className = 'column'
+            colEl.setAttribute('role', 'group')
+            colEl.setAttribute('aria-label', `Column ${c + 1}`)
+            const ups = col.filter((x) => x.up).length
+            const squeeze = ups > 12 ? 12 / ups : 1
+            let d = 0
+            let u = 0
+            if (!col.length) {
+              const slot = document.createElement('button')
+              slot.type = 'button'
+              slot.className = 'card slot'
+              slot.textContent = '–'
+              slot.dataset.col = String(c)
+              slot.setAttribute('aria-label', `Column ${c + 1}, empty`)
+              slot.addEventListener('click', () => clickEmpty(c))
+              colEl.append(slot)
+            }
+            col.forEach((card, i) => {
+              const btn = document.createElement('button')
+              btn.type = 'button'
+              btn.className = 'card'
+              btn.dataset.col = String(c)
+              btn.dataset.index = String(i)
+              btn.style.top = `calc(${d} * var(--fan-down) + ${u * squeeze} * var(--fan-up))`
+              const picked = sel && sel.c === c && i >= sel.i
+              if (card.up) {
+                face(btn, card)
+                btn.setAttribute(
+                  'aria-label',
+                  `${cardName(card)}, column ${c + 1}${picked ? ', selected' : ''}`,
+                )
+                if (picked) btn.classList.add('selected')
+              } else {
+                btn.classList.add('down')
+                btn.setAttribute(
+                  'aria-label',
+                  `Face-down card, column ${c + 1}`,
+                )
+              }
+              btn.addEventListener('click', () => clickCard(c, i))
+              colEl.append(btn)
+              if (i < col.length - 1) {
+                if (card.up) u++
+                else d++
+              }
+            })
+            colEl.style.height = `calc(var(--card-h) + ${d} * var(--fan-down) + ${u * squeeze} * var(--fan-up))`
+            tableau.append(colEl)
+          })
+        }
+
+        function finish(text) {
+          if (won(game))
+            say(
+              `All eight runs are complete. You won in ${game.moves} move${game.moves === 1 ? '' : 's'}.`,
+            )
+          else say(text)
+          render()
+        }
+
+        const runText = (s) =>
+          ` A full run of ${SUIT[s].name} is complete and leaves the table (${game.done.length} of 8).`
+
+        function select(c, i) {
+          const err = runError(game, c, i)
+          if (err) {
+            say(err)
+            return render()
+          }
+          sel = { c, i }
+          const n = game.cols[c].length - i - 1
+          say(
+            `Selected the ${cardName(game.cols[c][i])}${n ? ` and ${n} card${n > 1 ? 's' : ''} on it` : ''}. Choose a column to move to.`,
+          )
+          render()
+        }
+
+        function moveTo(to) {
+          const { c, i } = sel
+          sel = null
+          const err = moveError(game, c, i, to)
+          if (err) {
+            say(err)
+            return render()
+          }
+          history.push(JSON.stringify(game))
+          const r = move(game, c, i, to)
+          const n = r.cards.length
+          finish(
+            `Moved ${n > 1 ? `${n} cards` : `the ${cardName(r.cards[0])}`} to column ${to + 1}.` +
+              (r.flipped
+                ? ` A face-down card in column ${c + 1} turned over.`
+                : '') +
+              (r.run ? runText(r.run) : ''),
+          )
+        }
+
+        function clickCard(c, i) {
+          if (won(game)) return
+          if (sel) {
+            if (sel.c !== c) return moveTo(c)
+            if (sel.i === i || !game.cols[c][i].up) {
+              sel = null
+              say('Selection cleared.')
+              return render()
+            }
+            sel = null
+          }
+          select(c, i)
+        }
+
+        function clickEmpty(c) {
+          if (won(game)) return
+          if (sel) return moveTo(c)
+          say(
+            `Column ${c + 1} is empty. Select a card first, then click here to move it.`,
+          )
+        }
+
+        function clickStock() {
+          if (won(game)) return
+          sel = null
+          const err = dealError(game)
+          if (err) {
+            say(err)
+            return render()
+          }
+          history.push(JSON.stringify(game))
+          const runs = dealRow(game)
+          const left = game.stock.length / 10
+          finish(
+            `Dealt a row of ten. ${left ? `${left} deal${left > 1 ? 's' : ''} left.` : 'The stock is empty.'}` +
+              runs.map(runText).join(''),
+          )
+        }
+
+        undoBtn.addEventListener('click', () => {
+          if (!history.length || won(game)) return
+          game = JSON.parse(history.pop())
+          sel = null
+          say('Took back the last move.')
+          render()
+        })
+        $('deal').addEventListener('click', randomDeal)
+        $('suits').addEventListener('change', randomDeal)
+        $('again').addEventListener('click', randomDeal)
+        $('menu').addEventListener('click', () => {
+          randomDeal()
+          say('In the app this returns to the menu; here it deals again.')
+        })
+
+        // --- Test cases ----------------------------------------------------------
+        const L1 = {
+          suits: 2,
+          cols: [
+            [5, '9S'],
+            [5, '8H'],
+            [3, '5S'],
+            [3, '10H 9H 8H 7H'],
+            [3, 'JS 10S 9H'],
+            [4, '6H'],
+            [4, 'JS'],
+            [4, '4S'],
+            [4, 'KS'],
+            [4, 'AH'],
+          ],
+        }
+        const L2 = {
+          suits: 2,
+          cols: [
+            [5, '9S'],
+            [5, '4H'],
+            [5, 'QH'],
+            [4, 'KS QS'],
+            [4, '7H 6H 5H'],
+            [4, '3S'],
+            [4, 'JH 10S'],
+            [4, '2H'],
+            [3, '8S 7S 6S 5S'],
+            [0, ''],
+          ],
+        }
+        const RUN_COLS = [
+          [3, 'KS QS JS 10S 9S 8S 7S 6S 5S 4S 3S 2S'],
+          [4, 'AS'],
+          [5, '9S 8S'],
+          [5, '6S 10S'],
+          [4, 'QS 4S'],
+          [4, '8S 5S'],
+          [4, '3S'],
+          [4, 'JS 2S'],
+          [4, '7S'],
+          [1, 'KS'],
+        ]
+        const L5 = { suits: 1, cols: RUN_COLS }
+        const L5_MIXED = {
+          suits: 2,
+          cols: RUN_COLS.map((x, c) => (c === 1 ? [4, 'AH'] : x)),
+        }
+        const L5_DEAL = {
+          suits: 1,
+          cols: RUN_COLS.map((x, c) => (c === 1 ? [4, '5S'] : x)),
+          next: 'AS',
+        }
+        const L6 = {
+          suits: 1,
+          done: ['S', 'S', 'S', 'S', 'S', 'S', 'S'],
+          cols: [
+            [0, 'KS QS JS 10S 9S 8S 7S 6S 5S 4S 3S 2S'],
+            [0, 'AS'],
+          ].concat(Array.from({ length: 8 }, () => [0, ''])),
+        }
+        const seed = (suits, s, actions) => () => replay(suits, s, actions)
+        const fixed = (spec) => () => layout(spec)
+
+        const MOVE_8H =
+          'Click the 8♥ at the end of column 2, then the 9♠ at the end of column 1.'
+
+        const CASES = [
+          {
+            group: 'Dealing',
+            items: [
+              {
+                text: 'A new deal: six cards in columns 1–4, five in 5–10, last face up',
+                load: seed(1, 7),
+                do: 'Count the cards in each column, and look at which are face up.',
+                expect:
+                  'Columns 1 to 4 hold six cards and columns 5 to 10 hold five. Only the last card of each column is face up. Moves 0, Runs 0 of 8.',
+              },
+              {
+                text: 'A new deal leaves 50 cards in the stock: five deals',
+                load: seed(1, 7),
+                do: 'Look at the stock at the top left.',
+                expect: 'The stock shows 5 deals left.',
+              },
+              {
+                text: 'Every deal uses each of the 104 cards exactly once',
+                manual:
+                  'an automated test over many seeded deals — check in the app',
+              },
+            ],
+          },
+          {
+            group: 'Suits',
+            items: [
+              {
+                text: 'One suit deals only spades',
+                load: seed(1, 11),
+                do: 'Deal a row or two from the stock and look at the suits.',
+                expect: 'Every face-up card is a spade (♠).',
+              },
+              {
+                text: 'Two suits deals only spades and hearts',
+                load: seed(2, 11),
+                do: 'Deal a row or two from the stock and look at the suits.',
+                expect: 'Face-up cards are spades (♠) and hearts (♥) only.',
+              },
+              {
+                text: 'Four suits deals all four suits',
+                load: seed(4, 11),
+                do: 'Deal a row or two from the stock and look at the suits.',
+                expect: 'Spades, hearts, diamonds and clubs all appear.',
+              },
+              {
+                text: 'Changing the number of suits deals a fresh game',
+                load: fixed(L1),
+                do: 'Change "Suits" to Four suits.',
+                expect:
+                  'A new game is dealt (six and five cards per column, 5 deals in the stock, Moves 0), with all four suits.',
+              },
+            ],
+          },
+          {
+            group: 'Building and moving',
+            items: [
+              {
+                text: 'A card goes on one rank higher of a different suit',
+                load: fixed(L1),
+                do: MOVE_8H,
+                expect:
+                  'The 8♥ moves onto the 9♠ in column 1. The face-down card left at the end of column 2 turns face up. Moves 1.',
+              },
+              {
+                text: 'A card of the wrong rank is refused, with a reason',
+                load: fixed(L1),
+                do: 'Click the 5♠ at the end of column 3, then the 9♠ at the end of column 1.',
+                expect:
+                  'Nothing moves. The status says a 5 can only go on a 6, of any suit, or into an empty column. Moves 0.',
+              },
+              {
+                text: 'A run of one suit moves together',
+                load: fixed(L1),
+                do: 'Click the 10♥ in column 4, then the J♠ at the end of column 7.',
+                expect:
+                  "All four cards, 10♥ 9♥ 8♥ 7♥, move onto the J♠. Column 4's next face-down card turns face up. Moves 1.",
+              },
+              {
+                text: 'Part of a run can be moved from the middle',
+                load: fixed(L1),
+                do: 'Click the 8♥ in column 4 (third face-up card), then the 9♠ at the end of column 1.',
+                expect:
+                  'The 8♥ and 7♥ move onto the 9♠; 10♥ 9♥ stay in column 4, with nothing turned over. Moves 1.',
+              },
+              {
+                text: 'A run in mixed suits cannot be picked up',
+                load: fixed(L1),
+                do: 'Click the 10♠ in column 5 (it has the 9♥ on it).',
+                expect:
+                  'Nothing is selected. The status says only cards of one suit in order can move together: the 10 of spades has the 9 of hearts on it.',
+              },
+              {
+                text: 'Any card, not only a King, goes into an empty column',
+                load: fixed(L2),
+                do: 'Click the 4♥ at the end of column 2, then the empty column 10.',
+                expect:
+                  'The 4♥ moves into column 10, and the face-down card it uncovered in column 2 turns face up. Moves 1.',
+              },
+              {
+                text: 'Nothing can go on an Ace',
+                load: fixed(L1),
+                do: 'Click the 4♠ at the end of column 8, then the A♥ at the end of column 10.',
+                expect:
+                  'Nothing moves. The status says nothing can go on an Ace.',
+              },
+              {
+                text: 'Uncovering a face-down card turns it face up',
+                load: fixed(L1),
+                do: MOVE_8H,
+                expect:
+                  'Column 2 had five face-down cards under the 8♥; the last of them is now face up and the other four stay face down.',
+              },
+              {
+                text: 'Face-down cards cannot be selected',
+                load: fixed(L1),
+                do: 'Click any face-down card in column 4.',
+                expect:
+                  'Nothing is selected. The status says face-down cards cannot be moved.',
+              },
+              {
+                text: 'Clicking the selected card again deselects it',
+                load: fixed(L1),
+                do: 'Click the 8♥ at the end of column 2 twice.',
+                expect:
+                  'The first click outlines and shifts it and the status says it is selected; the second clears the selection. Nothing moves.',
+              },
+            ],
+          },
+          {
+            group: 'Dealing from the stock',
+            items: [
+              {
+                text: 'A deal puts a face-up card on every column and counts a move',
+                load: seed(1, 7),
+                do: 'Click the stock.',
+                expect:
+                  'Each of the ten columns gains one face-up card. The stock shows 4 deals left. Moves 1.',
+              },
+              {
+                text: 'A deal is refused while any column is empty',
+                load: fixed(L2),
+                do: 'Click the stock.',
+                expect:
+                  'Nothing is dealt. The status says every column needs at least one card before you can deal. Moves 0.',
+              },
+              {
+                text: 'After the fifth deal the stock is empty',
+                load: seed(1, 7, ['deal', 'deal', 'deal', 'deal']),
+                do: 'Click the stock (1 deal left), then click its empty place again.',
+                expect:
+                  'The first click deals the last ten cards and the stock shows "none". The second click deals nothing and the status says no deals are left. Moves 1.',
+              },
+            ],
+          },
+          {
+            group: 'Completing runs',
+            items: [
+              {
+                text: 'A King-to-Ace run of one suit leaves the table',
+                load: fixed(L5),
+                do: 'Click the A♠ at the end of column 2, then the 2♠ at the end of column 1.',
+                expect:
+                  'The whole King-to-Ace run of spades leaves column 1 and appears as completed run 1. The face-down cards now at the end of columns 1 and 2 turn face up. Runs 1 of 8, Moves 1.',
+              },
+              {
+                text: 'A King-to-Ace sequence in mixed suits stays',
+                load: fixed(L5_MIXED),
+                do: 'Click the A♥ at the end of column 2, then the 2♠ at the end of column 1.',
+                expect:
+                  'The A♥ joins column 1, which now runs King to Ace, but in mixed suits, so nothing leaves the table. Runs 0 of 8, Moves 1.',
+              },
+              {
+                text: 'A deal that finishes a run removes it',
+                load: fixed(L5_DEAL),
+                do: 'Click the stock.',
+                expect:
+                  'Ten cards are dealt. The first, the A♠, lands on column 1 and completes the run of spades, which leaves at once; the card under it turns face up. Runs 1 of 8, 3 deals left, Moves 1.',
+              },
+            ],
+          },
+          {
+            group: 'Undo and the move counter',
+            items: [
+              {
+                text: 'Undo reverses a move and turns the uncovered card back down',
+                load: fixed(L1),
+                do: MOVE_8H + ' Then click Undo.',
+                expect:
+                  'The 8♥ returns to column 2 on top of five face-down cards again. Moves goes from 1 back to 0.',
+              },
+              {
+                text: 'Undo reverses a deal from the stock',
+                load: seed(1, 7),
+                do: 'Click the stock, then click Undo.',
+                expect:
+                  'The ten dealt cards go back; columns hold six and five cards again, the stock shows 5 deals left, Moves 0.',
+              },
+              {
+                text: 'Undo puts a completed run back on the table',
+                load: fixed(L5),
+                do: 'Click the A♠ at the end of column 2, then the 2♠ at the end of column 1, then Undo.',
+                expect:
+                  'The run returns to column 1 without its Ace, the A♠ is back in column 2, both uncovered cards are face down again, Runs 0 of 8, Moves 0.',
+              },
+              {
+                text: 'Undo is unavailable at the start of the deal',
+                load: seed(1, 7),
+                do: 'Try the Undo button before making any move.',
+                expect: 'Undo is disabled and nothing changes.',
+              },
+            ],
+          },
+          {
+            group: 'Winning',
+            items: [
+              {
+                text: 'Completing the eighth run wins',
+                load: fixed(L6),
+                do: 'Click the A♠ in column 2, then the 2♠ at the end of column 1.',
+                expect:
+                  'The last run leaves; the table is empty, Runs 8 of 8. The status says all eight runs are complete and you won in 1 move. Deal Again and Back to Menu appear below the table.',
+              },
+              {
+                text: 'Undo is unavailable once the game is won',
+                load: fixed(L6),
+                do: 'Win as in the previous case, then try Undo.',
+                expect: 'Undo is disabled; the game stays won.',
+              },
+            ],
+          },
+          {
+            group: 'Screen reader and keyboard',
+            items: [
+              {
+                text: 'Every card announces its rank, suit and column, or only that it is face down',
+                manual: 'listen with a screen reader — check in the app',
+              },
+              {
+                text: 'The stock announces how many deals are left',
+                manual: 'listen with a screen reader — check in the app',
+              },
+              {
+                text: 'A move can be made with the keyboard alone',
+                load: fixed(L1),
+                do: 'Using only Tab and Enter (or Space), select the 8♥ at the end of column 2, then the 9♠ at the end of column 1.',
+                expect:
+                  'The 8♥ moves onto the 9♠, exactly as with the mouse. Moves 1.',
+              },
+              {
+                text: 'Refused moves are announced on the status line',
+                load: fixed(L2),
+                do: 'Click the stock.',
+                expect:
+                  'The refusal reason appears on the status line, which screen readers announce as it changes.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'At 600 by 900 the table fits without scrolling, cards about 53 wide',
+                manual: 'check in the app',
+              },
+              {
+                text: 'At 400 by 600 no sideways scrolling, corner indices only',
+                manual: 'check in the app',
+              },
+              {
+                text: 'A long column squeezes its fan instead of scrolling the screen',
+                manual: 'check in the app',
+              },
+              {
+                text: 'Suits and card backs read clearly in both palettes',
+                manual: 'check in the app',
+              },
+              {
+                text: 'The end-of-game buttons appearing does not move the table',
+                manual: 'check in the app',
+              },
+            ],
+          },
+        ]
+
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function loadCase(item, button) {
+          start(
+            item.load(),
+            'Test case loaded. Follow the instructions above the table.',
+          )
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text}: ${item.manual}`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        randomDeal()
+      })()
+    </script>
+  </body>
+</html>

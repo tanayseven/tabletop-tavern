@@ -2,10 +2,26 @@ import type { Component } from 'svelte'
 
 export type GameStatus = 'wip' | 'ready'
 
+/**
+ * The menu's sections, in the order they appear. Every game belongs to
+ * exactly one.
+ */
+export const CATEGORIES = [
+  'Board & strategy',
+  'Dice & race',
+  'Tabletop & sports',
+  'Puzzles',
+  'Word games',
+  'Card games',
+] as const
+
+export type GameCategory = (typeof CATEGORIES)[number]
+
 export interface GameEntry {
   /** URL slug, e.g. `tic-tac-toe`. Lowercase, hyphenated, stable once shipped. */
   id: string
   title: string
+  category: GameCategory
   status: GameStatus
   /**
    * Lazily imports the game's root component. Required when `status` is
@@ -13,6 +29,11 @@ export interface GameEntry {
    * the menu doesn't pay for games nobody opened.
    */
   load?: () => Promise<{ default: Component }>
+  /**
+   * Other names a player might search for, e.g. "Kalah" for Mancala. Never a
+   * trademarked product name: the docs' rule on generic names applies here too.
+   */
+  keywords?: readonly string[]
 }
 
 /**
@@ -22,30 +43,372 @@ export interface GameEntry {
  * To ship a game: add its component under `src/games/<id>/`, point `load` at it,
  * and flip `status` to `'ready'`. Nothing else needs to change.
  *
- * Order is deliberate -- playable games come first.
+ * The menu groups games by `category`; within a section they keep this order,
+ * so list playable games before the ones still to come.
  */
 export const GAMES: readonly GameEntry[] = [
   {
     id: 'tic-tac-toe',
     title: 'Tic Tac Toe',
+    category: 'Board & strategy',
     status: 'ready',
     load: () => import('../games/tic-tac-toe/TicTacToe.svelte'),
   },
   {
     id: 'advanced-tic-tac-toe',
     title: 'Advanced Tic Tac Toe',
+    category: 'Board & strategy',
     status: 'ready',
     load: () =>
       import('../games/advanced-tic-tac-toe/AdvancedTicTacToe.svelte'),
   },
-  { id: 'mini-sudoku', title: 'Mini Sudoku', status: 'wip' },
-  { id: 'sudoku', title: 'Sudoku', status: 'wip' },
-  { id: 'ludo', title: 'Ludo', status: 'wip' },
-  { id: 'snakes-and-ladders', title: 'Snakes and Ladders', status: 'wip' },
-  { id: 'chess', title: 'Chess', status: 'wip' },
-  { id: 'minesweeper', title: 'Minesweeper', status: 'wip' },
-  { id: 'checkers', title: 'Checkers', status: 'wip' },
-  { id: 'solitaire', title: 'Solitaire', status: 'wip' },
+  {
+    id: 'mini-sudoku',
+    category: 'Puzzles',
+    title: 'Mini Sudoku',
+    status: 'ready',
+    load: () => import('../games/mini-sudoku/MiniSudoku.svelte'),
+  },
+  {
+    id: 'sudoku',
+    category: 'Puzzles',
+    title: 'Sudoku',
+    status: 'ready',
+    load: () => import('../games/sudoku/Sudoku.svelte'),
+  },
+  {
+    id: 'ludo',
+    category: 'Dice & race',
+    title: 'Ludo',
+    status: 'ready',
+    load: () => import('../games/ludo/Ludo.svelte'),
+  },
+  {
+    id: 'snakes-and-ladders',
+    category: 'Dice & race',
+    title: 'Snakes and Ladders',
+    status: 'ready',
+    load: () => import('../games/snakes-and-ladders/SnakesAndLadders.svelte'),
+  },
+  {
+    id: 'chess',
+    category: 'Board & strategy',
+    title: 'Chess',
+    status: 'ready',
+    load: () => import('../games/chess/Chess.svelte'),
+  },
+  {
+    id: 'minesweeper',
+    category: 'Puzzles',
+    title: 'Minesweeper',
+    status: 'ready',
+    load: () => import('../games/minesweeper/Minesweeper.svelte'),
+  },
+  {
+    id: 'checkers',
+    category: 'Board & strategy',
+    title: 'Checkers',
+    status: 'ready',
+    load: () => import('../games/checkers/Checkers.svelte'),
+  },
+  {
+    id: 'solitaire',
+    category: 'Card games',
+    title: 'Solitaire',
+    status: 'ready',
+    load: () => import('../games/solitaire/Solitaire.svelte'),
+  },
+  {
+    id: 'four-in-a-row',
+    category: 'Board & strategy',
+    title: 'Four in a Row',
+    status: 'ready',
+    load: () => import('../games/four-in-a-row/FourInARow.svelte'),
+  },
+  {
+    id: 'reversi',
+    category: 'Board & strategy',
+    title: 'Reversi',
+    status: 'ready',
+    load: () => import('../games/reversi/Reversi.svelte'),
+  },
+  {
+    id: 'gomoku',
+    category: 'Board & strategy',
+    title: 'Gomoku',
+    status: 'ready',
+    load: () => import('../games/gomoku/Gomoku.svelte'),
+  },
+  {
+    id: 'go',
+    category: 'Board & strategy',
+    title: 'Go',
+    keywords: ['baduk', 'weiqi'],
+    status: 'ready',
+    load: () => import('../games/go/Go.svelte'),
+  },
+  {
+    id: 'backgammon',
+    category: 'Board & strategy',
+    title: 'Backgammon',
+    status: 'ready',
+    load: () => import('../games/backgammon/Backgammon.svelte'),
+  },
+  {
+    id: 'mancala',
+    category: 'Board & strategy',
+    title: 'Mancala',
+    keywords: ['Kalah'],
+    status: 'ready',
+    load: () => import('../games/mancala/Mancala.svelte'),
+  },
+  {
+    id: 'dots-and-boxes',
+    category: 'Board & strategy',
+    title: 'Dots and Boxes',
+    status: 'ready',
+    load: () => import('../games/dots-and-boxes/DotsAndBoxes.svelte'),
+  },
+  {
+    id: 'sea-battle',
+    category: 'Board & strategy',
+    title: 'Sea Battle',
+    keywords: ['ships'],
+    status: 'ready',
+    load: () => import('../games/sea-battle/SeaBattle.svelte'),
+  },
+  {
+    id: 'dominoes',
+    category: 'Board & strategy',
+    title: 'Dominoes',
+    status: 'ready',
+    load: () => import('../games/dominoes/Dominoes.svelte'),
+  },
+  {
+    id: 'chinese-checkers',
+    category: 'Board & strategy',
+    title: 'Chinese Checkers',
+    status: 'ready',
+    load: () => import('../games/chinese-checkers/ChineseCheckers.svelte'),
+  },
+  {
+    id: 'nine-mens-morris',
+    category: 'Board & strategy',
+    title: "Nine Men's Morris",
+    keywords: ['mill'],
+    status: 'ready',
+    load: () => import('../games/nine-mens-morris/NineMensMorris.svelte'),
+  },
+  {
+    id: 'shogi',
+    category: 'Board & strategy',
+    title: 'Shogi',
+    keywords: ['Japanese chess'],
+    status: 'ready',
+    load: () => import('../games/shogi/Shogi.svelte'),
+  },
+  {
+    id: 'xiangqi',
+    category: 'Board & strategy',
+    title: 'Xiangqi',
+    keywords: ['Chinese chess'],
+    status: 'ready',
+    load: () => import('../games/xiangqi/Xiangqi.svelte'),
+  },
+  {
+    id: 'yacht',
+    category: 'Dice & race',
+    title: 'Yacht',
+    status: 'ready',
+    load: () => import('../games/yacht/Yacht.svelte'),
+  },
+  {
+    id: 'farkle',
+    category: 'Dice & race',
+    title: 'Farkle',
+    status: 'ready',
+    load: () => import('../games/farkle/Farkle.svelte'),
+  },
+  {
+    id: 'liars-dice',
+    category: 'Dice & race',
+    title: "Liar's Dice",
+    status: 'ready',
+    load: () => import('../games/liars-dice/LiarsDice.svelte'),
+  },
+  {
+    id: 'carrom',
+    category: 'Tabletop & sports',
+    title: 'Carrom',
+    status: 'ready',
+    load: () => import('../games/carrom/Carrom.svelte'),
+  },
+  {
+    id: '8-ball-pool',
+    category: 'Tabletop & sports',
+    title: '8-Ball Pool',
+    status: 'ready',
+    load: () => import('../games/8-ball-pool/EightBallPool.svelte'),
+  },
+  {
+    id: 'mini-golf',
+    category: 'Tabletop & sports',
+    title: 'Mini Golf',
+    status: 'ready',
+    load: () => import('../games/mini-golf/MiniGolf.svelte'),
+  },
+  {
+    id: 'air-hockey',
+    category: 'Tabletop & sports',
+    title: 'Air Hockey',
+    status: 'ready',
+    load: () => import('../games/air-hockey/AirHockey.svelte'),
+  },
+  {
+    id: 'bowling',
+    category: 'Tabletop & sports',
+    title: 'Bowling',
+    status: 'ready',
+    load: () => import('../games/bowling/Bowling.svelte'),
+  },
+  {
+    id: 'darts',
+    category: 'Tabletop & sports',
+    title: 'Darts',
+    keywords: ['501'],
+    status: 'ready',
+    load: () => import('../games/darts/Darts.svelte'),
+  },
+  {
+    id: 'killer-sudoku',
+    category: 'Puzzles',
+    title: 'Killer Sudoku',
+    status: 'ready',
+    load: () => import('../games/killer-sudoku/KillerSudoku.svelte'),
+  },
+  {
+    id: 'nonograms',
+    category: 'Puzzles',
+    title: 'Nonograms',
+    status: 'ready',
+    load: () => import('../games/nonograms/Nonograms.svelte'),
+  },
+  {
+    id: 'kakuro',
+    category: 'Puzzles',
+    title: 'Kakuro',
+    status: 'ready',
+    load: () => import('../games/kakuro/Kakuro.svelte'),
+  },
+  {
+    id: 'merge-tiles',
+    category: 'Puzzles',
+    title: 'Merge Tiles',
+    status: 'ready',
+    load: () => import('../games/merge-tiles/MergeTiles.svelte'),
+  },
+  {
+    id: 'fifteen-puzzle',
+    category: 'Puzzles',
+    title: 'Fifteen Puzzle',
+    keywords: ['sliding puzzle', '15 puzzle'],
+    status: 'ready',
+    load: () => import('../games/fifteen-puzzle/FifteenPuzzle.svelte'),
+  },
+  {
+    id: 'code-breaker',
+    category: 'Puzzles',
+    title: 'Code Breaker',
+    status: 'ready',
+    load: () => import('../games/code-breaker/CodeBreaker.svelte'),
+  },
+  {
+    id: 'five-letter-word-guess',
+    category: 'Word games',
+    title: 'Five-Letter Word Guess',
+    status: 'ready',
+    load: () =>
+      import('../games/five-letter-word-guess/FiveLetterWordGuess.svelte'),
+  },
+  {
+    id: 'hangman',
+    category: 'Word games',
+    title: 'Hangman',
+    status: 'ready',
+    load: () => import('../games/hangman/Hangman.svelte'),
+  },
+  {
+    id: 'word-search',
+    category: 'Word games',
+    title: 'Word Search',
+    status: 'ready',
+    load: () => import('../games/word-search/WordSearch.svelte'),
+  },
+  {
+    id: 'crossword',
+    category: 'Word games',
+    title: 'Crossword',
+    status: 'ready',
+    load: () => import('../games/crossword/Crossword.svelte'),
+  },
+  {
+    id: 'spider-solitaire',
+    category: 'Card games',
+    title: 'Spider Solitaire',
+    status: 'ready',
+    load: () => import('../games/spider-solitaire/SpiderSolitaire.svelte'),
+  },
+  {
+    id: 'freecell',
+    category: 'Card games',
+    title: 'FreeCell',
+    status: 'ready',
+    load: () => import('../games/freecell/FreeCell.svelte'),
+  },
+  {
+    id: 'pyramid-solitaire',
+    category: 'Card games',
+    title: 'Pyramid Solitaire',
+    status: 'ready',
+    load: () => import('../games/pyramid-solitaire/PyramidSolitaire.svelte'),
+  },
+  {
+    id: 'tripeaks-solitaire',
+    category: 'Card games',
+    title: 'TriPeaks Solitaire',
+    status: 'ready',
+    load: () => import('../games/tripeaks-solitaire/TriPeaksSolitaire.svelte'),
+  },
+  {
+    id: 'hearts',
+    category: 'Card games',
+    title: 'Hearts',
+    status: 'ready',
+    load: () => import('../games/hearts/Hearts.svelte'),
+  },
+  {
+    id: 'blackjack',
+    category: 'Card games',
+    title: 'Blackjack',
+    keywords: ['21', 'twenty-one'],
+    status: 'ready',
+    load: () => import('../games/blackjack/Blackjack.svelte'),
+  },
+  {
+    id: 'memory-match',
+    category: 'Card games',
+    title: 'Memory Match',
+    keywords: ['Concentration', 'pairs'],
+    status: 'ready',
+    load: () => import('../games/memory-match/MemoryMatch.svelte'),
+  },
+  {
+    id: 'mahjong-solitaire',
+    category: 'Card games',
+    title: 'Mahjong Solitaire',
+    status: 'ready',
+    load: () => import('../games/mahjong-solitaire/MahjongSolitaire.svelte'),
+  },
 ]
 
 export const WIP_NOTE = 'Coming soon'
