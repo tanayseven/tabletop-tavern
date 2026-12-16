@@ -60,10 +60,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # As android.yml builds it, with the runner's Android SDK and NDK
+      # The runner's newest NDK. ANDROID_NDK_LATEST_HOME is the runner's own variable,
+      # in the shell's environment rather than the workflow's env context
       - name: Build the APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: pnpm tauri android build --ci --apk --target aarch64
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          pnpm tauri android build --ci --apk --target aarch64
 
       - uses: actions/upload-artifact@v4
         with:

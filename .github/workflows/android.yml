@@ -92,10 +92,12 @@ jobs:
       # versionCode from version.sh, and RELEASE_TAG as the versionName players see
       - name: Build the APK, and the app bundle when there's an upload key
         env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
           RELEASE_TAG: ${{ env.TAG }}
           ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
         run: |
+          # The runner's newest NDK: its own variable, in the shell's environment rather
+          # than the workflow's env context
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           semver=$(scripts/release/version.sh "$TAG" semver)
           code=$(scripts/release/version.sh "$TAG" code)
           formats=(--apk)
