@@ -39,6 +39,9 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
       # Every one of mise's protections, which it only takes from the environment
       MISE_PARANOID: 1
+      # So mise's calls to GitHub (provenance checks, release downloads) are
+      # authenticated, rather than sharing the runner's anonymous rate limit
+      GITHUB_TOKEN: ${{ github.token }}
       # Here, as a secret can't be tested in a step's if
       UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -62,7 +65,7 @@ jobs:
       # The four ABIs a universal APK carries: phones, old phones, and the emulators
       - name: Add the Android Rust targets
         run: |
-          mise x -- rustup target add \
+          mise x rust -- rustup target add \
             aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2

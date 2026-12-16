@@ -37,6 +37,9 @@ jobs:
       TAG: ${{ inputs.tag }}
       # Every one of mise's protections, which it only takes from the environment
       MISE_PARANOID: 1
+      # So mise's calls to GitHub (provenance checks, release downloads) are
+      # authenticated, rather than sharing the runner's anonymous rate limit
+      GITHUB_TOKEN: ${{ github.token }}
       # The itch.io API key butler logs in with. It's here, as a secret can't be tested
       # in a step's if
       BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}

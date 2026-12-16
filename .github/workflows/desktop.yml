@@ -56,12 +56,16 @@ env:
   TAG: ${{ inputs.tag || (github.event_name == 'push' && github.ref_name) || '' }}
   # Every one of mise's protections, which it only takes from the environment
   MISE_PARANOID: 1
+  # So mise's calls to GitHub (provenance checks, release downloads) are
+  # authenticated, rather than sharing the runner's anonymous rate limit
+  GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
   # Each platform's app is built on that platform: macOS apps can only be built on a
   # Mac, and the Linux one links against the system's GTK and WebKitGTK. Windows on Arm
   # is cross-compiled on the x64 runner, as Tauri's guide does it
   build:
+    name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
@@ -121,9 +125,9 @@ jobs:
       - name: Add the Rust targets
         run: |
           if [ "${{ matrix.target }}" = universal-apple-darwin ]; then
-            mise x -- rustup target add x86_64-apple-darwin aarch64-apple-darwin
+            mise x rust -- rustup target add x86_64-apple-darwin aarch64-apple-darwin
           else
-            mise x -- rustup target add "${{ matrix.target }}"
+            mise x rust -- rustup target add "${{ matrix.target }}"
           fi
 
       - uses: Swatinem/rust-cache@v2

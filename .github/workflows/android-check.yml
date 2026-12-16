@@ -33,6 +33,9 @@ jobs:
     env:
       # Every one of mise's protections, which it only takes from the environment
       MISE_PARANOID: 1
+      # So mise's calls to GitHub (provenance checks, release downloads) are
+      # authenticated, rather than sharing the runner's anonymous rate limit
+      GITHUB_TOKEN: ${{ github.token }}
 
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +47,7 @@ jobs:
           cache: true
 
       - name: Add the Rust target
-        run: mise x -- rustup target add aarch64-linux-android
+        run: mise x rust -- rustup target add aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
