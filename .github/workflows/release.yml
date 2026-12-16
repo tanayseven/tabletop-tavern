@@ -165,5 +165,8 @@ jobs:
             echo "BUTLER_API_KEY is not set; skipping the itch.io publish."
             exit 0
           fi
+          # Some mise versions unpack the github: backend's zip without the
+          # execute bit on the binary.
+          chmod +x "$(mise where github:itchio/butler)/butler"
           mise x -- butler push dist/web "${{ vars.ITCH_TARGET }}:html5" \
             --userversion "${{ github.ref_name }}"

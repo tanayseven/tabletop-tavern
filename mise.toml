@@ -13,7 +13,7 @@ pnpm = "12.4.0"
 # only, and you never edit Rust to add a game.
 rust = "1.97.1"
 # itch.io's official CLI for pushing game builds to itch.io from the command line.
-"ubi:itchio/butler" = "15.30.0"
+"github:itchio/butler" = "15.30.0"
 
 [tasks.dev]
 description = "Run the app in a browser with hot reload"
