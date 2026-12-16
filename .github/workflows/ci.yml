@@ -38,13 +38,18 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # The website: the landing page, with the game beneath it at /play/. Only
+      # the website gets the landing page; the desktop app and itch.io ship dist/.
+      - name: Build the website
+        run: pnpm build:site
+
       # Handed to `deploy` rather than rebuilt there, so the artifact that ships
       # is byte-for-byte the one the e2e tests below ran against.
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
-          name: dist
-          path: dist
+          name: dist-site
+          path: dist-site
           retention-days: 1
 
       - name: Install Playwright browser
@@ -99,7 +104,8 @@ jobs:
       - name: Check the Tauri shell
         run: cargo check --manifest-path src-tauri/Cargo.toml --locked
 
-  # Publishes the web build to the S3 bucket behind tabletoptavern.tanay.tech.
+  # Publishes the website (landing page + game at /play/) to the S3 bucket
+  # behind tabletoptavern.tanay.tech.
   # The bucket, CloudFront distribution and IAM role are provisioned externally
   # (tanayseven/personal-cloud); nothing here creates AWS resources.
   #
@@ -118,8 +124,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dist
-          path: dist
+          name: dist-site
+          path: dist-site
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -128,5 +134,7 @@ jobs:
 
       # No CloudFront invalidation: the role is scoped to S3 only, so updates
       # serve stale from the edge until the cache TTL expires.
+      # The landing page at the root, the game under play/. Files from before the
+      # game moved to play/ stay in the bucket, unreferenced but harmless.
       - name: Deploy to S3
-        run: aws s3 cp --recursive dist/ s3://tabletoptavern.tanay.tech/
+        run: aws s3 cp --recursive dist-site/ s3://tabletoptavern.tanay.tech/

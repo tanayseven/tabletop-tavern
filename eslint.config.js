@@ -36,6 +36,7 @@ export default ts.config(
   {
     ignores: [
       'dist/',
+      'dist-site/',
       '.claude/',
       'node_modules/',
       'target/',

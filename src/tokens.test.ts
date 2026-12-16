@@ -93,14 +93,18 @@ describe('theme tokens', () => {
 
   // index.html paints the background before the stylesheet has loaded, so it is
   // the one place that cannot reference a token.
-  it('matches the anti-flash background in index.html', () => {
-    const html = readFileSync('index.html', 'utf8')
-    const backgrounds = [...html.matchAll(/background:\s*(#[0-9a-f]{6})/g)].map(
-      (m) => m[1],
-    )
+  // site/index.html is the website's landing page, which paints the same way.
+  it.each(['index.html', 'site/index.html'])(
+    'matches the anti-flash background in %s',
+    (page) => {
+      const html = readFileSync(page, 'utf8')
+      const backgrounds = [
+        ...html.matchAll(/background:\s*(#[0-9a-f]{6})/g),
+      ].map((m) => m[1])
 
-    expect(backgrounds).toEqual([LIGHT['--tavern-bg'], DARK['--tavern-bg']])
-  })
+      expect(backgrounds).toEqual([LIGHT['--tavern-bg'], DARK['--tavern-bg']])
+    },
+  )
 })
 
 /** Every .svelte file under src/, recursively. */
