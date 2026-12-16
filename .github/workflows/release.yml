@@ -68,6 +68,9 @@ jobs:
       - uses: jdx/mise-action@v2
         with:
           cache: true
+          # butler is only for the itch.io publish, and the Windows runner
+          # can't unpack it (no unzip).
+          install_args: node pnpm rust
 
       - name: Add the macOS universal targets
         if: matrix.os == 'macos-latest'
@@ -100,6 +103,9 @@ jobs:
       - uses: jdx/mise-action@v2
         with:
           cache: true
+          # butler is only for the itch.io publish, and the Windows runner
+          # can't unpack it (no unzip).
+          install_args: node pnpm rust
 
       - run: pnpm install --frozen-lockfile
 
