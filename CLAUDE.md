@@ -34,6 +34,9 @@ adding a game never means touching Rust.
 | `pnpm e2e`           | Playwright, against a real production build     |
 | `pnpm desktop`       | `tauri dev` — the desktop app                   |
 | `pnpm desktop:build` | `tauri build` — desktop bundles                 |
+| `pnpm dev:site`      | Vite dev server for the website landing page    |
+| `pnpm build:site`    | The website into `dist-site/` (game at `play/`) |
+| `pnpm preview:site`  | Serve `dist-site/` as the website does          |
 
 CI runs `lint`, `check`, `test`, `build` and `e2e`. Keep `pnpm lint` clean before
 pushing; CI fails on unformatted code.
@@ -57,6 +60,7 @@ pushing; CI fails on unformatted code.
   than `src/lib/` because everything in `src/lib/` is shell infrastructure that
   knows nothing about game rules
 - `src-tauri/` — the Tauri shell
+- `site/index.html`, `src/site/` — the website's landing page (see Website below)
 - `e2e/` — Playwright specs
 - `docs/` — game design documents, one standalone HTML page per game plus
   `docs/index.html`
@@ -309,10 +313,32 @@ font stack in `src/app.css` (temporarily, never committed) and run the e2e
 specs to reproduce CI's numbers. The game header is pinned to one line (the
 title truncates) for the same reason.
 
+## Website
+
+tabletoptavern.tanay.tech has a landing page at `/`, in the manner of
+celebrations.tanay.tech: the games by category, each card a link straight into
+that game, and a Download section. The game itself is served beneath it at
+`/play/`. **Only the website has it**: it's built by its own config,
+`vite.site.config.ts`, so `dist/` (which the desktop app and itch.io ship) is
+the game alone. `pnpm build:site` builds the page into `dist-site/` and then the
+game into `dist-site/play/`, and that directory is what deploys.
+
+- The cards reuse `GamePreview` and the registry, so a new game appears on the
+  landing page with nothing to change here. Each category needs one line in
+  `CATEGORY_INTROS` (`src/site/content.ts`); the typecheck fails without it.
+- Download links are read from the GitHub API in the visitor's browser, so a
+  release shows up without redeploying; if GitHub can't be reached each
+  platform links to the latest release page. Which file goes under which system
+  is `src/site/release.ts`.
+- Links from when the game was at `/` (`/#/game/chess`) redirect to `/play/`.
+- The S3 origin doesn't add `index.html` to a path without a trailing slash, so
+  always link to `/play/`, never `/play`.
+- `e2e/site.spec.ts` runs against `dist-site/` on port 4174.
+
 ## CI/CD
 
 - `.github/workflows/ci.yml` — a `web` job (lint/check/test/build/e2e on Linux)
-  and a `desktop` job (`cargo check` of the Tauri shell across Linux/macOS/
+  plus the website build, and a `desktop` job (`cargo check` of the Tauri shell across Linux/macOS/
   Windows).
 - `.github/workflows/release.yml` — triggered by a `v*.*.*` tag. Creates a draft
   release, builds desktop bundles via `tauri-apps/tauri-action`, builds and zips
