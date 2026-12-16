@@ -1,7 +1,7 @@
 {
   "name": "tabletop-tavern",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,6 +15,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:scripts": "node --test \"scripts/test/**/*.test.mjs\"",
     "e2e": "playwright test",
     "tauri": "tauri",
     "desktop": "tauri dev",

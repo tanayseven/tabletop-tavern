@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tabletop Tavern
+Comment=A collection of tabletop games.
+Exec=tabletop-tavern
+Icon=tabletop-tavern
+Terminal=false
+Categories=Game;BoardGame;

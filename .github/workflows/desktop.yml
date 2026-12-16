@@ -1,0 +1,214 @@
+name: Desktop build
+run-name: Desktop build ${{ inputs.tag || github.ref_name }}
+
+# The desktop apps for Linux, Windows and macOS, built with Tauri around each system's
+# web view, packaged, and attached to the release for a date tag: YYYY.MM.DD, or
+# YYYY.MM.DD.N for the Nth release that day (scripts/release/version.sh rejects any
+# other shape). Ported from tanayseven/celebrations.
+#
+# It runs when a date tag's pushed, and the nightly release tag workflow calls it for the
+# tag it's just made, as tags pushed by a workflow don't start others. Run by hand from
+# the Actions tab, it builds and releases the date tag it's given, or without one builds
+# the branch it's run on, labelled dev, and keeps the packages with the run instead of
+# releasing them. A pull request that changes what goes into the apps builds them the
+# same way, so an update that breaks one fails its pull request, not the nightly.
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'mise.toml'
+      - 'mise.lock'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'vite.config.ts'
+      - 'scripts/release/collect-desktop.sh'
+      - 'scripts/release/nfpm.yaml'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A date tag to build and release, or empty to try out the branch's build
+        required: false
+        type: string
+  push:
+    tags:
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]'
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9]*'
+  workflow_call:
+    inputs:
+      tag:
+        description: The date tag to build and release
+        required: true
+        type: string
+
+permissions:
+  contents: write # This is required to create the release and attach the packages to it
+
+# A newer push to the same pull request replaces a build still going. Releases are never
+# cancelled
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The tag it was called or run with, or the one that was pushed, or none. When it's
+  # called, the event is the caller's, so a nightly run by hand is still a release
+  TAG: ${{ inputs.tag || (github.event_name == 'push' && github.ref_name) || '' }}
+  # Every one of mise's protections, which it only takes from the environment
+  MISE_PARANOID: 1
+
+jobs:
+  # Each platform's app is built on that platform: macOS apps can only be built on a
+  # Mac, and the Linux one links against the system's GTK and WebKitGTK. Windows on Arm
+  # is cross-compiled on the x64 runner, as Tauri's guide does it
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An AppImage, .deb, .rpm, an Arch Linux package and a portable .tar.gz
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,rpm,appimage
+            tools: node pnpm rust aqua:goreleaser/nfpm
+          # An installer (.exe), an .msi and a portable .zip
+          - platform: windows-x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+            tools: node pnpm rust
+          # An installer and a portable .zip. WiX can't make an MSI for Arm
+          - platform: windows-arm64
+            runner: windows-latest
+            target: aarch64-pc-windows-msvc
+            bundles: nsis
+            tools: node pnpm rust
+          # A .dmg, and the .app in a .zip, one universal app for Intel and Apple silicon
+          - platform: macos
+            runner: macos-latest
+            target: universal-apple-darwin
+            bundles: app,dmg
+            tools: node pnpm rust
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout the tag, or the branch it's run on
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.ref }}
+
+      # Only the tools this platform's build needs, as locked in mise.lock
+      - name: Setup tools with mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: ${{ matrix.tools }}
+          cache: true
+
+      # What the Linux app's built against: GTK and WebKitGTK 4.1
+      - name: Install Tauri's Linux dependencies
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      # Through `mise x --`, so they land in the mise-pinned toolchain rather than
+      # whatever rustc the runner ships with
+      - name: Add the Rust targets
+        run: |
+          if [ "${{ matrix.target }}" = universal-apple-darwin ]; then
+            mise x -- rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          else
+            mise x -- rustup target add "${{ matrix.target }}"
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.platform }}
+
+      - run: pnpm install --frozen-lockfile
+
+      # The version every platform's app carries, from the date tag, or 0.0.0 for a build
+      # that isn't released; and the label its files are named with
+      - name: Work out the version
+        run: |
+          if [ -n "$TAG" ]; then
+            echo "APP_VERSION=$(scripts/release/version.sh "$TAG" semver)" >> "$GITHUB_ENV"
+            echo "LABEL=$TAG" >> "$GITHUB_ENV"
+          else
+            echo "APP_VERSION=0.0.0" >> "$GITHUB_ENV"
+            echo "LABEL=dev" >> "$GITHUB_ENV"
+          fi
+
+      # Tauri signs and notarises the macOS app itself when these are set: the Developer
+      # ID certificate (a .p12, as base64) and its password, the identity it names, and
+      # the Apple ID, app-specific password and team to notarise with. They're only
+      # passed on when set, as Tauri treats an empty one as one to use. Without them the
+      # app is signed ad hoc, and macOS asks the player to allow it on first open
+      - name: Build and package the app
+        env:
+          SIGN_CERTIFICATE: ${{ matrix.platform == 'macos' && secrets.APPLE_CERTIFICATE || '' }}
+          SIGN_CERTIFICATE_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          SIGN_IDENTITY: ${{ matrix.platform == 'macos' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          NOTARY_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
+          NOTARY_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_APP_PASSWORD || '' }}
+          NOTARY_TEAM: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+        run: |
+          if [ -n "$SIGN_CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$SIGN_CERTIFICATE"
+            export APPLE_CERTIFICATE_PASSWORD="$SIGN_CERTIFICATE_PASSWORD"
+            export APPLE_SIGNING_IDENTITY="$SIGN_IDENTITY"
+          fi
+          if [ -n "$NOTARY_ID" ]; then
+            export APPLE_ID="$NOTARY_ID" APPLE_PASSWORD="$NOTARY_PASSWORD" APPLE_TEAM_ID="$NOTARY_TEAM"
+          fi
+          pnpm tauri build --ci \
+            --target "${{ matrix.target }}" \
+            --bundles "${{ matrix.bundles }}" \
+            --config "{\"version\":\"$APP_VERSION\"}"
+
+      - name: Gather the packages
+        env:
+          NFPM_VERSION: ${{ env.APP_VERSION }}
+        # Through bash, as Windows can't run a script by its name; mise-action has put
+        # nfpm on the path for the Linux build
+        run: bash scripts/release/collect-desktop.sh "${{ matrix.platform }}" "$LABEL" packages
+
+      - name: Keep the packages for the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: packages/*
+          if-no-files-found: error
+          # A pull request's builds are only to try out; a release's are attached to it
+          retention-days: 7
+
+  release:
+    needs: build
+    if: inputs.tag || github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Gather every platform's packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: packages
+          merge-multiple: true
+
+      # The Android build attaches its files to the same release, so whichever gets there
+      # first makes it, and the other adds to it
+      - name: Attach the packages to a release for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --generate-notes || true
+          fi
+          gh release upload "$TAG" packages/* --clobber

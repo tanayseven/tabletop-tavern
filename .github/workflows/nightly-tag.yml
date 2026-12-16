@@ -1,0 +1,104 @@
+name: Nightly release tag
+
+# Every night at 11:30 PM IST (18:00 UTC), main is tagged with the day's date, if what
+# goes into the apps has changed since the last date tag, and every platform is built
+# and released for it: the desktop apps, the Android app, and itch.io. It can be run by
+# hand too. Ported from tanayseven/celebrations.
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write # This is required to push the tag and create the release
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+
+    steps:
+      - name: Checkout code with its tags
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # Date tags are YYYY.MM.DD, or YYYY.MM.DD.N for the Nth release that day, dated in
+      # IST. Nothing is tagged unless something that goes into the apps has changed since
+      # the newest of them: changes only to the docs, the tests, CI, the release scripts,
+      # editor settings or the website's landing page aren't released. Everything else
+      # counts, so anything new that's built in is never missed.
+      #
+      # Unlike celebrations, the tag goes on main's own commit: there's no F-Droid build
+      # to read a version from the source, so no release commit is needed, and a tag
+      # can't conflict with anything merged meanwhile.
+      - name: Tag main with the date, if the apps have changed
+        id: tag
+        run: |
+          not_built=(
+            ':!*.md' ':!LICENSE' ':!docs' ':!e2e' ':!.github' ':!scripts' ':!.idea'
+            ':!.gitignore' ':!.prettierignore' ':!eslint.config.js' ':!playwright.config.ts'
+            ':!vitest.config.ts' ':!vitest-setup.ts' ':!**/*.test.ts'
+            ':!site' ':!src/site' ':!vite.site.config.ts'
+          )
+          date_tags() {
+            git tag --list | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]{1,2})?$' || true
+          }
+          latest=$(date_tags | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n 1)
+          if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- . "${not_built[@]}"; then
+            echo "Nothing that goes into the apps has changed since $latest, so there's nothing to release"
+            exit 0
+          fi
+          today=$(TZ=Asia/Kolkata date +%Y.%m.%d)
+          tag=$today
+          number=1
+          while git rev-parse -q --verify "refs/tags/$tag" > /dev/null; do
+            number=$((number + 1))
+            tag="$today.$number"
+          done
+          # Checked before anything's pushed: it rejects a tag no platform could version
+          scripts/release/version.sh "$tag" > /dev/null
+          git tag "$tag"
+          git push origin "refs/tags/$tag"
+          echo "Tagged main as $tag, as the apps have changed since ${latest:-the start}:"
+          if [ -n "$latest" ]; then
+            git diff --stat "$latest" HEAD -- . "${not_built[@]}"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # A tag pushed by a workflow doesn't start other workflows, so each build is called
+  # from here for it
+  desktop:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    # The secrets the macOS app's signed and notarised with, when they're set
+    secrets: inherit
+
+  android:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    # The upload key and the Google Play service account, when they're set
+    secrets: inherit
+
+  # Once both have attached their files to the tag's release, the release goes to
+  # itch.io too. It runs even if one of them failed, so the rest still gets there; the
+  # builds missing from the release then fail it.
+  #
+  # The website needs no redeploy: its landing page reads the newest release's files
+  # from GitHub in the visitor's browser (src/site/release.ts)
+  itch:
+    needs: [tag, desktop, android]
+    if: always() && needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/itch.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    # The itch.io API key butler logs in with, when it's set
+    secrets: inherit

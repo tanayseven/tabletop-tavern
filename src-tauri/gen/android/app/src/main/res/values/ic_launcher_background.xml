@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The dark wood of the logo's tile (branding/logo.svg), so the adaptive icon's edges match it -->
+  <color name="ic_launcher_background">#1e1712</color>
+</resources>

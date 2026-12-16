@@ -1,0 +1,70 @@
+name: Android check
+
+# Builds the Android app for a pull request that changes what goes into it: the Tauri
+# shell and its generated Android project, the npm packages, or the tools. Nothing else
+# builds it, so without this a dependency update that breaks it is only found when the
+# nightly release fails. Ported from tanayseven/celebrations.
+#
+# Only for 64-bit Arm, the ABI nearly every phone runs, so it's a quarter of the
+# release's Rust build; the APK is debug-signed and kept with the run to try out.
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/workflows/android-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces a run still going
+concurrency:
+  group: android-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    # The same runner the release builds on
+    runs-on: ubuntu-latest
+    env:
+      # Every one of mise's protections, which it only takes from the environment
+      MISE_PARANOID: 1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup tools with mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: node pnpm rust java
+          cache: true
+
+      - name: Add the Rust target
+        run: mise x -- rustup target add aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android-check
+
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - run: pnpm install --frozen-lockfile
+
+      # As android.yml builds it, with the runner's Android SDK and NDK
+      - name: Build the APK
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: pnpm tauri android build --ci --apk --target aarch64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
