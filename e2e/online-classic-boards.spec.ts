@@ -203,9 +203,15 @@ test('two people play go online on the board size the host chose', async ({
   await expect(black.getByText(/Your move \(Black\)\.$/)).toBeVisible()
   await expect(white.getByText(/to move\.$/)).toBeVisible()
 
-  // Not your turn: the board does nothing.
-  await spot(white, board, 'D4').click()
-  await expect(spot(white, board, 'D4')).toHaveAccessibleName('D4, empty')
+  // Not your turn: the points are disabled for White.
+  await expect(spot(white, board, 'D4')).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await expect(spot(black, board, 'D4')).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  )
 
   await spot(black, board, 'G7').click()
   await expect(spot(white, board, 'G7')).toHaveAccessibleName(
