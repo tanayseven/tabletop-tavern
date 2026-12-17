@@ -104,6 +104,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Chess',
     status: 'ready',
     load: () => import('../games/chess/Chess.svelte'),
+    online: () =>
+      import('../games/chess/online').then((module) => module.default),
   },
   {
     id: 'minesweeper',
