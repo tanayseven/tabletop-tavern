@@ -76,6 +76,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Mini Sudoku',
     status: 'ready',
     load: () => import('../games/mini-sudoku/MiniSudoku.svelte'),
+    online: () =>
+      import('../games/mini-sudoku/online').then((module) => module.default),
   },
   {
     id: 'sudoku',
@@ -83,6 +85,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Sudoku',
     status: 'ready',
     load: () => import('../games/sudoku/Sudoku.svelte'),
+    online: () =>
+      import('../games/sudoku/online').then((module) => module.default),
   },
   {
     id: 'ludo',
@@ -111,6 +115,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Minesweeper',
     status: 'ready',
     load: () => import('../games/minesweeper/Minesweeper.svelte'),
+    online: () =>
+      import('../games/minesweeper/online').then((module) => module.default),
   },
   {
     id: 'checkers',
@@ -293,6 +299,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Killer Sudoku',
     status: 'ready',
     load: () => import('../games/killer-sudoku/KillerSudoku.svelte'),
+    online: () =>
+      import('../games/killer-sudoku/online').then((module) => module.default),
   },
   {
     id: 'nonograms',
@@ -300,6 +308,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Nonograms',
     status: 'ready',
     load: () => import('../games/nonograms/Nonograms.svelte'),
+    online: () =>
+      import('../games/nonograms/online').then((module) => module.default),
   },
   {
     id: 'kakuro',
@@ -307,6 +317,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Kakuro',
     status: 'ready',
     load: () => import('../games/kakuro/Kakuro.svelte'),
+    online: () =>
+      import('../games/kakuro/online').then((module) => module.default),
   },
   {
     id: 'merge-tiles',
