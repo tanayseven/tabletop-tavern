@@ -34,27 +34,46 @@ describe('parseHash', () => {
       name: 'online',
       code: null,
       invite: null,
+      game: null,
     })
     expect(parseHash('#/online/ABCDEF')).toEqual({
       name: 'online',
       code: 'ABCDEF',
       invite: null,
+      game: null,
     })
     // A room code read out loud gets typed in whatever case.
     expect(parseHash('#/online/abcdef/')).toEqual({
       name: 'online',
       code: 'ABCDEF',
       invite: null,
+      game: null,
     })
     // The invite itself keeps its case.
     expect(parseHash('#/online/abcdef/aB-9_x')).toEqual({
       name: 'online',
       code: 'ABCDEF',
       invite: 'aB-9_x',
+      game: null,
     })
     expect(parseHash('#/online/ABCDEF/a=b')).toEqual({ name: 'menu' })
     expect(parseHash('#/online/ABC')).toEqual({ name: 'menu' })
     expect(parseHash('#/online/ABCDE1')).toEqual({ name: 'menu' })
+  })
+
+  it('reads the game to host from the online start screen', () => {
+    expect(parseHash('#/online?game=chess')).toEqual({
+      name: 'online',
+      code: null,
+      invite: null,
+      game: 'chess',
+    })
+    // Anything that couldn't be a game id is dropped, not passed on.
+    expect(parseHash('#/online?game=Bad_Id')).toMatchObject({ game: null })
+    // Room links never carry one: the host has already chosen.
+    expect(parseHash('#/online/ABCDEF?game=chess')).toMatchObject({
+      game: null,
+    })
   })
 
   it('parses the privacy policy', () => {

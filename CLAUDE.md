@@ -157,7 +157,10 @@ A room holds up to ten people. The host's device runs the game: guests send
 only what they want to do, the host checks it against the game's own rules,
 and everyone is sent a fresh view of the room. Nobody's device holds anything
 it isn't allowed to see, except the host's. There is no public list of
-rooms. Normally the signalling server introduces devices: the host shares the
+rooms. Players reach it from the menu's Play online button, or from the
+Play online button in the header of any game that has an `online` entry,
+which opens `#/online?game=<id>` so the room starts with that game chosen.
+Normally the signalling server introduces devices: the host shares the
 room's link (or six-letter code) and anyone who opens it joins. If the host
 can't reach the server, or a guest can't, the host falls back to invites: a
 single-use link per guest, answered by a reply code the host pastes in, each
