@@ -522,8 +522,9 @@
           hot-seat by two people sharing the screen, or against a computer
           opponent of a chosen difficulty. Each game is worth one, two or three
           points depending on how decisively it was won, and the points add up
-          for as long as the players keep pressing "Play Again". No networking
-          and nothing saved after leaving the game.
+          for as long as the players keep pressing "Play Again". It can also be
+          played online (see Online play). Nothing is saved after leaving the
+          game.
         </p>
         <p>
           This is the first game in the app with dice, and so the first where
@@ -1025,6 +1026,56 @@
           Solitaire, this is a game to revisit if the window shape is ever
           reconsidered.
         </p>
+
+        <h2>Online play</h2>
+        <p>
+          Online play is reached from the menu's "Play online" button rather
+          than from the game's own setup screen, because a room outlives any one
+          game: the same people can play several games in a row without
+          reconnecting. Hosting, joining by link or code, and invites work as
+          described in the Tic Tac Toe design document; what follows is what is
+          particular to Backgammon.
+        </p>
+        <ul>
+          <li>
+            The host chooses Backgammon and the two seats are filled by people
+            in the room, or one of them by a computer player at any of the
+            game's difficulties. Everyone else in the room watches.
+          </li>
+          <li>
+            The host's device flips the coin, and whoever it picks chooses Light
+            or Dark, as at one device. The colour carries no first move: the
+            opening roll decides that, and either player may throw it.
+          </li>
+          <li>
+            After that the side to move rolls, then moves one checker at a time,
+            and can undo the steps of the turn so far before it ends. Nothing is
+            hidden: everyone sees the whole board and both dice.
+          </li>
+          <li>
+            When a game ends, either player can start the next. The score counts
+            each player's wins for as long as they keep playing.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every action against the same rules as at one device, so a move out
+            of turn, or one the rules don't allow, is ignored however it was
+            sent.
+          </li>
+          <li>
+            Every die is rolled on the host's device. Each player's screen shows
+            the roll as soon as it is made, drawn the same way as at one device.
+          </li>
+          <li>
+            Each screen says whose turn it is. Controls are locked while it is
+            someone else's turn, and for anyone who is only watching.
+          </li>
+          <li>
+            If a player's connection drops mid-game, their seat is kept and
+            everyone sees that the game is waiting for them. The host can end
+            the game at any time, which takes everyone back to the room.
+          </li>
+        </ul>
 
         <h2>Testing</h2>
         <p>
