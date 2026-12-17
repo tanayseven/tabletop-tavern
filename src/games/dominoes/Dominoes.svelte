@@ -23,7 +23,6 @@
     deal,
     ends,
     endsFor,
-    isDouble,
     legalPlays,
     newMatch,
     nextRound,
@@ -39,15 +38,9 @@
     type Tile,
     type Variant,
   } from './game'
-  import {
-    layout,
-    numberName,
-    pipCells,
-    show,
-    speak,
-    TABLE_COLUMNS,
-    TABLE_ROWS,
-  } from './tiles'
+  import DominoTable from './DominoTable.svelte'
+  import TileFace from './TileFace.svelte'
+  import { numberName, show, speak } from './tiles'
 
   interface Props {
     /**
@@ -179,8 +172,6 @@
 
   const roundOver = $derived(result !== null && match?.winner === null)
   const matchOver = $derived(match !== null && match.winner !== null)
-
-  const placed = $derived(round ? layout(round.line, round.laidLeft) : [])
 
   const statusText = $derived.by(() => {
     if (!match || !round) return ''
@@ -467,18 +458,6 @@
   )
 </script>
 
-{#snippet half(n: number, turned: boolean)}
-  <span class="half" aria-hidden="true">
-    {#each pipCells(n, turned) as cell (cell)}
-      <span
-        class="pip"
-        style:grid-row={Math.floor(cell / 3) + 1}
-        style:grid-column={(cell % 3) + 1}
-      ></span>
-    {/each}
-  </span>
-{/snippet}
-
 <div class="game">
   {#if step === 'variant'}
     <h2>Which game?</h2>
@@ -558,8 +537,7 @@
       {#each round.hands[top] as tile (tileKey(tile))}
         {#if result}
           <span class="tile upright small">
-            {@render half(tile[0], false)}
-            {@render half(tile[1], false)}
+            <TileFace a={tile[0]} b={tile[1]} />
           </span>
         {:else}
           <span class="tile upright small facedown" aria-hidden="true"></span>
@@ -567,35 +545,7 @@
       {/each}
     </div>
 
-    <div
-      class="table"
-      role="group"
-      aria-label={open
-        ? `Line of play, ${round.line.length} ${round.line.length === 1 ? 'tile' : 'tiles'}: ${round.line.map((l) => show([l.left, l.right])).join(', ')}. Left end ${open[0]}, right end ${open[1]}.`
-        : 'Line of play, empty'}
-      style:--columns={TABLE_COLUMNS}
-      style:--rows={TABLE_ROWS}
-    >
-      {#if !open}
-        <p class="empty">The table is empty: the leader sets down any tile.</p>
-      {/if}
-      {#each placed as spot (tileKey(spot.laid.tile))}
-        {@const double = isDouble(spot.laid.tile)}
-        {@const halves = spot.reversed
-          ? [spot.laid.right, spot.laid.left]
-          : [spot.laid.left, spot.laid.right]}
-        <span
-          class="tile laid"
-          class:double
-          aria-hidden="true"
-          style:grid-row={spot.row}
-          style:grid-column={spot.column}
-        >
-          {@render half(halves[0], !double)}
-          {@render half(halves[1], !double)}
-        </span>
-      {/each}
-    </div>
+    <DominoTable line={round.line} laidLeft={round.laidLeft} />
 
     <!-- No caption over your own row: it cost a line the 400x600 minimum
          doesn't have, the tiles show their own count, and the status line
@@ -624,8 +574,7 @@
             onclick={() => chooseTile(tile, index)}
             onkeydown={onTileKeydown}
           >
-            {@render half(tile[0], false)}
-            {@render half(tile[1], false)}
+            <TileFace a={tile[0]} b={tile[1]} />
           </button>
         {/each}
       </div>
@@ -814,57 +763,6 @@
     grid-template-rows: 1fr 1fr;
   }
 
-  .tile.laid {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr;
-    align-self: center;
-    justify-self: center;
-    width: 92%;
-    aspect-ratio: 2;
-    border-radius: 4px;
-    border-width: 1px;
-  }
-
-  /* A double lies crosswise: across the line rather than along it. */
-  .tile.laid.double {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr 1fr;
-    width: auto;
-    height: 80%;
-    aspect-ratio: 0.5;
-  }
-
-  /* The line between the two halves. */
-  .tile.upright > .half + .half {
-    border-top: 1px solid var(--game-grid);
-  }
-
-  .tile.laid:not(.double) > .half + .half {
-    border-left: 1px solid var(--game-grid);
-  }
-
-  .tile.laid.double > .half + .half {
-    border-top: 1px solid var(--game-grid);
-  }
-
-  .half {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    padding: 12%;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .pip {
-    align-self: center;
-    justify-self: center;
-    width: 70%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: currentColor;
-  }
-
   /* --- The opponent's row ----------------------------------------------- */
 
   .opponent {
@@ -884,48 +782,15 @@
     border-radius: 3px;
   }
 
-  .tile.small .half {
-    padding: 8%;
+  /* The halves' padding, which TileFace reads. */
+  .tile.small {
+    --half-pad: 8%;
   }
 
   /* Not `.back`: that is the Back button's class, and its padding made every
      face-down tile 32px wide instead of 12. */
   .tile.facedown {
     background: color-mix(in srgb, var(--game-grid) 70%, var(--game-bg));
-  }
-
-  /* --- The table ---------------------------------------------------------- */
-
-  .table {
-    position: relative;
-    display: grid;
-    /* Both axes explicit, so the slots are fixed before any tile lands and
-       nothing moves as the line grows. */
-    grid-template-columns: repeat(var(--columns), 1fr);
-    grid-template-rows: repeat(var(--rows), 1fr);
-    box-sizing: border-box;
-    width: var(--board);
-    /* A little under the doc's two thirds: at 3:2 the Play screen fit the
-       400x600 minimum with under 2px to spare. */
-    aspect-ratio: 8 / 5;
-    padding: 4px;
-    border: 2px solid var(--game-grid);
-    border-radius: 8px;
-    /* Felt: a deep wash of the O colour over the board, readable in both
-       palettes because the tiles keep their own --game-bg face. */
-    background: color-mix(in srgb, var(--game-o) 30%, var(--game-bg));
-  }
-
-  .empty {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 0;
-    padding: 16px;
-    font-size: 0.875rem;
-    text-align: center;
   }
 
   /* --- The player's hand ------------------------------------------------- */
