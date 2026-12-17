@@ -4,7 +4,7 @@
 <script lang="ts">
   import { findGame } from '../../lib/games'
   import type { RoomView } from '../../lib/net/protocol'
-  import { send } from '../../lib/net/session.svelte'
+  import { online, send } from '../../lib/net/session.svelte'
   import Invites from './Invites.svelte'
 
   let { room, isHost }: { room: RoomView; isHost: boolean } = $props()
@@ -14,8 +14,12 @@
     game?.online?.() ?? Promise.reject(new Error('no online version')),
   )
   const playing = $derived(room.playing!)
-  /** Someone dropped out: their seat is held until a new invite brings them back. */
+  /**
+   * Someone dropped out and their seat is held. Through the room link they
+   * find their own way back; otherwise it takes a new invite.
+   */
   const away = $derived(room.members.filter((m) => !m.connected))
+  const needsInvite = $derived(online.mode === 'invite' || online.signalLost)
 
   function act(action: unknown) {
     send({ k: 'act', action })
@@ -42,7 +46,7 @@
     <p class="note">This game failed to load. Try leaving and joining again.</p>
   {/await}
 
-  {#if isHost && away.length > 0}
+  {#if isHost && needsInvite && away.length > 0}
     <details class="back-in">
       <summary>
         {away.map((m) => m.name).join(', ')} lost the connection. Invite them back

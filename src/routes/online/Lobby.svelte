@@ -5,13 +5,40 @@
     type OnlineModule,
     type RoomView,
   } from '../../lib/net/protocol'
-  import { send } from '../../lib/net/session.svelte'
+  import { roomLink } from '../../lib/net/config'
+  import { online, send } from '../../lib/net/session.svelte'
   import Invites from './Invites.svelte'
   import type { Difficulty } from '../../games/shared/difficulty'
 
   let { room, isHost }: { room: RoomView; isHost: boolean } = $props()
 
   const onlineGames = GAMES.filter((game) => game.online)
+
+  /** The room link works only while the server that introduces people does. */
+  const linkWorks = $derived(online.mode === 'link' && !online.signalLost)
+  const link = $derived(roomLink(room.code))
+  const canShare = typeof navigator !== 'undefined' && 'share' in navigator
+  let copied = $state(false)
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link)
+      copied = true
+      setTimeout(() => (copied = false), 2000)
+    } catch {
+      // The link is on screen to copy by hand if the clipboard is refused.
+    }
+  }
+
+  function share() {
+    void navigator
+      .share({
+        title: 'Tabletop Tavern',
+        text: `Join my room ${room.code}`,
+        url: link,
+      })
+      .catch(() => {})
+  }
 
   const members = $derived(new Map(room.members.map((m) => [m.id, m])))
   const mySeat = $derived(
@@ -66,7 +93,37 @@
   {#if isHost}
     <section aria-labelledby="invite">
       <h2 id="invite">Invite people</h2>
-      <Invites />
+      {#if linkWorks}
+        <p class="note">
+          Share this link. Anyone who opens it can join, up to {MAX_MEMBERS} people.
+        </p>
+        <div class="link">
+          <input
+            readonly
+            value={link}
+            aria-label="Room link"
+            onfocus={(e) => e.currentTarget.select()}
+          />
+          <button onclick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
+          {#if canShare}
+            <button onclick={share}>Share</button>
+          {/if}
+        </div>
+        <p class="note">
+          Or join from the app with the code <strong>{room.code}</strong>.
+        </p>
+        <details class="fallback">
+          <summary>Someone can’t get in with the link?</summary>
+          <Invites />
+        </details>
+      {:else}
+        <p class="warning" role="status">
+          {online.signalLost
+            ? 'Lost touch with the online play server, so the room link has stopped working. Everyone here can keep playing; invite anyone else one at a time.'
+            : 'Couldn’t reach the online play server, so invite people one at a time.'}
+        </p>
+        <Invites />
+      {/if}
     </section>
   {/if}
 
@@ -200,11 +257,37 @@
   }
 
   .note,
-  .choice {
+  .choice,
+  .warning {
     margin: 0;
     color: var(--text-muted);
   }
 
+  .warning {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    background: var(--btn);
+    color: var(--text);
+  }
+
+  .link {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .link input {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+
+  .fallback summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+  }
+
+  input,
   select {
     padding: 10px 12px;
     border: 1px solid var(--border);
@@ -238,6 +321,7 @@
     color: var(--btn-active-text);
   }
 
+  input:focus-visible,
   select:focus-visible,
   button:focus-visible {
     outline: 2px solid var(--focus-ring);

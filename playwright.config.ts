@@ -32,6 +32,16 @@ export default defineConfig({
     // The website as it deploys, for e2e/site.spec.ts: the landing page with
     // the game beneath it at /play/. Built into its own directory, so it never
     // races the build above.
+    // The signalling server, for e2e/online.spec.ts. No STUN servers: the two
+    // browsers are on the same machine and need nothing beyond their own
+    // addresses, and the suite shouldn't depend on anyone else's server.
+    {
+      command: 'node server/signal/src/main.ts',
+      port: 8787,
+      env: { PORT: '8787', ICE_SERVERS: '[]' },
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
     {
       command: 'pnpm build:site && pnpm preview:site --port 4174',
       url: 'http://localhost:4174',
