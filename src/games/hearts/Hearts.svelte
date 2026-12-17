@@ -22,7 +22,6 @@
     winningPlay,
     YOU,
     type Game,
-    type Seat,
     type Target,
   } from './game'
   import {
