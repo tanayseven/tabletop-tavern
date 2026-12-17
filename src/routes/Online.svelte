@@ -1,15 +1,19 @@
 <!--
   Online play: hosting or joining a room, its lobby, and the game in progress.
-  `code` is null on the start screen and the room's code otherwise. An invite
-  link adds `invite`, the host's half of the connection for one guest.
+  `code` is null on the start screen and the room's code otherwise, which is
+  also what a room link opens. An invite link (the fallback when the
+  signalling server can't be reached) adds `invite`, the host's half of the
+  connection for one guest.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte'
   import ThemeToggle from '../components/ThemeToggle.svelte'
   import { inviteFromLink } from '../lib/net/invite'
   import { webrtcAvailable } from '../lib/net/peer'
   import {
     host,
-    join,
+    joinByCode,
+    joinByInvite,
     leave,
     online,
     savedName,
@@ -26,14 +30,17 @@
   const canShare = typeof navigator !== 'undefined' && 'share' in navigator
 
   let name = $state(savedName())
-  let pastedLink = $state('')
+  let joinText = $state('')
   let badLink = $state(false)
   let copied = $state(false)
 
   const status = $derived(online.status)
   /** The room this page is showing, once we're in it. */
   const room = $derived(
-    status.kind === 'ready' && online.view?.code === code ? online.view : null,
+    (status.kind === 'ready' || status.kind === 'reconnecting') &&
+      online.view?.code === code
+      ? online.view
+      : null,
   )
   const inRoom = $derived(room !== null)
   const isHost = $derived(online.role === 'host')
@@ -44,7 +51,25 @@
     if (room && invite) router.replace(`/online/${room.code}`)
   })
 
+  // Opening another link in the same tab starts afresh rather than showing
+  // the last one's failure.
+  let shown: string | null = null
+  $effect(() => {
+    const route = `${code}/${invite}`
+    if (shown !== null && route !== shown) {
+      untrack(() => {
+        if (online.status.kind === 'failed') leave()
+      })
+    }
+    shown = route
+  })
+
   const FAILURES: Record<Failure, string> = {
+    'no-room':
+      'There’s no room with that code. Check it, or ask the host for a new link.',
+    busy: 'The online play server is busy. Try again in a minute, or ask the host for an invite link.',
+    offline:
+      'Couldn’t reach the online play server. Ask the host to send you an invite link instead: they can make one in the room.',
     'bad-invite':
       'This invite link doesn’t work. It may have been cut short when it was copied: ask the host for a new one.',
     closed: 'The host closed this room.',
@@ -58,21 +83,33 @@
     lost: 'Lost the connection to the host. Ask them for a new invite link to get back in; if a game is under way, your seat is kept.',
   }
 
-  function startHosting(event: SubmitEvent) {
+  async function startHosting(event: SubmitEvent) {
     event.preventDefault()
-    router.navigate(`/online/${host(name)}`)
+    const opened = await host(name)
+    router.navigate(`/online/${opened}`)
   }
 
-  function openLink(event: SubmitEvent) {
+  /** A room code, a room link or an invite link, however it was pasted. */
+  function openJoin(event: SubmitEvent) {
     event.preventDefault()
-    const found = inviteFromLink(pastedLink)
-    badLink = !found
-    if (found) router.navigate(`/online/${found.room}/${found.invite}`)
+    const found = inviteFromLink(joinText)
+    if (found) {
+      badLink = false
+      router.navigate(`/online/${found.room}/${found.invite}`)
+      return
+    }
+    const text = joinText.trim()
+    const room =
+      /#\/online\/([A-Za-z]{6})\/?$/.exec(text)?.[1] ??
+      /^([A-Za-z]{6})$/.exec(text)?.[1]
+    badLink = !room
+    if (room) router.navigate(`/online/${room.toUpperCase()}`)
   }
 
   function joinThisRoom(event: SubmitEvent) {
     event.preventDefault()
-    if (invite) void join(invite, name)
+    if (invite) void joinByInvite(invite, name)
+    else if (code) void joinByCode(code, name)
   }
 
   async function copyReply(reply: string) {
@@ -127,6 +164,11 @@
       {:else}
         <Lobby {room} {isHost} />
       {/if}
+      {#if status.kind === 'reconnecting'}
+        <p class="banner" role="status">Connection lost. Reconnecting…</p>
+      {/if}
+    {:else if status.kind === 'connecting'}
+      <p class="message" role="status">Connecting…</p>
     {:else if status.kind === 'answering'}
       <p class="message" role="status">Making your reply code…</p>
     {:else if status.kind === 'replied'}
@@ -157,7 +199,7 @@
         <p class="message" role="alert">{FAILURES[status.reason]}</p>
         <button class="primary" onclick={tryAgain}>Try again</button>
       </div>
-    {:else if code && invite}
+    {:else if code}
       <form class="panel" onsubmit={joinThisRoom}>
         <h2>Join room {code}</h2>
         <label>
@@ -171,13 +213,6 @@
         </label>
         <button class="primary" type="submit">Join</button>
       </form>
-    {:else if code}
-      <div class="panel">
-        <p class="message">
-          To join room {code}, open the invite link the host sent you. Each link
-          works once, so if yours has been used, ask them for a new one.
-        </p>
-      </div>
     {:else}
       <div class="panel">
         <label>
@@ -193,29 +228,29 @@
         <form class="option" onsubmit={startHosting}>
           <h2>Host a room</h2>
           <p class="note">
-            You send each person an invite link, and they send you back a reply
-            code. Your device runs the game for everyone.
+            You get a link to share. Your device runs the game for everyone.
           </p>
           <button class="primary" type="submit">Host</button>
         </form>
 
-        <form class="option" onsubmit={openLink}>
+        <form class="option" onsubmit={openJoin}>
           <h2>Join a room</h2>
           <p class="note">
-            Open the invite link the host sent you, or paste it here.
+            Open the link the host sent you, or paste it or the room code here.
           </p>
           <label>
-            Invite link
+            Room code or link
             <input
-              bind:value={pastedLink}
+              bind:value={joinText}
               autocomplete="off"
+              autocapitalize="characters"
               spellcheck="false"
-              placeholder="https://…"
+              placeholder="ABCDEF"
             />
           </label>
           {#if badLink}
             <p class="note" role="alert">
-              That isn’t an invite link. Check it was copied in full.
+              That isn’t a room code or link. Check it was copied in full.
             </p>
           {/if}
           <button type="submit">Join</button>
@@ -334,6 +369,13 @@
     font-size: 1rem;
     resize: vertical;
     word-break: break-all;
+  }
+
+  .banner {
+    margin: var(--gap-grid) auto 0;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    background: var(--btn);
   }
 
   .buttons {

@@ -1,6 +1,25 @@
 import { isWeb } from '../platform'
 import type { IceServer } from './peer'
 
+/** Where the production signalling server lives. */
+export const DEFAULT_SIGNAL_URL = 'wss://tavern-signal.tanay.tech'
+
+/**
+ * Overridable per browser, so the e2e suite can point a production build at a
+ * local server, or at nothing to exercise the fallback.
+ */
+export const SIGNAL_OVERRIDE_KEY = 'tavern.signal-url'
+
+export function signalUrl(): string {
+  try {
+    const override = localStorage.getItem(SIGNAL_OVERRIDE_KEY)
+    if (override) return override
+  } catch {
+    // Storage can be unavailable (private modes, sandboxed frames).
+  }
+  return import.meta.env.VITE_SIGNAL_URL || DEFAULT_SIGNAL_URL
+}
+
 /** The public web build. Invite links point here, whatever the host runs. */
 export const PUBLIC_PLAY_URL = 'https://tabletoptavern.tanay.tech/play/'
 
@@ -32,14 +51,21 @@ export function iceServers(): IceServer[] {
   return DEFAULT_ICE
 }
 
+/** The base every shared link starts from. */
+function playUrl(): string {
+  return isWeb ? `${location.origin}${location.pathname}` : PUBLIC_PLAY_URL
+}
+
+/** A room's own link: anyone who opens it joins through the server. */
+export function roomLink(room: string): string {
+  return `${playUrl()}#/online/${room}`
+}
+
 /**
  * The link a host sends one guest. In a browser it is this page, so a locally
  * served or preview build invites to itself; inside the app, where the page's
  * own address means nothing to anyone else, it is the public web build.
  */
 export function inviteLink(room: string, invite: string): string {
-  const base = isWeb
-    ? `${location.origin}${location.pathname}`
-    : PUBLIC_PLAY_URL
-  return `${base}#/online/${room}/${invite}`
+  return `${playUrl()}#/online/${room}/${invite}`
 }

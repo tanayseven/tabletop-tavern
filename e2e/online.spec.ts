@@ -2,17 +2,31 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 
 /**
  * Online play end to end: real browsers and a real WebRTC connection between
- * two pages over the loopback interface, set up the way people do it, by
- * passing an invite link one way and a reply code the other.
+ * two pages over the loopback interface. Normally the signalling server
+ * (started by playwright.config.ts on port 8787) introduces them and a guest
+ * just opens the room's link. Without it, people get in by passing an invite
+ * link one way and a reply code the other.
  */
 
-async function player(browser: Browser): Promise<Page> {
+const SIGNAL = 'ws://localhost:8787'
+/** Nothing listens here, so the page can't reach a server at all. */
+const NO_SIGNAL = 'ws://localhost:9'
+
+async function player(
+  browser: Browser,
+  { server = true }: { server?: boolean } = {},
+): Promise<Page> {
   const context = await browser.newContext()
-  // No STUN server: the two pages share a machine, and the suite shouldn't
-  // depend on anyone else's server.
-  await context.addInitScript(() => {
-    localStorage.setItem('tavern.ice', '[]')
-  })
+  // The production build points at the production server; this browser talks
+  // to the local one, or to nothing. No STUN server either: the two pages
+  // share a machine, and the suite shouldn't depend on anyone else's server.
+  await context.addInitScript(
+    (url) => {
+      localStorage.setItem('tavern.signal-url', url)
+      localStorage.setItem('tavern.ice', '[]')
+    },
+    server ? SIGNAL : NO_SIGNAL,
+  )
   return context.newPage()
 }
 
@@ -44,7 +58,28 @@ async function openInvite(host: Page, guest: Page, name: string) {
   return reply.inputValue()
 }
 
-async function joinRoom(host: Page, guest: Page, code: string, name: string) {
+/** Through the server: the guest opens the room's link. */
+async function joinByLink(guest: Page, code: string, name: string) {
+  await guest.goto(`/#/online/${code}`)
+  await guest.getByLabel('Your name').fill(name)
+  await guest.getByRole('button', { name: 'Join' }).click()
+  // Generous: setting up the WebRTC connection on a loaded CI runner can take a
+  // few seconds.
+  await expect(
+    guest.getByRole('heading', {
+      level: 1,
+      name: `Room ${code.toUpperCase()}`,
+    }),
+  ).toBeVisible({ timeout: 15_000 })
+}
+
+/** Without the server: an invite link one way, a reply code the other. */
+async function joinByInvite(
+  host: Page,
+  guest: Page,
+  code: string,
+  name: string,
+) {
   const reply = await openInvite(host, guest, name)
   await host.getByRole('textbox', { name: 'Reply code' }).fill(reply)
   await host.getByRole('button', { name: 'Let them in' }).click()
@@ -69,10 +104,11 @@ test('two people play Tic Tac Toe across two browsers', async ({ browser }) => {
   const ben = await player(browser)
 
   const code = await hostRoom(hana, 'Hana')
-  await joinRoom(hana, ben, code, 'Ben')
-  await expect(hana.getByRole('textbox', { name: /^Invite link/ })).toHaveCount(
-    0,
+  await expect(hana.getByRole('textbox', { name: 'Room link' })).toHaveValue(
+    new RegExp(`#/online/${code}$`),
   )
+
+  await joinByLink(ben, code.toLowerCase(), 'Ben')
   await expect(
     hana.getByRole('listitem').filter({ hasText: 'Ben' }),
   ).toBeVisible()
@@ -161,8 +197,60 @@ test('a host can play a computer player with nobody else in the room', async ({
   await expect(marks).toHaveCount(weStart ? 2 : 1)
 })
 
-test('a broken invite link says so', async ({ browser }) => {
+test('a code for a room that does not exist says so', async ({ browser }) => {
   const ben = await player(browser)
+  await ben.goto('/#/online/ZZZZZZ')
+  await ben.getByLabel('Your name').fill('Ben')
+  await ben.getByRole('button', { name: 'Join' }).click()
+  await expect(ben.getByRole('alert')).toHaveText(
+    /There’s no room with that code/,
+  )
+})
+
+test('without the server, people get in with invites and reply codes', async ({
+  browser,
+}) => {
+  const hana = await player(browser, { server: false })
+  const ben = await player(browser, { server: false })
+  const code = await hostRoom(hana, 'Hana')
+  await expect(hana.getByRole('status')).toHaveText(
+    /Couldn’t reach the online play server/,
+  )
+  await expect(hana.getByRole('textbox', { name: 'Room link' })).toHaveCount(0)
+
+  await joinByInvite(hana, ben, code, 'Ben')
+  await expect(hana.getByRole('textbox', { name: /^Invite link/ })).toHaveCount(
+    0,
+  )
+  await expect(
+    ben.getByRole('listitem').filter({ hasText: 'Hana' }),
+  ).toBeVisible()
+
+  await hana.getByRole('button', { name: 'Close room' }).click()
+  await expect(ben.getByText('The host closed this room.')).toBeVisible()
+})
+
+test('a guest who cannot reach the server is let in with an invite', async ({
+  browser,
+}) => {
+  const hana = await player(browser)
+  const ben = await player(browser, { server: false })
+  const code = await hostRoom(hana, 'Hana')
+
+  await ben.goto(`/#/online/${code}`)
+  await ben.getByLabel('Your name').fill('Ben')
+  await ben.getByRole('button', { name: 'Join' }).click()
+  await expect(ben.getByRole('alert')).toHaveText(/send you an invite link/)
+
+  await hana.getByText('Someone can’t get in with the link?').click()
+  await joinByInvite(hana, ben, code, 'Ben')
+  await expect(
+    hana.getByRole('listitem').filter({ hasText: 'Ben' }),
+  ).toBeVisible()
+})
+
+test('a broken invite link says so', async ({ browser }) => {
+  const ben = await player(browser, { server: false })
   await ben.goto('/#/online/ABCDEF/notaninvite')
   await ben.getByLabel('Your name').fill('Ben')
   await ben.getByRole('button', { name: 'Join' }).click()
@@ -174,8 +262,8 @@ test('a broken invite link says so', async ({ browser }) => {
 test('a reply code only works for the invite it answers', async ({
   browser,
 }) => {
-  const hana = await player(browser)
-  const ben = await player(browser)
+  const hana = await player(browser, { server: false })
+  const ben = await player(browser, { server: false })
   await hostRoom(hana, 'Hana')
   const reply = await openInvite(hana, ben, 'Ben')
   await hana.getByRole('button', { name: 'Cancel' }).click()
@@ -190,9 +278,9 @@ test('a reply code only works for the invite it answers', async ({
   await expect(hana.getByRole('alert')).toHaveText(/That isn’t a reply code/)
 })
 
-test('a pasted invite link opens the join screen', async ({ browser }) => {
-  const hana = await player(browser)
-  const ben = await player(browser)
+test('a pasted link or code opens the join screen', async ({ browser }) => {
+  const hana = await player(browser, { server: false })
+  const ben = await player(browser, { server: false })
   await hostRoom(hana, 'Hana')
   await hana.getByRole('button', { name: 'New invite link' }).click()
   const link = await hana
@@ -200,9 +288,17 @@ test('a pasted invite link opens the join screen', async ({ browser }) => {
     .inputValue()
 
   await ben.goto('/#/online')
-  await ben.getByLabel('Invite link').fill(`Join me: ${link}`)
+  await ben.getByLabel('Room code or link').fill(`Join me: ${link}`)
   await ben.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(ben).toHaveURL(/#\/online\/[A-Z]{6}\/[A-Za-z0-9_-]+$/)
   await expect(ben.getByRole('heading', { name: /^Join room / })).toBeVisible()
+
+  await ben.goto('/#/online')
+  await ben.getByLabel('Room code or link').fill('abcdef')
+  await ben.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(
+    ben.getByRole('heading', { name: 'Join room ABCDEF' }),
+  ).toBeVisible()
 })
 
 test('the menu links to online play', async ({ page }) => {
