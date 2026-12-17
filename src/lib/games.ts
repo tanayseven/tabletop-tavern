@@ -120,6 +120,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Checkers',
     status: 'ready',
     load: () => import('../games/checkers/Checkers.svelte'),
+    online: () =>
+      import('../games/checkers/online').then((module) => module.default),
   },
   {
     id: 'solitaire',
