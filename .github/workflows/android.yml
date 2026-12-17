@@ -1,0 +1,168 @@
+name: Android build
+run-name: Android build ${{ inputs.tag || github.ref_name }}
+
+# The Android app, built with Tauri, for a release's date tag: YYYY.MM.DD, or
+# YYYY.MM.DD.N for the Nth release that day (scripts/release/version.sh rejects any
+# other shape). Ported from tanayseven/celebrations. It runs when a date tag's pushed,
+# the nightly release tag workflow calls it for the tag it's just made, as tags pushed by
+# a workflow don't start others, and it can be run by hand to build a tag again.
+#
+# It attaches a universal APK to the release, and, once the upload key is in the
+# secrets, the signed app bundle, which it publishes to Google Play once the Play
+# service account is there too.
+on:
+  push:
+    tags:
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]'
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9]*'
+  workflow_call:
+    inputs:
+      tag:
+        description: The date tag to build and release
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The date tag to build and release again, such as 2026.12.17
+        required: true
+        type: string
+
+permissions:
+  contents: write # This is required to create the release and attach the APK and bundle to it
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      # The tag it was called with, or the one that was pushed
+      TAG: ${{ inputs.tag || github.ref_name }}
+      # Every one of mise's protections, which it only takes from the environment
+      MISE_PARANOID: 1
+      # So mise's calls to GitHub (provenance checks, release downloads) are
+      # authenticated, rather than sharing the runner's anonymous rate limit
+      GITHUB_TOKEN: ${{ github.token }}
+      # Here, as a secret can't be tested in a step's if
+      UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          # With every tag, so the notes for Google Play can list what's changed since
+          # the last release
+          fetch-depth: 0
+
+      # Node, pnpm, Rust and the JDK Gradle runs on, as locked in mise.lock
+      - name: Setup tools with mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: node pnpm rust java
+          cache: true
+
+      # The four ABIs a universal APK carries: phones, old phones, and the emulators
+      - name: Add the Android Rust targets
+        run: |
+          mise x rust -- rustup target add \
+            aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android
+
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - run: pnpm install --frozen-lockfile
+
+      # The upload key, from the secrets: the keystore in base64 and its password. The
+      # app's Gradle build signs the APK and the bundle with it. Without it the APK is
+      # signed with a throwaway debug key, so it still installs, but a later one can't
+      # update it, and there's no bundle for Google Play
+      - name: Unpack the upload key
+        if: env.UPLOAD_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          echo "ANDROID_UPLOAD_KEYSTORE=$RUNNER_TEMP/upload-keystore.jks" >> "$GITHUB_ENV"
+
+      # The runner comes with the Android SDK and NDK. The tag versions the app: its
+      # versionCode from version.sh, and RELEASE_TAG as the versionName players see
+      - name: Build the APK, and the app bundle when there's an upload key
+        env:
+          RELEASE_TAG: ${{ env.TAG }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          # The runner's newest NDK: its own variable, in the shell's environment rather
+          # than the workflow's env context
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          semver=$(scripts/release/version.sh "$TAG" semver)
+          code=$(scripts/release/version.sh "$TAG" code)
+          formats=(--apk)
+          if [ -n "${ANDROID_UPLOAD_KEYSTORE:-}" ]; then
+            formats+=(--aab)
+          else
+            echo "No upload key in the secrets, so the APK is debug-signed and there's no app bundle"
+          fi
+          pnpm tauri android build --ci "${formats[@]}" \
+            --config "{\"version\":\"$semver\",\"bundle\":{\"android\":{\"versionCode\":$code}}}"
+          outputs=src-tauri/gen/android/app/build/outputs
+          cp "$outputs/apk/universal/release/app-universal-release.apk" "tabletop-tavern-$TAG-android.apk"
+          if [ -n "${ANDROID_UPLOAD_KEYSTORE:-}" ]; then
+            cp "$outputs/bundle/universalRelease/app-universal-release.aab" "tabletop-tavern-$TAG-android.aab"
+          fi
+          rm -f "$RUNNER_TEMP/upload-keystore.jks"
+
+      # The desktop build attaches its packages to the same release, so whichever gets
+      # there first makes it, and the other adds to it
+      - name: Attach the APK and the app bundle to a release for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --generate-notes || true
+          fi
+          gh release upload "$TAG" tabletop-tavern-"$TAG"-android.* --clobber
+
+      # What's new in it, for its players: the commits since the tag before it
+      - name: Write the notes for Google Play
+        if: env.PLAY_SERVICE_ACCOUNT_JSON != '' && hashFiles(format('tabletop-tavern-{0}-android.aab', env.TAG)) != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/whatsnew"
+          scripts/release/notes.sh "$TAG" > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+          cat "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+
+      # Uploads the bundle to Google Play and releases it to everyone on internal testing,
+      # which Google doesn't review, so its testers get it first. Only once Play's set up,
+      # with the service account's key in the secrets; Play also needs the first bundle
+      # uploaded by hand in Play Console before its API accepts any. Play refuses a
+      # version code it already has, so a tag already published fails here, and a fix
+      # needs a new tag. The action's pinned to its commit, as it's handed the key
+      - name: Publish the app bundle to Google Play's internal testing
+        id: play
+        if: env.PLAY_SERVICE_ACCOUNT_JSON != '' && hashFiles(format('tabletop-tavern-{0}-android.aab', env.TAG)) != ''
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ env.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: tech.tanay.tabletoptavern
+          releaseFiles: tabletop-tavern-${{ env.TAG }}-android.aab
+          releaseName: ${{ env.TAG }}
+          tracks: internal
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+
+      # Then the same build, which Play now has, goes on its other tracks without being
+      # uploaded again: closed (alpha) and open (beta) testing, and production as a staged
+      # rollout to a fifth of its users, each once Google's reviewed it. It's rolled out to
+      # everyone by hand in Play Console. Each track's changed on its own, so one Play
+      # won't take doesn't stop the others. The script's taken from this workflow's own
+      # commit, which is never older than the tag, so a fix to it applies when an older
+      # tag's run again
+      - name: Release it on Google Play's closed and open testing, and production for 20% of users
+        if: steps.play.outcome == 'success'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/workflow" "$GITHUB_SHA"
+          "$RUNNER_TEMP/workflow/scripts/release/play-release.sh" tech.tanay.tabletoptavern "$TAG" \
+            "$RUNNER_TEMP/whatsnew/whatsnew-en-US" alpha beta production:0.2

@@ -13,14 +13,21 @@ export const RELEASES_URL = `https://github.com/${REPO}/releases`
 export const LATEST_RELEASE_URL = `${RELEASES_URL}/latest`
 export const LATEST_RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`
 
-export type Platform = 'windows' | 'macos' | 'linux'
+export type Platform = 'windows' | 'macos' | 'linux' | 'android'
 
-export const PLATFORMS: readonly Platform[] = ['windows', 'macos', 'linux']
+export const PLATFORMS: readonly Platform[] = [
+  'windows',
+  'macos',
+  'linux',
+  'android',
+]
 
 export interface Download {
   platform: Platform
   /** What the file is, to a player: "Installer", "Debian, Ubuntu". */
   kind: string
+  /** The processor it's for, where a platform has more than one: "x64", "Arm". */
+  arch?: string
   /** Its type, shown beside the size: ".exe", ".deb". */
   type: string
   url: string
@@ -47,24 +54,57 @@ interface Rule {
   test: RegExp
   platform: Platform
   kind: string
+  arch?: string
   type: string
   recommended?: boolean
 }
 
 /**
- * In the order they're listed under each platform. Anything matching none of
- * them (the zipped web build, updater signatures) isn't offered: the browser
- * card covers the web build better than a zip does.
+ * In the order they're listed under each platform. Release files are named
+ * tabletop-tavern-<tag>-<platform>.<type> (scripts/release/collect-desktop.sh and
+ * android.yml), so change them together. The rules also match the names Tauri gave
+ * v0.5.0's files, so the page works before the first date-tagged release.
+ *
+ * Anything matching none of them (the Google Play bundle, the zipped web build)
+ * isn't offered: the browser card covers the web build better than a zip does.
  */
 const RULES: readonly Rule[] = [
   {
-    test: /-setup\.exe$/i,
+    test: /(-windows-x64|_x64)-setup\.exe$/i,
     platform: 'windows',
     kind: 'Installer',
+    arch: 'x64',
     type: '.exe',
     recommended: true,
   },
-  { test: /\.msi$/i, platform: 'windows', kind: 'Installer', type: '.msi' },
+  {
+    test: /-windows-arm64-setup\.exe$/i,
+    platform: 'windows',
+    kind: 'Installer',
+    arch: 'Arm',
+    type: '.exe',
+  },
+  {
+    test: /\.msi$/i,
+    platform: 'windows',
+    kind: 'Installer',
+    arch: 'x64',
+    type: '.msi',
+  },
+  {
+    test: /-windows-x64\.zip$/i,
+    platform: 'windows',
+    kind: 'Portable',
+    arch: 'x64',
+    type: '.zip',
+  },
+  {
+    test: /-windows-arm64\.zip$/i,
+    platform: 'windows',
+    kind: 'Portable',
+    arch: 'Arm',
+    type: '.zip',
+  },
   {
     test: /\.dmg$/i,
     platform: 'macos',
@@ -72,11 +112,20 @@ const RULES: readonly Rule[] = [
     type: '.dmg',
     recommended: true,
   },
+  { test: /-macos\.zip$/i, platform: 'macos', kind: 'App', type: '.zip' },
   {
     test: /\.app\.tar\.gz$/i,
     platform: 'macos',
     kind: 'App',
     type: '.tar.gz',
+  },
+  // The suggestion for Linux, as the one file that runs on any distribution.
+  {
+    test: /\.AppImage$/i,
+    platform: 'linux',
+    kind: 'Any distribution',
+    type: '.AppImage',
+    recommended: true,
   },
   { test: /\.deb$/i, platform: 'linux', kind: 'Debian, Ubuntu', type: '.deb' },
   {
@@ -85,12 +134,23 @@ const RULES: readonly Rule[] = [
     kind: 'Fedora, openSUSE',
     type: '.rpm',
   },
-  // The suggestion for Linux, as the one file that runs on any distribution.
   {
-    test: /\.AppImage$/i,
+    test: /\.pkg\.tar\.zst$/i,
     platform: 'linux',
-    kind: 'Any other',
-    type: '.AppImage',
+    kind: 'Arch Linux',
+    type: '.pkg.tar.zst',
+  },
+  {
+    test: /-linux-x64\.tar\.gz$/i,
+    platform: 'linux',
+    kind: 'Portable',
+    type: '.tar.gz',
+  },
+  {
+    test: /\.apk$/i,
+    platform: 'android',
+    kind: 'App',
+    type: '.apk',
     recommended: true,
   },
 ]
@@ -102,6 +162,7 @@ export function parseRelease(release: GitHubRelease): Release {
       .map((asset) => ({
         platform: rule.platform,
         kind: rule.kind,
+        arch: rule.arch,
         type: rule.type,
         url: asset.browser_download_url,
         bytes: asset.size,
@@ -129,15 +190,17 @@ export function formatSize(bytes: number): string {
 }
 
 /**
- * The visitor's desktop system, or null where there's no app to suggest
- * (phones and tablets get the browser instead). iPadOS reports itself as a
- * Mac, so a touchscreen "Mac" is taken to be an iPad.
+ * The visitor's system, or null where there's no app to suggest (iPhones and
+ * iPads get the browser instead). iPadOS reports itself as a Mac, so a
+ * touchscreen "Mac" is taken to be an iPad. Android's user agent says Linux
+ * too, so it's checked first.
  */
 export function detectPlatform(
   userAgent: string,
   maxTouchPoints = 0,
 ): Platform | null {
-  if (/Android|iPhone|iPad|iPod/i.test(userAgent)) return null
+  if (/Android/i.test(userAgent)) return 'android'
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return null
   if (/Windows/i.test(userAgent)) return 'windows'
   if (/Macintosh|Mac OS X/i.test(userAgent)) {
     return maxTouchPoints > 1 ? null : 'macos'

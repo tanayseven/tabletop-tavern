@@ -35,6 +35,10 @@ jobs:
       - name: Unit and component tests
         run: pnpm test
 
+      # The release scripts, against stand-ins for butler and Google Play
+      - name: Release script tests
+        run: pnpm test:scripts
+
       - name: Build
         run: pnpm build
 

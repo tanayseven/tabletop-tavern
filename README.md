@@ -85,19 +85,22 @@ e2e/                    Playwright specs
 
 ## Releasing
 
-Push a tag:
+Releases are nightly and automatic. At 23:30 IST, if anything that ships has
+changed, `main` is tagged with the date (`2026.12.17`, or `2026.12.17.2` for a
+second release that day). That tag builds every platform and attaches the files
+to a GitHub release:
 
-```sh
-git tag v0.1.0 && git push origin v0.1.0
-```
+- **Windows**: installer and portable `.zip`, for x64 and Arm, and an `.msi`
+- **macOS**: a universal `.dmg`, and the app in a `.zip`
+- **Linux**: AppImage, `.deb`, `.rpm`, an Arch package, and a portable `.tar.gz`
+- **Android**: a universal APK, and a signed bundle for Google Play
+- **Web**: deployed to tabletoptavern.tanay.tech on every push to `main`, and to
+  itch.io with each release
 
-That builds desktop bundles for Linux, Windows and macOS (universal) plus a web
-build, and publishes them to GitHub Releases.
-
-To also publish to itch.io, set the repo variable `ITCH_TARGET` to your
-`user/game` slug and the repo secret `BUTLER_API_KEY` to an
-[itch.io API key](https://itch.io/user/settings/api-keys). Without both, the
-itch step is skipped.
+To release now, run **Nightly release tag** from the Actions tab. To try a
+desktop build without releasing it, run **Desktop build** with no tag. See
+[DEPLOYMENT.md](DEPLOYMENT.md) for the secrets that turn on signing, Google
+Play and itch.io.
 
 ## History
 

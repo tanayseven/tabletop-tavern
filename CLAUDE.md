@@ -398,16 +398,39 @@ game into `dist-site/play/`, and that directory is what deploys.
 
 ## CI/CD
 
-- `.github/workflows/ci.yml` — a `web` job (lint/check/test/build/e2e on Linux)
-  plus the website build, and a `desktop` job (`cargo check` of the Tauri shell across Linux/macOS/
-  Windows).
-- `.github/workflows/release.yml` — triggered by a `v*.*.*` tag. Creates a draft
-  release, builds desktop bundles via `tauri-apps/tauri-action`, builds and zips
-  the web app, undrafts, and pushes the web build to itch.io's `html5` channel
-  if `ITCH_TARGET`/`BUTLER_API_KEY` are set.
-- Mobile is not wired into CI. `tauri android init` / `tauri ios init` work
-  locally, but signed release builds need an Android keystore and Apple
-  certificates as repo secrets.
+The release pipeline is ported from `tanayseven/celebrations`; DEPLOYMENT.md has
+the whole of it, and the secrets each store needs.
+
+- `ci.yml` — on every push and pull request: lint, check, unit tests, release
+  script tests, the game and website builds, and e2e, plus `cargo check` of the
+  Tauri shell on all three desktop systems. On pushes to `main` it deploys the
+  website (see Website above).
+- `nightly-tag.yml` — at 23:30 IST, tags `main` `YYYY.MM.DD` (or `.N`) if
+  anything that ships has changed since the last date tag, then calls
+  `desktop.yml`, `android.yml` and `itch.yml` for it. A tag pushed by a workflow
+  doesn't start other workflows, which is why it calls them.
+- `desktop.yml` — Linux (AppImage, .deb, .rpm, Arch, portable .tar.gz),
+  Windows x64 and Arm (installer, portable .zip; .msi for x64) and universal
+  macOS (.dmg, .app in a .zip), attached to the tag's release. On a pull
+  request that touches the shell or the toolchain it builds them unreleased.
+- `android.yml` — a universal APK, and with the upload key a signed bundle,
+  published to Google Play when its service account is set.
+  `android-check.yml` builds an arm64 APK for pull requests.
+- `itch.yml` — every form of the release on its own itch.io channel.
+
+**Versions come from the date tag, never from a file.** The `0.0.1` in
+`package.json`, `tauri.conf.json` and `Cargo.toml` is what a local build
+carries; `scripts/release/version.sh` maps a tag to Tauri's semver and
+Android's versionCode, and the workflows pass them in with `--config`.
+
+**The Android project in `src-tauri/gen/android` is committed**, as Tauri
+generates it once and expects it kept. Its `app/build.gradle.kts` is edited by
+hand for release signing and the version name, so don't regenerate it with
+`tauri android init` without carrying those across.
+
+Release files are named `tabletop-tavern-<tag>-<platform>.<type>`. That name is
+written in `collect-desktop.sh`, `android.yml`, `itch.sh` and the website's
+`src/site/release.ts`, so change them together.
 
 ## Git
 

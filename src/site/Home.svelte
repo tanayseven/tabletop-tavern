@@ -27,12 +27,13 @@
     windows: 'Windows',
     macos: 'macOS',
     linux: 'Linux',
+    android: 'Android',
   }
 
   const PLATFORM_NOTES: Record<Platform, { needs: string; hint: string }> = {
     windows: {
-      needs: 'Windows 10 or later, on x64.',
-      hint: 'Windows may warn that it doesn’t recognise the app the first time it runs: choose “More info”, then “Run anyway”.',
+      needs: 'Windows 10 or later.',
+      hint: 'Most PCs are x64; Arm is for Windows on Arm, such as laptops with Snapdragon chips. The portable one runs from its folder, without installing. Windows may warn that it doesn’t recognise the app the first time: choose “More info”, then “Run anyway”.',
     },
     macos: {
       needs: 'One app for Macs with Apple silicon and with Intel.',
@@ -40,7 +41,11 @@
     },
     linux: {
       needs: 'For 64-bit PCs (x86-64).',
-      hint: 'Make the AppImage executable and run it, or install the .deb with sudo apt install ./ and its name.',
+      hint: 'Make the AppImage executable and run it, or install the .deb with sudo apt install ./ and its name, the .rpm with sudo dnf install ./, or the Arch package with sudo pacman -U.',
+    },
+    android: {
+      needs: 'Android 7.0 or newer.',
+      hint: 'Open the APK once it’s downloaded to install it, letting your browser install apps if it asks.',
     },
   }
 
@@ -79,7 +84,8 @@
   <p class="tagline">
     {playable.length} classic tabletop games under one roof: board games and dice,
     cards and puzzles, words and a little table sport. Play against a friend on one
-    screen or against the computer, in your browser or on Windows, macOS and Linux.
+    screen or against the computer, in your browser or on Windows, macOS, Linux and
+    Android.
   </p>
   <div class="actions">
     <a class="button primary" href={PLAY_PATH}>Play in your browser</a>
@@ -130,7 +136,7 @@
     </li>
     <li>
       <strong>Anywhere.</strong> In a browser on a computer, phone or tablet, or as
-      an app on Windows, macOS and Linux.
+      an app on Windows, macOS, Linux and Android.
     </li>
     <li>
       <strong>Light and dark.</strong> Follows your system, or pick one; your choice
@@ -165,9 +171,7 @@
     <div class="recommended">
       <p>For your <strong>{PLATFORM_NAMES[yours]}</strong></p>
       <a class="button primary big" href={suggestion.url}
-        >Download {suggestion.kind.toLowerCase()} ({formatSize(
-          suggestion.bytes,
-        )})</a
+        >Download ({suggestion.type}, {formatSize(suggestion.bytes)})</a
       >
     </div>
   {/if}
@@ -186,7 +190,11 @@
           {#each files as file (file.url)}
             <a class="file" href={file.url}>
               <span class="kind">{file.kind}</span>
-              <span class="detail">{file.type} · {formatSize(file.bytes)}</span>
+              <span class="detail"
+                >{file.arch ? `${file.arch} · ` : ''}{file.type} · {formatSize(
+                  file.bytes,
+                )}</span
+              >
             </a>
           {:else}
             <!-- While the release loads, or if GitHub can't be reached: the
