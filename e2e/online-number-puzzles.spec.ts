@@ -60,9 +60,12 @@ async function startPuzzle(
     ben.getByText(mode === 'race' ? /^Mode: Race/ : /^Mode: Co-op/),
   ).toBeVisible()
 
+  // A puzzle seats up to ten, so seat 2 onwards stay open after Hana sits.
   await hana.getByRole('button', { name: 'Sit here' }).first().click()
-  await expect(ben.getByRole('button', { name: 'Sit here' })).toHaveCount(1)
-  await ben.getByRole('button', { name: 'Sit here' }).click()
+  await expect(
+    ben.getByRole('listitem').filter({ hasText: /Seat 1(?!\d)/ }),
+  ).toContainText('Hana')
+  await ben.getByRole('button', { name: 'Sit here' }).first().click()
   await expect(
     ben.getByRole('listitem').filter({ hasText: 'Seat 2' }),
   ).toContainText('Ben (you)')
