@@ -90,6 +90,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Ludo',
     status: 'ready',
     load: () => import('../games/ludo/Ludo.svelte'),
+    online: () =>
+      import('../games/ludo/online').then((module) => module.default),
   },
   {
     id: 'snakes-and-ladders',
@@ -97,6 +99,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Snakes and Ladders',
     status: 'ready',
     load: () => import('../games/snakes-and-ladders/SnakesAndLadders.svelte'),
+    online: () =>
+      import('../games/snakes-and-ladders/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'chess',
@@ -161,6 +167,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Backgammon',
     status: 'ready',
     load: () => import('../games/backgammon/Backgammon.svelte'),
+    online: () =>
+      import('../games/backgammon/online').then((module) => module.default),
   },
   {
     id: 'mancala',
@@ -229,6 +237,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Yacht',
     status: 'ready',
     load: () => import('../games/yacht/Yacht.svelte'),
+    online: () =>
+      import('../games/yacht/online').then((module) => module.default),
   },
   {
     id: 'farkle',
@@ -236,6 +246,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Farkle',
     status: 'ready',
     load: () => import('../games/farkle/Farkle.svelte'),
+    online: () =>
+      import('../games/farkle/online').then((module) => module.default),
   },
   {
     id: 'liars-dice',
@@ -243,6 +255,8 @@ export const GAMES: readonly GameEntry[] = [
     title: "Liar's Dice",
     status: 'ready',
     load: () => import('../games/liars-dice/LiarsDice.svelte'),
+    online: () =>
+      import('../games/liars-dice/online').then((module) => module.default),
   },
   {
     id: 'carrom',
