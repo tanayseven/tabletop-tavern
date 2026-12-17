@@ -23,21 +23,21 @@ adding a game never means touching Rust.
 
 ## Commands
 
-| Command              | What it does                                    |
-| -------------------- | ----------------------------------------------- |
-| `pnpm dev`           | Vite dev server with hot reload                 |
-| `pnpm build`         | Production build into `dist/`                   |
-| `pnpm lint`          | Prettier check + ESLint                         |
-| `pnpm format`        | Prettier write                                  |
-| `pnpm check`         | `svelte-check` + `tsc` (types inside templates) |
-| `pnpm test`          | Vitest unit + component tests                   |
-| `pnpm e2e`           | Playwright, against a real production build     |
-| `pnpm desktop`       | `tauri dev` — the desktop app                   |
-| `pnpm desktop:build` | `tauri build` — desktop bundles                 |
-| `pnpm dev:site`      | Vite dev server for the website landing page    |
-| `pnpm build:site`    | The website into `dist-site/` (game at `play/`) |
-| `pnpm preview:site`  | Serve `dist-site/` as the website does          |
-| `pnpm signal`        | The online-play signalling server, on port 8787 |
+| Command              | What it does                                       |
+| -------------------- | -------------------------------------------------- |
+| `pnpm dev`           | Vite dev server with hot reload                    |
+| `pnpm build`         | Production build into `dist/`                      |
+| `pnpm lint`          | Prettier check + ESLint                            |
+| `pnpm format`        | Prettier write                                     |
+| `pnpm check`         | `svelte-check` + `tsc` (types inside templates)    |
+| `pnpm test`          | Vitest unit + component tests                      |
+| `pnpm e2e`           | Playwright, against a real production build        |
+| `pnpm desktop`       | `tauri dev` — the desktop app                      |
+| `pnpm desktop:build` | `tauri build` — desktop bundles                    |
+| `pnpm dev:site`      | Vite dev server for the website landing page       |
+| `pnpm build:site`    | The website into `dist-site/` (game at `play/`)    |
+| `pnpm preview:site`  | Serve `dist-site/` as the website does             |
+| `pnpm signal`        | The signalling server, on port 8787 (not used yet) |
 
 CI runs `lint`, `check`, `test`, `build` and `e2e`. Keep `pnpm lint` clean before
 pushing; CI fails on unformatted code.
@@ -64,8 +64,8 @@ pushing; CI fails on unformatted code.
 - `src/lib/net/`, `src/routes/Online.svelte`, `src/routes/online/` — online
   play: the room protocol, the host and guest ends, WebRTC, and the lobby (see
   Online play below)
-- `server/signal/` — the signalling server online play uses to connect
-  players; its own pnpm workspace package
+- `server/signal/` — a signalling server for online play, its own pnpm
+  workspace package; not deployed or used by the app yet
 - `site/index.html`, `src/site/` — the website's landing page (see Website below)
 - `e2e/` — Playwright specs
 - `docs/` — game design documents, one standalone HTML page per game plus
@@ -151,8 +151,11 @@ none do today, but the path stays tested.
 A room holds up to ten people. The host's device runs the game: guests send
 only what they want to do, the host checks it against the game's own rules,
 and everyone is sent a fresh view of the room. Nobody's device holds anything
-it isn't allowed to see, except the host's. Players find a room only through
-its invite link or six-letter code; there is no public list.
+it isn't allowed to see, except the host's. There is no public list of
+rooms, and no server: the host makes a single-use invite link for each guest,
+and the guest's device answers with a reply code that the host pastes in.
+Each carries one side's whole WebRTC description, ICE candidates included,
+deflated and base64url-encoded (`invite.ts`).
 
 - `src/lib/net/protocol.ts` — the messages, the `RoomView` every screen is
   drawn from, and **`NetGame`**, the interface a game implements to be played
@@ -161,8 +164,10 @@ its invite link or six-letter code; there is no public list.
 - `host.ts` / `guest.ts` — the two ends of a room. Neither touches the network
   or the DOM: they talk over a `Channel`, which is a WebRTC data channel in the
   app and an in-memory pair in `room.test.ts`.
-- `peer.ts` and `signal.ts` — WebRTC and the signalling client. The host
-  always makes the offer, one connection per guest.
+- `peer.ts` — WebRTC. The host always makes the offer, one connection per
+  guest. With nothing to trickle candidates through, each side waits for
+  gathering to finish (or a few seconds, as long as it has at least one).
+- `invite.ts` — encoding invites and reply codes.
 - `session.svelte.ts` — the room this window is in, at module level so moving
   between the lobby and a game never drops the connection.
 
@@ -174,11 +179,18 @@ board is shared between the local and online screens as `BoardGrid.svelte`.
 Unit-test the `NetGame` directly, and add the game to `e2e/online.spec.ts` if
 it needs more than the generic flow.
 
-`pnpm dev` talks to `pnpm signal` (see `.env.development`); production builds
-use `wss://tavern-signal.tanay.tech`. The e2e suite starts its own signalling
-server and points the browsers at it through the `tavern.signal-url`
-localStorage key. Chrome hides local addresses behind mDNS names, which a CI
-runner can't resolve, so `playwright.config.ts` turns that off.
+The only outside server the app uses is a public STUN server, so each device
+learns its own public address (`config.ts`). The e2e suite turns it off with
+the `tavern.ice` localStorage key, since its two browsers share a machine.
+Chrome hides local addresses behind mDNS names, which a CI runner can't
+resolve, so `playwright.config.ts` turns that off. A guest whose connection
+drops needs a new invite; mid-game, the host holds their seat and their
+rejoin token (sessionStorage, per room) reclaims it.
+
+`server/signal/` is a signalling server that would let a single room link
+replace the per-guest exchange. It is tested in CI and has a container image,
+but nothing deploys it and the app doesn't talk to it; the client side was
+removed, and is in the first commit of pull request #11.
 
 Where WebRTC is missing (some Linux webviews), the online screen says so and
 points at the web version rather than failing to connect.

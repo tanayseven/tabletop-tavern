@@ -1,25 +1,17 @@
 <script lang="ts">
   import { findGame, GAMES } from '../../lib/games'
-  import { inviteLink } from '../../lib/net/config'
   import {
     MAX_MEMBERS,
     type OnlineModule,
     type RoomView,
   } from '../../lib/net/protocol'
   import { send } from '../../lib/net/session.svelte'
+  import Invites from './Invites.svelte'
   import type { Difficulty } from '../../games/shared/difficulty'
 
-  let {
-    room,
-    isHost,
-    signalLost,
-  }: { room: RoomView; isHost: boolean; signalLost: boolean } = $props()
+  let { room, isHost }: { room: RoomView; isHost: boolean } = $props()
 
   const onlineGames = GAMES.filter((game) => game.online)
-
-  const link = $derived(inviteLink(room.code))
-  const canShare = typeof navigator !== 'undefined' && 'share' in navigator
-  let copied = $state(false)
 
   const members = $derived(new Map(room.members.map((m) => [m.id, m])))
   const mySeat = $derived(
@@ -51,26 +43,6 @@
     ),
   )
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link)
-      copied = true
-      setTimeout(() => (copied = false), 2000)
-    } catch {
-      // The link is on screen to copy by hand if the clipboard is refused.
-    }
-  }
-
-  function share() {
-    void navigator
-      .share({
-        title: 'Tabletop Tavern',
-        text: `Join my room ${room.code}`,
-        url: link,
-      })
-      .catch(() => {})
-  }
-
   function pick(event: Event) {
     const gameId = (event.currentTarget as HTMLSelectElement).value
     if (gameId) send({ k: 'pick', gameId })
@@ -91,33 +63,12 @@
 </script>
 
 <div class="lobby">
-  <section aria-labelledby="invite">
-    <h2 id="invite">Invite people</h2>
-    <p class="note">
-      Share this link. Anyone who opens it can join, up to {MAX_MEMBERS} people.
-    </p>
-    <div class="link">
-      <input
-        readonly
-        value={link}
-        aria-label="Room link"
-        onfocus={(e) => e.currentTarget.select()}
-      />
-      <button onclick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
-      {#if canShare}
-        <button onclick={share}>Share</button>
-      {/if}
-    </div>
-    <p class="note">
-      Or join from the app with the code <strong>{room.code}</strong>.
-    </p>
-    {#if signalLost && isHost}
-      <p class="warning" role="status">
-        Lost touch with the online play server. People already here can keep
-        playing, but nobody new can join until you open a new room.
-      </p>
-    {/if}
-  </section>
+  {#if isHost}
+    <section aria-labelledby="invite">
+      <h2 id="invite">Invite people</h2>
+      <Invites />
+    </section>
+  {/if}
 
   <section aria-labelledby="people">
     <h2 id="people">People ({room.members.length}/{MAX_MEMBERS})</h2>
@@ -249,31 +200,11 @@
   }
 
   .note,
-  .choice,
-  .warning {
+  .choice {
     margin: 0;
     color: var(--text-muted);
   }
 
-  .warning {
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    background: var(--btn);
-    color: var(--text);
-  }
-
-  .link {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .link input {
-    flex: 1 1 240px;
-    min-width: 0;
-  }
-
-  input,
   select {
     padding: 10px 12px;
     border: 1px solid var(--border);
@@ -307,7 +238,6 @@
     color: var(--btn-active-text);
   }
 
-  input:focus-visible,
   select:focus-visible,
   button:focus-visible {
     outline: 2px solid var(--focus-ring);

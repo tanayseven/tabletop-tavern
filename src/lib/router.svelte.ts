@@ -11,7 +11,7 @@ export type Route =
   | { name: 'splash' }
   | { name: 'menu' }
   | { name: 'game'; id: string }
-  | { name: 'online'; code: string | null }
+  | { name: 'online'; code: string | null; invite: string | null }
 
 export function parseHash(hash: string): Route {
   // Tolerate '', '#', '#/', and a trailing slash, and ignore any query string.
@@ -23,10 +23,17 @@ export function parseHash(hash: string): Route {
   const game = /^\/game\/([a-z0-9-]+)$/.exec(path)
   if (game) return { name: 'game', id: game[1] }
 
-  if (path === '/online') return { name: 'online', code: null }
+  if (path === '/online') return { name: 'online', code: null, invite: null }
   // Room codes are shown in capitals but typed however the player types them.
-  const room = /^\/online\/([a-z]{6})$/i.exec(path)
-  if (room) return { name: 'online', code: room[1].toUpperCase() }
+  // An invite link adds the invite itself, which is case-sensitive.
+  const room = /^\/online\/([a-z]{6})(?:\/([A-Za-z0-9_-]+))?$/i.exec(path)
+  if (room) {
+    return {
+      name: 'online',
+      code: room[1].toUpperCase(),
+      invite: room[2] ?? null,
+    }
+  }
 
   // Unknown routes fall back to the menu rather than erroring; a stale
   // bookmark should still land somewhere useful.

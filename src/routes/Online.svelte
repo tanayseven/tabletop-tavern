@@ -1,10 +1,11 @@
 <!--
   Online play: hosting or joining a room, its lobby, and the game in progress.
-  `code` is null on the start screen and the room's code otherwise, which is
-  also what an invite link opens.
+  `code` is null on the start screen and the room's code otherwise. An invite
+  link adds `invite`, the host's half of the connection for one guest.
 -->
 <script lang="ts">
   import ThemeToggle from '../components/ThemeToggle.svelte'
+  import { inviteFromLink } from '../lib/net/invite'
   import { webrtcAvailable } from '../lib/net/peer'
   import {
     host,
@@ -18,54 +19,74 @@
   import Lobby from './online/Lobby.svelte'
   import Playing from './online/Playing.svelte'
 
-  let { code }: { code: string | null } = $props()
+  let { code, invite }: { code: string | null; invite: string | null } =
+    $props()
 
   const supported = webrtcAvailable()
+  const canShare = typeof navigator !== 'undefined' && 'share' in navigator
 
   let name = $state(savedName())
-  let typedCode = $state('')
+  let pastedLink = $state('')
+  let badLink = $state(false)
+  let copied = $state(false)
 
   const status = $derived(online.status)
   /** The room this page is showing, once we're in it. */
   const room = $derived(
-    (status.kind === 'ready' || status.kind === 'reconnecting') &&
-      online.view?.code === code
-      ? online.view
-      : null,
+    status.kind === 'ready' && online.view?.code === code ? online.view : null,
   )
   const inRoom = $derived(room !== null)
   const isHost = $derived(online.role === 'host')
 
+  // Once in, drop the used invite from the address, so reloading or sharing
+  // the page doesn't hand out a link that no longer works.
+  $effect(() => {
+    if (room && invite) router.replace(`/online/${room.code}`)
+  })
+
   const FAILURES: Record<Failure, string> = {
-    'no-room':
-      'There’s no room with that code. Check it, or ask the host for a new link.',
+    'bad-invite':
+      'This invite link doesn’t work. It may have been cut short when it was copied: ask the host for a new one.',
     closed: 'The host closed this room.',
     full: 'This room is full: it holds 10 people.',
-    busy: 'The online play server is busy. Try again in a minute.',
     version:
       'You and the host are on different versions of Tabletop Tavern. Update and try again.',
-    offline:
-      'Couldn’t reach the online play server. Check your connection and try again.',
     unreachable:
       'Couldn’t connect to the host. Some networks block direct connections between devices.',
+    expired:
+      'The host didn’t let you in in time. Ask them for a new invite link.',
+    lost: 'Lost the connection to the host. Ask them for a new invite link to get back in; if a game is under way, your seat is kept.',
   }
 
-  async function startHosting(event: SubmitEvent) {
+  function startHosting(event: SubmitEvent) {
     event.preventDefault()
-    const opened = await host(name)
-    if (opened) router.navigate(`/online/${opened}`)
+    router.navigate(`/online/${host(name)}`)
   }
 
-  function joinByCode(event: SubmitEvent) {
+  function openLink(event: SubmitEvent) {
     event.preventDefault()
-    const cleaned = typedCode.trim().toUpperCase()
-    if (!/^[A-Z]{6}$/.test(cleaned)) return
-    router.navigate(`/online/${cleaned}`)
+    const found = inviteFromLink(pastedLink)
+    badLink = !found
+    if (found) router.navigate(`/online/${found.room}/${found.invite}`)
   }
 
   function joinThisRoom(event: SubmitEvent) {
     event.preventDefault()
-    if (code) void join(code, name)
+    if (invite) void join(invite, name)
+  }
+
+  async function copyReply(reply: string) {
+    try {
+      await navigator.clipboard.writeText(reply)
+      copied = true
+      setTimeout(() => (copied = false), 2000)
+    } catch {
+      // The code is on screen to copy by hand if the clipboard is refused.
+    }
+  }
+
+  function shareReply(reply: string) {
+    void navigator.share({ text: reply }).catch(() => {})
   }
 
   function exit() {
@@ -104,19 +125,39 @@
       {#if room.playing}
         <Playing {room} {isHost} />
       {:else}
-        <Lobby {room} {isHost} signalLost={online.signalLost} />
+        <Lobby {room} {isHost} />
       {/if}
-      {#if status.kind === 'reconnecting'}
-        <p class="banner" role="status">Connection lost. Reconnecting…</p>
-      {/if}
-    {:else if status.kind === 'connecting'}
-      <p class="message" role="status">Connecting…</p>
+    {:else if status.kind === 'answering'}
+      <p class="message" role="status">Making your reply code…</p>
+    {:else if status.kind === 'replied'}
+      <div class="panel">
+        <h2>Send this reply code to the host</h2>
+        <p class="note">
+          Send it back the same way the invite reached you. You’re in as soon as
+          they paste it. Keep this page open until then.
+        </p>
+        <textarea
+          readonly
+          rows="5"
+          aria-label="Reply code"
+          value={status.reply}
+          onfocus={(e) => e.currentTarget.select()}></textarea>
+        <div class="buttons">
+          <button class="primary" onclick={() => copyReply(status.reply)}>
+            {copied ? 'Copied' : 'Copy reply code'}
+          </button>
+          {#if canShare}
+            <button onclick={() => shareReply(status.reply)}>Share</button>
+          {/if}
+        </div>
+        <p class="note" role="status">Waiting for the host…</p>
+      </div>
     {:else if status.kind === 'failed'}
       <div class="panel">
         <p class="message" role="alert">{FAILURES[status.reason]}</p>
         <button class="primary" onclick={tryAgain}>Try again</button>
       </div>
-    {:else if code}
+    {:else if code && invite}
       <form class="panel" onsubmit={joinThisRoom}>
         <h2>Join room {code}</h2>
         <label>
@@ -130,6 +171,13 @@
         </label>
         <button class="primary" type="submit">Join</button>
       </form>
+    {:else if code}
+      <div class="panel">
+        <p class="message">
+          To join room {code}, open the invite link the host sent you. Each link
+          works once, so if yours has been used, ask them for a new one.
+        </p>
+      </div>
     {:else}
       <div class="panel">
         <label>
@@ -145,24 +193,31 @@
         <form class="option" onsubmit={startHosting}>
           <h2>Host a room</h2>
           <p class="note">
-            You get a link to share. Your device runs the game for everyone.
+            You send each person an invite link, and they send you back a reply
+            code. Your device runs the game for everyone.
           </p>
           <button class="primary" type="submit">Host</button>
         </form>
 
-        <form class="option" onsubmit={joinByCode}>
+        <form class="option" onsubmit={openLink}>
           <h2>Join a room</h2>
+          <p class="note">
+            Open the invite link the host sent you, or paste it here.
+          </p>
           <label>
-            Room code
+            Invite link
             <input
-              bind:value={typedCode}
-              maxlength="6"
+              bind:value={pastedLink}
               autocomplete="off"
-              autocapitalize="characters"
               spellcheck="false"
-              placeholder="ABCDEF"
+              placeholder="https://…"
             />
           </label>
+          {#if badLink}
+            <p class="note" role="alert">
+              That isn’t an invite link. Check it was copied in full.
+            </p>
+          {/if}
           <button type="submit">Join</button>
         </form>
       </div>
@@ -265,7 +320,8 @@
     color: var(--text-muted);
   }
 
-  input {
+  input,
+  textarea {
     padding: 10px 12px;
     border: 1px solid var(--border);
     background: var(--bg-page);
@@ -273,7 +329,21 @@
     font-size: 1.125rem;
   }
 
+  textarea {
+    font-family: inherit;
+    font-size: 1rem;
+    resize: vertical;
+    word-break: break-all;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   input:focus-visible,
+  textarea:focus-visible,
   button:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
@@ -305,12 +375,5 @@
 
   .message {
     font-size: var(--fs-button);
-  }
-
-  .banner {
-    margin: var(--gap-grid) auto 0;
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    background: var(--btn);
   }
 </style>

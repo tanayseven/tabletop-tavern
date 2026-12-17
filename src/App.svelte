@@ -17,7 +17,7 @@
     <GameHost id={route.id} />
   {/key}
 {:else if route.name === 'online'}
-  <Online code={route.code} />
+  <Online code={route.code} invite={route.invite} />
 {:else}
   <Menu />
 {/if}

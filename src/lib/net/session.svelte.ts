@@ -1,10 +1,16 @@
 import { findGame } from '../games'
-import { signalUrl } from './config'
+import { iceServers, inviteLink } from './config'
 import { GuestRoom } from './guest'
 import { HostRoom } from './host'
-import { guestPeer, hostPeers } from './peer'
-import type { Command, NetGame, RoomView } from './protocol'
-import { hostRoom, joinRoom, SignalFailure, type SignalSession } from './signal'
+import { decodeInvite, decodeReply, encodeInvite, encodeReply } from './invite'
+import { answerInvite, createInvite, type HostInvite } from './peer'
+import {
+  MAX_MEMBERS,
+  PROTOCOL_VERSION,
+  type Command,
+  type NetGame,
+  type RoomView,
+} from './protocol'
 
 /**
  * The one online room this window is in, if any, as reactive state for the UI.
@@ -12,31 +18,55 @@ import { hostRoom, joinRoom, SignalFailure, type SignalSession } from './signal'
  * It lives at module level rather than in a component so that moving between
  * screens (lobby, game, back to lobby) never drops the connection. Leaving is
  * explicit.
+ *
+ * There is no server: the host hands each guest an invite link, and the guest
+ * hands back a reply code (see invite.ts).
  */
 
 export type Failure =
-  'no-room' | 'full' | 'busy' | 'version' | 'offline' | 'unreachable' | 'closed'
+  | 'bad-invite'
+  | 'full'
+  | 'version'
+  | 'unreachable'
+  | 'expired'
+  | 'lost'
+  | 'closed'
 
 export type Status =
   | { kind: 'idle' }
-  | { kind: 'connecting' }
+  /** Guest: making the reply code. */
+  | { kind: 'answering' }
+  /** Guest: showing the reply code until the host connects. */
+  | { kind: 'replied'; reply: string }
   | { kind: 'ready' }
-  | { kind: 'reconnecting' }
   | { kind: 'failed'; reason: Failure }
+
+/** One invite the host has made and not yet seen used. */
+export interface PendingInvite {
+  id: string
+  link: string
+  state: 'waiting' | 'connecting' | 'failed'
+}
+
+export type ReplyResult = 'connecting' | 'not-a-reply' | 'no-invite' | 'version'
 
 const NAME_KEY = 'tavern.name'
 const tokenKey = (code: string) => `tavern.room.${code}`
 
-/** How long a guest keeps trying to get back to a host after a drop. */
-const RECONNECT_FOR_MS = 120_000
-const RECONNECT_EVERY_MS = 3_000
+/** How long a guest's reply code stays good, waiting for the host to paste it. */
+const REPLY_WAIT_MS = 15 * 60_000
+/** How long a pasted reply gets to turn into an open connection. */
+const CONNECT_MS = 20_000
+
+const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+const ID_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
 const state = $state({
   status: { kind: 'idle' } as Status,
   view: null as RoomView | null,
   role: null as 'host' | 'guest' | null,
-  /** Host only: the signalling server dropped, so nobody new can join. */
-  signalLost: false,
+  /** Host only. */
+  invites: [] as PendingInvite[],
 })
 
 let current: {
@@ -44,17 +74,28 @@ let current: {
   do(cmd: Command): void
 } | null = null
 
+/**
+ * Host only: the connection behind every invite, by id. A used invite's
+ * connection carries that guest's channel, so it stays here until the room
+ * closes.
+ */
+// Not reactive on purpose: the UI reads `state.invites`, never this.
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const hostInvites = new Map<string, HostInvite>()
+let hosted: HostRoom | null = null
+
 export async function loadNetGame(id: string): Promise<NetGame | null> {
   const entry = findGame(id)
   if (!entry?.online) return null
   return (await entry.online()).game
 }
 
-function failure(error: unknown): Failure {
-  if (error instanceof SignalFailure) {
-    return error.code === 'bad-request' ? 'offline' : error.code
-  }
-  return 'unreachable'
+function randomFrom(alphabet: string, length: number): string {
+  const bytes = new Uint8Array(length)
+  crypto.getRandomValues(bytes)
+  // 256 isn't a multiple of every alphabet's size; the bias is far too small
+  // to matter for codes that only need to differ from each other.
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
 }
 
 export function savedName(): string {
@@ -76,191 +117,225 @@ function saveName(name: string) {
 function reset() {
   current?.close()
   current = null
+  hosted = null
   state.view = null
   state.role = null
-  state.signalLost = false
+  state.invites = []
 }
 
-/** Open a new room with this window as its host. Resolves with the code. */
-export async function host(name: string): Promise<string | null> {
+function patchInvite(id: string, change: Partial<PendingInvite>) {
+  state.invites = state.invites.map((invite) =>
+    invite.id === id ? { ...invite, ...change } : invite,
+  )
+}
+
+/** Open a new room with this window as its host. Returns its code. */
+export function host(name: string): string {
   reset()
   saveName(name)
-  state.status = { kind: 'connecting' }
+  const code = randomFrom(ROOM_LETTERS, 6)
 
-  let room: HostRoom | null = null
-  let peers: ReturnType<typeof hostPeers> | null = null
-  let signal: SignalSession
-  try {
-    signal = await hostRoom(signalUrl(), {
-      onPeerJoined: (id) => peers?.peerJoined(id),
-      onPeerLeft: (id) => peers?.peerLeft(id),
-      onSignal: (from, data) => peers?.signal(from, data),
-      onDisconnect: () => {
-        if (current) state.signalLost = true
-      },
-    })
-  } catch (error) {
-    state.status = { kind: 'failed', reason: failure(error) }
-    return null
-  }
-
-  room = new HostRoom({
-    code: signal.room,
+  const room = new HostRoom({
+    code,
     name,
     loadGame: loadNetGame,
     onChange: (view) => {
-      if (current) state.view = view
+      if (hosted === room) state.view = view
     },
   })
-  peers = hostPeers(signal, (_, channel) => room?.attach(channel))
-
-  const hosted = room
+  hosted = room
   current = {
     close: () => {
-      hosted.close()
+      room.close()
+      const open = [...hostInvites.values()]
+      hostInvites.clear()
       // A moment for the goodbye to reach everyone before the connections go.
-      setTimeout(() => {
-        peers?.close()
-        signal.close()
-      }, 500)
+      setTimeout(() => open.forEach((invite) => invite.close()), 500)
     },
-    do: (cmd) => void hosted.do(cmd),
+    do: (cmd) => void room.do(cmd),
   }
   state.role = 'host'
-  state.view = hosted.viewFor('host')
+  state.view = room.viewFor('host')
   state.status = { kind: 'ready' }
-  return signal.room
+  return code
 }
 
-/** Join someone else's room by its code. */
-export async function join(code: string, name: string): Promise<void> {
+/** Whether the host can make another invite without overfilling the room. */
+export function canInvite(): boolean {
+  const view = state.view
+  if (!hosted || !view) return false
+  const waiting = state.invites.filter((i) => i.state !== 'failed').length
+  return view.members.length + waiting < MAX_MEMBERS
+}
+
+/** Host only: a new single-use invite link, added to `invites`. */
+export async function newInvite(): Promise<void> {
+  const room = hosted
+  const view = state.view
+  if (!room || !view || !canInvite()) return
+
+  const id = randomFrom(ID_CHARACTERS, 6)
+  const invite = await createInvite(iceServers())
+  const encoded = await encodeInvite({ room: view.code, id, sdp: invite.offer })
+  if (hosted !== room) {
+    invite.close()
+    return
+  }
+  hostInvites.set(id, invite)
+  state.invites = [
+    ...state.invites,
+    { id, link: inviteLink(view.code, encoded), state: 'waiting' },
+  ]
+
+  invite.channel.then(
+    (channel) => {
+      if (hosted !== room) {
+        channel.close()
+        return
+      }
+      state.invites = state.invites.filter((i) => i.id !== id)
+      room.attach(channel)
+    },
+    () => {
+      if (hosted === room) patchInvite(id, { state: 'failed' })
+    },
+  )
+}
+
+/** Host only: forget an invite, so its link no longer works. */
+export function cancelInvite(id: string) {
+  hostInvites.get(id)?.close()
+  hostInvites.delete(id)
+  state.invites = state.invites.filter((invite) => invite.id !== id)
+}
+
+/** Host only: a pasted reply code, matched to the invite it answers. */
+export async function acceptReply(text: string): Promise<ReplyResult> {
+  const reply = await decodeReply(text)
+  if (!reply) return 'not-a-reply'
+  if (reply.v !== PROTOCOL_VERSION) return 'version'
+  const invite = hostInvites.get(reply.id)
+  const pending = state.invites.find((i) => i.id === reply.id)
+  if (!invite || pending?.state !== 'waiting') return 'no-invite'
+
+  patchInvite(reply.id, { state: 'connecting' })
+  try {
+    await invite.accept(reply.sdp)
+  } catch {
+    patchInvite(reply.id, { state: 'failed' })
+    return 'connecting'
+  }
+  setTimeout(() => {
+    const still = state.invites.find((i) => i.id === reply.id)
+    if (still?.state === 'connecting')
+      patchInvite(reply.id, { state: 'failed' })
+  }, CONNECT_MS)
+  return 'connecting'
+}
+
+/**
+ * Join a room from the invite in a link: make the reply code, then wait for
+ * the host to paste it in. Each invite works once.
+ */
+export async function join(text: string, name: string): Promise<void> {
   reset()
   saveName(name)
-  state.status = { kind: 'connecting' }
   state.role = 'guest'
+
+  const invite = await decodeInvite(text)
+  if (!invite) {
+    state.status = { kind: 'failed', reason: 'bad-invite' }
+    return
+  }
+  if (invite.v !== PROTOCOL_VERSION) {
+    state.status = { kind: 'failed', reason: 'version' }
+    return
+  }
+  state.status = { kind: 'answering' }
 
   let active = true
   let guest: GuestRoom | null = null
-  let closeLink: (() => void) | null = null
-  let reconnectingSince: number | null = null
-
+  let close = () => {}
+  const fail = (reason: Failure) => {
+    if (!active) return
+    active = false
+    guest?.close()
+    close()
+    state.status = { kind: 'failed', reason }
+  }
   current = {
     close: () => {
       active = false
       guest?.close()
-      closeLink?.()
+      close()
     },
     do: (cmd) => guest?.do(cmd),
   }
 
-  const token = () => {
-    try {
-      return sessionStorage.getItem(tokenKey(code.toUpperCase())) ?? undefined
-    } catch {
-      return undefined
-    }
-  }
-
-  // One attempt to reach the host: signalling, then WebRTC, then hello.
-  const connect = async (): Promise<void> => {
-    let peer: ReturnType<typeof guestPeer> | null = null
-    const signal = await joinRoom(signalUrl(), code, {
-      onSignal: (from, data) => peer?.signal(from, data),
-      onRoomClosed: () => {
-        if (!active) return
-        active = false
-        guest?.close()
-        state.status = { kind: 'failed', reason: 'closed' }
-      },
-    })
-    peer = guestPeer(signal)
-    closeLink = () => {
-      peer?.close()
-      signal.close()
-    }
-    let channel
-    try {
-      channel = await peer.channel
-    } catch (error) {
-      closeLink()
-      throw error
-    }
-    if (!active) {
-      channel.close()
-      closeLink()
-      return
-    }
-    guest = new GuestRoom(
-      channel,
-      { name, token: token() },
-      {
-        onWelcome: (t) => {
-          try {
-            sessionStorage.setItem(tokenKey(signal.room), t)
-          } catch {
-            // Without the token a reconnect just arrives as someone new.
-          }
-        },
-        onView: (view) => {
-          if (!active) return
-          reconnectingSince = null
-          state.view = view
-          state.status = { kind: 'ready' }
-        },
-        onRoomClosed: () => {
-          active = false
-          guest?.close()
-          closeLink?.()
-          state.status = { kind: 'failed', reason: 'closed' }
-        },
-        onRefused: (reason) => {
-          active = false
-          guest?.close()
-          closeLink?.()
-          state.status = { kind: 'failed', reason }
-        },
-        onClose: () => {
-          closeLink?.()
-          if (!active) return
-          reconnectingSince ??= Date.now()
-          state.status = { kind: 'reconnecting' }
-          void retry()
-        },
-      },
-    )
-  }
-
-  const retry = async () => {
-    while (active) {
-      await new Promise((r) => setTimeout(r, RECONNECT_EVERY_MS))
-      if (!active) return
-      try {
-        await connect()
-        return
-      } catch (error) {
-        const reason = failure(error)
-        const gaveUp =
-          reason === 'no-room' ||
-          Date.now() - (reconnectingSince ?? Date.now()) > RECONNECT_FOR_MS
-        if (gaveUp) {
-          active = false
-          state.status = {
-            kind: 'failed',
-            reason: reason === 'no-room' ? 'closed' : reason,
-          }
-          return
-        }
-      }
-    }
-  }
-
+  let answer
   try {
-    await connect()
-  } catch (error) {
-    if (!active) return
-    active = false
-    state.status = { kind: 'failed', reason: failure(error) }
+    answer = await answerInvite(iceServers(), invite.sdp)
+  } catch {
+    fail('bad-invite')
+    return
   }
+  close = answer.close
+  if (!active) {
+    close()
+    return
+  }
+  const reply = await encodeReply({ id: invite.id, sdp: answer.answer })
+  if (!active) return
+  state.status = { kind: 'replied', reply }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<'expired'>((resolve) => {
+    timer = setTimeout(() => resolve('expired'), REPLY_WAIT_MS)
+  })
+  const opened = await Promise.race([
+    answer.channel.catch(() => 'unreachable' as const),
+    expired,
+  ])
+  clearTimeout(timer)
+  if (typeof opened === 'string') {
+    fail(opened)
+    return
+  }
+  if (!active) {
+    opened.close()
+    return
+  }
+
+  let token: string | undefined
+  try {
+    token = sessionStorage.getItem(tokenKey(invite.room)) ?? undefined
+  } catch {
+    token = undefined
+  }
+
+  guest = new GuestRoom(
+    opened,
+    { name, token },
+    {
+      onWelcome: (t) => {
+        try {
+          sessionStorage.setItem(tokenKey(invite.room), t)
+        } catch {
+          // Without the token a new invite brings them back as someone new.
+        }
+      },
+      onView: (view) => {
+        if (!active) return
+        state.view = view
+        state.status = { kind: 'ready' }
+      },
+      onRoomClosed: () => fail('closed'),
+      onRefused: (reason) => fail(reason),
+      // With no server to find the host again, getting back in takes a new
+      // invite. The host holds a seat mid-game, and the token reclaims it.
+      onClose: () => fail('lost'),
+    },
+  )
 }
 
 export function send(cmd: Command) {
@@ -282,7 +357,7 @@ export const online = {
   get role(): 'host' | 'guest' | null {
     return state.role
   },
-  get signalLost(): boolean {
-    return state.signalLost
+  get invites(): PendingInvite[] {
+    return state.invites
   },
 }
