@@ -22,6 +22,13 @@ describe('parseHash', () => {
     })
   })
 
+  it('sends a renamed game’s old id to its new one', () => {
+    expect(parseHash('#/game/blackjack')).toEqual({
+      name: 'game',
+      id: 'twenty-one',
+    })
+  })
+
   it('ignores a query string', () => {
     expect(parseHash('#/game/chess?debug=1')).toEqual({
       name: 'game',
