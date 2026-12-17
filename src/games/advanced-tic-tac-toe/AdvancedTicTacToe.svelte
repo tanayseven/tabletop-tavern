@@ -1,7 +1,7 @@
 <script lang="ts">
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
-  import { coords, type Player } from '../shared/grid3'
+  import type { Player } from '../shared/grid3'
   import {
     back,
     EMPTY_SETUP,
@@ -16,7 +16,6 @@
     type Setup,
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
-  import StrikeThrough from '../shared/StrikeThrough.svelte'
   import { router } from '../../lib/router.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import {
@@ -24,28 +23,14 @@
     emptyGame,
     isPlayable,
     matchStatus,
-    matchWinningLine,
-    smallWinningLine,
     play,
     type Game,
     type Move,
   } from './game'
+  import UltimateBoard, { POSITIONS } from './UltimateBoard.svelte'
 
   /** How long the computer "thinks", so its move doesn't appear instantly. */
   const COMPUTER_DELAY_MS = 450
-
-  /** Read aloud and printed in the status line, so it names a place. */
-  const POSITIONS = [
-    'top-left',
-    'top-centre',
-    'top-right',
-    'middle-left',
-    'centre',
-    'middle-right',
-    'bottom-left',
-    'bottom-centre',
-    'bottom-right',
-  ]
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   let game = $state<Game>(emptyGame())
@@ -57,7 +42,6 @@
   const step = $derived(stepFor(setup))
   const result = $derived(matchStatus(game))
   const over = $derived(result.kind !== 'in-progress')
-  const metaLine = $derived(matchWinningLine(game))
   const turn = $derived(game.turn)
   const won = $derived(boardsWon(game))
 
@@ -86,28 +70,6 @@
   const awaitingComputer = $derived(
     step === 'play' && !over && isComputer(setup, turn),
   )
-
-  function describeBoard(index: number): string {
-    const owner = game.owners[index]
-    if (owner) return `${POSITIONS[index]} board, won by ${owner}`
-    if (game.decided[index]) return `${POSITIONS[index]} board, drawn`
-    if (!over && isPlayable(game, index)) {
-      return `${POSITIONS[index]} board, play here`
-    }
-    const free = game.boards[index].filter((cell) => cell === null).length
-    return `${POSITIONS[index]} board, ${free} cells free`
-  }
-
-  function cellLabel(board: number, cell: number): string {
-    const { row, column } = coords(cell)
-    const mark = game.boards[board][cell]
-    // Both positions, because neither alone identifies a cell among 81 -- and
-    // the glyph on its own would announce merely as "X".
-    return (
-      `${POSITIONS[board]} board, row ${row}, column ${column}` +
-      `${mark ? `: ${mark}` : ': empty'}`
-    )
-  }
 
   function canPlay(board: number, cell: number): boolean {
     return (
@@ -259,58 +221,7 @@
   {:else}
     <p class="status" aria-live="polite">{statusText}</p>
 
-    <!-- `group` rather than `grid`: three levels of nesting don't map onto
-         ARIA's grid/row/gridcell model, and the DOM order here is board-major
-         rather than visual-row-major -- better for this game, but not what
-         `grid` promises a screen reader. -->
-    <div class="board" role="group" aria-label="Advanced Tic Tac Toe board">
-      {#each game.boards as cells, board (board)}
-        <div
-          class="board-cell small"
-          class:target={!over && game.target === board}
-          class:owner-x={game.owners[board] === 'X'}
-          class:owner-o={game.owners[board] === 'O'}
-          class:drawn={game.decided[board] && game.owners[board] === null}
-          class:winning={metaLine?.includes(board)}
-          role="group"
-          aria-label={describeBoard(board)}
-        >
-          {#each cells as cell, index (index)}
-            <button
-              class="board-cell cell"
-              class:x={cell === 'X'}
-              class:o={cell === 'O'}
-              class:last={game.lastMove?.board === board &&
-                game.lastMove?.cell === index}
-              disabled={!canPlay(board, index)}
-              aria-label={cellLabel(board, index)}
-              onclick={() => take({ board, cell: index })}
-            >
-              {cell ?? ''}
-            </button>
-          {/each}
-
-          {#if game.owners[board]}
-            {@const won = smallWinningLine(game, board)}
-            {#if won}
-              <StrikeThrough line={won} weight={0.1} />
-            {/if}
-            <!-- Absolutely positioned, so a glyph this large never takes part
-                 in sizing the tracks underneath it. -->
-            <span
-              class="owner"
-              class:x={game.owners[board] === 'X'}
-              class:o={game.owners[board] === 'O'}
-              aria-hidden="true">{game.owners[board]}</span
-            >
-          {/if}
-        </div>
-      {/each}
-      {#if metaLine}
-        <!-- Last, so it paints over the boards it crosses. -->
-        <StrikeThrough line={metaLine} weight={0.06} />
-      {/if}
-    </div>
+    <UltimateBoard {game} {canPlay} ontake={take} />
 
     <p class="score">{scoreText}</p>
     <p class="score boards">{boardsText}</p>
@@ -432,143 +343,6 @@
     font-size: 16px;
   }
 
-  /* Deliberately the same sizing rule as Tic Tac Toe's board, so there is one
-     rule to reason about across both games. Nine times the cells in the same
-     square makes each one small -- about 39px in the 600x900 desktop window
-     and 29px at the 400x600 minimum -- which is accepted rather than solved by
-     growing this board past the other one. */
-  .board {
-    --board-size: min(90vw, 55vh, 420px);
-    /* Anchors the strike-through drawn over the match-winning line. */
-    position: relative;
-    display: grid;
-    /* Both axes, at *both* nesting levels. Implicit rows are content-sized, so
-       a textless cell's row is short and grows the moment a mark lands in it. */
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    gap: 8px;
-    padding: 8px;
-    background: var(--game-grid);
-    width: var(--board-size);
-    aspect-ratio: 1;
-  }
-
-  /* A grid item defaults to min-width/min-height: auto and refuses to shrink
-     below its content. At this cell size the owner glyph would blow out a
-     track and un-square the board, so every item in either grid opts out. */
-  .board-cell {
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .small {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    gap: 3px;
-    padding: 3px;
-    /* Lighter than the outer lines, so the eye reads nine boards rather than
-       one grid of eighty-one. No aspect-ratio: the outer rows are already 1fr
-       inside a square, and adding it would fight the track distribution. */
-    background: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
-  }
-
-  .cell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: none;
-    background: var(--game-bg);
-    color: var(--game-text);
-    /* Derived from the board rather than the viewport, so the glyph tracks the
-       square it sits in at every size. */
-    font-size: calc(var(--board-size) / 16);
-    font-weight: 600;
-    line-height: 1;
-    padding: 0;
-    cursor: pointer;
-    transition: background-color 120ms ease;
-  }
-
-  .cell.x {
-    color: var(--game-x);
-  }
-
-  .cell.o {
-    color: var(--game-o);
-  }
-
-  .cell:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--game-grid) 12%, var(--game-bg));
-  }
-
-  .cell:disabled {
-    cursor: default;
-  }
-
-  /* The opponent's last move is easy to lose among 81 cells, and it is the
-     thing that explains which board you have been sent to. */
-  .cell.last {
-    box-shadow: inset 0 0 0 2px
-      color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
-  }
-
-  /* The board you must play in. On a free move no ring is drawn at all --
-     ringing six boards is noise -- and the status line says so instead. */
-  .small.target {
-    box-shadow: inset 0 0 0 3px var(--game-win-highlight);
-  }
-
-  /* Deliberately no opacity fade on the boards you cannot play in. Two reasons:
-     with a target set eight of the nine boards are unplayable, so fading is the
-     normal state and carries no signal; and opacity blends a board into
-     whatever sits behind it, which is --game-grid -- dark in the light palette
-     but light in the dark one, so the same rule darkened the cells in one theme
-     and washed them out in the other. The ring below carries "play here"
-     instead, identically in both. */
-
-  /* A won board keeps its marks: they are the history of how it was won. The
-     tint carries the owner, and the glyph carries it again for anyone who
-     cannot separate the two hues. */
-  .small.owner-x .cell {
-    background: color-mix(in srgb, var(--game-x) 18%, var(--game-bg));
-  }
-
-  .small.owner-o .cell {
-    background: color-mix(in srgb, var(--game-o) 18%, var(--game-bg));
-  }
-
-  .small.drawn .cell {
-    background: color-mix(in srgb, var(--game-grid) 18%, var(--game-bg));
-  }
-
-  .owner {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: calc(var(--board-size) / 6);
-    font-weight: 700;
-    line-height: 1;
-    opacity: 0.5;
-    pointer-events: none;
-  }
-
-  .owner.x {
-    color: var(--game-x);
-  }
-
-  .owner.o {
-    color: var(--game-o);
-  }
-
-  /* The three boards that won the match, mirroring the winning-cell ring one
-     level up. No clash with .target: the match is over, so nothing is a target. */
-  .small.winning {
-    box-shadow: inset 0 0 0 4px var(--game-win-highlight);
-  }
-
   .back {
     padding: 8px 16px;
     border: none;
@@ -584,7 +358,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .cell,
     .choices button {
       transition: none;
     }
