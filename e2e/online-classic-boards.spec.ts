@@ -215,13 +215,13 @@ test('two people play go online on the board size the host chose', async ({
 
   await spot(black, board, 'G7').click()
   await expect(spot(white, board, 'G7')).toHaveAccessibleName(
-    /^G7, black stone/,
+    /^G7, Black stone/,
   )
   await expect(white.getByText(/Your move \(White\)\.$/)).toBeVisible()
 
   await spot(white, board, 'K10').click()
   await expect(spot(black, board, 'K10')).toHaveAccessibleName(
-    /^K10, white stone/,
+    /^K10, White stone/,
   )
   await expect(black.getByText(/Your move \(Black\)\.$/)).toBeVisible()
 })
