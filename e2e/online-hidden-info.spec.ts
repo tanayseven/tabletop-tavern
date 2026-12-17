@@ -66,11 +66,11 @@ async function seatTwo(
   await hana.getByRole('combobox', { name: 'Game' }).selectOption(gameId)
   await hana.getByRole('button', { name: 'Sit here' }).first().click()
   await expect(
-    hana.getByRole('listitem').filter({ hasText: 'Seat 1' }),
+    hana.getByRole('listitem').filter({ hasText: /Seat 1(?!\d)/ }),
   ).toContainText('Hana (you)')
   await ben.getByRole('button', { name: 'Sit here' }).first().click()
   await expect(
-    ben.getByRole('listitem').filter({ hasText: 'Seat 2' }),
+    ben.getByRole('listitem').filter({ hasText: /Seat 2(?!\d)/ }),
   ).toContainText('Ben (you)')
   for (const seat of computers) {
     await hana
@@ -83,10 +83,17 @@ async function seatTwo(
 
 /** Whichever of the two pages says it's their turn, and then the other. */
 async function byTurn(a: Page, b: Page, mine: RegExp): Promise<[Page, Page]> {
-  const yours = a.getByText(mine)
-  const theirs = b.getByText(mine)
-  await expect(yours.or(theirs)).toBeVisible()
-  return (await yours.isVisible()) ? [a, b] : [b, a]
+  // The two pages are separate browsers, so their locators can't be combined
+  // with `or`: poll both instead.
+  const found: { first: Page | null } = { first: null }
+  await expect
+    .poll(async () => {
+      if (await a.getByText(mine).isVisible()) found.first = a
+      else if (await b.getByText(mine).isVisible()) found.first = b
+      return found.first !== null
+    })
+    .toBe(true)
+  return found.first === a ? [a, b] : [b, a]
 }
 
 test('two people play Memory Match, each turning a pair', async ({
