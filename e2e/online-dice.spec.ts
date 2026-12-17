@@ -88,11 +88,11 @@ test('two people play a turn each of Yacht', async ({ browser }) => {
   await expect(ben.getByRole('button', { name: /^Roll/ })).toBeDisabled()
 
   await hana.getByRole('button', { name: /^Roll/ }).click()
-  await hana.getByRole('button', { name: /^Score Chance for/ }).click()
+  await hana.getByRole('button', { name: /^Score Choice for/ }).click()
 
   await expect(ben.getByText('Your turn — roll the dice.')).toBeVisible()
   await ben.getByRole('button', { name: /^Roll/ }).click()
-  await ben.getByRole('button', { name: /^Score Chance for/ }).click()
+  await ben.getByRole('button', { name: /^Score Choice for/ }).click()
   await expect(hana.getByText('Your turn — roll the dice.')).toBeVisible()
 })
 
@@ -117,11 +117,17 @@ test('Liar’s Dice keeps each cup hidden until a challenge', async ({
   }
 
   // Whoever the opening roll picked opens the bidding; the other calls it.
-  const opener = hana.getByText(/Your turn — open the bidding\./)
-  await expect(
-    opener.or(ben.getByText(/Your turn — open the bidding\./)),
-  ).toBeVisible()
-  const [first, second] = (await opener.isVisible()) ? [hana, ben] : [ben, hana]
+  const opens = (page: Page) => page.getByText(/Your turn — open the bidding\./)
+  await expect
+    .poll(
+      async () =>
+        (await opens(hana).isVisible()) || (await opens(ben).isVisible()),
+      { timeout: 10_000 },
+    )
+    .toBe(true)
+  const [first, second] = (await opens(hana).isVisible())
+    ? [hana, ben]
+    : [ben, hana]
   await expect(second.getByRole('button', { name: /^Bid / })).toBeDisabled()
   await first.getByRole('button', { name: /^Bid / }).click()
 
