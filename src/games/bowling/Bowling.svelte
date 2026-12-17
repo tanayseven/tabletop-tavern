@@ -12,23 +12,10 @@
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
   import { computerLine, DIFFICULTIES, type Difficulty } from './ai'
-  import { FRAMES, MAX_BOWLERS, scoreSheet, totalOf } from './game'
-  import {
-    ALL_PINS,
-    BALL_R,
-    boardX,
-    DOWN_R,
-    DT,
-    GUTTER,
-    HEAD_Y,
-    LANE_HALF,
-    PIN_R,
-    PIN_SPOTS,
-    PIT_Y,
-    BOARD,
-    standingAfter,
-    type Pin,
-  } from './lane'
+  import { MAX_BOWLERS } from './game'
+  import { ALL_PINS, boardX, DT, rackPins, standingAfter } from './lane'
+  import LaneView from './LaneView.svelte'
+  import ScoreSheet from './ScoreSheet.svelte'
   import {
     back,
     DEFAULT_KINDS,
@@ -41,13 +28,7 @@
     type BowlingSetup,
     type SeatKind,
   } from './setup'
-  import {
-    frameLabel,
-    readout,
-    releasedText,
-    standingText,
-    statusText,
-  } from './text'
+  import { readout, releasedText, standingText, statusText } from './text'
   import {
     AIM_STEP,
     aimBy,
@@ -111,7 +92,6 @@
       ? releasedText(lane.board)
       : readout(lane.board, lane.angle),
   )
-  const sheets = $derived(game.bowlers.map((b) => scoreSheet(b)))
 
   // --- Setup screens ---
 
@@ -259,35 +239,8 @@
   })
 
   // --- Drawing ---
-  // The lane is an SVG in lane units: crisp at any pixel density, and drawn
-  // only from the game palette. 155 units square, foul line near the bottom.
 
-  const VIEW = 155
-  const X = (x: number) => VIEW / 2 + x
-  const Y = (y: number) => VIEW - 10 - y
-  const ARROWS = [-3, -2, -1, 0, 1, 2, 3]
-
-  /** A fallen pin lies along the way it is sliding. */
-  function lieAngle(p: Pin): number {
-    if (p.vx === 0 && p.vy === 0) return 90
-    return (Math.atan2(-p.vy, p.vx) * 180) / Math.PI
-  }
-
-  const pins = $derived(
-    lane.roll
-      ? lane.roll.pins
-      : PIN_SPOTS.map((s) => ({
-          id: s.id,
-          x: s.x,
-          y: s.y,
-          vx: 0,
-          vy: 0,
-          state: (game.standing.includes(s.id)
-            ? 'standing'
-            : 'gone') as Pin['state'],
-          byBall: false,
-        })),
-  )
+  const pins = $derived(lane.roll ? lane.roll.pins : rackPins(game.standing))
 
   const ball = $derived(
     lane.roll ? lane.roll.ball : { x: boardX(lane.board), y: 0, gone: false },
@@ -299,23 +252,6 @@
         lane.phase === 'aiming' ||
         lane.phase === 'computer'),
   )
-  const aimEnd = $derived({
-    x: boardX(lane.board) + Math.tan((lane.angle * Math.PI) / 180) * HEAD_Y,
-    y: HEAD_Y,
-  })
-
-  // The pin indicator, in the margin to the right of the lane.
-  const IND_R = 4.3
-  const IND_GAP = IND_R * 2.5
-  const IND_X = (X(LANE_HALF + GUTTER) + VIEW) / 2
-  const IND_Y = VIEW * 0.14
-  const indicator = PIN_SPOTS.map((s) => ({
-    id: s.id,
-    x: IND_X + (s.x / 12) * IND_GAP,
-    y: IND_Y + (3 - s.row) * IND_GAP * 0.87,
-  }))
-
-  const many = $derived(game.bowlers.length >= 3)
 </script>
 
 <svelte:window onkeydown={onKey} onblur={pauseIfMoving} />
@@ -412,129 +348,14 @@
       >
     </div>
 
-    <div class="sheet" class:many role="group" aria-label="Score sheet">
-      <div class="sheet-row head" aria-hidden="true">
-        <span></span>
-        {#each Array.from({ length: FRAMES }, (_, i) => i + 1) as f (f)}
-          <span>{f}</span>
-        {/each}
-        <span>Total</span>
-      </div>
-      {#each game.bowlers as bowler, seat (seat)}
-        {@const isCurrent = !over && seat === game.current}
-        <div
-          class="sheet-row"
-          class:current={isCurrent}
-          class:other={!isCurrent}
-          role="group"
-          aria-label={bowler.name}
-        >
-          <span class="who">{isCurrent ? '▶ ' : ''}{bowler.name}</span>
-          {#each sheets[seat] as frame, f (f)}
-            <span class="frame" role="group" aria-label={frameLabel(f, frame)}>
-              <span class="marks" aria-hidden="true">
-                {#each frame.marks as mark, m (m)}
-                  <span class:split={mark.split}>{mark.text}</span>
-                {/each}
-              </span>
-              <span class="frame-total" aria-hidden="true"
-                >{frame.total ?? ''}</span
-              >
-            </span>
-          {/each}
-          <span class="grand">{totalOf(bowler)}</span>
-        </div>
-      {/each}
-      <!-- Shown instead of the other rows only when the window is too short
-           for three or four full ones. -->
-      <p class="others" aria-hidden="true">
-        {game.bowlers
-          .flatMap((b, i) =>
-            !over && i === game.current ? [] : [`${b.name} ${totalOf(b)}`],
-          )
-          .join(' · ')}
-      </p>
-    </div>
+    <ScoreSheet bowlers={game.bowlers} current={over ? null : game.current} />
 
-    <div class="lane-box">
-      <svg
-        class="lane"
-        viewBox={`0 0 ${VIEW} ${VIEW}`}
-        role="img"
-        aria-label="Bowling lane"
-      >
-        <rect class="surface" x="0" y="0" width={VIEW} height={VIEW} />
-        <rect
-          class="gutter"
-          x={X(-LANE_HALF - GUTTER)}
-          y="0"
-          width={2 * (LANE_HALF + GUTTER)}
-          height={VIEW}
-        />
-        <rect
-          class="deck"
-          x={X(-LANE_HALF)}
-          y={Y(PIT_Y)}
-          width={2 * LANE_HALF}
-          height={PIT_Y + 10}
-        />
-        <line
-          class="foul"
-          x1={X(-LANE_HALF)}
-          y1={Y(0)}
-          x2={X(LANE_HALF)}
-          y2={Y(0)}
-        />
-        {#each ARROWS as k (k)}
-          {@const ax = X(k * 5 * BOARD)}
-          {@const ay = Y(36 - Math.abs(k) * 3)}
-          <path
-            class="arrow"
-            d={`M${ax} ${ay - 3} L${ax - 1.5} ${ay + 1.5} L${ax + 1.5} ${ay + 1.5} Z`}
-          />
-        {/each}
-
-        {#each pins as p (p.id)}
-          {#if p.state === 'standing'}
-            <circle class="pin" cx={X(p.x)} cy={Y(p.y)} r={PIN_R} />
-            <circle class="stripe" cx={X(p.x)} cy={Y(p.y)} r={PIN_R * 0.55} />
-          {:else if p.state === 'down'}
-            <ellipse
-              class="pin-down"
-              cx={X(p.x)}
-              cy={Y(p.y)}
-              rx={DOWN_R * 1.6}
-              ry={PIN_R * 0.8}
-              transform={`rotate(${lieAngle(p)} ${X(p.x)} ${Y(p.y)})`}
-            />
-          {/if}
-        {/each}
-
-        {#if showAim}
-          <line
-            class="aim"
-            x1={X(boardX(lane.board))}
-            y1={Y(0)}
-            x2={X(aimEnd.x)}
-            y2={Y(aimEnd.y)}
-          />
-        {/if}
-        {#if !ball.gone && !over}
-          <circle class="ball" cx={X(ball.x)} cy={Y(ball.y)} r={BALL_R} />
-        {/if}
-
-        <g class="indicator" aria-hidden="true">
-          {#each indicator as s (s.id)}
-            {#if shownStanding.includes(s.id)}
-              <circle class="ind-up" cx={s.x} cy={s.y} r={IND_R} />
-              <text class="ind-num" x={s.x} y={s.y}>{s.id}</text>
-            {:else}
-              <circle class="ind-down" cx={s.x} cy={s.y} r={IND_R} />
-            {/if}
-          {/each}
-        </g>
-      </svg>
-
+    <LaneView
+      {pins}
+      ball={!ball.gone && !over ? ball : null}
+      aim={showAim ? { board: lane.board, angle: lane.angle } : null}
+      indicated={shownStanding}
+    >
       {#if paused}
         <!-- Over the lane, never beside it, so pausing moves nothing. -->
         <div class="pause-screen" role="dialog" aria-label="Paused">
@@ -546,7 +367,7 @@
           <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
         </div>
       {/if}
-    </div>
+    </LaneView>
 
     <p class="caption">
       {standingText(ALL_PINS.filter((id) => shownStanding.includes(id)))}
@@ -734,183 +555,6 @@
   .pause {
     flex: none;
     font-size: 0.875rem;
-  }
-
-  /* --- Score sheet --- */
-
-  .sheet {
-    width: min(100%, 480px);
-    font-size: 0.75rem;
-  }
-
-  .sheet-row {
-    display: grid;
-    /* Both axes explicit, so a box with marks in it is no taller than one
-       without. The tenth is half as wide again, for its three marks. */
-    grid-template-columns:
-      minmax(0, 5.5em) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr)
-      minmax(0, 2.6em);
-    grid-template-rows: 2.6em;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .sheet-row > * {
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .sheet-row.head {
-    grid-template-rows: 1.4em;
-    color: var(--text-muted);
-    text-align: center;
-    border-bottom: none;
-  }
-
-  .who {
-    align-self: center;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .current .who {
-    font-weight: 700;
-  }
-
-  .frame {
-    display: grid;
-    grid-template-rows: 1fr 1fr;
-    border-left: 1px solid var(--border);
-    text-align: center;
-  }
-
-  .marks {
-    display: flex;
-    justify-content: space-evenly;
-    align-items: center;
-  }
-
-  .marks .split {
-    border: 1px solid var(--game-x);
-    border-radius: 50%;
-    padding: 0 3px;
-  }
-
-  .frame-total {
-    font-weight: 600;
-  }
-
-  .grand {
-    align-self: center;
-    text-align: center;
-    font-weight: 700;
-    border-left: 1px solid var(--border);
-  }
-
-  .others {
-    display: none;
-    margin: 2px 0 0;
-    color: var(--text-muted);
-  }
-
-  /* Too short for three or four full rows: the current bowler's row, plus one
-     line of everyone else's running totals. */
-  @media (max-height: 700px) {
-    .many .sheet-row.other {
-      display: none;
-    }
-
-    .many .others {
-      display: block;
-    }
-  }
-
-  /* --- Lane --- */
-
-  .lane-box {
-    position: relative;
-    width: min(90vw, 55vh, 420px);
-    aspect-ratio: 1;
-  }
-
-  .lane {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-
-  .surface {
-    fill: var(--game-bg);
-  }
-
-  .gutter {
-    fill: color-mix(in srgb, var(--game-grid) 30%, var(--game-bg));
-  }
-
-  .deck {
-    fill: color-mix(in srgb, var(--game-win-highlight) 22%, var(--game-bg));
-    stroke: var(--game-grid);
-    stroke-width: 0.4;
-  }
-
-  .foul {
-    stroke: var(--game-grid);
-    stroke-width: 0.8;
-  }
-
-  .arrow {
-    fill: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
-  }
-
-  .pin {
-    fill: var(--game-bg);
-    stroke: var(--game-grid);
-    stroke-width: 0.4;
-  }
-
-  .stripe {
-    fill: none;
-    stroke: var(--game-x);
-    stroke-width: 0.4;
-  }
-
-  .pin-down {
-    fill: color-mix(in srgb, var(--game-grid) 35%, var(--game-bg));
-    stroke: var(--game-grid);
-    stroke-width: 0.3;
-  }
-
-  .aim {
-    stroke: var(--game-x);
-    stroke-width: 0.8;
-    stroke-dasharray: 2.4 2;
-  }
-
-  .ball {
-    fill: var(--game-o);
-    stroke: var(--game-text);
-    stroke-width: 0.6;
-  }
-
-  .ind-up {
-    fill: var(--game-bg);
-    stroke: var(--game-grid);
-    stroke-width: 0.6;
-  }
-
-  .ind-down {
-    fill: none;
-    stroke: var(--game-grid);
-    stroke-width: 0.6;
-    stroke-dasharray: 1 1.2;
-  }
-
-  .ind-num {
-    fill: var(--game-text);
-    font-size: 4.6px;
-    font-weight: 600;
-    text-anchor: middle;
-    dominant-baseline: central;
   }
 
   .pause-screen {
