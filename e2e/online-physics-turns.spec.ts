@@ -66,6 +66,20 @@ async function seatTwo(
   return [hana, ben]
 }
 
+/**
+ * Waits until one of two locators, on different pages, is visible, and says
+ * which: `or()` only combines locators on the same page.
+ */
+async function firstVisible(a: Locator, b: Locator): Promise<'a' | 'b'> {
+  let which = null as 'a' | 'b' | null
+  await expect(async () => {
+    if (await a.isVisible()) which = 'a'
+    else if (await b.isVisible()) which = 'b'
+    expect(which).not.toBeNull()
+  }).toPass({ timeout: 15_000 })
+  return which!
+}
+
 interface Turns {
   /** Visible only on the screen of the player whose turn it is. */
   yourTurn: (page: Page) => Locator
@@ -89,13 +103,10 @@ async function playUntilTurnPasses(from: Page, to: Page, turns: Turns) {
 }
 
 async function bothTakeTurns(hana: Page, ben: Page, turns: Turns) {
-  const hanaFirst = turns.yourTurn(hana)
-  await expect(hanaFirst.or(turns.yourTurn(ben))).toBeVisible({
-    timeout: 15_000,
-  })
-  const [first, second] = (await hanaFirst.isVisible())
-    ? [hana, ben]
-    : [ben, hana]
+  const [first, second] =
+    (await firstVisible(turns.yourTurn(hana), turns.yourTurn(ben))) === 'a'
+      ? [hana, ben]
+      : [ben, hana]
   // Not your turn: the controls are locked.
   await expect(turns.shoot(second)).toBeDisabled()
   await playUntilTurnPasses(first, second, turns)
@@ -131,8 +142,7 @@ test.describe('shot-based games online', () => {
     // Whoever the coin picked takes White, which breaks.
     const hostWon = hana.getByText('You won the toss: pick your colour')
     const guestWon = ben.getByText('You won the toss: pick your colour')
-    await expect(hostWon.or(guestWon)).toBeVisible({ timeout: 15_000 })
-    const chooser = (await hostWon.isVisible()) ? hana : ben
+    const chooser = (await firstVisible(hostWon, guestWon)) === 'a' ? hana : ben
     await chooser.getByRole('button', { name: 'White (breaks)' }).click()
 
     let tries = 0
