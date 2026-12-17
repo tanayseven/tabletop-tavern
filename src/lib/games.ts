@@ -125,6 +125,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Solitaire',
     status: 'ready',
     load: () => import('../games/solitaire/Solitaire.svelte'),
+    online: () =>
+      import('../games/solitaire/online').then((module) => module.default),
   },
   {
     id: 'four-in-a-row',
