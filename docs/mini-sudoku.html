@@ -1105,6 +1105,57 @@
           same in light and dark.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Mini Sudoku can be played online from the menu's "Play online" button.
+          One person hosts a room and shares its link; up to ten people can
+          join, and the host chooses Mini Sudoku, a mode and a difficulty (Easy,
+          Medium or Hard, as at one device) before starting. Everyone who takes
+          a seat plays; anyone else in the room watches.
+        </p>
+        <ul>
+          <li>
+            <strong>Race</strong>: every player gets the same freshly generated
+            puzzle, each on a board of their own, and nobody sees anyone else's
+            entries. The first to solve it comes first, the next second, and so
+            on. Under the board, a standings list shows each player's progress
+            and, once they finish, their place.
+          </li>
+          <li>
+            <strong>Co-op</strong>: there is one board, and every player may
+            enter and erase digits on it. Everyone sees each entry as it is
+            made, and the puzzle is solved together.
+          </li>
+          <li>
+            Progress counts the cells holding the right digit out of the cells
+            there were to fill, so a wrong guess doesn't count towards it. The
+            game still never says which entries are wrong: clashes are marked
+            exactly as at one device, and that is all.
+          </li>
+          <li>
+            Only the host's device knows the answer, and it checks every entry,
+            so a digit outside 1 to 6, a digit in a given's cell, or anything on
+            a board that is already solved is ignored however it was sent. No
+            other player's device ever holds the answer.
+          </li>
+          <li>
+            Which cell is selected, and the highlighting that follows from it,
+            stays on each player's own screen; in co-op, two players can have
+            different cells selected at once.
+          </li>
+          <li>
+            Once your board is solved, or while you are watching, the number pad
+            is hidden and the board takes no entries. A watcher in a race
+            follows whichever player is furthest along.
+          </li>
+          <li>
+            There is no giving up and no losing: a race is over when everyone
+            has solved the puzzle, and the host can take everyone back to the
+            room at any time. The board sits a little shorter than at one device
+            to leave room for the standings.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           Puzzle generation is the one piece of genuinely hard logic here, and
