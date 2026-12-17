@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Die from '../shared/dice/Die.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import type { Difficulty, Rng } from '../shared/difficulty'
@@ -56,6 +58,8 @@
   let game = $state.raw<Game>(newGame(1))
 
   let rollButton = $state<HTMLButtonElement | null>(null)
+  /** Holds each roll back until the dice have tumbled. */
+  const roller = createRoller()
 
   const step = $derived(stepFor(setup))
   const inPlay = $derived(seats(setup))
@@ -63,7 +67,10 @@
   const computerTurn = $derived(
     step === 'play' && !over && isComputerSeat(setup, game.turn),
   )
-  const personTurn = $derived(step === 'play' && !over && !computerTurn)
+  // Nothing to do while the dice are in the air: the result isn't in yet.
+  const personTurn = $derived(
+    step === 'play' && !over && !computerTurn && !roller.rolling,
+  )
   const winners = $derived(over && game.sheets.length > 1 ? leaders(game) : [])
 
   const nameOf = (seat: number) => seatName(setup, seat)
@@ -89,6 +96,7 @@
   function confirmSeats() {
     setup = { ...setup, kinds: [...draftKinds] }
     // No toss and no opening roll: seat 1 starts the first game.
+    roller.cancel()
     game = newGame(setup.players ?? 1)
   }
 
@@ -109,7 +117,8 @@
 
   function doRoll() {
     if (!personTurn) return
-    game = roll(game, rollFaces(rng))
+    const next = roll(game, rollFaces(rng))
+    roller.roll(() => (game = next))
   }
 
   function hold(die: number) {
@@ -137,7 +146,7 @@
   // again, score. Every change of game re-runs this, which is what carries a
   // computer seat through its turn and on to the next computer seat.
   $effect(() => {
-    if (!computerTurn || !setup.difficulty) return
+    if (!computerTurn || !setup.difficulty || roller.rolling) return
 
     const snapshot = game
     const level = setup.difficulty
@@ -145,7 +154,10 @@
       // Guard against the game having moved on (Play Again, navigation)
       // while the timer was pending.
       if (game !== snapshot) return
-      game = computerStep(snapshot, level, rng)
+      const next = computerStep(snapshot, level, rng)
+      // A step that rolls tumbles the dice like a person's roll does.
+      if (next.rolls > snapshot.rolls) roller.roll(() => (game = next))
+      else game = next
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -220,7 +232,11 @@
             disabled={!personTurn || !canHold(game)}
             onclick={() => hold(i)}
           >
-            <span class="face">{face === 0 ? '–' : face}</span>
+            <Die
+              value={face === 0 ? null : face}
+              rolling={roller.rolling && !game.held[i]}
+              tone={game.held[i] ? 'selected' : 'plain'}
+            />
             <span class="tag" aria-hidden="true"
               >{game.held[i] ? 'Held' : ''}</span
             >
@@ -502,12 +518,17 @@
   }
 
   .die {
-    position: relative;
-    display: grid;
-    place-items: center;
+    /* The 3D die, its number and the Held tag stacked in the tile. */
+    --die-size: calc(var(--die) * 0.5);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
     min-width: 0;
     min-height: 0;
     padding: 0;
+    overflow: hidden;
     border: 2px solid var(--game-grid);
     border-radius: 12%;
     background: var(--game-bg);
@@ -531,13 +552,11 @@
     background: var(--held);
   }
 
-  /* Absolutely positioned so the word never takes part in sizing the die. */
+  /* Always there, empty unless held, so holding a die never moves its face.
+     The tile's track is fixed, so the word can't size the die either. */
   .tag {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 6%;
-    font-size: calc(var(--die) * 0.17);
+    min-height: 1em;
+    font-size: calc(var(--die) * 0.13);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;

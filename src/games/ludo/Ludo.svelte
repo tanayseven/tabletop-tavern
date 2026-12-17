@@ -2,6 +2,8 @@
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
+  import Die from '../shared/dice/Die.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import { chooseToken, DIFFICULTIES, type LudoDifficulty } from './ai'
   import {
     ALL_SEATS,
@@ -80,6 +82,8 @@
   let rollButton = $state<HTMLButtonElement | null>(null)
   let handingOver = $state(false)
   let handoverTimer: ReturnType<typeof setTimeout> | undefined
+  /** Holds each roll back until the die has tumbled. */
+  const roller = createRoller()
 
   const step = $derived(stepFor(setup))
   const active = $derived(activeSeats(setup))
@@ -90,7 +94,11 @@
     step === 'play' && !over && isComputerSeat(setup, game.turn),
   )
   const canRoll = $derived(
-    step === 'play' && phase === 'roll' && !computerTurn && !handingOver,
+    step === 'play' &&
+      phase === 'roll' &&
+      !computerTurn &&
+      !handingOver &&
+      !roller.rolling,
   )
 
   /** The last value the die showed, which a forfeited third 6 still was. */
@@ -211,12 +219,15 @@
   function doRoll() {
     if (!canRoll) return
     const before = game.turn
-    game = roll(game, rollDie(rng))
-    if (game.turn !== before) {
-      handingOver = true
-      clearTimeout(handoverTimer)
-      handoverTimer = setTimeout(() => (handingOver = false), HANDOVER_MS)
-    }
+    const next = roll(game, rollDie(rng))
+    roller.roll(() => {
+      game = next
+      if (game.turn !== before) {
+        handingOver = true
+        clearTimeout(handoverTimer)
+        handoverTimer = setTimeout(() => (handingOver = false), HANDOVER_MS)
+      }
+    })
   }
 
   async function choose(seat: Seat, token: number) {
@@ -236,6 +247,7 @@
     // Same seats and difficulty; a fresh board and a fresh opening roll.
     const opening = openingRoll(active, rng)
     setup = { ...setup, opening }
+    roller.cancel()
     game = newGame(active, opening.first)
   }
 
@@ -245,7 +257,7 @@
   // Every change of game re-runs this, which is what carries a computer seat
   // through a 6 and on to the next seat.
   $effect(() => {
-    if (!computerTurn || !setup.difficulty) return
+    if (!computerTurn || !setup.difficulty || roller.rolling) return
 
     const snapshot = game
     const difficulty = setup.difficulty
@@ -255,9 +267,12 @@
         // Guard against the game having moved on (reset, navigation) while
         // the timer was pending.
         if (game !== snapshot) return
-        game = rolling
-          ? roll(snapshot, rollDie(rng))
-          : move(snapshot, chooseToken(snapshot, difficulty, rng))
+        if (rolling) {
+          const next = roll(snapshot, rollDie(rng))
+          roller.roll(() => (game = next))
+        } else {
+          game = move(snapshot, chooseToken(snapshot, difficulty, rng))
+        }
       },
       rolling ? COMPUTER_ROLL_DELAY_MS : COMPUTER_MOVE_DELAY_MS,
     )
@@ -370,9 +385,12 @@
       <span
         class="die"
         role="img"
-        aria-label={dieValue === null
-          ? 'Die, not rolled yet'
-          : `Die shows ${dieValue}`}>{dieValue ?? '–'}</span
+        aria-label={roller.rolling
+          ? 'Die, rolling'
+          : dieValue === null
+            ? 'Die, not rolled yet'
+            : `Die shows ${dieValue}`}
+        ><Die value={dieValue} rolling={roller.rolling} /></span
       >
       <button
         class="roll"
@@ -675,16 +693,10 @@
     gap: 12px;
   }
 
+  /* The 3D die with its number beneath, about as tall as Roll beside it. */
   .die {
-    display: inline-grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 2px solid var(--game-grid);
-    border-radius: 8px;
-    background: var(--game-bg);
-    font-size: 1.375rem;
-    font-weight: 700;
+    --die-size: 32px;
+    display: inline-flex;
   }
 
   .roll {

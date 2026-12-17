@@ -15,6 +15,8 @@
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
+  import Die from '../shared/dice/Die.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import { chooseDie, LEVELS } from './ai'
   import { ladderShape, snakeShape } from './drawing'
   import {
@@ -91,7 +93,11 @@
   const rules = $derived(rulesFor(options))
   const layout = $derived(rules.layout)
   const positions = $derived(shown ?? game.positions)
+  /** Holds each roll back until the dice have tumbled. */
+  const roller = createRoller()
   const moving = $derived(shown !== null)
+  /** Dice in the air or a token on its way: either way, wait. */
+  const busy = $derived(moving || roller.rolling)
   const note = $derived(difficultyNote(setup))
   /** True while the seed box holds something that is not a usable seed. */
   const seedInvalid = $derived(
@@ -103,14 +109,14 @@
   const canRoll = $derived(
     step === 'play' &&
       !game.over &&
-      !moving &&
+      !busy &&
       !game.pending &&
       kinds[game.turn] === 'person',
   )
   const picking = $derived(
     step === 'play' &&
       !game.over &&
-      !moving &&
+      !busy &&
       game.pending !== null &&
       kinds[game.turn] === 'person',
   )
@@ -196,6 +202,7 @@
 
   function resetGame() {
     cancelTimers()
+    roller.cancel()
     shown = null
     game = newGame(setup.kinds.length)
   }
@@ -214,8 +221,10 @@
     const after = roll(before, rules, rollDice(rules, rng))
     if (after === before) return
     sound.play('roll')
-    game = after
-    if (!after.pending) animate(before, after)
+    roller.roll(() => {
+      game = after
+      if (!after.pending) animate(before, after)
+    })
   }
 
   function pick(index: 0 | 1) {
@@ -282,7 +291,7 @@
 
   // Drive the computer seats: roll after a pause, and pick a die after another.
   $effect(() => {
-    if (!computerTurn || moving) return
+    if (!computerTurn || busy) return
     const snapshot = game
     const pending = snapshot.pending
     const ms = pending ? delays.choose : delays.computer
@@ -505,7 +514,10 @@
 
     <div class="controls">
       <span class="die"
-        ><span class="sr">First die: </span>{game.lastRoll[0] ?? '–'}</span
+        ><span class="sr">First die: {game.lastRoll[0] ?? '–'}</span><Die
+          value={game.lastRoll[0] ?? null}
+          rolling={roller.rolling}
+        /></span
       >
       <!-- Always rendered, so turning on "choose your die" never shifts
            anything beside or below it. -->
@@ -513,7 +525,10 @@
         class="die"
         class:hidden={!rules.chooseDie}
         aria-hidden={!rules.chooseDie}
-        ><span class="sr">Second die: </span>{game.lastRoll[1] ?? '–'}</span
+        ><span class="sr">Second die: {game.lastRoll[1] ?? '–'}</span><Die
+          value={game.lastRoll[1] ?? null}
+          rolling={roller.rolling && rules.chooseDie}
+        /></span
       >
       <button
         class="roll"
@@ -903,15 +918,10 @@
     gap: 8px;
   }
 
+  /* The 3D die with its number beneath, about as tall as Roll beside it. */
   .die {
-    display: grid;
-    place-items: center;
-    width: 2.4rem;
-    height: 2.4rem;
-    border: 2px solid var(--game-grid);
-    background: var(--game-bg);
-    font-size: 1.25rem;
-    font-weight: 700;
+    --die-size: 32px;
+    display: flex;
   }
 
   .roll {

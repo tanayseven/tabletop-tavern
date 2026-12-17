@@ -1,6 +1,8 @@
 <script lang="ts">
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
+  import Die from '../shared/dice/Die.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import type { Player } from '../shared/grid3'
   import {
     back,
@@ -76,6 +78,9 @@
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
+
+  /** Holds each roll back until the dice have tumbled. */
+  const roller = createRoller()
 
   /** The selected checker's index in the mover's own numbering. */
   let selected = $state<number | null>(null)
@@ -241,8 +246,19 @@
     })
   })
 
+  /** Two dice in the air while a roll tumbles; doubles show four on landing. */
+  const diceDrawn = $derived(
+    roller.rolling
+      ? [
+          { value: null, used: false },
+          { value: null, used: false },
+        ]
+      : diceShown,
+  )
+
   const canRoll = $derived(
-    game.phase === 'opening' || (game.phase === 'roll' && !computerTurn),
+    !roller.rolling &&
+      (game.phase === 'opening' || (game.phase === 'roll' && !computerTurn)),
   )
   const canUndo = $derived(humanToMove && game.history.length > 0)
 
@@ -345,11 +361,11 @@
   function pressRoll() {
     if (!canRoll) return
     selected = null
-    if (game.phase === 'opening') {
-      game = openingRoll(game, rollDie(rng), rollDie(rng))
-    } else {
-      game = rollDice(game, [rollDie(rng), rollDie(rng)])
-    }
+    const next =
+      game.phase === 'opening'
+        ? openingRoll(game, rollDie(rng), rollDie(rng))
+        : rollDice(game, [rollDie(rng), rollDie(rng)])
+    roller.roll(() => (game = next))
   }
 
   function pressUndo() {
@@ -371,6 +387,7 @@
   }
 
   function startGame() {
+    roller.cancel()
     game = newGame()
     selected = null
   }
@@ -429,6 +446,7 @@
   // bounded by a node budget rather than left to run.
   $effect(() => {
     if (step !== 'play' || !computerTurn || !setup.difficulty) return
+    if (roller.rolling) return
     if (game.phase !== 'roll' && game.phase !== 'move') return
 
     const snapshot = game
@@ -437,7 +455,8 @@
       // The game may have moved on (Play Again, navigation) meanwhile.
       if (game !== snapshot || snapshot.turn === null) return
       if (snapshot.phase === 'roll') {
-        game = rollDice(snapshot, [rollDie(rng), rollDie(rng)])
+        const next = rollDice(snapshot, [rollDie(rng), rollDie(rng)])
+        roller.roll(() => (game = next))
         return
       }
       const play = choosePlay(
@@ -555,13 +574,20 @@
 
     <div class="dice-row">
       <div class="dice" role="group" aria-label="Dice">
-        {#each diceShown as d, i (i)}
+        {#each diceDrawn as d, i (i)}
           <span
             class="die"
             role="img"
-            class:used={d.used}
-            aria-label={d.used ? `${d.value}, used` : `${d.value}`}
-            >{d.value}</span
+            aria-label={d.value === null
+              ? 'rolling'
+              : d.used
+                ? `${d.value}, used`
+                : `${d.value}`}
+            ><Die
+              value={d.value}
+              rolling={roller.rolling}
+              tone={d.used ? 'muted' : 'plain'}
+            /></span
           >
         {/each}
       </div>
@@ -725,7 +751,7 @@
      400x600 window. Fourteen columns: six points, the bar, six points and the
      tray; two rows for the two halves of the board. */
   .board {
-    --board-size: min(90vw, 55vh, 420px, calc(100vh - 290px));
+    --board-size: min(90vw, 55vh, 420px, calc(100vh - 298px));
     display: grid;
     /* Both axes set, so a point's size never depends on what stands on it. */
     grid-template-columns: repeat(6, 1fr) 0.9fr repeat(6, 1fr) 1fr;
@@ -864,37 +890,27 @@
     outline-offset: -3px;
   }
 
-  /* A fixed height, so the row stays put whether it shows no dice or four. */
+  /* A fixed height, so the row stays put whether it shows no dice or four:
+     a 3D die with its number beneath. */
   .dice-row {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 34px;
+    height: 42px;
   }
 
+  /* Used dice come out dashed with their number struck through (the die's
+     muted tone), not just dimmed. */
   .dice {
+    --die-size: 26px;
     display: flex;
     gap: 4px;
-    width: calc(4 * 28px + 3 * 4px);
+    width: calc(4 * 26px + 3 * 4px);
   }
 
   .die {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border: 2px solid var(--game-grid);
-    border-radius: 4px;
-    background: var(--game-bg);
-    font-weight: 700;
-  }
-
-  /* Used dice are struck through and dashed, not just dimmed. */
-  .die.used {
-    border-style: dashed;
-    text-decoration: line-through;
-    color: var(--text-muted);
+    display: flex;
   }
 
   .action {

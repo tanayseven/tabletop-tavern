@@ -1,6 +1,8 @@
 <script lang="ts">
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
+  import DieFace from '../shared/dice/Die.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import {
     back,
     EMPTY_SETUP,
@@ -36,20 +38,6 @@
   /** How long the computer "thinks" between its actions. */
   const COMPUTER_DELAY_MS = 650
 
-  /**
-   * Where the pips sit on a 3x3 grid, cells numbered left to right, top to
-   * bottom, for each face.
-   */
-  const PIPS: Record<number, readonly number[]> = {
-    1: [4],
-    2: [0, 8],
-    3: [0, 4, 8],
-    4: [0, 2, 6, 8],
-    5: [0, 2, 4, 6, 8],
-    6: [0, 2, 3, 5, 6, 8],
-  }
-  const NINE = [0, 1, 2, 3, 4, 5, 6, 7, 8]
-
   // The shared setup speaks in marks, because its first two games had them.
   // Farkle has none, so it maps them locally: X is the seat that rolls first.
   // The toss winner choosing "roll first" takes X, "roll second" takes O.
@@ -70,6 +58,26 @@
    */
   let plan = $state.raw<{ for: Game; action: 'roll' | 'bank' } | null>(null)
 
+  /**
+   * Holds each roll back until the dice have tumbled. `landing` is the game
+   * the roll will produce, kept only to know which dice are in the air: the
+   * ones it doesn't set aside.
+   */
+  const roller = createRoller()
+  let landing = $state.raw<Game | null>(null)
+
+  function throwDice(next: Game) {
+    landing = next
+    roller.roll(() => {
+      landing = null
+      game = next
+    })
+  }
+
+  function inAir(index: number): boolean {
+    return roller.rolling && landing?.dice[index].state !== 'aside'
+  }
+
   const step = $derived(stepFor(setup))
   const over = $derived(game.phase === 'over')
 
@@ -85,7 +93,10 @@
   const awaitingComputer = $derived(
     step === 'play' && !over && computerSeat(game.turn),
   )
-  const humanCanAct = $derived(step === 'play' && !over && !awaitingComputer)
+  // Nothing to do while the dice are in the air: the result isn't in yet.
+  const humanCanAct = $derived(
+    step === 'play' && !over && !awaitingComputer && !roller.rolling,
+  )
 
   const statusText = $derived(statusLine(game, names))
   const turnText = $derived(turnLine(game))
@@ -142,6 +153,8 @@
 
   function startGame() {
     plan = null
+    roller.cancel()
+    landing = null
     game = newGame()
   }
 
@@ -167,7 +180,7 @@
 
   function rollOn() {
     if (!humanCanAct) return
-    game = roll(game, Math.random)
+    throwDice(roll(game, Math.random))
   }
 
   function bankTurn() {
@@ -179,7 +192,7 @@
   // dice it keeps, then roll on or bank. Each decision looks at no more than
   // 63 sets of dice, so nothing here can hold up the screen.
   $effect(() => {
-    if (!awaitingComputer || !setup.difficulty) return
+    if (!awaitingComputer || !setup.difficulty || roller.rolling) return
 
     const snapshot = game
     const difficulty = setup.difficulty
@@ -189,13 +202,14 @@
       if (game !== snapshot) return
 
       if (snapshot.phase === 'roll') {
-        game = roll(snapshot, Math.random)
+        throwDice(roll(snapshot, Math.random))
         return
       }
       if (plan?.for === snapshot) {
         const action = plan.action
         plan = null
-        game = action === 'bank' ? bank(snapshot) : roll(snapshot, Math.random)
+        if (action === 'bank') game = bank(snapshot)
+        else throwDice(roll(snapshot, Math.random))
         return
       }
       const decision = decide(snapshot, difficulty)
@@ -298,14 +312,15 @@
             aria-label={dieLabel(die, index)}
             onclick={() => tap(index)}
           >
-            <span class="pips" aria-hidden="true">
-              {#each NINE as cell (cell)}
-                <span
-                  class="pip"
-                  class:on={die.face !== null && PIPS[die.face].includes(cell)}
-                ></span>
-              {/each}
-            </span>
+            <DieFace
+              value={die.face}
+              rolling={inAir(index)}
+              tone={die.state === 'chosen'
+                ? 'selected'
+                : die.state === 'aside'
+                  ? 'muted'
+                  : 'plain'}
+            />
             <span class="word" aria-hidden="true">{choiceLabel(die)}</span>
           </button>
         {/each}
@@ -517,11 +532,17 @@
     gap: var(--die-gap);
   }
 
+  /* The 3D die, its number and the choice word stacked in the tile. */
   .die {
-    position: relative;
+    --die-size: calc(var(--die) * 0.48);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     min-width: 0;
     min-height: 0;
     padding: 0;
+    overflow: hidden;
     border: 2px solid color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
     border-radius: 14%;
     background: var(--game-bg);
@@ -554,9 +575,10 @@
     );
   }
 
-  /* Set aside earlier: dashed, with the word "aside". The pips are dimmed by
-     mixing their own colour, not by opacity, which would blend them into a
-     surface that is dark in one palette and light in the other. */
+  /* Set aside earlier: dashed, with the word "aside". The die itself is
+     dimmed by mixing its own colours (its muted tone), not by opacity, which
+     would blend it into a surface that is dark in one palette and light in
+     the other. */
   .die.aside {
     border-style: dashed;
     border-color: var(--game-grid);
@@ -564,33 +586,11 @@
     color: color-mix(in srgb, var(--game-text) 60%, var(--game-bg));
   }
 
-  .pips {
-    position: absolute;
-    inset: 12% 14% 26%;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    place-items: center;
-  }
-
-  .pip {
-    width: 70%;
-    aspect-ratio: 1;
-    min-width: 0;
-    min-height: 0;
-    border-radius: 50%;
-  }
-
-  .pip.on {
-    background: currentColor;
-  }
-
+  /* Always there, empty unless chosen or aside, so the word appearing never
+     moves the die. The tile's track is fixed, so it can't size the tile. */
   .word {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 4%;
-    font-size: calc(var(--die) * 0.19);
+    min-height: 1em;
+    font-size: calc(var(--die) * 0.16);
     font-weight: 600;
     line-height: 1;
     text-align: center;

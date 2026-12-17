@@ -1,6 +1,8 @@
 <script lang="ts">
   import { router } from '../../lib/router.svelte'
   import type { Difficulty, Rng } from '../shared/difficulty'
+  import DieFace from '../shared/dice/Die.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import { chooseAction, DIFFICULTIES } from './ai'
   import {
     bidProblem,
@@ -58,11 +60,23 @@
   const seats = $derived(seatsFor(game.players))
   const over = $derived(game.phase === 'over')
   const revealed = $derived(game.phase !== 'bidding')
+  /**
+   * Every hand is shaken at the start of a round. Nobody bids until the dice
+   * settle, and until then your own dice show only a tumble, not their faces.
+   */
+  const roller = createRoller()
+
   const yourTurn = $derived(
-    step === 'play' && game.phase === 'bidding' && game.turn === PERSON,
+    step === 'play' &&
+      game.phase === 'bidding' &&
+      game.turn === PERSON &&
+      !roller.rolling,
   )
   const computerTurn = $derived(
-    step === 'play' && game.phase === 'bidding' && game.turn !== PERSON,
+    step === 'play' &&
+      game.phase === 'bidding' &&
+      game.turn !== PERSON &&
+      !roller.rolling,
   )
   const diceInPlay = $derived(totalDice(game))
   const problem = $derived(bidProblem(game.bid, selection, diceInPlay))
@@ -104,6 +118,7 @@
     firstRound = true
     setGame(newGame(setup.players, setup.opening.first, rng))
     setup = { ...setup, started: true }
+    shake()
   }
 
   function goBack() {
@@ -158,6 +173,7 @@
     if (game.phase !== 'reveal') return
     firstRound = false
     setGame(nextRound(game, rng))
+    shake()
   }
 
   function playAgain() {
@@ -168,7 +184,14 @@
     const opening = openingRoll(players, rng)
     setup = { ...setup, opening }
     firstRound = true
+    roller.cancel()
     setGame(newGame(players, opening.first, rng))
+    shake()
+  }
+
+  /** Tumble every hand just dealt; play resumes once they settle. */
+  function shake() {
+    roller.roll(() => {})
   }
 
   /** Five slots per seat; a lost die leaves an empty one behind. */
@@ -286,10 +309,17 @@
                   class:hidden-die={value !== null && !shown(seat)}
                   class:counts={countsNow(value)}
                   role="img"
-                  aria-label={dieLabel(value, shown(seat), countsNow(value))}
+                  aria-label={value !== null && roller.rolling
+                    ? 'rolling die'
+                    : dieLabel(value, shown(seat), countsNow(value))}
                 >
                   {#if value !== null}
-                    {shown(seat) ? value : '?'}
+                    <DieFace
+                      {value}
+                      rolling={roller.rolling}
+                      concealed={!shown(seat)}
+                      tone={countsNow(value) ? 'counted' : 'plain'}
+                    />
                     {#if countsNow(value)}
                       <span class="tick" aria-hidden="true">✓</span>
                     {/if}
@@ -330,7 +360,11 @@
               disabled={!yourTurn}
               onclick={() => chooseFace(face)}
             >
-              {face}
+              <DieFace
+                value={face}
+                showNumber={false}
+                tone={selection.face === face ? 'selected' : 'plain'}
+              />
               {#if face === 1}<small aria-hidden="true">wild</small>{/if}
             </button>
           {/each}
@@ -568,10 +602,13 @@
     gap: 4px;
   }
 
+  /* A slot the 3D die and its number sit in, sized by the slot's width. */
   .die {
+    --die-size: 58cqi;
     position: relative;
     display: grid;
     place-items: center;
+    container-type: inline-size;
     min-width: 0;
     min-height: 0;
     aspect-ratio: 1;
@@ -579,14 +616,11 @@
     border-radius: 6px;
     background: var(--game-bg);
     color: var(--game-text);
-    font-size: calc(var(--column) / 18);
-    font-weight: 700;
     line-height: 1;
   }
 
   .die.hidden-die {
     background: color-mix(in srgb, var(--game-grid) 30%, var(--game-bg));
-    color: var(--text-muted);
   }
 
   .die.empty {
@@ -647,10 +681,12 @@
   }
 
   .face {
+    --die-size: 22px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 1px;
     min-width: 0;
     min-height: 44px;
     padding: 2px;
