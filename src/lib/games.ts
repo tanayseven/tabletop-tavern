@@ -124,6 +124,8 @@ export const GAMES: readonly GameEntry[] = [
       import('../games/checkers/online').then((module) => module.default),
     online: () =>
       import('../games/checkers/online').then((module) => module.default),
+    online: () =>
+      import('../games/checkers/online').then((module) => module.default),
   },
   {
     id: 'solitaire',
@@ -220,6 +222,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['Japanese chess'],
     status: 'ready',
     load: () => import('../games/shogi/Shogi.svelte'),
+    online: () =>
+      import('../games/shogi/online').then((module) => module.default),
   },
   {
     id: 'xiangqi',
@@ -228,6 +232,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['Chinese chess'],
     status: 'ready',
     load: () => import('../games/xiangqi/Xiangqi.svelte'),
+    online: () =>
+      import('../games/xiangqi/online').then((module) => module.default),
     online: () =>
       import('../games/xiangqi/online').then((module) => module.default),
   },

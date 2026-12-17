@@ -1095,6 +1095,63 @@
           transitions have settled.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Shogi can also be played across devices, from the menu's "Play online"
+          button, in a room shared by link as Tic Tac Toe is. Everything about
+          joining a room, watching, dropped connections and the host ending the
+          game works the same way; this section covers only what is particular
+          to shogi. The goal above describes the first version, played at one
+          device; online play came later and changes nothing about the game at
+          one device.
+        </p>
+        <ul>
+          <li>
+            The host chooses Shogi and the two seats are filled: by people in
+            the room, or one of them by a computer player at any of the four
+            difficulties described above. Everyone else in the room watches.
+          </li>
+          <li>
+            The host's device flips the coin. Whoever it picks chooses Sente or
+            Gote, as at one device, and Sente moves first whoever holds it. The
+            other player sees who won the toss and waits. A computer that wins
+            the toss picks a side for itself.
+          </li>
+          <li>
+            Each player sees the board from their own side, with their pieces
+            and their hand at the bottom; watchers see it from Sente's side.
+            Both hands are always on show. The first status line says whose move
+            it is and which side they play, and shows check; the second gives
+            the last move in words for everyone, a refused click for the player
+            who made it, or that the room is waiting for a player whose
+            connection dropped.
+          </li>
+          <li>
+            Only the player to move can pick up a piece or a piece in hand.
+            Destinations, drop squares and the promotion question work exactly
+            as at one device; on the other player's turn, and for watchers, the
+            table does nothing when clicked.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every move and drop against the full rules, including the pawn-drop
+            mate and the two-pawn rule, so anything out of turn or illegal is
+            ignored however it was sent.
+          </li>
+          <li>
+            Checkmate, no legal move, perpetual check, fourfold repetition and
+            the move limit end the game for everyone, and the status lines name
+            the result. Either player can then start a fresh game with Play
+            Again; the sides stay as they were. A computer player never starts
+            the next game itself.
+          </li>
+          <li>
+            Resigning is still out of scope (see its plan below), online as at
+            one device; the host can end the game at any time, which takes
+            everyone back to the room.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           The rules are the bulk of the work and the easiest place to hide a
