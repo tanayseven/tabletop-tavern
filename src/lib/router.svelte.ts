@@ -10,6 +10,7 @@
 export type Route =
   | { name: 'splash' }
   | { name: 'menu' }
+  | { name: 'privacy' }
   | { name: 'game'; id: string }
   | { name: 'online'; code: string | null; invite: string | null }
 
@@ -19,6 +20,7 @@ export function parseHash(hash: string): Route {
 
   if (path === '' || path === '/') return { name: 'splash' }
   if (path === '/menu') return { name: 'menu' }
+  if (path === '/privacy') return { name: 'privacy' }
 
   const game = /^\/game\/([a-z0-9-]+)$/.exec(path)
   if (game) return { name: 'game', id: game[1] }
