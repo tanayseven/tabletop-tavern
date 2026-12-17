@@ -367,6 +367,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Spider Solitaire',
     status: 'ready',
     load: () => import('../games/spider-solitaire/SpiderSolitaire.svelte'),
+    online: () =>
+      import('../games/spider-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'freecell',
@@ -374,6 +378,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'FreeCell',
     status: 'ready',
     load: () => import('../games/freecell/FreeCell.svelte'),
+    online: () =>
+      import('../games/freecell/online').then((module) => module.default),
   },
   {
     id: 'pyramid-solitaire',
@@ -381,6 +387,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Pyramid Solitaire',
     status: 'ready',
     load: () => import('../games/pyramid-solitaire/PyramidSolitaire.svelte'),
+    online: () =>
+      import('../games/pyramid-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'tripeaks-solitaire',
@@ -388,6 +398,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'TriPeaks Solitaire',
     status: 'ready',
     load: () => import('../games/tripeaks-solitaire/TriPeaksSolitaire.svelte'),
+    online: () =>
+      import('../games/tripeaks-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'hearts',
@@ -418,6 +432,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Mahjong Solitaire',
     status: 'ready',
     load: () => import('../games/mahjong-solitaire/MahjongSolitaire.svelte'),
+    online: () =>
+      import('../games/mahjong-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
 ]
 
