@@ -1,4 +1,5 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 
 /**
@@ -21,5 +22,12 @@ export default defineConfig({
     outDir: '../dist-site',
     emptyOutDir: true,
     target: 'es2022',
+    rollupOptions: {
+      // The landing page, and the privacy policy at /privacy/.
+      input: {
+        main: resolve(import.meta.dirname, 'site/index.html'),
+        privacy: resolve(import.meta.dirname, 'site/privacy/index.html'),
+      },
+    },
   },
 })

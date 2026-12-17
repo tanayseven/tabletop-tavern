@@ -94,7 +94,7 @@ describe('theme tokens', () => {
   // index.html paints the background before the stylesheet has loaded, so it is
   // the one place that cannot reference a token.
   // site/index.html is the website's landing page, which paints the same way.
-  it.each(['index.html', 'site/index.html'])(
+  it.each(['index.html', 'site/index.html', 'site/privacy/index.html'])(
     'matches the anti-flash background in %s',
     (page) => {
       const html = readFileSync(page, 'utf8')

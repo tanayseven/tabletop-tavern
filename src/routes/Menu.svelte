@@ -80,6 +80,9 @@
         <p class="empty">No games match “{query.trim()}”.</p>
       {/each}
 
+      <!-- A link, not a button, so it reads as the small print it is. -->
+      <a class="privacy" href="#/privacy">Privacy policy</a>
+
       {#if isDesktopApp}
         <button class="quit" onclick={quitApp}>Quit</button>
       {/if}
@@ -88,6 +91,19 @@
 </main>
 
 <style>
+  .privacy {
+    display: block;
+    width: fit-content;
+    margin: var(--gap-page) auto 0;
+    color: var(--text-muted);
+    font-size: var(--fs-note);
+  }
+
+  .privacy:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
   .page {
     height: 100%;
     display: flex;

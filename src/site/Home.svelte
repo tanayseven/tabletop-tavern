@@ -222,6 +222,7 @@
 <footer>
   <nav>
     <a href="https://github.com/{REPO}">Source code</a>
+    <a href="/privacy/">Privacy policy</a>
     <a href="https://blog.tanay.tech">Tanay PrabhuDesai</a>
   </nav>
   <p>Pull up a chair. 🎲</p>

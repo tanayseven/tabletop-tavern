@@ -255,6 +255,11 @@
           {/if}
           <button type="submit">Join</button>
         </form>
+
+        <p class="note">
+          Players in a room see your name and your device’s network address.
+          <a href="#/privacy">What online play shares</a>
+        </p>
       </div>
     {/if}
   </div>
@@ -413,6 +418,10 @@
   .message {
     margin: 0;
     color: var(--text-muted);
+  }
+
+  .note a {
+    color: var(--text);
   }
 
   .message {

@@ -57,6 +57,10 @@ describe('parseHash', () => {
     expect(parseHash('#/online/ABCDE1')).toEqual({ name: 'menu' })
   })
 
+  it('parses the privacy policy', () => {
+    expect(parseHash('#/privacy')).toEqual({ name: 'privacy' })
+  })
+
   it('falls back to the menu rather than erroring', () => {
     // A stale bookmark or a hand-typed URL should still land somewhere useful.
     expect(parseHash('#/nope')).toEqual({ name: 'menu' })
