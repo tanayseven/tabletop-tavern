@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ModeIcon from '../shared/ModeIcon.svelte'
+  import CoinToss from '../shared/coin/CoinToss.svelte'
   import {
     back,
     EMPTY_SETUP,
@@ -204,8 +206,12 @@
     <h2>How do you want to play?</h2>
     <div class="choices">
       <button onclick={chooseSolo}>Solo</button>
-      <button onclick={() => chooseMode('pvp')}>Player vs Player</button>
-      <button onclick={() => chooseMode('pvc')}>Player vs Computer</button>
+      <button onclick={() => chooseMode('pvp')}
+        ><ModeIcon mode="pvp" />Player vs Player</button
+      >
+      <button onclick={() => chooseMode('pvc')}
+        ><ModeIcon mode="pvc" />Player vs Computer</button
+      >
     </div>
   {:else if step === 'difficulty'}
     <h2>Choose a difficulty</h2>
@@ -222,23 +228,12 @@
       {/each}
     </div>
   {:else if step === 'toss'}
-    {#if pendingToss}
-      <h2>Coin toss</h2>
-      <p class="toss-result" aria-live="polite">
-        You called {pendingToss.call}. It was
-        <strong>{pendingToss.flip}</strong>.<br />
-        {tossWinnerLabel} goes first.
-      </p>
-      <div class="choices">
-        <button onclick={acknowledgeToss}>Continue</button>
-      </div>
-    {:else}
-      <h2>Call the coin</h2>
-      <div class="choices">
-        <button onclick={() => call('heads')}>Heads</button>
-        <button onclick={() => call('tails')}>Tails</button>
-      </div>
-    {/if}
+    <CoinToss
+      toss={pendingToss}
+      outcome={`${tossWinnerLabel} goes first.`}
+      oncall={call}
+      oncontinue={acknowledgeToss}
+    />
   {:else if game}
     <p class="status" aria-live="polite">{statusText(game, mode)}</p>
     <p class="score">{scoreText(game, mode)}</p>
@@ -377,13 +372,6 @@
   .blurb {
     font-size: 0.875rem;
     color: var(--text-muted);
-  }
-
-  .toss-result {
-    margin: 0;
-    text-align: center;
-    font-size: 1.125rem;
-    line-height: 1.6;
   }
 
   /* Both lines hold their height whatever they say, so the board never moves.
