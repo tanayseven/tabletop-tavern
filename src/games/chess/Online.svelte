@@ -13,19 +13,17 @@
 
   const SIDE_LABEL: Record<Side, string> = { light: 'Light', dark: 'Dark' }
 
-  const state = $derived(view)
-  const game = $derived(revive(state.game))
+  const room = $derived(view)
+  const game = $derived(revive(room.game))
   const result = $derived(status(game))
-  const over = $derived(isOver(state))
+  const over = $derived(isOver(room))
   const turn = $derived(game.position.turn)
-  const mover = $derived(
-    state.sides ? playerWith(state, turn) : state.tossWinner,
-  )
+  const mover = $derived(room.sides ? playerWith(room, turn) : room.tossWinner)
   const myTurn = $derived(you !== null && you === mover && !over)
 
   /** Your own side at the bottom; a watcher sees it from Light's. */
   const bottom = $derived<Side>(
-    you !== null && state.sides ? state.sides[you] : 'light',
+    you !== null && room.sides ? room.sides[you] : 'light',
   )
 
   /** Why your last click did nothing. */
@@ -35,11 +33,11 @@
     player === you ? 'You' : (players[player]?.name ?? 'Player')
 
   const sideOf = (player: number) =>
-    state.sides ? SIDE_LABEL[state.sides[player]] : ''
+    room.sides ? SIDE_LABEL[room.sides[player]] : ''
 
   const statusText = $derived.by(() => {
     if (result.kind === 'checkmate') {
-      const winner = playerWith(state, result.winner)
+      const winner = playerWith(room, result.winner)
       return winner === you
         ? 'Checkmate — you win!'
         : `Checkmate — ${nameOf(winner)} wins!`
@@ -66,8 +64,8 @@
 </script>
 
 <div class="game">
-  {#if !state.sides}
-    {#if you === state.tossWinner}
+  {#if !room.sides}
+    {#if you === room.tossWinner}
       <h2>You won the toss. Choose a side</h2>
       <p class="hint">
         Light always moves first. Pick Light to open the game, or Dark to
@@ -81,7 +79,7 @@
         >
       </div>
     {:else}
-      <h2>{nameOf(state.tossWinner)} won the toss</h2>
+      <h2>{nameOf(room.tossWinner)} won the toss</h2>
       <p class="hint" aria-live="polite">Waiting for them to choose a side…</p>
     {/if}
   {:else}
