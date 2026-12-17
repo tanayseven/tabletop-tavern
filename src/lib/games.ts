@@ -314,6 +314,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Merge Tiles',
     status: 'ready',
     load: () => import('../games/merge-tiles/MergeTiles.svelte'),
+    online: () =>
+      import('../games/merge-tiles/online').then((module) => module.default),
   },
   {
     id: 'fifteen-puzzle',
@@ -322,6 +324,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['sliding puzzle', '15 puzzle'],
     status: 'ready',
     load: () => import('../games/fifteen-puzzle/FifteenPuzzle.svelte'),
+    online: () =>
+      import('../games/fifteen-puzzle/online').then((module) => module.default),
   },
   {
     id: 'code-breaker',
@@ -329,6 +333,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Code Breaker',
     status: 'ready',
     load: () => import('../games/code-breaker/CodeBreaker.svelte'),
+    online: () =>
+      import('../games/code-breaker/online').then((module) => module.default),
   },
   {
     id: 'five-letter-word-guess',
@@ -337,6 +343,10 @@ export const GAMES: readonly GameEntry[] = [
     status: 'ready',
     load: () =>
       import('../games/five-letter-word-guess/FiveLetterWordGuess.svelte'),
+    online: () =>
+      import('../games/five-letter-word-guess/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'hangman',
@@ -351,6 +361,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Word Search',
     status: 'ready',
     load: () => import('../games/word-search/WordSearch.svelte'),
+    online: () =>
+      import('../games/word-search/online').then((module) => module.default),
   },
   {
     id: 'crossword',
@@ -358,6 +370,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Crossword',
     status: 'ready',
     load: () => import('../games/crossword/Crossword.svelte'),
+    online: () =>
+      import('../games/crossword/online').then((module) => module.default),
   },
   {
     id: 'spider-solitaire',
