@@ -29,6 +29,21 @@ describe('parseHash', () => {
     })
   })
 
+  it('parses the online start screen and room links', () => {
+    expect(parseHash('#/online')).toEqual({ name: 'online', code: null })
+    expect(parseHash('#/online/ABCDEF')).toEqual({
+      name: 'online',
+      code: 'ABCDEF',
+    })
+    // An invite link read out loud gets typed in whatever case.
+    expect(parseHash('#/online/abcdef/')).toEqual({
+      name: 'online',
+      code: 'ABCDEF',
+    })
+    expect(parseHash('#/online/ABC')).toEqual({ name: 'menu' })
+    expect(parseHash('#/online/ABCDE1')).toEqual({ name: 'menu' })
+  })
+
   it('falls back to the menu rather than erroring', () => {
     // A stale bookmark or a hand-typed URL should still land somewhere useful.
     expect(parseHash('#/nope')).toEqual({ name: 'menu' })

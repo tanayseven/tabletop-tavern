@@ -1,0 +1,8 @@
+# Only server/signal's image is built from this context; keep it small.
+**/node_modules
+dist
+dist-site
+src-tauri
+test-results
+playwright-report
+.git

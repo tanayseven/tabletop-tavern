@@ -324,16 +324,16 @@
         <h1>Tic Tac Toe — Implementation Plan</h1>
         <p>
           Status: <span class="status"><strong>implemented</strong></span> (core
-          game, computer opponent, and pre-game setup flow).
+          game, computer opponent, pre-game setup flow, and online play).
         </p>
 
         <h2>Goal</h2>
         <p>
           The first real game behind the "Tic Tac Toe" menu button: a 3x3 Tic
           Tac Toe match, played with the mouse, either hot-seat against another
-          local player or against a computer opponent of a chosen difficulty. No
-          networking, no persistent score across rounds — each round starts from
-          a fresh setup.
+          local player or against a computer opponent of a chosen difficulty, or
+          online against someone on another device. No persistent score across
+          sessions — each match starts from a fresh setup.
         </p>
 
         <h2>Scope</h2>
@@ -556,6 +556,48 @@
           found and fixed in the menu, and cells shrink together gracefully on
           narrow windows rather than overlapping or spilling off-screen.
         </p>
+
+        <h2>Online play</h2>
+        <p>
+          Online play is reached from the menu's "Play online" button rather
+          than from the game's own setup screen, because a room outlives any one
+          game: the same people can play several games in a row without
+          reconnecting.
+        </p>
+        <ul>
+          <li>
+            One person hosts a room and shares its link, or its six-letter code.
+            Up to ten people can be in a room. There is no public list of rooms,
+            so only people with the link can join.
+          </li>
+          <li>
+            The host chooses Tic Tac Toe and the two seats are filled: by people
+            in the room, or one of them by a computer player at any of the four
+            difficulties. Everyone else in the room watches.
+          </li>
+          <li>
+            The host's device flips the coin. Whoever it picks chooses a mark,
+            and that mark moves first, as at one device. The other player sees
+            who won the toss and waits.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the board and checks
+            every move, so a move out of turn or onto a taken square is ignored
+            however it was sent.
+          </li>
+          <li>
+            When a round ends, either player can start the next one; the same
+            mark moves first, as Play Again does at one device. The score counts
+            each player's wins and the draws for as long as they keep playing.
+          </li>
+          <li>
+            If a player's connection drops mid-game, their seat is kept and
+            everyone sees that the game is waiting for them. They have two
+            minutes to come back, and return to the same seat. The host can end
+            the game at any time, which takes everyone back to the room.
+          </li>
+          <li>When the host closes the room, everyone in it is told so.</li>
+        </ul>
 
         <h2>Testing</h2>
         <p>
@@ -1095,8 +1137,9 @@
             generator; Solitaire may force the window-shape decision.
           </li>
           <li>
-            No game is planned to need networking; multiplayer stays local
-            hot-seat, as here.
+            This page first said no game would need networking. That has
+            changed: Tic Tac Toe is the first game playable online, as described
+            under Online play, and the rest are to follow.
           </li>
         </ul>
         <h4>Testing</h4>
