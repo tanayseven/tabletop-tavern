@@ -4,6 +4,7 @@
   import { GAMES } from '../lib/games'
   import { menuSections } from '../lib/menu-search'
   import { isDesktopApp, quitApp } from '../lib/platform'
+  import { router } from '../lib/router.svelte'
 
   let query = $state('')
 
@@ -28,6 +29,9 @@
        while the games scroll under them. -->
   <div class="header">
     <div class="topbar">
+      <button class="online" onclick={() => router.navigate('/online')}>
+        Play online
+      </button>
       <ThemeToggle />
     </div>
 
@@ -121,7 +125,27 @@
   .topbar {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
     width: 100%;
+  }
+
+  .online {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    background: var(--btn);
+    color: var(--text);
+    font-size: 1rem;
+    cursor: pointer;
+  }
+
+  .online:hover {
+    background: var(--btn-hover);
+  }
+
+  .online:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   /*

@@ -1,0 +1,19 @@
+{
+  "name": "@tabletop-tavern/signal",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Introduces players for online play, then steps aside: relays WebRTC offers, answers and ICE candidates between a room's host and its guests.",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}

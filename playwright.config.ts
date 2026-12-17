@@ -9,6 +9,12 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'on-first-retry',
+    launchOptions: {
+      // Chrome hides local addresses behind mDNS names by default, which two
+      // pages on a CI runner without an mDNS responder can't resolve. The
+      // online tests connect over plain loopback addresses instead.
+      args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
+    },
   },
   // Runs against the production build, so the e2e suite also catches things
   // that only break once Vite has bundled and code-split (the lazy game

@@ -1,6 +1,7 @@
 <script lang="ts">
   import GameHost from './routes/GameHost.svelte'
   import Menu from './routes/Menu.svelte'
+  import Online from './routes/Online.svelte'
   import Splash from './routes/Splash.svelte'
   import { router } from './lib/router.svelte'
 
@@ -15,6 +16,8 @@
   {#key route.id}
     <GameHost id={route.id} />
   {/key}
+{:else if route.name === 'online'}
+  <Online code={route.code} invite={route.invite} />
 {:else}
   <Menu />
 {/if}
