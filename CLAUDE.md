@@ -121,7 +121,12 @@ quietly reusing the older promise.
 
 1. Check `src/games/shared/` first — the 3x3 line geometry, the pre-game setup
    flow (mode → difficulty → toss → mark → play) and the `Difficulty`/`Rng`
-   vocabulary are already there. Every two-player game uses the setup flow;
+   vocabulary are already there. So is the setup flow's look: `ModeIcon.svelte`
+   goes beside the mode buttons' words, and `coin/CoinToss.svelte` is the
+   whole toss step (the game keeps its own `pendingToss`, `call` and
+   `acknowledgeToss`; it passes the outcome sentence). Decorative motion
+   goes through `motion.ts`, which skips it under reduced motion and in
+   jsdom, so unit tests see results at once. Every two-player game uses the setup flow;
    games whose sides aren't X/O (Light/Dark, Solid/Ring) map them onto it
    locally.
 2. Create `src/games/<id>/`, keeping the rules in plain `.ts` files beside the

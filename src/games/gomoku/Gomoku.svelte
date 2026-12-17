@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ModeIcon from '../shared/ModeIcon.svelte'
+  import CoinToss from '../shared/coin/CoinToss.svelte'
   import { tick } from 'svelte'
   import type { Player } from '../shared/grid3'
   import {
@@ -224,8 +226,12 @@
   {#if step === 'mode'}
     <h2>How do you want to play?</h2>
     <div class="choices">
-      <button onclick={() => choose('pvp')}>Player vs Player</button>
-      <button onclick={() => choose('pvc')}>Player vs Computer</button>
+      <button onclick={() => choose('pvp')}
+        ><ModeIcon mode="pvp" />Player vs Player</button
+      >
+      <button onclick={() => choose('pvc')}
+        ><ModeIcon mode="pvc" />Player vs Computer</button
+      >
     </div>
   {:else if step === 'difficulty'}
     <h2>Choose a difficulty</h2>
@@ -243,26 +249,18 @@
       {/each}
     </div>
   {:else if step === 'toss'}
-    {#if pendingToss}
-      <h2>Coin toss</h2>
-      <p class="toss-result" aria-live="polite">
-        You called {pendingToss.call}. It was
-        <strong>{pendingToss.flip}</strong>.<br />
-        {tossWinnerLabel} wins the toss{setup.mode === 'pvc' &&
+    <CoinToss
+      toss={pendingToss}
+      outcome={`${tossWinnerLabel} wins the toss${
+        setup.mode === 'pvc' &&
+        pendingToss &&
         tossWinner(pendingToss.call, pendingToss.flip) === 'second'
           ? ' and plays Black'
-          : ''}.
-      </p>
-      <div class="choices">
-        <button onclick={acknowledgeToss}>Continue</button>
-      </div>
-    {:else}
-      <h2>Call the coin</h2>
-      <div class="choices">
-        <button onclick={() => call('heads')}>Heads</button>
-        <button onclick={() => call('tails')}>Tails</button>
-      </div>
-    {/if}
+          : ''
+      }.`}
+      oncall={call}
+      oncontinue={acknowledgeToss}
+    />
   {:else if step === 'mark'}
     <h2>{colourChooserLabel}, choose your colour</h2>
     <p class="note">Black moves first and has the advantage.</p>
@@ -468,13 +466,6 @@
 
   .swatch.white {
     background: var(--stone-white);
-  }
-
-  .toss-result {
-    margin: 0;
-    text-align: center;
-    font-size: 1.125rem;
-    line-height: 1.6;
   }
 
   /* Two lines reserved: "White played H8 — Computer (Black) is thinking…"
