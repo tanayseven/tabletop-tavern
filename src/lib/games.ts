@@ -1,4 +1,5 @@
 import type { Component } from 'svelte'
+import type { OnlineModule } from './net/protocol'
 
 export type GameStatus = 'wip' | 'ready'
 
@@ -34,6 +35,11 @@ export interface GameEntry {
    * trademarked product name: the docs' rule on generic names applies here too.
    */
   keywords?: readonly string[]
+  /**
+   * Lazily imports the game's online rules and screen, for games that can be
+   * played across devices. See `src/lib/net/protocol.ts`.
+   */
+  online?: () => Promise<OnlineModule>
 }
 
 /**
@@ -53,6 +59,8 @@ export const GAMES: readonly GameEntry[] = [
     category: 'Board & strategy',
     status: 'ready',
     load: () => import('../games/tic-tac-toe/TicTacToe.svelte'),
+    online: () =>
+      import('../games/tic-tac-toe/online').then((module) => module.default),
   },
   {
     id: 'advanced-tic-tac-toe',

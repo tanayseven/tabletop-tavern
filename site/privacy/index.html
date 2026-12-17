@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- The privacy policy at tabletoptavern.tanay.tech/privacy/, the address
+     given to Google Play. Its text is src/privacy/Policy.svelte, which the app
+     also shows at #/privacy. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Privacy policy · Tabletop Tavern</title>
+    <meta
+      name="description"
+      content="What Tabletop Tavern stores, what online play shares and with whom, and how to reach us."
+    />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Mirrors --tavern-bg, as in the root index.html, so there's no flash of
+         the wrong background; `tokens.test.ts` pins both pages to it. -->
+    <style>
+      html {
+        background: #f5e9d3;
+      }
+      @media (prefers-color-scheme: dark) {
+        html {
+          background: #1e1712;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="../../src/site/privacy.ts"></script>
+  </body>
+</html>

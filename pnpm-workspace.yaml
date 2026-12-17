@@ -1,0 +1,4 @@
+# The root package is the app. server/signal is the online-play signalling
+# service: its own package so its container installs only what it needs.
+packages:
+  - server/*

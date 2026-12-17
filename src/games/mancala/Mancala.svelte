@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ModeIcon from '../shared/ModeIcon.svelte'
+  import CoinToss from '../shared/coin/CoinToss.svelte'
   import type { Player } from '../shared/grid3'
   import {
     back,
@@ -320,8 +322,12 @@
   {#if step === 'mode'}
     <h2>How do you want to play?</h2>
     <div class="choices">
-      <button onclick={() => choose('pvp')}>Player vs Player</button>
-      <button onclick={() => choose('pvc')}>Player vs Computer</button>
+      <button onclick={() => choose('pvp')}
+        ><ModeIcon mode="pvp" />Player vs Player</button
+      >
+      <button onclick={() => choose('pvc')}
+        ><ModeIcon mode="pvc" />Player vs Computer</button
+      >
     </div>
   {:else if step === 'difficulty'}
     <h2>Choose a difficulty</h2>
@@ -341,23 +347,12 @@
       {/each}
     </div>
   {:else if step === 'toss'}
-    {#if pendingToss}
-      <h2>Coin toss</h2>
-      <p class="toss-result" aria-live="polite">
-        You called {pendingToss.call}. It was
-        <strong>{pendingToss.flip}</strong>.<br />
-        {tossOutcome}
-      </p>
-      <div class="choices">
-        <button onclick={acknowledgeToss}>Continue</button>
-      </div>
-    {:else}
-      <h2>Call the coin</h2>
-      <div class="choices">
-        <button onclick={() => call('heads')}>Heads</button>
-        <button onclick={() => call('tails')}>Tails</button>
-      </div>
-    {/if}
+    <CoinToss
+      toss={pendingToss}
+      outcome={tossOutcome}
+      oncall={call}
+      oncontinue={acknowledgeToss}
+    />
   {:else if step === 'mark'}
     <h2>{chooserLabel}, do you want to sow first or second?</h2>
     <div class="choices">
@@ -510,13 +505,6 @@
   .blurb {
     font-size: 0.875rem;
     color: var(--text-muted);
-  }
-
-  .toss-result {
-    margin: 0;
-    text-align: center;
-    font-size: 1.125rem;
-    line-height: 1.6;
   }
 
   /* The move summary and whose turn it is share one line of prose. The longest

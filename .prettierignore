@@ -1,4 +1,5 @@
 dist/
+dist-site/
 node_modules/
 # Left behind by the deleted Bevy app; safe to delete from disk entirely.
 target/

@@ -34,6 +34,10 @@ adding a game never means touching Rust.
 | `pnpm e2e`           | Playwright, against a real production build     |
 | `pnpm desktop`       | `tauri dev` — the desktop app                   |
 | `pnpm desktop:build` | `tauri build` — desktop bundles                 |
+| `pnpm dev:site`      | Vite dev server for the website landing page    |
+| `pnpm build:site`    | The website into `dist-site/` (game at `play/`) |
+| `pnpm preview:site`  | Serve `dist-site/` as the website does          |
+| `pnpm signal`        | The online-play signalling server, on port 8787 |
 
 CI runs `lint`, `check`, `test`, `build` and `e2e`. Keep `pnpm lint` clean before
 pushing; CI fails on unformatted code.
@@ -57,6 +61,12 @@ pushing; CI fails on unformatted code.
   than `src/lib/` because everything in `src/lib/` is shell infrastructure that
   knows nothing about game rules
 - `src-tauri/` — the Tauri shell
+- `src/lib/net/`, `src/routes/Online.svelte`, `src/routes/online/` — online
+  play: the room protocol, the host and guest ends, WebRTC, and the lobby (see
+  Online play below)
+- `server/signal/` — the signalling server online play uses to connect
+  players; its own pnpm workspace package
+- `site/index.html`, `src/site/` — the website's landing page (see Website below)
 - `e2e/` — Playwright specs
 - `docs/` — game design documents, one standalone HTML page per game plus
   `docs/index.html`
@@ -111,7 +121,12 @@ quietly reusing the older promise.
 
 1. Check `src/games/shared/` first — the 3x3 line geometry, the pre-game setup
    flow (mode → difficulty → toss → mark → play) and the `Difficulty`/`Rng`
-   vocabulary are already there. Every two-player game uses the setup flow;
+   vocabulary are already there. So is the setup flow's look: `ModeIcon.svelte`
+   goes beside the mode buttons' words, and `coin/CoinToss.svelte` is the
+   whole toss step (the game keeps its own `pendingToss`, `call` and
+   `acknowledgeToss`; it passes the outcome sentence). Decorative motion
+   goes through `motion.ts`, which skips it under reduced motion and in
+   jsdom, so unit tests see results at once. Every two-player game uses the setup flow;
    games whose sides aren't X/O (Light/Dark, Solid/Ring) map them onto it
    locally.
 2. Create `src/games/<id>/`, keeping the rules in plain `.ts` files beside the
@@ -135,6 +150,61 @@ Nothing else in the app needs to change. The dynamic import is what keeps each g
 own chunk, so the menu doesn't pay for games nobody opened. Games without a
 `load` (status `'wip'`) render a "Coming soon" label and are non-interactive;
 none do today, but the path stays tested.
+
+### Online play
+
+A room holds up to ten people. The host's device runs the game: guests send
+only what they want to do, the host checks it against the game's own rules,
+and everyone is sent a fresh view of the room. Nobody's device holds anything
+it isn't allowed to see, except the host's. There is no public list of
+rooms. Normally the signalling server introduces devices: the host shares the
+room's link (or six-letter code) and anyone who opens it joins. If the host
+can't reach the server, or a guest can't, the host falls back to invites: a
+single-use link per guest, answered by a reply code the host pastes in, each
+carrying one side's whole WebRTC description deflated and base64url-encoded
+(`invite.ts`). Both paths exchange the same complete offer and answer; the
+server only carries them, so there is one connection code path.
+
+- `src/lib/net/protocol.ts` — the messages, the `RoomView` every screen is
+  drawn from, and **`NetGame`**, the interface a game implements to be played
+  online. Its `apply` receives whatever a guest sent, unchecked, so it must
+  validate the action's shape as well as its legality.
+- `host.ts` / `guest.ts` — the two ends of a room. Neither touches the network
+  or the DOM: they talk over a `Channel`, which is a WebRTC data channel in the
+  app and an in-memory pair in `room.test.ts`.
+- `peer.ts` — WebRTC. The host always makes the offer, one connection per
+  guest. Candidates are never trickled: each side waits for gathering to
+  finish (or a few seconds, as long as it has at least one).
+- `signal.ts` — the signalling client, which gives up after six seconds so
+  the fallback starts quickly. `invite.ts` — invites and reply codes.
+- `session.svelte.ts` — the room this window is in, at module level so moving
+  between the lobby and a game never drops the connection.
+
+To make a game playable online, add `net.ts` beside its rules (the
+`NetGame`, with a `computer` if it has an opponent), an `Online.svelte`
+that draws a view and calls `act`, an `online.ts` exporting both, and point
+the registry entry's `online` at it. Tic Tac Toe is the worked example; its
+board is shared between the local and online screens as `BoardGrid.svelte`.
+Unit-test the `NetGame` directly, and add the game to `e2e/online.spec.ts` if
+it needs more than the generic flow.
+
+`pnpm dev` talks to `pnpm signal` (see `.env.development`); production builds
+use `wss://tavern-signal.tanay.tech`, deployed from personal-cloud
+(`ovh-vps/tavern-signal/`; bump the image tag there to upgrade). ICE servers
+come from the signalling server when it answers, so a TURN relay can be added
+there without an app release; otherwise a public STUN server (`config.ts`).
+The e2e suite starts its own signalling server and points the browsers at it,
+or at nothing to test the fallback, through the `tavern.signal-url`
+localStorage key, and turns STUN off with `tavern.ice`. Chrome hides local
+addresses behind mDNS names, which a CI runner can't resolve, so
+`playwright.config.ts` turns that off.
+
+A room-link guest whose connection drops reconnects through the server for
+two minutes; an invite guest needs a new invite. Mid-game the host holds the
+seat either way, and the rejoin token (sessionStorage, per room) reclaims it.
+
+Where WebRTC is missing (some Linux webviews), the online screen says so and
+points at the web version rather than failing to connect.
 
 ### Menu previews
 
@@ -309,18 +379,63 @@ font stack in `src/app.css` (temporarily, never committed) and run the e2e
 specs to reproduce CI's numbers. The game header is pinned to one line (the
 title truncates) for the same reason.
 
+## Website
+
+tabletoptavern.tanay.tech has a landing page at `/`, in the manner of
+celebrations.tanay.tech: the games by category, each card a link straight into
+that game, and a Download section. The game itself is served beneath it at
+`/play/`. **Only the website has it**: it's built by its own config,
+`vite.site.config.ts`, so `dist/` (which the desktop app and itch.io ship) is
+the game alone. `pnpm build:site` builds the page into `dist-site/` and then the
+game into `dist-site/play/`, and that directory is what deploys.
+
+- The cards reuse `GamePreview` and the registry, so a new game appears on the
+  landing page with nothing to change here. Each category needs one line in
+  `CATEGORY_INTROS` (`src/site/content.ts`); the typecheck fails without it.
+- Download links are read from the GitHub API in the visitor's browser, so a
+  release shows up without redeploying; if GitHub can't be reached each
+  platform links to the latest release page. Which file goes under which system
+  is `src/site/release.ts`.
+- Links from when the game was at `/` (`/#/game/chess`) redirect to `/play/`.
+- The S3 origin doesn't add `index.html` to a path without a trailing slash, so
+  always link to `/play/`, never `/play`.
+- `e2e/site.spec.ts` runs against `dist-site/` on port 4174.
+
 ## CI/CD
 
-- `.github/workflows/ci.yml` — a `web` job (lint/check/test/build/e2e on Linux)
-  and a `desktop` job (`cargo check` of the Tauri shell across Linux/macOS/
-  Windows).
-- `.github/workflows/release.yml` — triggered by a `v*.*.*` tag. Creates a draft
-  release, builds desktop bundles via `tauri-apps/tauri-action`, builds and zips
-  the web app, undrafts, and pushes the web build to itch.io's `html5` channel
-  if `ITCH_TARGET`/`BUTLER_API_KEY` are set.
-- Mobile is not wired into CI. `tauri android init` / `tauri ios init` work
-  locally, but signed release builds need an Android keystore and Apple
-  certificates as repo secrets.
+The release pipeline is ported from `tanayseven/celebrations`; DEPLOYMENT.md has
+the whole of it, and the secrets each store needs.
+
+- `ci.yml` — on every push and pull request: lint, check, unit tests, release
+  script tests, the game and website builds, and e2e, plus `cargo check` of the
+  Tauri shell on all three desktop systems. On pushes to `main` it deploys the
+  website (see Website above).
+- `nightly-tag.yml` — at 23:30 IST, tags `main` `YYYY.MM.DD` (or `.N`) if
+  anything that ships has changed since the last date tag, then calls
+  `desktop.yml`, `android.yml` and `itch.yml` for it. A tag pushed by a workflow
+  doesn't start other workflows, which is why it calls them.
+- `desktop.yml` — Linux (AppImage, .deb, .rpm, Arch, portable .tar.gz),
+  Windows x64 and Arm (installer, portable .zip; .msi for x64) and universal
+  macOS (.dmg, .app in a .zip), attached to the tag's release. On a pull
+  request that touches the shell or the toolchain it builds them unreleased.
+- `android.yml` — a universal APK, and with the upload key a signed bundle,
+  published to Google Play when its service account is set.
+  `android-check.yml` builds an arm64 APK for pull requests.
+- `itch.yml` — every form of the release on its own itch.io channel.
+
+**Versions come from the date tag, never from a file.** The `0.0.1` in
+`package.json`, `tauri.conf.json` and `Cargo.toml` is what a local build
+carries; `scripts/release/version.sh` maps a tag to Tauri's semver and
+Android's versionCode, and the workflows pass them in with `--config`.
+
+**The Android project in `src-tauri/gen/android` is committed**, as Tauri
+generates it once and expects it kept. Its `app/build.gradle.kts` is edited by
+hand for release signing and the version name, so don't regenerate it with
+`tauri android init` without carrying those across.
+
+Release files are named `tabletop-tavern-<tag>-<platform>.<type>`. That name is
+written in `collect-desktop.sh`, `android.yml`, `itch.sh` and the website's
+`src/site/release.ts`, so change them together.
 
 ## Git
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ModeIcon from '../shared/ModeIcon.svelte'
+  import CoinToss from '../shared/coin/CoinToss.svelte'
   import {
     back,
     EMPTY_SETUP,
@@ -222,8 +224,12 @@
   {#if step === 'mode'}
     <h2>How do you want to play?</h2>
     <div class="choices">
-      <button onclick={() => chooseMode('pvp')}>Player vs Player</button>
-      <button onclick={() => chooseMode('pvc')}>Player vs Computer</button>
+      <button onclick={() => chooseMode('pvp')}
+        ><ModeIcon mode="pvp" />Player vs Player</button
+      >
+      <button onclick={() => chooseMode('pvc')}
+        ><ModeIcon mode="pvc" />Player vs Computer</button
+      >
     </div>
   {:else if step === 'difficulty'}
     <h2>Choose a difficulty</h2>
@@ -241,25 +247,14 @@
       {/each}
     </div>
   {:else if step === 'toss'}
-    {#if pendingToss}
-      <h2>Coin toss</h2>
-      <p class="toss-result" aria-live="polite">
-        You called {pendingToss.call}. It was
-        <strong>{pendingToss.flip}</strong>.<br />
-        {setup.mode === 'pvc' && tossWinnerLabel === 'Computer'
-          ? 'Computer rolls first.'
-          : `${tossWinnerLabel} chooses the order.`}
-      </p>
-      <div class="choices">
-        <button onclick={acknowledgeToss}>Continue</button>
-      </div>
-    {:else}
-      <h2>Call the coin</h2>
-      <div class="choices">
-        <button onclick={() => call('heads')}>Heads</button>
-        <button onclick={() => call('tails')}>Tails</button>
-      </div>
-    {/if}
+    <CoinToss
+      toss={pendingToss}
+      outcome={setup.mode === 'pvc' && tossWinnerLabel === 'Computer'
+        ? 'Computer rolls first.'
+        : `${tossWinnerLabel} chooses the order.`}
+      oncall={call}
+      oncontinue={acknowledgeToss}
+    />
   {:else if step === 'mark'}
     <h2>{orderChooserLabel}, roll first or second?</h2>
     <div class="choices">
@@ -423,13 +418,6 @@
   .blurb {
     font-size: 0.875rem;
     color: var(--text-muted);
-  }
-
-  .toss-result {
-    margin: 0;
-    text-align: center;
-    font-size: 1.125rem;
-    line-height: 1.6;
   }
 
   /* No board, so the column itself takes the shared sizing rule: the same

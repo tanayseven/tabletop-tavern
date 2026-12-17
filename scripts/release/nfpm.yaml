@@ -1,0 +1,33 @@
+# The Arch Linux package, which Tauri doesn't bundle for. collect-desktop.sh runs nfpm
+# with this from the repository's root, after `tauri build`, with NFPM_VERSION set (nfpm
+# expands variables in the version, but not in the paths below, which are relative to
+# the root). It holds the same files Tauri's .deb and .rpm do: the binary, a desktop
+# entry and the icons.
+name: tabletop-tavern
+arch: amd64
+platform: linux
+version: ${NFPM_VERSION}
+release: '1'
+section: games
+maintainer: Tanay PrabhuDesai
+description: A collection of tabletop games.
+homepage: https://tabletoptavern.tanay.tech
+license: MIT
+overrides:
+  archlinux:
+    depends:
+      - webkit2gtk-4.1
+      - gtk3
+contents:
+  - src: src-tauri/target/x86_64-unknown-linux-gnu/release/tabletop-tavern
+    dst: /usr/bin/tabletop-tavern
+    file_info:
+      mode: 0755
+  - src: scripts/release/tabletop-tavern.desktop
+    dst: /usr/share/applications/tabletop-tavern.desktop
+  - src: src-tauri/icons/32x32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/tabletop-tavern.png
+  - src: src-tauri/icons/128x128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/tabletop-tavern.png
+  - src: src-tauri/icons/128x128@2x.png
+    dst: /usr/share/icons/hicolor/256x256/apps/tabletop-tavern.png

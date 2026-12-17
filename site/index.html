@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- The landing page at tabletoptavern.tanay.tech, and only there: the desktop
+     app and itch.io get the game alone, from the root index.html. On the
+     website the game is served beneath this page, at /play/. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Tabletop Tavern: fifty classic tabletop games</title>
+    <meta
+      name="description"
+      content="Fifty classic tabletop games under one roof: chess, go, backgammon, sudoku, solitaire, darts and more. Play against a friend or the computer, free, in your browser or on Windows, macOS, Linux and Android."
+    />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Mirrors --tavern-bg, as in the root index.html, so there's no flash of
+         the wrong background; `tokens.test.ts` pins both pages to it. -->
+    <style>
+      html {
+        background: #f5e9d3;
+      }
+      @media (prefers-color-scheme: dark) {
+        html {
+          background: #1e1712;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="../src/site/main.ts"></script>
+  </body>
+</html>

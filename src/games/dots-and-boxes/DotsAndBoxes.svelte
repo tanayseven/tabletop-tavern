@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ModeIcon from '../shared/ModeIcon.svelte'
+  import CoinToss from '../shared/coin/CoinToss.svelte'
   import type { Player } from '../shared/grid3'
   import {
     EMPTY_SETUP,
@@ -280,8 +282,12 @@
   {#if stage === 'mode'}
     <h2>How do you want to play?</h2>
     <div class="choices">
-      <button onclick={() => choose('pvp')}>Player vs Player</button>
-      <button onclick={() => choose('pvc')}>Player vs Computer</button>
+      <button onclick={() => choose('pvp')}
+        ><ModeIcon mode="pvp" />Player vs Player</button
+      >
+      <button onclick={() => choose('pvc')}
+        ><ModeIcon mode="pvc" />Player vs Computer</button
+      >
     </div>
   {:else if stage === 'difficulty'}
     <h2>Choose a difficulty</h2>
@@ -318,23 +324,12 @@
       <button onclick={chooseSize}>Continue</button>
     </div>
   {:else if stage === 'toss'}
-    {#if pendingToss}
-      <h2>Coin toss</h2>
-      <p class="toss-result" aria-live="polite">
-        You called {pendingToss.call}. It was
-        <strong>{pendingToss.flip}</strong>.<br />
-        {tossWinnerLabel} won the toss.
-      </p>
-      <div class="choices">
-        <button onclick={acknowledgeToss}>Continue</button>
-      </div>
-    {:else}
-      <h2>Call the coin</h2>
-      <div class="choices">
-        <button onclick={() => call('heads')}>Heads</button>
-        <button onclick={() => call('tails')}>Tails</button>
-      </div>
-    {/if}
+    <CoinToss
+      toss={pendingToss}
+      outcome={`${tossWinnerLabel} won the toss.`}
+      oncall={call}
+      oncontinue={acknowledgeToss}
+    />
   {:else if stage === 'mark'}
     <h2>{markChooserLabel}, pick your mark</h2>
     <!-- No claim that drawing first is an advantage: here it isn't, clearly. -->
@@ -522,13 +517,6 @@
   .mark {
     font-size: 2rem !important;
     font-weight: 600;
-  }
-
-  .toss-result {
-    margin: 0;
-    text-align: center;
-    font-size: 1.125rem;
-    line-height: 1.6;
   }
 
   .status {

@@ -1,0 +1,70 @@
+name: Signal server
+
+# Builds the online-play signalling server's image (server/signal). Pull
+# requests only build it; main also pushes it to GitHub's container registry,
+# tagged with the commit, for the cluster on the OVH VPS to run.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/signal.yml'
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/signal.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: signal-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/tabletop-tavern-signal
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build -f server/signal/Dockerfile -t "$IMAGE:sha-${GITHUB_SHA::7}" .
+
+      # The image must start and accept a WebSocket before it's worth pushing.
+      - name: Smoke test
+        run: |
+          docker run -d --name signal --network host "$IMAGE:sha-${GITHUB_SHA::7}"
+          for _ in $(seq 1 20); do
+            # The image's own Node, which has a WebSocket client built in.
+            if docker run --rm --network host "$IMAGE:sha-${GITHUB_SHA::7}" node -e "
+              const ws = new WebSocket('ws://127.0.0.1:8787')
+              ws.onopen = () => ws.send(JSON.stringify({ t: 'create' }))
+              ws.onmessage = (e) => { const m = JSON.parse(e.data); process.exit(m.t === 'created' ? 0 : 1) }
+              ws.onerror = () => process.exit(1)
+              setTimeout(() => process.exit(1), 2000)
+            "; then
+              docker rm -f signal
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs signal
+          exit 1
+
+      - name: Push
+        if: env.PUSH == 'true'
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:sha-${GITHUB_SHA::7}" "$IMAGE:latest"
+          docker push "$IMAGE:sha-${GITHUB_SHA::7}"
+          docker push "$IMAGE:latest"

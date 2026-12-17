@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ModeIcon from '../shared/ModeIcon.svelte'
+  import CoinToss from '../shared/coin/CoinToss.svelte'
   import { chooseMove, DIFFICULTIES, type Difficulty } from './ai'
   import {
     currentPlayer,
@@ -22,7 +24,7 @@
     type Mode,
     type Setup,
   } from '../shared/setup'
-  import StrikeThrough from '../shared/StrikeThrough.svelte'
+  import BoardGrid from './BoardGrid.svelte'
   import { router } from '../../lib/router.svelte'
 
   /** How long the computer "thinks", so its move doesn't appear instantly. */
@@ -165,8 +167,12 @@
   {#if step === 'mode'}
     <h2>How do you want to play?</h2>
     <div class="choices">
-      <button onclick={() => choose('pvp')}>Player vs Player</button>
-      <button onclick={() => choose('pvc')}>Player vs Computer</button>
+      <button onclick={() => choose('pvp')}
+        ><ModeIcon mode="pvp" />Player vs Player</button
+      >
+      <button onclick={() => choose('pvc')}
+        ><ModeIcon mode="pvc" />Player vs Computer</button
+      >
     </div>
   {:else if step === 'difficulty'}
     <h2>Choose a difficulty</h2>
@@ -179,23 +185,12 @@
       {/each}
     </div>
   {:else if step === 'toss'}
-    {#if pendingToss}
-      <h2>Coin toss</h2>
-      <p class="toss-result" aria-live="polite">
-        You called {pendingToss.call}. It was
-        <strong>{pendingToss.flip}</strong>.<br />
-        {tossWinnerLabel} goes first.
-      </p>
-      <div class="choices">
-        <button onclick={acknowledgeToss}>Continue</button>
-      </div>
-    {:else}
-      <h2>Call the coin</h2>
-      <div class="choices">
-        <button onclick={() => call('heads')}>Heads</button>
-        <button onclick={() => call('tails')}>Tails</button>
-      </div>
-    {/if}
+    <CoinToss
+      toss={pendingToss}
+      outcome={`${tossWinnerLabel} goes first.`}
+      oncall={call}
+      oncontinue={acknowledgeToss}
+    />
   {:else if step === 'mark'}
     <h2>{markChooserLabel}, pick your mark</h2>
     <div class="choices">
@@ -205,24 +200,13 @@
   {:else}
     <p class="status" aria-live="polite">{statusText}</p>
 
-    <div class="board" role="grid" aria-label="Tic Tac Toe board">
-      {#each board.cells as cell, index (index)}
-        <button
-          class="cell"
-          class:x={cell === 'X'}
-          class:o={cell === 'O'}
-          class:winning={line?.includes(index)}
-          disabled={cell !== null || over || awaitingComputer}
-          aria-label={`Row ${Math.floor(index / 3) + 1}, column ${(index % 3) + 1}${cell ? `: ${cell}` : ': empty'}`}
-          onclick={() => take(index)}
-        >
-          {cell ?? ''}
-        </button>
-      {/each}
-      {#if line}
-        <StrikeThrough {line} weight={0.07} />
-      {/if}
-    </div>
+    <BoardGrid
+      cells={board.cells}
+      {line}
+      disabled={(index) =>
+        board.cells[index] !== null || over || awaitingComputer}
+      ontake={take}
+    />
 
     <p class="score">{scoreText}</p>
 
@@ -327,13 +311,6 @@
     font-weight: 600;
   }
 
-  .toss-result {
-    margin: 0;
-    text-align: center;
-    font-size: 1.125rem;
-    line-height: 1.6;
-  }
-
   .status {
     margin: 0;
     font-size: var(--fs-button);
@@ -347,73 +324,6 @@
     font-size: 18px;
     color: var(--text-muted);
     text-align: center;
-  }
-
-  .board {
-    /* Anchors the strike-through drawn over a winning line. */
-    position: relative;
-    display: grid;
-    /* Both axes are explicit. Leaving the rows implicit makes them content-sized,
-       so an empty cell's row is short and grows the moment a mark lands in it. */
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    gap: 8px;
-    /* The grid lines are the board showing through the gaps, so the container
-       carries --game-grid and the cells sit on top of it. The padding extends
-       the same colour around the outside as a frame. Both are inside the
-       border-box, so neither changes the square. */
-    padding: 8px;
-    background: var(--game-grid);
-    /* Square, and never taller than the space available -- which is what keeps
-       the whole board visible in a phone's landscape orientation. */
-    width: min(90vw, 55vh, 420px);
-    aspect-ratio: 1;
-  }
-
-  .cell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: none;
-    background: var(--game-bg);
-    color: var(--game-text);
-    font-size: clamp(2rem, 12vw, 4rem);
-    font-weight: 600;
-    line-height: 1;
-    cursor: pointer;
-    transition: background-color 120ms ease;
-  }
-
-  /* The marks differ in hue *and* lightness, so they stay apart for a
-     red-green colour-blind player and in greyscale. */
-  .cell.x {
-    color: var(--game-x);
-  }
-
-  .cell.o {
-    color: var(--game-o);
-  }
-
-  /* Towards the grid colour, which lightens the cell in dark mode and darkens
-     it in light mode -- either way it reads as a hover. */
-  .cell:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--game-grid) 12%, var(--game-bg));
-  }
-
-  .cell:disabled {
-    cursor: default;
-  }
-
-  /* A ring at full strength with only a wash behind it. A solid highlight fill
-     would drop the mark on top of it below a readable contrast, and the mark is
-     the thing the player is looking at. */
-  .cell.winning {
-    background: color-mix(
-      in srgb,
-      var(--game-win-highlight) 18%,
-      var(--game-bg)
-    );
-    box-shadow: inset 0 0 0 4px var(--game-win-highlight);
   }
 
   .back {
@@ -431,7 +341,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .cell,
     .choices button {
       transition: none;
     }
