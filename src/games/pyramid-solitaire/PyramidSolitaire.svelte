@@ -13,33 +13,19 @@
   import { tick } from 'svelte'
   import type { Rng } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import PyramidTable from './PyramidTable.svelte'
   import {
-    isRed,
-    longName,
-    RANK_LABELS,
-    SUIT_SYMBOLS,
-    type Card,
-  } from './cards'
-  import {
-    columnOf,
     deal,
-    isAvailable,
     outcome,
     PASS_OPTIONS,
-    pyramidLeft,
     randomDealNumber,
-    rowOf,
-    stockTurn,
     type Game,
-    type Ref,
   } from './game'
   import {
     canUndo,
     clickCard,
     clickStock,
-    isSelected,
     newTable,
-    passText,
     replay,
     statusText,
     undo,
@@ -113,54 +99,7 @@
     )[0]
     ;(nearest ?? stockEl)?.focus()
   }
-
-  function cardState(g: Game, ref: Ref): string {
-    if (table && isSelected(table, ref)) return 'selected'
-    return isAvailable(g, ref) ? 'available' : 'covered'
-  }
-
-  function cardLabel(g: Game, position: number, card: Card): string {
-    return (
-      `${longName(card)}, row ${rowOf(position) + 1} card ` +
-      `${columnOf(position) + 1}, ${cardState(g, position)}`
-    )
-  }
-
-  function stockLabel(g: Game): string {
-    switch (stockTurn(g)) {
-      case 'turned': {
-        const cards = g.stock.length === 1 ? 'card' : 'cards'
-        return `Stock, ${g.stock.length} ${cards}. Turn the top card`
-      }
-      case 'recycled':
-        return 'Stock empty. Turn the waste back over'
-      case 'no-passes':
-        return 'Stock empty. No passes left'
-      case 'empty':
-        return 'Stock and waste empty'
-    }
-  }
-
-  function wasteLabel(g: Game, top: Card): string {
-    const cards = g.waste.length === 1 ? 'card' : 'cards'
-    return `Waste: ${longName(top)}, ${cardState(g, 'waste')}. ${g.waste.length} ${cards} in the waste`
-  }
-
-  /** The empty stock's mark: turn back over, or nothing left to turn. */
-  function stockMark(g: Game): string {
-    return stockTurn(g) === 'recycled' ? '↻' : '✕'
-  }
 </script>
-
-{#snippet face(card: Card, selected: boolean)}
-  <span class="index" aria-hidden="true"
-    >{RANK_LABELS[card.rank - 1]}{SUIT_SYMBOLS[card.suit]}</span
-  >
-  <span class="pip" aria-hidden="true">{SUIT_SYMBOLS[card.suit]}</span>
-  {#if selected}
-    <span class="tick" aria-hidden="true">✓</span>
-  {/if}
-{/snippet}
 
 <div class="game">
   {#if !table || !game}
@@ -189,80 +128,14 @@
   {:else}
     <p class="status" aria-live="polite">{status}</p>
 
-    <div class="table" role="group" aria-label="Pyramid Solitaire table">
-      <div class="pyramid" bind:this={pyramidEl}>
-        {#each game.pyramid as card, position (position)}
-          {#if card}
-            {@const available = isAvailable(game, position)}
-            {@const selected = isSelected(table, position)}
-            <!-- Covered cards stay buttons (aria-disabled, not disabled) so a
-                 click on one can say why it was refused. Each card spans two
-                 half-card tracks each way, so it overlaps the two below it. -->
-            <button
-              class="card"
-              class:red={isRed(card)}
-              class:available
-              class:covered={!available}
-              class:selected
-              style:grid-column="{6 -
-                rowOf(position) +
-                2 * columnOf(position) +
-                1} / span 2"
-              style:grid-row="{rowOf(position) + 1} / span 2"
-              data-position={position}
-              aria-disabled={!available}
-              aria-label={cardLabel(game, position, card)}
-              onclick={(event) => act((t) => clickCard(t, position), event)}
-              >{@render face(card, selected)}</button
-            >
-          {/if}
-        {/each}
-      </div>
-
-      <div class="piles">
-        {#if game.stock.length > 0}
-          <button
-            class="card down"
-            bind:this={stockEl}
-            aria-label={stockLabel(game)}
-            onclick={(event) => act(clickStock, event)}
-            ><span class="count" aria-hidden="true">{game.stock.length}</span
-            ></button
-          >
-        {:else}
-          <button
-            class="card slot"
-            bind:this={stockEl}
-            aria-label={stockLabel(game)}
-            onclick={(event) => act(clickStock, event)}
-            ><span aria-hidden="true">{stockMark(game)}</span></button
-          >
-        {/if}
-
-        {#if game.waste.length > 0}
-          {@const top = game.waste[game.waste.length - 1]}
-          {@const selected = isSelected(table, 'waste')}
-          <button
-            class="card available"
-            class:red={isRed(top)}
-            class:selected
-            aria-label={wasteLabel(game, top)}
-            onclick={(event) => act((t) => clickCard(t, 'waste'), event)}
-            >{@render face(top, selected)}</button
-          >
-        {:else}
-          <div class="card slot" role="img" aria-label="Waste, empty"></div>
-        {/if}
-
-        <p class="info">
-          <span
-            >Deal {game.dealNumber === null ? '—' : `#${game.dealNumber}`}</span
-          >
-          <span>{passText(game)}</span>
-          <span>Pyramid: {pyramidLeft(game)} left</span>
-        </p>
-      </div>
-    </div>
+    <PyramidTable
+      {game}
+      selected={table.selected}
+      bind:pyramidEl
+      bind:stockEl
+      oncard={(ref, event) => act((t) => clickCard(t, ref), event)}
+      onstock={(event) => act(clickStock, event)}
+    />
 
     <div class="toolbar">
       <!-- Undo stays offered after a loss, so the player can step back and try
@@ -414,162 +287,6 @@
   .toolbar {
     display: flex;
     gap: 12px;
-  }
-
-  /*
-   * The shared board rule, min(90vw, 55vh, 420px), as the design doc asks.
-   * The bottom row is seven cards side by side, so a card is a seventh of the
-   * width; rows overlap by half a card, so seven rows are four cards tall.
-   * With 5:7 cards that is about four-fifths of the width, and the stock and
-   * waste row below takes the rest.
-   */
-  .table {
-    --board-size: min(90vw, 55vh, 420px);
-    --pad: 6px;
-    --card-w: calc((var(--board-size) - 2 * var(--pad)) / 7);
-    --card-h: calc(var(--card-w) * 1.4);
-    width: var(--board-size);
-    box-sizing: border-box;
-    padding: var(--pad);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    background: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
-
-  /* Fixed, equal tracks in both directions: fourteen half-card columns and
-     eight half-card rows. Removing a card leaves a gap; nothing else moves
-     or resizes. */
-  .pyramid {
-    display: grid;
-    grid-template-columns: repeat(14, minmax(0, 1fr));
-    grid-template-rows: repeat(8, calc(var(--card-h) / 2));
-  }
-
-  .piles {
-    display: grid;
-    grid-template-columns: var(--card-w) var(--card-w) minmax(0, 1fr);
-    grid-template-rows: var(--card-h);
-    gap: 0;
-  }
-
-  .card {
-    position: relative;
-    /* Grid items opt out of min-size: auto, so a card's content can never
-       blow out a track. */
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 1px solid var(--game-grid);
-    border-radius: calc(var(--card-w) * 0.08);
-    background: var(--game-bg);
-    color: var(--game-text);
-    font: inherit;
-    font-size: calc(var(--card-w) * 0.26);
-    line-height: 1;
-    cursor: pointer;
-    touch-action: manipulation;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
-  /* Red suits use the X mark's colour and black suits the ink; every card
-     also shows its suit symbol, so nothing relies on colour alone. */
-  .card.red {
-    color: var(--game-x);
-  }
-
-  .card .index {
-    position: absolute;
-    top: 5%;
-    left: 7%;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .card .pip {
-    position: absolute;
-    inset: 30% 0 0;
-    display: grid;
-    place-items: center;
-    font-size: calc(var(--card-w) * 0.5);
-  }
-
-  /* A covered card is drawn on a darker face by mixing colours rather than
-     fading, so it reads the same in both palettes. */
-  .card.covered {
-    background: color-mix(in srgb, var(--game-grid) 22%, var(--game-bg));
-    cursor: default;
-  }
-
-  /* Selection: a thick outline, a tint and a tick -- not colour alone. */
-  .card.selected {
-    outline: 3px solid var(--game-win-highlight);
-    outline-offset: -2px;
-    background: color-mix(
-      in srgb,
-      var(--game-win-highlight) 22%,
-      var(--game-bg)
-    );
-  }
-
-  .card .tick {
-    position: absolute;
-    top: 4%;
-    right: 7%;
-    font-weight: 700;
-    color: var(--game-text);
-  }
-
-  .card:focus-visible {
-    outline: 3px solid var(--focus-ring);
-    outline-offset: 1px;
-    z-index: 1;
-  }
-
-  .card.down {
-    display: grid;
-    place-items: center;
-    background: repeating-linear-gradient(
-      45deg,
-      var(--game-x) 0 4px,
-      color-mix(in srgb, var(--game-x) 55%, var(--game-bg)) 4px 8px
-    );
-  }
-
-  .card .count {
-    padding: 2px 4px;
-    border-radius: 4px;
-    background: var(--game-bg);
-    color: var(--game-text);
-    font-size: calc(var(--card-w) * 0.24);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .card.slot {
-    display: grid;
-    place-items: center;
-    border: 2px dashed color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
-    background: transparent;
-    color: color-mix(in srgb, var(--game-grid) 60%, var(--game-bg));
-    font-size: calc(var(--card-w) * 0.4);
-  }
-
-  .info {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    min-height: 0;
-    margin: 0 0 0 8px;
-    font-size: 0.8rem;
-    line-height: 1.2;
-    color: var(--game-text);
-    font-variant-numeric: tabular-nums;
-    overflow: hidden;
   }
 
   @media (prefers-reduced-motion: reduce) {
