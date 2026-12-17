@@ -156,6 +156,37 @@
         {game?.title ?? 'The host hasn’t chosen a game yet.'}
       </p>
     {/if}
+
+    <!-- The chosen game's own choices (race or co-op, board size, …). The
+         host sets them; everyone else sees what was chosen. -->
+    {#each loaded?.game.options ?? [] as option (option.id)}
+      {@const value = room.options[option.id] ?? option.choices[0].id}
+      <div class="option">
+        {#if isHost}
+          <label>
+            {option.label}
+            <select
+              {value}
+              onchange={(event) =>
+                send({
+                  k: 'option',
+                  id: option.id,
+                  value: event.currentTarget.value,
+                })}
+            >
+              {#each option.choices as choice (choice.id)}
+                <option value={choice.id}>{choice.label}</option>
+              {/each}
+            </select>
+          </label>
+        {:else}
+          <p class="choice">
+            {option.label}: {option.choices.find((c) => c.id === value)
+              ?.label ?? value}
+          </p>
+        {/if}
+      </div>
+    {/each}
   </section>
 
   {#if room.gameId}
@@ -236,6 +267,13 @@
 </div>
 
 <style>
+  .option label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--text-muted);
+  }
+
   .lobby {
     display: flex;
     flex-direction: column;

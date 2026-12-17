@@ -183,7 +183,10 @@ server only carries them, so there is one connection code path.
 To make a game playable online, add `net.ts` beside its rules (the
 `NetGame`, with a `computer` if it has an opponent), an `Online.svelte`
 that draws a view and calls `act`, an `online.ts` exporting both, and point
-the registry entry's `online` at it. Tic Tac Toe is the worked example; its
+the registry entry's `online` at it. A game with lobby choices (race or co-op,
+a board size, a puzzle's difficulty) declares them as `NetGame.options`; the
+host picks them in the lobby, every member sees the choice, and `init`
+receives them. They are fixed once the game starts. Tic Tac Toe is the worked example; its
 board is shared between the local and online screens as `BoardGrid.svelte`.
 Unit-test the `NetGame` directly, and add the game to `e2e/online.spec.ts` if
 it needs more than the generic flow.

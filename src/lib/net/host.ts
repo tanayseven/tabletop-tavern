@@ -2,6 +2,7 @@ import type { Rng } from '../../games/shared/difficulty'
 import type { Channel } from './channel'
 import {
   cleanName,
+  defaultOptions,
   encode,
   HOST_ID,
   MAX_MEMBERS,
@@ -9,6 +10,7 @@ import {
   PROTOCOL_VERSION,
   type Command,
   type NetGame,
+  type OptionValues,
   type PlayerView,
   type RefusedReason,
   type RoomView,
@@ -60,6 +62,7 @@ export class HostRoom {
   private readonly rng: Rng
   private gameId: string | null = null
   private game: NetGame | null = null
+  private gameOptions: OptionValues = {}
   private seats: Seat[] = []
   private playing: Playing | null = null
   private nextGuest = 1
@@ -173,6 +176,7 @@ export class HostRoom {
       you: memberId,
       members,
       gameId: this.gameId,
+      options: { ...this.gameOptions },
       seats: this.seats.map((seat) => ({ ...seat })),
       playing,
     }
@@ -250,6 +254,13 @@ export class HostRoom {
         this.pick(cmd.gameId, game)
         break
       }
+      case 'option': {
+        if (!isHost || this.playing || !this.game) return
+        const option = this.game.options?.find((o) => o.id === cmd.id)
+        if (!option?.choices.some((choice) => choice.id === cmd.value)) return
+        this.gameOptions = { ...this.gameOptions, [cmd.id]: cmd.value }
+        break
+      }
       case 'computer': {
         if (!isHost || this.playing || !this.game?.computer) return
         const seat = this.seats[cmd.seat]
@@ -295,6 +306,7 @@ export class HostRoom {
     )
     this.gameId = gameId
     this.game = game
+    this.gameOptions = defaultOptions(game.options)
     this.seats = Array.from(
       { length: game.seats.max },
       (_, i): Seat => kept[i] ?? { kind: 'empty' },
@@ -324,7 +336,7 @@ export class HostRoom {
       gameId: this.gameId!,
       game,
       players,
-      state: game.init(players.length, this.rng),
+      state: game.init(players.length, this.rng, { ...this.gameOptions }),
       rev: 0,
     }
   }
