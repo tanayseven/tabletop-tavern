@@ -3,7 +3,7 @@ name = "tabletop-tavern"
 version = "0.0.1"
 description = "A collection of tabletop games."
 authors = ["Tanay PrabhuDesai"]
-license = "MIT"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.77.2"
 

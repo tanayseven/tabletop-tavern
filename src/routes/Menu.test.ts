@@ -119,4 +119,11 @@ describe('Menu', () => {
       screen.queryByRole('button', { name: 'Quit' }),
     ).not.toBeInTheDocument()
   })
+
+  it('offers the source code, as the AGPL asks of a game played over a network', () => {
+    render(Menu)
+    expect(
+      screen.getByRole('link', { name: 'Source code (AGPL-3.0)' }),
+    ).toHaveAttribute('href', 'https://github.com/tanayseven/tabletop-tavern')
+  })
 })
