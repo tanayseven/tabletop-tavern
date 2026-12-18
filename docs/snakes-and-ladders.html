@@ -562,7 +562,7 @@
           players race their tokens up a numbered board of 100 squares, moving
           by the roll of a die, climbing ladders and sliding down snakes. Any
           seat after the first can be another person at the same screen or the
-          computer. No networking.
+          computer. It can also be played online (see Online play).
         </p>
         <p>
           The plain game is pure chance: nobody ever has a choice to make. It
@@ -1257,6 +1257,66 @@
           from the existing palette.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Online play is reached from the menu's "Play online" button rather
+          than from the game's own setup screen, because a room outlives any one
+          game: the same people can play several games in a row without
+          reconnecting. Hosting, joining by link or code, and invites work as
+          described in the Tic Tac Toe design document; what follows is what is
+          particular to Snakes and Ladders.
+        </p>
+        <ul>
+          <li>
+            The host chooses Snakes and Ladders and two to four seats are filled
+            by people in the room or computer players at Easy, Medium or Hard.
+            Players take turns in the order they sat down. Everyone else in the
+            room watches.
+          </li>
+          <li>
+            Before starting, the host picks the board and the house rules from
+            the same choices as the one-device rules screen: the board
+            (including Random), roll one die or roll two and choose one, what a
+            roll past 100 does, a six rolling again, landing on a token sending
+            it home, and playing on for every place. A Random board gets a new
+            seed for every game, and its seed is shown under the board.
+          </li>
+          <li>
+            The player on turn presses Roll. Under "choose your die" both dice
+            are shown and they pick which one to move by. Tokens go straight to
+            where they finish rather than stepping square by square, and the
+            line above the board says what happened. Nothing is hidden: everyone
+            sees the board, every token and every roll.
+          </li>
+          <li>
+            As at one device, the computer's difficulty only matters when
+            players choose their die; otherwise it just rolls.
+          </li>
+          <li>
+            When a game ends, any player can start the next one. The score
+            counts each player's wins for as long as they keep playing.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every action against the same rules as at one device, so a move out
+            of turn, or one the rules don't allow, is ignored however it was
+            sent.
+          </li>
+          <li>
+            Every die is rolled on the host's device. Each player's screen shows
+            the roll as soon as it is made, drawn the same way as at one device.
+          </li>
+          <li>
+            Each screen says whose turn it is. Controls are locked while it is
+            someone else's turn, and for anyone who is only watching.
+          </li>
+          <li>
+            If a player's connection drops mid-game, their seat is kept and
+            everyone sees that the game is waiting for them. The host can end
+            the game at any time, which takes everyone back to the room.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           Movement, the exact-roll rules, snakes and ladders, the house rules,
@@ -1485,6 +1545,11 @@
         </p>
 
         <h3>Online play, or play across more than one device.</h3>
+        <p>
+          Since this plan was written, a first version of online play has been
+          built: see the Online play section above. This plan is kept for what
+          that version leaves out.
+        </p>
         <h4>Summary</h4>
         <p>
           Letting players on different devices join one game, each rolling on

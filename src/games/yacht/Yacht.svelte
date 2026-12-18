@@ -4,21 +4,17 @@
   import type { Difficulty, Rng } from '../shared/difficulty'
   import { computerStep, DIFFICULTIES } from './ai'
   import {
-    BOXES,
     canHold,
     canRoll,
     canScore,
     choose,
     isOver,
-    leaders,
     MAX_ROLLS,
     newGame,
     playAgain as freshGame,
     roll,
     rollFaces,
-    score,
     toggleHold,
-    total,
     type Box,
     type Game,
     type PlayerCount,
@@ -34,7 +30,9 @@
     type SeatKind,
     type YachtSetup,
   } from './setup'
-  import { dieLabel, promptText, scoreButtonLabel, scoredText } from './text'
+  import { promptText, scoredText } from './text'
+  import DiceRow from './DiceRow.svelte'
+  import ScoreSheet from './ScoreSheet.svelte'
 
   /**
    * The dice. Injectable so the component test can fix every roll; the app
@@ -64,7 +62,6 @@
     step === 'play' && !over && isComputerSeat(setup, game.turn),
   )
   const personTurn = $derived(step === 'play' && !over && !computerTurn)
-  const winners = $derived(over && game.sheets.length > 1 ? leaders(game) : [])
 
   const nameOf = (seat: number) => seatName(setup, seat)
 
@@ -210,23 +207,12 @@
         <p class="prompt">{prompt}</p>
       </div>
 
-      <div class="dice" role="group" aria-label="Dice">
-        {#each game.dice as face, i (i)}
-          <button
-            class="die"
-            class:held={game.held[i]}
-            aria-pressed={game.held[i]}
-            aria-label={dieLabel(i, face, game.held[i])}
-            disabled={!personTurn || !canHold(game)}
-            onclick={() => hold(i)}
-          >
-            <span class="face">{face === 0 ? '–' : face}</span>
-            <span class="tag" aria-hidden="true"
-              >{game.held[i] ? 'Held' : ''}</span
-            >
-          </button>
-        {/each}
-      </div>
+      <DiceRow
+        dice={game.dice}
+        held={game.held}
+        disabled={!personTurn || !canHold(game)}
+        onhold={hold}
+      />
 
       <button
         class="roll"
@@ -237,62 +223,14 @@
         Roll ({MAX_ROLLS - game.rolls} left)
       </button>
 
-      <!-- Rows are `display: contents`, so every cell sits directly on the
-           one grid and keeps a fixed track, while the table still reads row
-           by row: a box's name, then each player's entry. -->
-      <div class="sheet" role="table" aria-label="Score sheet">
-        <div class="row" role="row">
-          <span class="cell head name" role="columnheader">Box</span>
-          {#each inPlay as seat (seat)}
-            {@const now = !over && seat === game.turn}
-            <span
-              class="cell head"
-              class:now
-              role="columnheader"
-              aria-label={nameOf(seat) + (now ? ', playing now' : '')}
-              >{now ? '▶ ' : ''}{shortName(seat)}</span
-            >
-          {/each}
-        </div>
-        {#each BOXES as box (box.id)}
-          <div class="row" role="row">
-            <span class="cell name" role="rowheader" aria-label={box.name}>
-              <span class="long" aria-hidden="true">{box.name}</span>
-              <span class="short" aria-hidden="true">{box.short}</span>
-            </span>
-            {#each game.sheets as sheet, seat (seat)}
-              {@const now = !over && seat === game.turn}
-              {@const value = sheet[box.id]}
-              <span class="cell" class:now role="cell">
-                {#if value !== null}
-                  {value}
-                {:else if now && personTurn && canScore(game)}
-                  {@const points = score(box.id, game.dice)}
-                  <button
-                    class="preview"
-                    aria-label={scoreButtonLabel(box.name, points)}
-                    onclick={() => take(box.id)}>({points})</button
-                  >
-                {/if}
-              </span>
-            {/each}
-          </div>
-        {/each}
-        <div class="row" role="row">
-          <span class="cell name total" role="rowheader">Total</span>
-          {#each game.sheets as sheet, seat (seat)}
-            {@const win = winners.includes(seat)}
-            <span
-              class="cell total"
-              class:now={!over && seat === game.turn}
-              class:win
-              role="cell"
-              aria-label={win ? `${total(sheet)}, highest total` : undefined}
-              >{win ? '★ ' : ''}{total(sheet)}</span
-            >
-          {/each}
-        </div>
-      </div>
+      <ScoreSheet
+        {game}
+        {over}
+        {nameOf}
+        {shortName}
+        canTake={personTurn && canScore(game)}
+        ontake={take}
+      />
 
       <!-- Always rendered, only hidden, so the row keeps its space below the
            sheet. Inserting it at game over would grow the centred column and
@@ -314,9 +252,6 @@
   /* Same shape as the other games: pre-game screens on the shell tokens, the
      dice and the sheet on the --game-* set. */
   .game {
-    --now: color-mix(in srgb, var(--game-win-highlight) 18%, var(--game-bg));
-    --held: color-mix(in srgb, var(--game-win-highlight) 40%, var(--game-bg));
-
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -492,57 +427,6 @@
     font-weight: 600;
   }
 
-  .dice {
-    display: grid;
-    /* Both axes fixed, so no die is ever sized by the number on it. */
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    grid-template-rows: var(--die);
-    gap: var(--die-gap);
-    width: 100%;
-  }
-
-  .die {
-    position: relative;
-    display: grid;
-    place-items: center;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 2px solid var(--game-grid);
-    border-radius: 12%;
-    background: var(--game-bg);
-    /* Set explicitly: a disabled button would otherwise take the browser's
-       greyed-out text. */
-    color: var(--game-text);
-    font-size: calc(var(--die) * 0.45);
-    font-weight: 700;
-    line-height: 1;
-    cursor: pointer;
-    transition: background-color 120ms ease;
-  }
-
-  .die:disabled {
-    cursor: default;
-  }
-
-  /* Held is a tint, a dashed edge *and* the word, never colour alone. */
-  .die.held {
-    border-style: dashed;
-    background: var(--held);
-  }
-
-  /* Absolutely positioned so the word never takes part in sizing the die. */
-  .tag {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 6%;
-    font-size: calc(var(--die) * 0.17);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
   .roll {
     min-width: 160px;
     padding: 8px 16px;
@@ -552,100 +436,6 @@
   .roll:disabled {
     cursor: default;
     color: var(--text-muted);
-  }
-
-  .sheet {
-    display: grid;
-    /* Both axes fixed: a box never grows when a number lands in it. */
-    grid-template-columns: minmax(0, 2fr) repeat(
-        var(--players),
-        minmax(0, 1fr)
-      );
-    grid-template-rows: repeat(14, var(--row));
-    gap: 1px;
-    width: 100%;
-    border: 2px solid var(--game-grid);
-    background: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
-    container-type: inline-size;
-    font-size: 0.9375rem;
-  }
-
-  .row {
-    display: contents;
-  }
-
-  .cell {
-    display: grid;
-    place-items: center;
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-    background: var(--game-bg);
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .cell.name {
-    justify-items: start;
-    padding-inline: 6px;
-  }
-
-  .head {
-    font-weight: 700;
-  }
-
-  /* The current player's column: a tint, plus the pointer in its header. */
-  .cell.now {
-    background: var(--now);
-  }
-
-  .total {
-    font-weight: 700;
-  }
-
-  .win {
-    background: var(--held);
-  }
-
-  .long,
-  .short {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .short {
-    display: none;
-  }
-
-  /* Narrow sheets shorten the long names rather than wrapping them. */
-  @container (max-width: 380px) {
-    .long {
-      display: none;
-    }
-
-    .short {
-      display: inline;
-    }
-  }
-
-  /* A preview is in brackets and italics, unlike a filled score. */
-  .preview {
-    width: 100%;
-    height: 100%;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 1px dashed var(--game-grid);
-    background: transparent;
-    color: var(--game-text);
-    font: inherit;
-    font-style: italic;
-    cursor: pointer;
-  }
-
-  .preview:active {
-    background: var(--btn-active);
-    color: var(--btn-active-text);
   }
 
   .back {
@@ -663,8 +453,7 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .die:hover:not(:disabled, .held),
-    .preview:hover {
+    .choices button:hover {
       background: var(--btn-hover);
     }
   }
@@ -672,8 +461,7 @@
   @media (prefers-reduced-motion: reduce) {
     .choices button,
     .toggle button,
-    .roll,
-    .die {
+    .roll {
       transition: none;
     }
   }

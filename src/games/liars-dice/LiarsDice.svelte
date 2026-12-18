@@ -8,7 +8,6 @@
     canCallLiar,
     canRaise,
     DICE_PER_PLAYER,
-    FACES,
     matchesFace,
     minRaise,
     newGame,
@@ -25,11 +24,10 @@
     type PlayerCount,
     type Seat,
   } from './game'
+  import BidControls from './BidControls.svelte'
+  import SeatRow from './SeatRow.svelte'
   import { back, EMPTY_SETUP, stepFor, type LiarsSetup } from './setup'
   import {
-    bidText,
-    dieLabel,
-    facePlural,
     openingLead,
     openingText,
     seatLabel,
@@ -133,15 +131,6 @@
         return
       }
     }
-  }
-
-  function changeQuantity(by: number) {
-    const quantity = Math.max(1, Math.min(diceInPlay, selection.quantity + by))
-    selection = { ...selection, quantity }
-  }
-
-  function chooseFace(face: Face) {
-    selection = { ...selection, face }
   }
 
   function bid() {
@@ -260,102 +249,40 @@
 
       <div class="table" role="group" aria-label="Liar's Dice table">
         {#each seats as seat (seat)}
-          {@const toBid = game.phase === 'bidding' && game.turn === seat}
-          <div
-            class="seat"
-            class:turn={toBid}
-            class:out={game.counts[seat] === 0}
-            role="group"
-            aria-label={seatLabel(game, seat)}
-          >
-            <div class="who" aria-hidden="true">
-              <span class="name">{toBid ? '▶ ' : ''}{seatName(seat)}</span>
-              <span class="seat-note">{seatNote(game, seat)}</span>
-            </div>
-            <div
-              class="dice"
-              role="group"
-              aria-label={seat === PERSON
-                ? 'Your dice'
-                : `${seatName(seat)}'s dice`}
-            >
-              {#each slots(seat) as value, i (i)}
-                <span
-                  class="die"
-                  class:empty={value === null}
-                  class:hidden-die={value !== null && !shown(seat)}
-                  class:counts={countsNow(value)}
-                  role="img"
-                  aria-label={dieLabel(value, shown(seat), countsNow(value))}
-                >
-                  {#if value !== null}
-                    {shown(seat) ? value : '?'}
-                    {#if countsNow(value)}
-                      <span class="tick" aria-hidden="true">✓</span>
-                    {/if}
-                  {/if}
-                </span>
-              {/each}
-            </div>
-          </div>
+          <SeatRow
+            name={seatName(seat)}
+            note={seatNote(game, seat)}
+            label={seatLabel(game, seat)}
+            diceLabel={seat === PERSON
+              ? 'Your dice'
+              : `${seatName(seat)}'s dice`}
+            turn={game.phase === 'bidding' && game.turn === seat}
+            out={game.counts[seat] === 0}
+            slots={slots(seat).map((value) => ({
+              value,
+              shown: shown(seat),
+              counts: countsNow(value),
+            }))}
+          />
         {/each}
       </div>
 
-      <div class="controls" role="group" aria-label="Your bid">
-        <div class="quantity">
-          <button
-            class="step"
-            aria-label="Fewer dice"
-            disabled={!yourTurn || selection.quantity <= 1}
-            onclick={() => changeQuantity(-1)}>−</button
+      <BidControls
+        bind:selection
+        {diceInPlay}
+        enabled={yourTurn}
+        {problem}
+        canLiar={canCallLiar(game)}
+        {hint}
+        onbid={bid}
+        onliar={liar}
+      >
+        {#snippet extra()}
+          <button disabled={game.phase !== 'reveal'} onclick={next}
+            >Next round</button
           >
-          <output class="amount" aria-label="Quantity"
-            >{selection.quantity}</output
-          >
-          <button
-            class="step"
-            aria-label="More dice"
-            disabled={!yourTurn || selection.quantity >= diceInPlay}
-            onclick={() => changeQuantity(1)}>+</button
-          >
-        </div>
-
-        <div class="faces">
-          {#each FACES as face (face)}
-            <button
-              class="face"
-              class:selected={selection.face === face}
-              aria-label={`Face ${face}, ${facePlural(face)}${face === 1 ? ' (wild)' : ''}`}
-              aria-pressed={selection.face === face}
-              disabled={!yourTurn}
-              onclick={() => chooseFace(face)}
-            >
-              {face}
-              {#if face === 1}<small aria-hidden="true">wild</small>{/if}
-            </button>
-          {/each}
-        </div>
-
-        <div class="actions">
-          <button
-            class="action"
-            disabled={!yourTurn || problem !== null}
-            onclick={bid}>Bid {bidText(selection)}</button
-          >
-          <button
-            class="action"
-            disabled={!yourTurn || !canCallLiar(game)}
-            onclick={liar}>Liar!</button
-          >
-          <button
-            class="action"
-            disabled={game.phase !== 'reveal'}
-            onclick={next}>Next round</button
-          >
-        </div>
-
-        <p class="hint" aria-live="polite">{hint}</p>
-      </div>
+        {/snippet}
+      </BidControls>
 
       <!-- Always rendered, only hidden, so the row keeps its space in the
            column. `inert` keeps the hidden buttons out of the focus order and
@@ -412,10 +339,7 @@
     flex-wrap: wrap;
   }
 
-  .choices button,
-  .action,
-  .step,
-  .face {
+  .choices button {
     border: 1px solid var(--border);
     background: var(--btn);
     color: var(--text);
@@ -438,19 +362,13 @@
     visibility: hidden;
   }
 
-  .choices button:active,
-  .action:active:not(:disabled),
-  .step:active:not(:disabled),
-  .face:active:not(:disabled) {
+  .choices button:active {
     background: var(--btn-active);
     color: var(--btn-active-text);
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .choices button:hover,
-    .action:hover:not(:disabled),
-    .step:hover:not(:disabled),
-    .face:hover:not(:disabled) {
+    .choices button:hover {
       background: var(--btn-hover);
     }
   }
@@ -512,192 +430,6 @@
     gap: 6px;
   }
 
-  /* A fixed name column beside five dice slots. Both axes are explicit, and
-     lost dice leave empty slots, so no row ever changes size. */
-  .seat {
-    display: grid;
-    grid-template-columns: 104px minmax(0, 1fr);
-    grid-template-rows: auto;
-    align-items: center;
-    gap: 6px;
-    padding: 4px;
-    border: 2px solid transparent;
-  }
-
-  .seat > * {
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .seat.turn {
-    border-color: var(--game-win-highlight);
-  }
-
-  .seat.out .who {
-    color: var(--text-muted);
-  }
-
-  .who {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.2;
-    overflow: hidden;
-  }
-
-  .name {
-    font-weight: 600;
-    font-size: 0.9rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .seat-note {
-    font-size: 0.8rem;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-height: 1.2em;
-  }
-
-  .dice {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 1fr);
-    gap: 4px;
-  }
-
-  .die {
-    position: relative;
-    display: grid;
-    place-items: center;
-    min-width: 0;
-    min-height: 0;
-    aspect-ratio: 1;
-    border: 2px solid var(--game-grid);
-    border-radius: 6px;
-    background: var(--game-bg);
-    color: var(--game-text);
-    font-size: calc(var(--column) / 18);
-    font-weight: 700;
-    line-height: 1;
-  }
-
-  .die.hidden-die {
-    background: color-mix(in srgb, var(--game-grid) 30%, var(--game-bg));
-    color: var(--text-muted);
-  }
-
-  .die.empty {
-    border-style: dashed;
-    border-color: color-mix(in srgb, var(--game-grid) 45%, var(--game-bg));
-    background: transparent;
-  }
-
-  /* Dice that count after a challenge: a tick and an underline as well as the
-     ring, so nothing relies on colour alone. */
-  .die.counts {
-    border-color: var(--game-win-highlight);
-    box-shadow: inset 0 0 0 2px var(--game-win-highlight);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .tick {
-    position: absolute;
-    top: 1px;
-    right: 3px;
-    font-size: 0.65rem;
-    color: var(--game-win-highlight);
-    text-decoration: none;
-  }
-
-  .controls {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .quantity {
-    display: grid;
-    grid-template-columns: 56px 64px 56px;
-    grid-template-rows: 44px;
-    justify-content: center;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .step {
-    height: 44px;
-    font-size: 1.4rem;
-  }
-
-  .amount {
-    text-align: center;
-    font-size: 1.4rem;
-    font-weight: 700;
-  }
-
-  .faces {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-rows: minmax(44px, auto);
-    gap: 6px;
-  }
-
-  .face {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    min-height: 44px;
-    padding: 2px;
-    font-size: 1.2rem;
-    font-weight: 600;
-    line-height: 1.1;
-  }
-
-  .face small {
-    font-size: 0.65rem;
-    font-weight: 400;
-  }
-
-  /* Heavier outline and an underline as well as colour, so the selected face
-     reads without relying on hue. */
-  .face.selected {
-    border: 3px solid var(--game-win-highlight);
-    background: color-mix(in srgb, var(--game-win-highlight) 22%, var(--btn));
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .actions {
-    display: grid;
-    grid-template-columns: 2fr 1fr 1.4fr;
-    grid-template-rows: 44px;
-    gap: 6px;
-  }
-
-  .action {
-    min-width: 0;
-    min-height: 0;
-    padding: 0 4px;
-    font-size: 0.95rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .hint {
-    margin: 0;
-    min-height: 1.3em;
-    font-size: 0.85rem;
-    color: var(--text-muted);
-    text-align: center;
-  }
-
   .back {
     padding: 8px 16px;
     border: none;
@@ -713,10 +445,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .choices button,
-    .action,
-    .step,
-    .face {
+    .choices button {
       transition: none;
     }
   }

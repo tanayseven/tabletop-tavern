@@ -429,8 +429,8 @@
           keep, then writes the result into one of twelve boxes on a score
           sheet. Every box is used exactly once, so the game lasts twelve turns
           each, and the highest total wins. One to four people or computer
-          players share one device. No networking and nothing saved between
-          games.
+          players share one device, or play online (see Online play). Nothing is
+          saved between games.
         </p>
         <p>
           It is the app's first game built on dice choices rather than a board:
@@ -840,6 +840,53 @@
           and that nothing depends on hovering.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Online play is reached from the menu's "Play online" button rather
+          than from the game's own setup screen, because a room outlives any one
+          game: the same people can play several games in a row without
+          reconnecting. Hosting, joining by link or code, and invites work as
+          described in the Tic Tac Toe design document; what follows is what is
+          particular to Yacht.
+        </p>
+        <ul>
+          <li>
+            The host chooses Yacht and one to four seats are filled by people in
+            the room or computer players at any of the game's difficulties. One
+            seat on its own plays solo, as at one device. Everyone else in the
+            room watches.
+          </li>
+          <li>
+            There is no toss: the first seat starts, and each new game passes
+            the first turn to the next seat, as Play Again does at one device.
+          </li>
+          <li>
+            The player on turn rolls, holds dice between rolls, and scores a
+            box, exactly as at one device. The whole table is public: everyone
+            sees every roll and every score sheet.
+          </li>
+          <li>When a game ends, any player can start the next one.</li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every action against the same rules as at one device, so a move out
+            of turn, or one the rules don't allow, is ignored however it was
+            sent.
+          </li>
+          <li>
+            Every die is rolled on the host's device. Each player's screen shows
+            the roll as soon as it is made, drawn the same way as at one device.
+          </li>
+          <li>
+            Each screen says whose turn it is. Controls are locked while it is
+            someone else's turn, and for anyone who is only watching.
+          </li>
+          <li>
+            If a player's connection drops mid-game, their seat is kept and
+            everyone sees that the game is waiting for them. The host can end
+            the game at any time, which takes everyone back to the room.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           The scoring and turn rules and the computer players are the real logic
@@ -1084,6 +1131,11 @@
         </p>
 
         <h3>Play over a network, or players on separate devices.</h3>
+        <p>
+          Since this plan was written, a first version of online play has been
+          built: see the Online play section above. This plan is kept for what
+          that version leaves out.
+        </p>
         <h4>Summary</h4>
         <p>
           Letting each player use their own phone or computer. Left out because
