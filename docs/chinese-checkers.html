@@ -407,8 +407,9 @@
           the point directly opposite. Like the Tic Tac Toe games it is played
           hot-seat against another local player or against a computer opponent
           of a chosen difficulty, with a mouse, a finger or the keyboard. No
-          networking, and no score that survives leaving the game — each game
-          starts from a fresh setup.
+          networking at one device (online play is described under Online play),
+          and no score that survives leaving the game — each game starts from a
+          fresh setup.
         </p>
         <p>
           The appeal of the game is the long chain of jumps: a single turn can
@@ -464,7 +465,6 @@
         <p>Out of scope (later, if at all):</p>
         <ul>
           <li>Three, four or six players on one board.</li>
-          <li>Playing against someone on another device.</li>
           <li>Undo, a written move list, or replaying a finished game.</li>
           <li>Long-jump and other rule variants.</li>
           <li>Score tracking that survives leaving the game.</li>
@@ -836,6 +836,50 @@
           dashed and a ring), so nothing relies on colour alone.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Chinese Checkers can also be played online, reached from the menu's
+          "Play online" button. Rooms, links, invites, reconnecting and the host
+          ending a game work exactly as described under Online play in the Tic
+          Tac Toe page; this section covers only what is particular to Chinese
+          Checkers.
+        </p>
+        <ul>
+          <li>
+            The host chooses Chinese Checkers and the two seats are filled: by
+            people in the room, or one of them by a computer player at any of
+            the difficulties offered at one device. It is for two players
+            online, because the game at one device is the two-sided race. The
+            first seat starts at the bottom point and the second at the top; the
+            board is not turned round for either player.
+          </li>
+          <li>
+            The host's device flips the coin. Whoever it picks chooses a colour
+            and moves first.
+          </li>
+          <li>
+            A chain of jumps is sent as a single move, so the other player sees
+            it arrive whole.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the board and checks
+            every move, so a move out of turn, or a step or jump the rules do
+            not allow is ignored however it was sent. Only the player whose turn
+            it is can move; the other player's board is locked and says whose
+            turn it is.
+          </li>
+          <li>
+            When a round ends, either player can start the next one, and the
+            same side moves first, as Play Again does at one device. The score
+            counts each player's wins and the draws for as long as they keep
+            playing.
+          </li>
+          <li>
+            Everyone in the room who is not seated watches: they see the board,
+            whose turn it is and the score, but cannot move.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           The rules — moves, jump chains, the win check and the rule against
@@ -1077,80 +1121,6 @@
         <p>
           Large — a new setup flow, new colours and shapes, and computer play
           against several opponents, even though the move rules carry over.
-        </p>
-
-        <h3>Playing against someone on another device.</h3>
-        <h4>Summary</h4>
-        <p>
-          Two people on separate devices playing one game. It was left out
-          because the app has no networking of any kind, and adding the first
-          piece of it is a decision for the whole collection, not one game.
-        </p>
-        <h4>Behaviour and rules</h4>
-        <ul>
-          <li>
-            One player creates a game and gets a short code; the other enters it
-            to join. The creator's device performs the coin toss and both see
-            the result.
-          </li>
-          <li>
-            Each device shows the board from its own player's side: each player
-            sees their own home at the bottom.
-          </li>
-          <li>
-            Only the player whose turn it is can select pegs. Moves are checked
-            against the rules on both devices; a move one side considers illegal
-            is refused and the game is flagged as out of step.
-          </li>
-          <li>
-            If a player disconnects, the other sees "Waiting for your opponent"
-            and may wait or leave. A player who leaves forfeits.
-          </li>
-          <li>Computer difficulty does not apply.</li>
-        </ul>
-        <h4>Interface and layout</h4>
-        <p>
-          A third mode, "Play online", on the mode screen, leading to Create and
-          Join screens. The Play screen gains a connection line under the status
-          line, which must keep its space so the board does not move. The window
-          fits as before; the code entry uses the device keyboard.
-        </p>
-        <h4>What it depends on</h4>
-        <p>
-          A server or peer-to-peer connection service, which the app does not
-          have; the strict content security policy of the desktop build would
-          need to allow it. Risks: hosting cost, privacy, abuse, and moderation
-          if names are ever shown.
-        </p>
-        <h4>Testing</h4>
-        <ul>
-          <li>
-            Joining with a valid code connects both devices; a wrong code is
-            refused.
-          </li>
-          <li>Each device shows its own player's home at the bottom.</li>
-          <li>A player cannot move on the other's turn.</li>
-          <li>
-            A long jump chain arrives on the other device as the same single
-            move.
-          </li>
-          <li>
-            A disconnection shows the waiting message, and leaving forfeits.
-          </li>
-          <li>
-            Both devices agree on the winner, including a win under the rule
-            against blocking.
-          </li>
-        </ul>
-        <h4>Open questions</h4>
-        <ol>
-          <li>Should a disconnected game be resumable later? Assumed no.</li>
-          <li>Should players have names? Assumed no; "You" and "Opponent".</li>
-        </ol>
-        <h4>Rough size</h4>
-        <p>
-          Large — it brings networking into the app for the first time, with
-          everything that implies beyond this game.
         </p>
 
         <h3>Undo, a written move list, or replaying a finished game.</h3>
