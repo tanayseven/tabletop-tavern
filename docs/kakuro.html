@@ -877,6 +877,63 @@
           from the existing palette and must read the same in light and dark.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Kakuro can be played online from the menu's "Play online" button. One
+          person hosts a room and shares its link; up to ten people can join,
+          and the host chooses Kakuro, a mode and a difficulty (Easy, Medium or
+          Hard, with Easy first) before starting. Everyone who takes a seat
+          plays; anyone else in the room watches.
+        </p>
+        <ul>
+          <li>
+            <strong>Race</strong>: every player gets the same freshly generated
+            puzzle, each on a board of their own, and nobody sees anyone else's
+            entries. The first to solve it comes first, the next second, and so
+            on. Under the board, a standings list shows each player's progress
+            and, once they finish, their place.
+          </li>
+          <li>
+            <strong>Co-op</strong>: there is one board, and every player may
+            enter and erase digits on it. Everyone sees each entry as it is
+            made, and the puzzle is solved together.
+          </li>
+          <li>
+            Progress counts the white squares holding the solution's digit out
+            of all the white squares, so a wrong guess doesn't count towards it.
+            The board itself still never says which entries are wrong: repeats,
+            totals that cannot add up and finished runs are marked exactly as at
+            one device, and that is all. A puzzle is solved the moment every run
+            adds up with no repeats, just as at one device.
+          </li>
+          <li>
+            Only the host's device knows the answer, and it checks every entry,
+            so a digit on a clue square, a digit outside 1 to 9, or any entry on
+            a board that is already solved is ignored however it was sent. No
+            other player's device ever holds the answer.
+          </li>
+          <li>
+            Which square is selected, and the highlighting of its two runs and
+            clues, stays on each player's own screen; in co-op, two players can
+            have different squares selected at once.
+          </li>
+          <li>
+            The board is drawn a little smaller than at one device, so the
+            standings fit beneath it, but follows the same sizing rule.
+          </li>
+          <li>
+            Once your board is solved, or while you are watching, the number pad
+            is hidden and the board takes no entries. A watcher in a race
+            follows whichever player is furthest along.
+          </li>
+          <li>
+            There is no giving up and no losing: a race is over when everyone
+            has solved the puzzle, and the host can take everyone back to the
+            room at any time. There is no "New Puzzle" button online; the host
+            starts another game from the room instead.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           Puzzle generation is the one piece of genuinely hard logic here, and

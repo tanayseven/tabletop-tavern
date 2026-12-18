@@ -423,7 +423,8 @@
           short, walled course of nine holes, seen from above, and the lowest
           total number of strokes wins. Any seat can be a person or the
           computer, and a single player can play the course alone against par.
-          No networking, no saved scores — each round starts from a fresh setup.
+          Players on other devices can join online (see Online play). No saved
+          scores — each round starts from a fresh setup.
         </p>
         <p>
           It is the first game in the collection that runs in real time. Every
@@ -481,7 +482,6 @@
           <li>Best scores kept between sessions.</li>
           <li>Sound effects.</li>
           <li>Raised greens, jumps and spin on the ball.</li>
-          <li>Playing against other people online.</li>
         </ul>
 
         <h2>Flow</h2>
@@ -1018,6 +1018,57 @@
           <li>
             The status line is announced only on events (a stroke, a ruling, a
             hole finished), never continuously while the ball rolls.
+          </li>
+        </ul>
+
+        <h2>Online play</h2>
+        <p>
+          Mini Golf can be played by one to four people on different devices,
+          with anyone else in the room watching.
+        </p>
+        <ul>
+          <li>
+            Online play is reached from the menu's "Play online" button, as
+            described in the Tic Tac Toe document: one person hosts a room of up
+            to ten people and shares its link or code, and everyone in the room
+            who isn't playing watches.
+          </li>
+          <li>
+            The host chooses the full nine-hole course or the quick three-hole
+            round before starting. Any seat can be a person in the room or a
+            computer player at any of the four difficulties, and a single player
+            can play alone against par.
+          </li>
+          <li>
+            The order of play is drawn on the host's device, and turns pass
+            exactly as at one device.
+          </li>
+          <li>
+            Only the player whose ball it is can aim and strike; everyone else
+            sees whose turn it is. The sliding gates move on the player's screen
+            as at one device, and the stroke is played with the gates where they
+            stood when the player let go.
+          </li>
+          <li>
+            Every shot is played out once, on the host's device. Each screen
+            then shows the same shot moving, replayed from where everything
+            stood when it was struck, before settling on the host's result. With
+            reduced motion turned on, the result appears straight away.
+          </li>
+          <li>
+            When the round is over the scorecard shows the totals, and any
+            player can start another round on the same course. The computer
+            never starts one for the people.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every shot before playing it, so a shot out of turn, or one the
+            controls could never have produced, is ignored however it was sent.
+          </li>
+          <li>
+            If a player's connection drops, their seat is kept and everyone sees
+            that the game is waiting for them to come back. The host can end the
+            game at any time, which takes everyone back to the room.
           </li>
         </ul>
 
@@ -1622,95 +1673,6 @@
         <p>
           Large — new movement rules, new drawing, and a bigger computer search.
         </p>
-
-        <h3>Playing against other people online.</h3>
-        <h4>Summary</h4>
-        <p>
-          Two to four people on different devices playing the same round. Left
-          out because the app has no networking anywhere, and every other game
-          is local only.
-        </p>
-        <h4>Behaviour and rules</h4>
-        <ul>
-          <li>
-            The rules are unchanged; only one ball is ever moving, so each
-            stroke can be sent as just its direction, strength and moment, and
-            every device replays it through the same fixed steps.
-          </li>
-          <li>
-            A player who drops out has their remaining holes played by the
-            computer at Medium, or scored 7, as the host chooses.
-          </li>
-          <li>
-            A time limit for aiming (for example 60 seconds) applies online
-            only.
-          </li>
-        </ul>
-        <h4>Interface and layout</h4>
-        <ul>
-          <li>
-            A "Play online" choice on "How many players", then a room code to
-            share.
-          </li>
-          <li>
-            The Play screen shows which player is connected; nothing else
-            changes.
-          </li>
-        </ul>
-        <ul>
-          <li>
-            The room code is typed with the on-screen or a real keyboard; the
-            join screen is an ordinary setup screen with a Back button.
-          </li>
-          <li>
-            During other players' strokes the aim and putt controls are
-            disabled, as for computer seats now, and the status line names whose
-            stroke it is.
-          </li>
-          <li>
-            The connection indicator is one word in the header ("Online",
-            "Reconnecting"), never colour alone, so no row is added at 400 by
-            600.
-          </li>
-        </ul>
-        <h4>What it depends on</h4>
-        <ul>
-          <li>
-            A server, accounts or room codes, and privacy decisions the app has
-            never needed.
-          </li>
-          <li>
-            Risk: devices must agree exactly on every shot; the fixed-step rules
-            make that possible but it must be proven.
-          </li>
-        </ul>
-        <h4>Testing</h4>
-        <ul>
-          <li>The same stroke produces the same result on every device.</li>
-          <li>A dropped player is handled as the host chose.</li>
-          <li>The aiming time limit applies online and never locally.</li>
-          <li>A wrong room code is refused with a clear message.</li>
-          <li>
-            A player who reconnects mid-hole resumes with the correct stroke
-            count.
-          </li>
-        </ul>
-        <h4>Open questions</h4>
-        <ol>
-          <li>
-            Should it be built for this game alone? Assumed: no, only as part of
-            an app-wide online plan.
-          </li>
-          <li>
-            Should spectators be allowed? Assumed: no; up to four players only.
-          </li>
-          <li>
-            Local network only, or over the internet? Assumed: local network
-            first.
-          </li>
-        </ol>
-        <h4>Rough size</h4>
-        <p>Large — networking, a server and new failure cases, for one game.</p>
 
         <h2>Open questions</h2>
         <ol>
