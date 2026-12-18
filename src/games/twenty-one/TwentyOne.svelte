@@ -4,22 +4,14 @@
   import { router } from '../../lib/router.svelte'
   import { isRed, longName, shortName, type Card } from './cards'
   import {
-    addChips,
-    canAddChips,
     canDeal,
-    canLeave,
-    CHIP_STEPS,
-    clearBet,
     deal,
     dealerStep,
     DECK_OPTIONS,
     DEFAULT_DECKS,
-    double,
     hit,
-    leave,
     legalActions,
     newGame,
-    restart,
     split,
     stand,
     type Decks,
@@ -27,7 +19,6 @@
     type Hand,
   } from './game'
   import {
-    chips,
     dealerTotalText,
     handName,
     handTotalText,
@@ -35,6 +26,8 @@
     resultText,
     shoeText,
     statusText,
+    tallyLabel,
+    tallyText,
   } from './status'
 
   /** Between the dealer's cards, so the player can follow each draw. */
@@ -43,7 +36,7 @@
   /**
    * Every prop exists for tests only; the game host passes none. `rng` makes
    * the shoe reproducible, `start` skips the options screen and opens on a
-   * prepared table, and `dealerDelay` lets a test watch the dealer without
+   * prepared deal, and `dealerDelay` lets a test watch the dealer without
    * waiting for the pause a player gets.
    */
   let {
@@ -64,10 +57,9 @@
   const legal = $derived(game ? legalActions(game) : null)
   const status = $derived(game ? statusText(game) : '')
   const notes = $derived(game ? notesText(game) : '')
-  const over = $derived(phase === 'over')
-  const betting = $derived(phase === 'betting')
+  const ready = $derived(phase === 'ready')
   // The play buttons stay up, disabled, through the dealer's turn: swapping to
-  // the betting row only once the round settles keeps the layout still.
+  // the Deal row only once the round settles keeps the layout still.
   const playing = $derived(phase === 'player' || phase === 'dealer')
 
   /** Three or four hands take narrower cards, so the columns fit side by side. */
@@ -84,12 +76,11 @@
   }
 
   /**
-   * The button just pressed can vanish -- Deal hides the betting row, the last
-   * Stand hides the play row -- and an inert row drops its focus on the floor.
-   * It can also just switch off: Double and Split disable themselves, and
-   * "+100" does once the bet reaches the limit. When either happens, focus
-   * moves to the first live button of whichever row is showing now, so a
-   * keyboard player keeps their place.
+   * The button just pressed can vanish -- Deal hides its row, the last Stand
+   * hides the play row -- and an inert row drops its focus on the floor. It
+   * can also just switch off: Split disables itself. When either happens,
+   * focus moves to the first live button of whichever row is showing now, so
+   * a keyboard player keeps their place.
    */
   async function refocus() {
     await tick()
@@ -104,7 +95,7 @@
       return
     }
     const target = document.querySelector<HTMLButtonElement>(
-      '.blackjack .live button:not(:disabled)',
+      '.twenty-one .live button:not(:disabled)',
     )
     target?.focus()
   }
@@ -127,7 +118,7 @@
   }
 
   function handLabel(g: Game, hand: Hand, index: number): string {
-    const parts = [handName(g, index), handTotalText(hand), `bet ${hand.bet}`]
+    const parts = [handName(g, index), handTotalText(hand)]
     if (g.phase === 'player' && g.active === index) parts.push('in play')
     const result = resultText(hand)
     if (result) parts.push(result)
@@ -162,7 +153,7 @@
   </div>
 {/snippet}
 
-<div class="game blackjack">
+<div class="game twenty-one">
   {#if !game}
     <h2>How many decks in the shoe?</h2>
     <div class="choices row decks" role="group" aria-label="Decks">
@@ -184,10 +175,10 @@
     <p class="note" aria-live="polite">{notes}</p>
 
     <div
-      class="table"
+      class="felt"
       class:narrow
       role="group"
-      aria-label="Blackjack table"
+      aria-label="Cards in play"
       style:--hands={Math.max(1, game.hands.length)}
     >
       <section
@@ -209,7 +200,7 @@
           <!-- Before the first deal: an empty place for the hand, the same
                height as a dealt one, so the first Deal moves nothing. -->
           <section class="hand" aria-label="Your hand, no cards yet">
-            <p class="line">Bet {game.bet}</p>
+            <p class="line">Your hand</p>
             {@render fan([], false)}
             <p class="line"></p>
             <p class="line"></p>
@@ -222,7 +213,7 @@
               class:in-play={inPlay}
               aria-label={handLabel(game, hand, index)}
             >
-              <p class="line">Bet {hand.bet}</p>
+              <p class="line">{handName(game, index)}</p>
               {@render fan(hand.cards, false)}
               <p class="line total">{handTotalText(hand)}</p>
               <p class="line result">{handFooter(game, hand, index)}</p>
@@ -232,40 +223,26 @@
       </div>
     </div>
 
-    <p class="purse">
-      <span>Chips: {chips(game.chips)}</span>
-      <span>Bet: {chips(game.bet)}</span>
+    <p class="tally" aria-label={tallyLabel(game.tally)}>
+      {tallyText(game.tally)}
     </p>
     <p class="shoe">{shoeText(game)}</p>
 
-    <!-- Every row of buttons shares one grid cell, so the space is always that
-         of the tallest and swapping between betting, playing and the end of
-         the session never moves the table. A hidden row is inert, out of the
-         focus order and the accessibility tree. -->
+    <!-- Both rows of buttons share one grid cell, so the space is always that
+         of the taller and swapping between them never moves the cards. A
+         hidden row is inert, out of the focus order and the accessibility
+         tree. -->
     <div class="controls">
       <div
-        class="set betting"
-        class:hidden={!betting}
-        class:live={betting}
-        inert={!betting}
+        class="set ready"
+        class:hidden={!ready}
+        class:live={ready}
+        inert={!ready}
       >
-        {#each CHIP_STEPS as amount (amount)}
-          <button
-            disabled={!canAddChips(game, amount)}
-            onclick={() => act((g) => addChips(g, amount))}>+{amount}</button
-          >
-        {/each}
-        <button
-          disabled={game.bet === 0}
-          onclick={() => act((g) => clearBet(g))}>Clear</button
-        >
         <button
           class="primary"
           disabled={!canDeal(game)}
           onclick={() => act((g) => deal(g, rng))}>Deal</button
-        >
-        <button disabled={!canLeave(game)} onclick={() => act(leave)}
-          >Leave Table</button
         >
       </div>
 
@@ -283,25 +260,9 @@
           onclick={() => act((g) => stand(g, rng))}>Stand</button
         >
         <button
-          disabled={!legal?.double}
-          onclick={() => act((g) => double(g, rng))}>Double</button
-        >
-        <button
           disabled={!legal?.split}
           onclick={() => act((g) => split(g, rng))}>Split</button
         >
-      </div>
-
-      <!-- The end-of-session buttons take the same cell: always rendered, only
-           hidden until the session ends, so nothing jumps when it does. -->
-      <div
-        class="set endgame"
-        class:hidden={!over}
-        class:live={over}
-        inert={!over}
-      >
-        <button onclick={() => act((g) => restart(g, rng))}>New Game</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
       </div>
     </div>
   {/if}
@@ -401,8 +362,8 @@
   }
 
   /* Two lines reserved: the longest status ("Hand 2 of 3: Soft 17. Dealer
-     shows an ace. Hit, stand, double or split?") wraps at the 400px minimum,
-     and a status line that grew would push the table down mid-hand. */
+     shows an ace. Hit, stand or split?") wraps at the 400px minimum, and a
+     status line that grew would push the cards down mid-hand. */
   .status {
     margin: 0;
     font-size: 1rem;
@@ -436,10 +397,10 @@
     --board-size: min(90vw, 55vh, 420px, calc(100vh - 285px));
   }
 
-  .table {
+  .felt {
     --card-w: calc(var(--board-size) * 0.13);
     /* Rows are always sized for the larger card, so splitting into three
-       hands shrinks the cards without changing the table's height. */
+       hands shrinks the cards without changing the felt's height. */
     --card-h-max: calc(var(--board-size) * 0.13 * 1.4);
     --line: 1.25rem;
     display: grid;
@@ -456,7 +417,7 @@
     border-radius: 10px;
   }
 
-  .table.narrow {
+  .felt.narrow {
     --card-w: calc(var(--board-size) * 0.1);
   }
 
@@ -577,7 +538,7 @@
     );
   }
 
-  .purse {
+  .tally {
     display: flex;
     gap: 16px;
     margin: 0;
@@ -616,17 +577,14 @@
     font-size: 1rem;
   }
 
-  .betting button {
-    flex: 1 0 calc(33% - 8px);
+  .ready button {
+    flex: 1 0 0;
+    min-width: 0;
   }
 
   .play button {
     flex: 1 0 0;
     min-width: 0;
-  }
-
-  .endgame button {
-    flex: 1 0 auto;
   }
 
   .set button.primary {
@@ -638,8 +596,7 @@
     cursor: default;
   }
 
-  .set.hidden,
-  .endgame.hidden {
+  .set.hidden {
     visibility: hidden;
   }
 
