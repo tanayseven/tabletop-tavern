@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlayersIcon from '../shared/PlayersIcon.svelte'
   import { createRoller } from '../shared/dice/roll.svelte'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
@@ -166,7 +167,9 @@
     <div class="choices">
       {#each [1, 2, 3, 4] as const as count (count)}
         <button onclick={() => choosePlayers(count)}>
-          {count === 1 ? '1 player' : `${count} players`}
+          <PlayersIcon people={count} />{count === 1
+            ? '1 player'
+            : `${count} players`}
         </button>
       {/each}
     </div>
@@ -182,7 +185,10 @@
                 aria-pressed={draftKinds[seat] === kind}
                 onclick={() => setKind(seat, kind)}
               >
-                {kind === 'person' ? 'Person' : 'Computer'}
+                <PlayersIcon
+                  people={kind === 'person' ? 1 : 0}
+                  computers={kind === 'computer' ? 1 : 0}
+                />{kind === 'person' ? 'Person' : 'Computer'}
               </button>
             {/each}
           </div>

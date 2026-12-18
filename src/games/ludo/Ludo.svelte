@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlayersIcon from '../shared/PlayersIcon.svelte'
   import { tick } from 'svelte'
   import Board from './Board.svelte'
   import { router } from '../../lib/router.svelte'
@@ -220,7 +221,9 @@
     <h2>How many players?</h2>
     <div class="choices">
       {#each [2, 3, 4] as const as count (count)}
-        <button onclick={() => choosePlayers(count)}>{count} players</button>
+        <button onclick={() => choosePlayers(count)}
+          ><PlayersIcon people={count} />{count} players</button
+        >
       {/each}
     </div>
   {:else if step === 'seats'}
@@ -238,7 +241,10 @@
                 aria-pressed={draftKinds[seat] === kind}
                 onclick={() => setKind(seat, kind)}
               >
-                {kind === 'person' ? 'Person' : 'Computer'}
+                <PlayersIcon
+                  people={kind === 'person' ? 1 : 0}
+                  computers={kind === 'computer' ? 1 : 0}
+                />{kind === 'person' ? 'Person' : 'Computer'}
               </button>
             {/each}
           </div>

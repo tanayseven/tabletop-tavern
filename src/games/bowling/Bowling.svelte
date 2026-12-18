@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import PlayersIcon from '../shared/PlayersIcon.svelte'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
   import { computerLine, DIFFICULTIES, type Difficulty } from './ai'
@@ -266,7 +267,8 @@
           <button
             aria-pressed={draftCount === n}
             aria-label={`${n} ${n === 1 ? 'bowler' : 'bowlers'}`}
-            onclick={() => chooseCount(n)}>{n}</button
+            onclick={() => chooseCount(n)}
+            ><PlayersIcon people={n} compact stacked />{n}</button
           >
         {/each}
       </div>
@@ -276,11 +278,13 @@
           <div class="seg">
             <button
               aria-pressed={kind === 'person'}
-              onclick={() => chooseKind(seat, 'person')}>Person</button
+              onclick={() => chooseKind(seat, 'person')}
+              ><PlayersIcon people={1} />Person</button
             >
             <button
               aria-pressed={kind === 'computer'}
-              onclick={() => chooseKind(seat, 'computer')}>Computer</button
+              onclick={() => chooseKind(seat, 'computer')}
+              ><PlayersIcon computers={1} />Computer</button
             >
           </div>
         </div>

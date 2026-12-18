@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlayersIcon from '../shared/PlayersIcon.svelte'
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
   import {
@@ -220,7 +221,7 @@
   {:else if step === 'mode'}
     <h2>How do you want to play?</h2>
     <div class="choices">
-      <button onclick={chooseSolo}>Solo</button>
+      <button onclick={chooseSolo}><PlayersIcon people={1} />Solo</button>
       <button onclick={() => chooseMode('pvp')}
         ><ModeIcon mode="pvp" />Player vs Player</button
       >
