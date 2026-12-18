@@ -963,6 +963,71 @@
           dot, so nothing depends on colour alone.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Go can also be played across devices, from the menu's "Play online"
+          button, in a room shared by link as Tic Tac Toe is. Everything about
+          joining a room, watching, dropped connections and the host ending the
+          game works the same way; this section covers only what is particular
+          to Go. The goal above describes the first version, played at one
+          device; online play came later and changes nothing about the game at
+          one device.
+        </p>
+        <ul>
+          <li>
+            The host chooses Go and picks the board size, 9 by 9 or 13 by 13, in
+            the room before starting; everyone in the room sees the choice, and
+            it holds for every game until the host ends this one. The two seats
+            are filled by people in the room, or one of them by a computer
+            player at any of the four difficulties described above. Everyone
+            else in the room watches.
+          </li>
+          <li>
+            The host's device flips the coin. Whoever it picks chooses Black or
+            White, as at one device, and Black moves first whoever holds it,
+            with White receiving the same komi. The other player sees who won
+            the toss and waits. A computer that wins the toss picks a colour for
+            itself.
+          </li>
+          <li>
+            Everyone sees the same board, the right way up. The status line
+            names the last move and says whose turn it is, and the captures and
+            legend lines are the same as at one device.
+          </li>
+          <li>
+            Only the player to move can place a stone, pass or resign; on the
+            other player's turn, and for watchers, the board and those two
+            buttons do nothing. A stone that would have no liberties, or would
+            repeat an earlier whole-board position, is refused with the same
+            message as at one device. Resigning takes a second press, as at one
+            device.
+          </li>
+          <li>
+            When both players have passed, play stops for marking, starting from
+            the same suggested marking as at one device. Either player may click
+            a group to mark it dead or alive, and either may resume play. Unlike
+            one device, where a single press stands for both players, the count
+            is final only once both players have pressed Accept score for the
+            same marking: any change to the marking takes back both acceptances,
+            and the status line says who has accepted. A computer player accepts
+            a marking it agrees with and otherwise resumes play, as at one
+            device.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every action against the full rules, so a stone out of turn, on an
+            occupied point, a suicide or a repetition, or a mark outside
+            marking, is ignored however it was sent.
+          </li>
+          <li>
+            Resignation or an accepted count ends the game for everyone, and the
+            status line names the winner and the margin. Either player can then
+            start a fresh game with Play Again; the board size and the colours
+            stay as they were. A computer player never starts the next game
+            itself, and never resigns.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           The rules module is where mistakes hide: capture of several chains at

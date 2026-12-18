@@ -427,8 +427,8 @@
           their own coins into the four corner pockets. It is played hot-seat on
           one device or against a computer opponent at one of four difficulties,
           over a match of several boards scored the way the international
-          federation scores singles play. No networking, and nothing is kept
-          between matches.
+          federation scores singles play. Two people can also play online (see
+          Online play). Nothing is kept between matches.
         </p>
         <p>
           It is the first game in the collection where the pieces move by
@@ -485,7 +485,6 @@
         <p>Out of scope (later, if at all):</p>
         <ul>
           <li>Doubles: four players in two partnerships.</li>
-          <li>Online play against someone on another device.</li>
           <li>
             The full federation foul list: direct hits behind the baseline,
             coins leaving the board, and stroke time limits.
@@ -1052,6 +1051,57 @@
           </li>
         </ul>
 
+        <h2>Online play</h2>
+        <p>
+          Carrom can be played by two people on different devices, with anyone
+          else in the room watching.
+        </p>
+        <ul>
+          <li>
+            Online play is reached from the menu's "Play online" button, as
+            described in the Tic Tac Toe document: one person hosts a room of up
+            to ten people and shares its link or code, and everyone in the room
+            who isn't playing watches.
+          </li>
+          <li>
+            Both seats are filled by people in the room, or one of them by a
+            computer player at any of the four difficulties.
+          </li>
+          <li>
+            The host's device flips the coin. Whoever it picks chooses White or
+            Black, and White breaks the first board, as at one device; the other
+            player sees who won the toss and waits. A computer that wins the
+            toss takes White.
+          </li>
+          <li>
+            Only the player whose turn it is can slide the striker, aim and set
+            the power; for everyone else the controls are locked. The board is
+            drawn the same way up on every screen, with Player 1's baseline at
+            the bottom.
+          </li>
+          <li>
+            Every shot is played out once, on the host's device. Each screen
+            then shows the same shot moving, replayed from where everything
+            stood when it was struck, before settling on the host's result. With
+            reduced motion turned on, the result appears straight away.
+          </li>
+          <li>
+            When a board ends, either player can go on to the next one, and at
+            the end of the match either can start a new one with the same player
+            breaking first. The computer never presses these for the people.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every shot before playing it, so a shot out of turn, or one the
+            controls could never have produced, is ignored however it was sent.
+          </li>
+          <li>
+            If a player's connection drops, their seat is kept and everyone sees
+            that the game is waiting for them to come back. The host can end the
+            game at any time, which takes everyone back to the room.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           The rules (break, pocketing, queen, fouls, scoring) and the movement
@@ -1362,113 +1412,6 @@
         <p>
           Medium — the movement and most rules carry over, but four seats, side
           baselines and a new setup screen touch every part of the screen.
-        </p>
-
-        <h3>Online play against someone on another device.</h3>
-        <h4>Summary</h4>
-        <p>
-          Two players on separate devices, each seeing the board from their own
-          side. Left out because the app has no networking at all, and because a
-          real-time game is harder to share than a turn-by-turn one.
-        </p>
-        <h4>Behaviour and rules</h4>
-        <ul>
-          <li>
-            The rules are unchanged. Only the striker's position, aim and power
-            travel between devices; each device then plays the stroke out
-            itself. Because movement uses fixed steps, both devices reach the
-            same result, and one of them (the host) is the referee if they ever
-            disagree.
-          </li>
-          <li>
-            Each player sees their own baseline at the bottom; the board is
-            turned round for the guest.
-          </li>
-          <li>
-            While one player is aiming, the other sees the aim line move, with a
-            short delay.
-          </li>
-          <li>
-            If the connection drops mid-match, the match pauses for up to two
-            minutes, then ends without a result. Nothing is scored.
-          </li>
-          <li>
-            No chat, no ranking and no strangers: games are by invitation code
-            only.
-          </li>
-        </ul>
-        <h4>Interface and layout</h4>
-        <ul>
-          <li>
-            The mode screen gains "Online", which offers "Host" (shows a short
-            code) or "Join" (asks for one). The toss happens on the host and is
-            shown to both.
-          </li>
-          <li>
-            A small connection indicator sits in the score line, in words as
-            well as an icon.
-          </li>
-          <li>
-            Layout under the board is unchanged, so the minimum window still
-            fits.
-          </li>
-        </ul>
-        <ul>
-          <li>
-            The host and join screens are ordinary setup screens with large
-            buttons. The code is typed with the on-screen keyboard or a real
-            one, and pasting works.
-          </li>
-          <li>
-            Aiming and striking work exactly as now by touch, drag and keyboard;
-            only the player whose turn it is can use them, and the other sees
-            the controls disabled with the reason in the status line.
-          </li>
-          <li>
-            At 400 by 600 the connection indicator shortens to one word
-            ("Online", "Waiting") inside the existing score line, so no row is
-            added and the 330-pixel board keeps its size.
-          </li>
-        </ul>
-        <h4>What it depends on</h4>
-        <ul>
-          <li>
-            A networking service the app does not have, and a decision about who
-            runs it. This is the biggest risk and applies to every game.
-          </li>
-          <li>
-            Results must be identical on different devices and browsers. The
-            fixed-step movement is a good start, but tiny differences in
-            arithmetic could still drift, which is why the host referees.
-          </li>
-        </ul>
-        <h4>Testing</h4>
-        <ul>
-          <li>
-            A stroke sent to the other device ends in the same positions there.
-          </li>
-          <li>
-            The guest sees the board turned round, with their baseline at the
-            bottom.
-          </li>
-          <li>Neither player can strike out of turn.</li>
-          <li>
-            A dropped connection pauses the match and ends it after two minutes.
-          </li>
-          <li>A wrong invitation code is refused with a clear message.</li>
-        </ul>
-        <h4>Open questions</h4>
-        <ol>
-          <li>Should spectators be allowed? Assumed: no, two devices only.</li>
-          <li>
-            Should a disconnected player be able to rejoin? Assumed: yes, within
-            the two-minute pause.
-          </li>
-        </ol>
-        <h4>Rough size</h4>
-        <p>
-          Large — it needs a networking service and reconnection handling that
-          no game in the app has yet.
         </p>
 
         <h3>

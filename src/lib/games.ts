@@ -69,6 +69,10 @@ export const GAMES: readonly GameEntry[] = [
     status: 'ready',
     load: () =>
       import('../games/advanced-tic-tac-toe/AdvancedTicTacToe.svelte'),
+    online: () =>
+      import('../games/advanced-tic-tac-toe/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'mini-sudoku',
@@ -76,6 +80,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Mini Sudoku',
     status: 'ready',
     load: () => import('../games/mini-sudoku/MiniSudoku.svelte'),
+    online: () =>
+      import('../games/mini-sudoku/online').then((module) => module.default),
   },
   {
     id: 'sudoku',
@@ -83,6 +89,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Sudoku',
     status: 'ready',
     load: () => import('../games/sudoku/Sudoku.svelte'),
+    online: () =>
+      import('../games/sudoku/online').then((module) => module.default),
   },
   {
     id: 'ludo',
@@ -110,6 +118,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Chess',
     status: 'ready',
     load: () => import('../games/chess/Chess.svelte'),
+    online: () =>
+      import('../games/chess/online').then((module) => module.default),
   },
   {
     id: 'minesweeper',
@@ -117,6 +127,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Minesweeper',
     status: 'ready',
     load: () => import('../games/minesweeper/Minesweeper.svelte'),
+    online: () =>
+      import('../games/minesweeper/online').then((module) => module.default),
   },
   {
     id: 'checkers',
@@ -124,6 +136,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Checkers',
     status: 'ready',
     load: () => import('../games/checkers/Checkers.svelte'),
+    online: () =>
+      import('../games/checkers/online').then((module) => module.default),
   },
   {
     id: 'solitaire',
@@ -131,6 +145,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Solitaire',
     status: 'ready',
     load: () => import('../games/solitaire/Solitaire.svelte'),
+    online: () =>
+      import('../games/solitaire/online').then((module) => module.default),
   },
   {
     id: 'four-in-a-row',
@@ -138,6 +154,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Four in a Row',
     status: 'ready',
     load: () => import('../games/four-in-a-row/FourInARow.svelte'),
+    online: () =>
+      import('../games/four-in-a-row/online').then((module) => module.default),
   },
   {
     id: 'reversi',
@@ -145,6 +163,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Reversi',
     status: 'ready',
     load: () => import('../games/reversi/Reversi.svelte'),
+    online: () =>
+      import('../games/reversi/online').then((module) => module.default),
   },
   {
     id: 'gomoku',
@@ -152,6 +172,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Gomoku',
     status: 'ready',
     load: () => import('../games/gomoku/Gomoku.svelte'),
+    online: () =>
+      import('../games/gomoku/online').then((module) => module.default),
   },
   {
     id: 'go',
@@ -160,6 +182,7 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['baduk', 'weiqi'],
     status: 'ready',
     load: () => import('../games/go/Go.svelte'),
+    online: () => import('../games/go/online').then((module) => module.default),
   },
   {
     id: 'backgammon',
@@ -177,6 +200,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['Kalah'],
     status: 'ready',
     load: () => import('../games/mancala/Mancala.svelte'),
+    online: () =>
+      import('../games/mancala/online').then((module) => module.default),
   },
   {
     id: 'dots-and-boxes',
@@ -184,6 +209,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Dots and Boxes',
     status: 'ready',
     load: () => import('../games/dots-and-boxes/DotsAndBoxes.svelte'),
+    online: () =>
+      import('../games/dots-and-boxes/online').then((module) => module.default),
   },
   {
     id: 'sea-battle',
@@ -192,6 +219,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['ships'],
     status: 'ready',
     load: () => import('../games/sea-battle/SeaBattle.svelte'),
+    online: () =>
+      import('../games/sea-battle/online').then((module) => module.default),
   },
   {
     id: 'dominoes',
@@ -199,6 +228,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Dominoes',
     status: 'ready',
     load: () => import('../games/dominoes/Dominoes.svelte'),
+    online: () =>
+      import('../games/dominoes/online').then((module) => module.default),
   },
   {
     id: 'chinese-checkers',
@@ -206,6 +237,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Chinese Checkers',
     status: 'ready',
     load: () => import('../games/chinese-checkers/ChineseCheckers.svelte'),
+    online: () =>
+      import('../games/chinese-checkers/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'nine-mens-morris',
@@ -214,6 +249,10 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['mill'],
     status: 'ready',
     load: () => import('../games/nine-mens-morris/NineMensMorris.svelte'),
+    online: () =>
+      import('../games/nine-mens-morris/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'shogi',
@@ -222,6 +261,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['Japanese chess'],
     status: 'ready',
     load: () => import('../games/shogi/Shogi.svelte'),
+    online: () =>
+      import('../games/shogi/online').then((module) => module.default),
   },
   {
     id: 'xiangqi',
@@ -230,6 +271,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['Chinese chess'],
     status: 'ready',
     load: () => import('../games/xiangqi/Xiangqi.svelte'),
+    online: () =>
+      import('../games/xiangqi/online').then((module) => module.default),
   },
   {
     id: 'yacht',
@@ -264,6 +307,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Carrom',
     status: 'ready',
     load: () => import('../games/carrom/Carrom.svelte'),
+    online: () =>
+      import('../games/carrom/online').then((module) => module.default),
   },
   {
     id: '8-ball-pool',
@@ -271,6 +316,8 @@ export const GAMES: readonly GameEntry[] = [
     title: '8-Ball Pool',
     status: 'ready',
     load: () => import('../games/8-ball-pool/EightBallPool.svelte'),
+    online: () =>
+      import('../games/8-ball-pool/online').then((module) => module.default),
   },
   {
     id: 'mini-golf',
@@ -278,6 +325,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Mini Golf',
     status: 'ready',
     load: () => import('../games/mini-golf/MiniGolf.svelte'),
+    online: () =>
+      import('../games/mini-golf/online').then((module) => module.default),
   },
   {
     id: 'air-hockey',
@@ -292,6 +341,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Bowling',
     status: 'ready',
     load: () => import('../games/bowling/Bowling.svelte'),
+    online: () =>
+      import('../games/bowling/online').then((module) => module.default),
   },
   {
     id: 'darts',
@@ -300,6 +351,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['501'],
     status: 'ready',
     load: () => import('../games/darts/Darts.svelte'),
+    online: () =>
+      import('../games/darts/online').then((module) => module.default),
   },
   {
     id: 'killer-sudoku',
@@ -307,6 +360,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Killer Sudoku',
     status: 'ready',
     load: () => import('../games/killer-sudoku/KillerSudoku.svelte'),
+    online: () =>
+      import('../games/killer-sudoku/online').then((module) => module.default),
   },
   {
     id: 'nonograms',
@@ -314,6 +369,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Nonograms',
     status: 'ready',
     load: () => import('../games/nonograms/Nonograms.svelte'),
+    online: () =>
+      import('../games/nonograms/online').then((module) => module.default),
   },
   {
     id: 'kakuro',
@@ -321,6 +378,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Kakuro',
     status: 'ready',
     load: () => import('../games/kakuro/Kakuro.svelte'),
+    online: () =>
+      import('../games/kakuro/online').then((module) => module.default),
   },
   {
     id: 'merge-tiles',
@@ -328,6 +387,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Merge Tiles',
     status: 'ready',
     load: () => import('../games/merge-tiles/MergeTiles.svelte'),
+    online: () =>
+      import('../games/merge-tiles/online').then((module) => module.default),
   },
   {
     id: 'fifteen-puzzle',
@@ -336,6 +397,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['sliding puzzle', '15 puzzle'],
     status: 'ready',
     load: () => import('../games/fifteen-puzzle/FifteenPuzzle.svelte'),
+    online: () =>
+      import('../games/fifteen-puzzle/online').then((module) => module.default),
   },
   {
     id: 'code-breaker',
@@ -343,6 +406,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Code Breaker',
     status: 'ready',
     load: () => import('../games/code-breaker/CodeBreaker.svelte'),
+    online: () =>
+      import('../games/code-breaker/online').then((module) => module.default),
   },
   {
     id: 'five-letter-word-guess',
@@ -351,6 +416,10 @@ export const GAMES: readonly GameEntry[] = [
     status: 'ready',
     load: () =>
       import('../games/five-letter-word-guess/FiveLetterWordGuess.svelte'),
+    online: () =>
+      import('../games/five-letter-word-guess/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'hangman',
@@ -358,6 +427,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Hangman',
     status: 'ready',
     load: () => import('../games/hangman/Hangman.svelte'),
+    online: () =>
+      import('../games/hangman/online').then((module) => module.default),
   },
   {
     id: 'word-search',
@@ -365,6 +436,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Word Search',
     status: 'ready',
     load: () => import('../games/word-search/WordSearch.svelte'),
+    online: () =>
+      import('../games/word-search/online').then((module) => module.default),
   },
   {
     id: 'crossword',
@@ -372,6 +445,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Crossword',
     status: 'ready',
     load: () => import('../games/crossword/Crossword.svelte'),
+    online: () =>
+      import('../games/crossword/online').then((module) => module.default),
   },
   {
     id: 'spider-solitaire',
@@ -379,6 +454,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Spider Solitaire',
     status: 'ready',
     load: () => import('../games/spider-solitaire/SpiderSolitaire.svelte'),
+    online: () =>
+      import('../games/spider-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'freecell',
@@ -386,6 +465,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'FreeCell',
     status: 'ready',
     load: () => import('../games/freecell/FreeCell.svelte'),
+    online: () =>
+      import('../games/freecell/online').then((module) => module.default),
   },
   {
     id: 'pyramid-solitaire',
@@ -393,6 +474,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Pyramid Solitaire',
     status: 'ready',
     load: () => import('../games/pyramid-solitaire/PyramidSolitaire.svelte'),
+    online: () =>
+      import('../games/pyramid-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'tripeaks-solitaire',
@@ -400,6 +485,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'TriPeaks Solitaire',
     status: 'ready',
     load: () => import('../games/tripeaks-solitaire/TriPeaksSolitaire.svelte'),
+    online: () =>
+      import('../games/tripeaks-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'hearts',
@@ -407,14 +496,16 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Hearts',
     status: 'ready',
     load: () => import('../games/hearts/Hearts.svelte'),
+    online: () =>
+      import('../games/hearts/online').then((module) => module.default),
   },
   {
-    id: 'blackjack',
+    id: 'twenty-one',
     category: 'Card games',
-    title: 'Blackjack',
-    keywords: ['21', 'twenty-one'],
+    title: 'Twenty-One',
+    keywords: ['21'],
     status: 'ready',
-    load: () => import('../games/blackjack/Blackjack.svelte'),
+    load: () => import('../games/twenty-one/TwentyOne.svelte'),
   },
   {
     id: 'memory-match',
@@ -423,6 +514,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['Concentration', 'pairs'],
     status: 'ready',
     load: () => import('../games/memory-match/MemoryMatch.svelte'),
+    online: () =>
+      import('../games/memory-match/online').then((module) => module.default),
   },
   {
     id: 'mahjong-solitaire',
@@ -430,6 +523,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Mahjong Solitaire',
     status: 'ready',
     load: () => import('../games/mahjong-solitaire/MahjongSolitaire.svelte'),
+    online: () =>
+      import('../games/mahjong-solitaire/online').then(
+        (module) => module.default,
+      ),
   },
 ]
 

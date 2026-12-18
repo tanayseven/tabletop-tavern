@@ -63,6 +63,17 @@ jobs:
           install_args: node pnpm github:itchio/butler
           cache: true
 
+      # butler ships as a zip, and unpacking it (or restoring it from the cache) can
+      # drop its executable bit, which failed the 2026.12.18 push with "Permission
+      # denied". `mise which` can't be used to find it: it skips files that aren't
+      # executable. `mise where` gives the install folder regardless.
+      - name: Make butler executable
+        if: env.BUTLER_API_KEY != ''
+        run: |
+          dir=$(mise where github:itchio/butler)
+          chmod +x "$dir"/butler
+          "$dir"/butler --version
+
       # The game for the browser. Its relative paths work from the folder itch.io serves
       # it from
       - name: Build the game for itch.io

@@ -2,8 +2,10 @@
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
   import { tick } from 'svelte'
+  import Gallows from './Gallows.svelte'
+  import LetterKeys from './LetterKeys.svelte'
+  import WordSlots from './WordSlots.svelte'
   import {
-    ALPHABET,
     CATEGORIES,
     checkWord,
     deal,
@@ -209,14 +211,6 @@
     // sets the next word.
     else startEntry(guesser ?? 'p1')
   }
-
-  function keyLabel(letter: string): string {
-    if (!round) return letter
-    const state = keyState(round, letter)
-    if (state === 'right') return `${letter}, in the word`
-    if (state === 'wrong') return `${letter}, not in the word`
-    return letter
-  }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -315,28 +309,7 @@
         {round.category ? `Category: ${round.category}` : 'No category'}
       </p>
 
-      <svg
-        class="figure"
-        viewBox="0 0 120 140"
-        role="img"
-        aria-label={`Drawing: ${missed.length} of ${MAX_MISSES} parts`}
-      >
-        <!-- The frame is there from the start; it is not one of the parts. -->
-        <g class="frame">
-          <line x1="8" y1="132" x2="70" y2="132" />
-          <line x1="28" y1="132" x2="28" y2="8" />
-          <line x1="28" y1="8" x2="84" y2="8" />
-          <line x1="84" y1="8" x2="84" y2="26" />
-        </g>
-        <g class="parts">
-          {#if missed.length > 0}<circle cx="84" cy="38" r="12" />{/if}
-          {#if missed.length > 1}<line x1="84" y1="50" x2="84" y2="90" />{/if}
-          {#if missed.length > 2}<line x1="84" y1="60" x2="68" y2="78" />{/if}
-          {#if missed.length > 3}<line x1="84" y1="60" x2="100" y2="78" />{/if}
-          {#if missed.length > 4}<line x1="84" y1="90" x2="70" y2="116" />{/if}
-          {#if missed.length > 5}<line x1="84" y1="90" x2="98" y2="116" />{/if}
-        </g>
-      </svg>
+      <Gallows misses={missed.length} />
 
       <p class="misses">
         {missed.length
@@ -344,41 +317,14 @@
           : `Wrong guesses: none yet (0 of ${MAX_MISSES})`}
       </p>
 
-      <!-- One row of equal slots, never wrapped: a wrapped word would hide its
-           own length. Both grid axes are explicit so a slot doesn't grow the
-           moment its letter lands. -->
-      <div
-        class="word"
-        role="img"
-        aria-label={spokenWord(round)}
-        style:--letters={round.word.length}
-      >
-        {#each slots(round) as slot, index (index)}
-          <span
-            class="slot"
-            class:missed={slot.kind === 'missed'}
-            aria-hidden="true">{slot.kind === 'blank' ? '' : slot.letter}</span
-          >
-        {/each}
-      </div>
+      <WordSlots slots={slots(round)} label={spokenWord(round)} />
 
-      <div class="keys" role="group" aria-label="Letters" bind:this={keyboard}>
-        {#each ALPHABET as letter (letter)}
-          {@const state = keyState(round, letter)}
-          <button
-            class="key"
-            class:right={state === 'right'}
-            class:wrong={state === 'wrong'}
-            aria-label={keyLabel(letter)}
-            aria-disabled={state !== 'unused' || over}
-            onclick={() => press(letter)}
-          >
-            {letter}{#if state === 'right'}<span class="tick" aria-hidden="true"
-                >✓</span
-              >{/if}
-          </button>
-        {/each}
-      </div>
+      <LetterKeys
+        stateOf={(letter) => keyState(round!, letter)}
+        locked={over}
+        onpress={press}
+        bind:keyboard
+      />
 
       <!-- Always rendered, only hidden, so the row keeps its space and the
            keyboard never jumps as the player reads the result. `inert` keeps
@@ -548,119 +494,6 @@
     color: var(--text-muted);
   }
 
-  /* The one thing that gives way first: whatever height is left after the
-     fixed parts, between a small but legible figure and 200px. The 500px is
-     everything else on the screen at the 400x600 minimum -- header, status,
-     tally, category, count, word, four key rows, the end-of-round row and the
-     gaps -- so the figure is 100px there and 200px in the default window. */
-  .figure {
-    display: block;
-    align-self: center;
-    height: clamp(80px, calc(100vh - 500px), 200px);
-    aspect-ratio: 120 / 140;
-  }
-
-  .figure line,
-  .figure circle {
-    fill: none;
-    stroke-width: 4;
-    stroke-linecap: round;
-  }
-
-  .frame {
-    stroke: var(--game-grid);
-  }
-
-  .parts {
-    stroke: var(--game-x);
-  }
-
-  .word {
-    display: grid;
-    grid-template-columns: repeat(var(--letters), minmax(0, 1fr));
-    grid-template-rows: 2.25rem;
-    gap: 4px;
-    align-self: center;
-    /* Shorter words get wider slots, up to a cap, so a 3-letter word doesn't
-       stretch across the screen. */
-    width: min(100%, calc(var(--letters) * 44px));
-  }
-
-  .slot {
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-bottom: 3px solid var(--game-grid);
-    font-size: 1.25rem;
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  /* Letters the guesser never found, set apart by shape as well as colour. */
-  .slot.missed {
-    font-style: italic;
-    color: var(--game-x);
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
-  }
-
-  /* 7 x 4, alphabetical, every row and column fixed and equal. */
-  .keys {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    grid-template-rows: repeat(4, clamp(36px, 5.5vh, 48px));
-    gap: 4px;
-  }
-
-  .key {
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    padding: 0;
-    border: 1px solid var(--game-grid);
-    background: var(--game-bg);
-    color: var(--game-text);
-    font-size: 1.125rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color 120ms ease;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .key:hover:not([aria-disabled='true']) {
-      background: color-mix(in srgb, var(--game-grid) 12%, var(--game-bg));
-    }
-  }
-
-  .key[aria-disabled='true'] {
-    cursor: default;
-  }
-
-  /* Right letters carry a tick as well as a tint; wrong ones are struck
-     through. Both tints are the key's own colour mixed, never a fade, so they
-     read the same over either palette. */
-  .key.right {
-    background: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
-    border-color: var(--game-o);
-  }
-
-  .key.wrong {
-    background: color-mix(in srgb, var(--game-grid) 18%, var(--game-bg));
-    color: color-mix(in srgb, var(--game-text) 65%, var(--game-bg));
-    text-decoration: line-through;
-    text-decoration-thickness: 2px;
-  }
-
-  .tick {
-    font-size: 0.75em;
-    color: var(--game-o);
-  }
-
   .back {
     padding: 8px 16px;
     border: none;
@@ -676,7 +509,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .key,
     .choices button {
       transition: none;
     }
