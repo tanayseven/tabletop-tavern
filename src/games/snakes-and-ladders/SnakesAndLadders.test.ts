@@ -308,12 +308,14 @@ describe('SnakesAndLadders', () => {
     for (const row of players()) expect(row).toHaveTextContent('wins: 0')
   })
 
-  it('toggles sound in words, and remembers it for the visit', async () => {
+  it('toggles sound with a speaker, named in words, and remembers it for the visit', async () => {
     const user = await setUp([], { people: [1] })
     const toggle = screen.getByRole('button', { name: 'Sound: on' })
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toHaveTextContent('🔊')
     await user.click(toggle)
-    expect(toggle).toHaveTextContent('Sound: off')
+    expect(toggle).toHaveAccessibleName('Sound: off')
+    expect(toggle).toHaveTextContent('🔇')
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
     // Back to the menu and in again: the game screen is new, mute is not.
