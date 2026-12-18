@@ -54,6 +54,40 @@ describe('Home', () => {
     ).toHaveAttribute('href', 'https://example.test/setup.exe')
   })
 
+  it('shows icons without adding them to any name', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          tag_name: 'v0.5.0',
+          published_at: '2026-12-16T07:19:54Z',
+          assets: [
+            {
+              name: 'Tabletop.Tavern_0.5.0_universal.dmg',
+              size: 6_905_445,
+              browser_download_url: 'https://example.test/app.dmg',
+            },
+          ],
+        }),
+      ),
+    )
+    render(Home)
+
+    const macos = screen.getByRole('region', { name: 'macOS' })
+    const link = await within(macos).findByRole('link', {
+      name: 'Disk image .dmg · 6.9 MB',
+    })
+    expect(within(macos).getByRole('heading', { name: 'macOS' })).toBeVisible()
+    for (const icon of [
+      ...macos.querySelectorAll('h3 svg'),
+      ...link.querySelectorAll('svg'),
+    ]) {
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+      expect(icon).toHaveAttribute('focusable', 'false')
+    }
+    expect(link.querySelectorAll('svg')).toHaveLength(1)
+  })
+
   it('points at the release page when GitHub can’t be reached', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
     render(Home)
