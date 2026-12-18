@@ -2,6 +2,7 @@
   import logo from '../../branding/logo.svg'
   import GamePreview from '../components/GamePreview.svelte'
   import ThemeToggle from '../components/ThemeToggle.svelte'
+  import Icon from './Icon.svelte'
   import { CATEGORIES, GAMES } from '../lib/games'
   import {
     CATEGORY_INTROS,
@@ -181,17 +182,29 @@
   <div class="platforms">
     {#each PLATFORMS as platform (platform)}
       {@const files = release ? downloadsFor(release, platform) : []}
+      <!-- A card with any file icon keeps a slot for one on every file, so
+           the names line up whether or not the file has its own. -->
+      {@const iconSlot = files.some((f) => f.icon)}
       <section
         class="platform"
         id={platform}
         aria-labelledby="{platform}-heading"
       >
-        <h3 id="{platform}-heading">{PLATFORM_NAMES[platform]}</h3>
+        <h3 id="{platform}-heading">
+          <Icon name={platform} size="1.5em" />{PLATFORM_NAMES[platform]}
+        </h3>
         <p>{PLATFORM_NOTES[platform].needs}</p>
         <div class="files">
           {#each files as file (file.url)}
             <a class="file" href={file.url}>
-              <span class="kind">{file.kind}</span>
+              <span class="kind">
+                {#if iconSlot}
+                  <span class="file-icon">
+                    {#if file.icon}<Icon name={file.icon} size="1.25em" />{/if}
+                  </span>
+                {/if}
+                {file.kind}
+              </span>
               <span class="detail"
                 >{file.arch ? `${file.arch} · ` : ''}{file.type} · {formatSize(
                   file.bytes,
@@ -213,7 +226,7 @@
       </section>
     {/each}
     <section class="platform" id="browser" aria-labelledby="browser-heading">
-      <h3 id="browser-heading">Browser</h3>
+      <h3 id="browser-heading"><Icon name="browser" size="1.5em" />Browser</h3>
       <p>Nothing to install, on any computer, phone or tablet.</p>
       <div class="files">
         <a class="file" href={PLAY_PATH}>
@@ -236,6 +249,24 @@
     <a href="https://blog.tanay.tech">Tanay PrabhuDesai</a>
   </nav>
   <p>Pull up a chair. 🎲</p>
+  <p class="credits">
+    Platform icons: <a href="https://www.svgrepo.com/svg/330851/linux/">Linux</a
+    >,
+    <a href="https://www.svgrepo.com/svg/175177/dmg-file-format-variant/">DMG</a
+    >
+    and
+    <a href="https://www.svgrepo.com/svg/116521/rpm-file-format-symbol/">RPM</a>
+    from SVG Repo;
+    <a href="https://www.svgrepo.com/svg/501427/windows/">Windows</a> by
+    instructure-ui (MIT);
+    <a href="https://www.svgrepo.com/svg/509155/macos/">macOS</a>
+    by Orchid (MIT);
+    <a href="https://www.svgrepo.com/svg/341619/arch-linux/">Arch Linux</a> by
+    CoreUI (GPL);
+    <a href="https://www.svgrepo.com/svg/508764/android/">Android</a> by
+    <a href="https://pictonic.co/">Pictonic</a>
+    (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>).
+  </p>
 </footer>
 
 <style>
@@ -459,6 +490,9 @@
   }
 
   .platform h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     margin: 0;
   }
 
@@ -472,10 +506,14 @@
     gap: 0.5rem;
   }
 
+  /* Where the name and the details don't fit side by side, the details drop
+     onto a line of their own, still on the right, rather than squeezing the
+     name into a column one word wide. */
   .file {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0 0.75rem;
     padding: 0.6rem 0.9rem;
     border: 1px solid var(--border);
     background: var(--bg-page);
@@ -489,10 +527,21 @@
   }
 
   .kind {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     font-weight: 600;
   }
 
+  /* Holds a file's icon, or the same space where it has none. */
+  .file-icon {
+    display: flex;
+    flex: none;
+    width: 1.25em;
+  }
+
   .detail {
+    margin-left: auto;
     color: var(--text-muted);
     white-space: nowrap;
   }
@@ -512,6 +561,14 @@
     border-top: 1px solid var(--border);
     text-align: center;
     color: var(--text-muted);
+  }
+
+  .credits {
+    font-size: 0.8rem;
+  }
+
+  .credits a {
+    color: inherit;
   }
 
   footer nav {

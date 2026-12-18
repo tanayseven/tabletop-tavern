@@ -93,6 +93,24 @@ describe('parseRelease, for a date-tagged release', () => {
     expect(listed(release, 'android')).toEqual(['App .apk'])
   })
 
+  it('gives an icon to the disk image, the RPM and the Arch package only', () => {
+    const icons = Object.fromEntries(
+      release.downloads.map((d) => [d.type, d.icon]),
+    )
+    expect(icons).toEqual({
+      '.exe': undefined,
+      '.msi': undefined,
+      '.zip': undefined,
+      '.dmg': 'dmg',
+      '.AppImage': undefined,
+      '.deb': undefined,
+      '.rpm': 'rpm',
+      '.pkg.tar.zst': 'arch',
+      '.tar.gz': undefined,
+      '.apk': undefined,
+    })
+  })
+
   it('leaves out the Google Play bundle', () => {
     expect(release.downloads.map((d) => d.url)).not.toContain(
       url(`tabletop-tavern-${TAG}-android.aab`),

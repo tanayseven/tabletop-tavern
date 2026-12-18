@@ -15,6 +15,9 @@ export const LATEST_RELEASE_API = `https://api.github.com/repos/${REPO}/releases
 
 export type Platform = 'windows' | 'macos' | 'linux' | 'android'
 
+/** The file types with an icon of their own; the rest are shown without one. */
+export type FileIcon = 'dmg' | 'rpm' | 'arch'
+
 export const PLATFORMS: readonly Platform[] = [
   'windows',
   'macos',
@@ -30,6 +33,8 @@ export interface Download {
   arch?: string
   /** Its type, shown beside the size: ".exe", ".deb". */
   type: string
+  /** Shown before `kind`, where the file type has an icon. */
+  icon?: FileIcon
   url: string
   bytes: number
   /** Suggested to visitors on this platform when it's the first of its kind. */
@@ -56,6 +61,7 @@ interface Rule {
   kind: string
   arch?: string
   type: string
+  icon?: FileIcon
   recommended?: boolean
 }
 
@@ -110,6 +116,7 @@ const RULES: readonly Rule[] = [
     platform: 'macos',
     kind: 'Disk image',
     type: '.dmg',
+    icon: 'dmg',
     recommended: true,
   },
   { test: /-macos\.zip$/i, platform: 'macos', kind: 'App', type: '.zip' },
@@ -133,12 +140,14 @@ const RULES: readonly Rule[] = [
     platform: 'linux',
     kind: 'Fedora, openSUSE',
     type: '.rpm',
+    icon: 'rpm',
   },
   {
     test: /\.pkg\.tar\.zst$/i,
     platform: 'linux',
     kind: 'Arch Linux',
     type: '.pkg.tar.zst',
+    icon: 'arch',
   },
   {
     test: /-linux-x64\.tar\.gz$/i,
@@ -164,6 +173,7 @@ export function parseRelease(release: GitHubRelease): Release {
         kind: rule.kind,
         arch: rule.arch,
         type: rule.type,
+        icon: rule.icon,
         url: asset.browser_download_url,
         bytes: asset.size,
         recommended: rule.recommended ?? false,
