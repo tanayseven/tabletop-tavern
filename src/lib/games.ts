@@ -69,6 +69,10 @@ export const GAMES: readonly GameEntry[] = [
     status: 'ready',
     load: () =>
       import('../games/advanced-tic-tac-toe/AdvancedTicTacToe.svelte'),
+    online: () =>
+      import('../games/advanced-tic-tac-toe/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'mini-sudoku',
@@ -132,6 +136,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Four in a Row',
     status: 'ready',
     load: () => import('../games/four-in-a-row/FourInARow.svelte'),
+    online: () =>
+      import('../games/four-in-a-row/online').then((module) => module.default),
   },
   {
     id: 'reversi',
@@ -139,6 +145,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Reversi',
     status: 'ready',
     load: () => import('../games/reversi/Reversi.svelte'),
+    online: () =>
+      import('../games/reversi/online').then((module) => module.default),
   },
   {
     id: 'gomoku',
@@ -146,6 +154,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Gomoku',
     status: 'ready',
     load: () => import('../games/gomoku/Gomoku.svelte'),
+    online: () =>
+      import('../games/gomoku/online').then((module) => module.default),
   },
   {
     id: 'go',
@@ -169,6 +179,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['Kalah'],
     status: 'ready',
     load: () => import('../games/mancala/Mancala.svelte'),
+    online: () =>
+      import('../games/mancala/online').then((module) => module.default),
   },
   {
     id: 'dots-and-boxes',
@@ -176,6 +188,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Dots and Boxes',
     status: 'ready',
     load: () => import('../games/dots-and-boxes/DotsAndBoxes.svelte'),
+    online: () =>
+      import('../games/dots-and-boxes/online').then((module) => module.default),
   },
   {
     id: 'sea-battle',
@@ -198,6 +212,10 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Chinese Checkers',
     status: 'ready',
     load: () => import('../games/chinese-checkers/ChineseCheckers.svelte'),
+    online: () =>
+      import('../games/chinese-checkers/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'nine-mens-morris',
@@ -206,6 +224,10 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['mill'],
     status: 'ready',
     load: () => import('../games/nine-mens-morris/NineMensMorris.svelte'),
+    online: () =>
+      import('../games/nine-mens-morris/online').then(
+        (module) => module.default,
+      ),
   },
   {
     id: 'shogi',
