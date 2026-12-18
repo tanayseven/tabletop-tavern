@@ -150,7 +150,9 @@
       nothing.
     </li>
     <li>
-      <strong>Free and open source.</strong> MIT-licensed, with the code on
+      <strong>Free and open source.</strong> Licensed under the
+      <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL v3</a>, with
+      the code on
       <a href="https://github.com/{REPO}">GitHub</a>.
     </li>
   </ul>

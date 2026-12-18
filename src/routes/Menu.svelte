@@ -3,8 +3,11 @@
   import ThemeToggle from '../components/ThemeToggle.svelte'
   import { GAMES } from '../lib/games'
   import { menuSections } from '../lib/menu-search'
-  import { isDesktopApp, quitApp } from '../lib/platform'
+  import { isDesktopApp, isWeb, quitApp } from '../lib/platform'
   import { router } from '../lib/router.svelte'
+
+  /** Where the source of this program is offered, as the AGPL requires. */
+  const SOURCE_URL = 'https://github.com/tanayseven/tabletop-tavern'
 
   let query = $state('')
 
@@ -80,8 +83,23 @@
         <p class="empty">No games match “{query.trim()}”.</p>
       {/each}
 
-      <!-- A link, not a button, so it reads as the small print it is. -->
-      <a class="privacy" href="#/privacy">Privacy policy</a>
+      <!-- Links, not buttons, so they read as the small print they are. The
+           source link is what the AGPL asks of a game people play over a
+           network, so it must point at the code of what's running. The apps
+           show the address as text instead: a link would load GitHub inside
+           the game's own window, and an installed copy isn't played over a
+           network anyway (its release page carries the source). -->
+      <p class="small-print">
+        <a href="#/privacy">Privacy policy</a>
+        <span aria-hidden="true">·</span>
+        {#if isWeb}
+          <a href={SOURCE_URL}>Source code (AGPL-3.0)</a>
+        {:else}
+          <span
+            >Source code (AGPL-3.0): {SOURCE_URL.replace('https://', '')}</span
+          >
+        {/if}
+      </p>
 
       {#if isDesktopApp}
         <button class="quit" onclick={quitApp}>Quit</button>
@@ -91,15 +109,21 @@
 </main>
 
 <style>
-  .privacy {
-    display: block;
-    width: fit-content;
+  .small-print {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 0.5em;
     margin: var(--gap-page) auto 0;
     color: var(--text-muted);
     font-size: var(--fs-note);
   }
 
-  .privacy:focus-visible {
+  .small-print a {
+    color: inherit;
+  }
+
+  .small-print a:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
