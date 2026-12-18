@@ -1,5 +1,5 @@
 <!--
-  A brass coin: a crown on heads, a tankard on tails. Purely visual, so it is
+  A brass coin: a crown on heads, a die on tails. Purely visual, so it is
   hidden from assistive technology; whatever shows it says the result in text.
 
   It is a real 3D object in CSS: two SVG faces back to back with a stack of
@@ -65,20 +65,16 @@
       </svg>
       <svg class="face tails" viewBox="0 0 100 100">
         {@render metal(`${id}-t`)}
-        <!-- A tankard: foam, body with hoops, handle. -->
+        <!-- A die showing five, the logo's motif: the face struck in ink
+             with its pips cut through to the metal. -->
         <path
           class="ink"
-          d="M31 37 a6 6 0 0 1 9 -6 a7 7 0 0 1 12 -1 a6 6 0 0 1 10 5 a5 5 0 0 1 1 9 H31 Z"
+          fill-rule="evenodd"
+          d="M37 29 H63 a8 8 0 0 1 8 8 V63 a8 8 0 0 1 -8 8 H37 a8 8 0 0 1 -8 -8 V37 a8 8 0 0 1 8 -8 Z
+             M39 35 a4.5 4.5 0 1 0 0.01 0 Z M61 35 a4.5 4.5 0 1 0 0.01 0 Z
+             M50 45.5 a4.5 4.5 0 1 0 0.01 0 Z
+             M39 56 a4.5 4.5 0 1 0 0.01 0 Z M61 56 a4.5 4.5 0 1 0 0.01 0 Z"
         />
-        <path
-          class="ink"
-          d="M33 46 H62 V72 a4 4 0 0 1 -4 4 H37 a4 4 0 0 1 -4 -4 Z"
-        />
-        <path
-          class="handle"
-          d="M62 51 h5 a6 6 0 0 1 6 6 v6 a6 6 0 0 1 -6 6 h-5"
-        />
-        <path class="hoop" d="M33 54 H62 M33 66 H62" />
       </svg>
     </div>
   </div>
@@ -158,19 +154,6 @@
 
   .ink {
     fill: var(--coin-ink);
-  }
-
-  .handle,
-  .hoop {
-    fill: none;
-    stroke: var(--coin-ink);
-    stroke-width: 4;
-    stroke-linecap: round;
-  }
-
-  .hoop {
-    stroke: var(--coin-light);
-    stroke-width: 2;
   }
 
   .shadow {
