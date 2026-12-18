@@ -161,9 +161,9 @@
       {#if inRoom}
         {isHost ? 'Close room' : 'Leave room'}
       {:else if fromGame}
-        ← Back
+        ← <span class="wide-only">Back</span>
       {:else}
-        ← Menu
+        ← <span class="wide-only">Menu</span>
       {/if}
     </button>
     <h1>

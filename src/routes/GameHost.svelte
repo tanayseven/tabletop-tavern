@@ -23,7 +23,9 @@
 
 <div class="host">
   <header>
-    <button class="back" onclick={back}>← Menu</button>
+    <button class="back" onclick={back}
+      >← <span class="wide-only">Menu</span></button
+    >
     <h1>{game?.title ?? 'Unknown game'}</h1>
     <!-- Online play starts from the game, not only from the menu, so choosing
          between playing here and playing with others is one tap either way.
@@ -32,7 +34,12 @@
       <button
         class="online"
         onclick={() => router.navigate(`/online?game=${game.id}`)}
-        >Play online</button
+        ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9" />
+          <path
+            d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"
+          />
+        </svg><span class="wide-only">Play online</span></button
       >
     {/if}
     <!-- Also here, not just on the menu: the glare of the wrong palette is most
@@ -110,12 +117,26 @@
 
   .online {
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     white-space: nowrap;
     padding: 8px 12px;
     border: 1px solid var(--border);
     background: var(--btn);
     color: var(--text);
     cursor: pointer;
+  }
+
+  .online svg {
+    width: 1.15em;
+    height: 1.15em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .online:hover {

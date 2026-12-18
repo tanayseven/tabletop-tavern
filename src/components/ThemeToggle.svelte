@@ -21,7 +21,7 @@
       <path d="M20.5 14.8A8.8 8.8 0 0 1 9.2 3.5a8.8 8.8 0 1 0 11.3 11.3Z" />
     {/if}
   </svg>
-  <span>{next === 'dark' ? 'Dark' : 'Light'}</span>
+  <span class="wide-only">{next === 'dark' ? 'Dark' : 'Light'}</span>
 </button>
 
 <style>

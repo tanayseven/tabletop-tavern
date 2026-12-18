@@ -10,7 +10,8 @@
 
 <div class="host">
   <header>
-    <button class="back" onclick={() => router.navigate('/menu')}>← Menu</button
+    <button class="back" onclick={() => router.navigate('/menu')}
+      >← <span class="wide-only">Menu</span></button
     >
     <h1>Privacy policy</h1>
     <ThemeToggle />
