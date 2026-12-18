@@ -239,7 +239,7 @@
     /* A screen with more rows around the board sets its own cap. */
     --board-size: var(
       --backgammon-board-size,
-      min(90vw, 55vh, 420px, calc(100vh - 290px))
+      min(90vw, 55vh, 420px, calc(100vh - 298px))
     );
     display: grid;
     /* Both axes set, so a point's size never depends on what stands on it. */

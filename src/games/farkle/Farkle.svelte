@@ -1,6 +1,7 @@
 <script lang="ts">
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import {
     back,
     EMPTY_SETUP,
@@ -57,6 +58,26 @@
    */
   let plan = $state.raw<{ for: Game; action: 'roll' | 'bank' } | null>(null)
 
+  /**
+   * Holds each roll back until the dice have tumbled. `landing` is the game
+   * the roll will produce, kept only to know which dice are in the air: the
+   * ones it doesn't set aside.
+   */
+  const roller = createRoller()
+  let landing = $state.raw<Game | null>(null)
+
+  function throwDice(next: Game) {
+    landing = next
+    roller.roll(() => {
+      landing = null
+      game = next
+    })
+  }
+
+  function inAir(index: number): boolean {
+    return roller.rolling && landing?.dice[index].state !== 'aside'
+  }
+
   const step = $derived(stepFor(setup))
   const over = $derived(game.phase === 'over')
 
@@ -72,7 +93,10 @@
   const awaitingComputer = $derived(
     step === 'play' && !over && computerSeat(game.turn),
   )
-  const humanCanAct = $derived(step === 'play' && !over && !awaitingComputer)
+  // Nothing to do while the dice are in the air: the result isn't in yet.
+  const humanCanAct = $derived(
+    step === 'play' && !over && !awaitingComputer && !roller.rolling,
+  )
 
   const statusText = $derived(statusLine(game, names))
   const turnText = $derived(turnLine(game))
@@ -115,6 +139,8 @@
 
   function startGame() {
     plan = null
+    roller.cancel()
+    landing = null
     game = newGame()
   }
 
@@ -140,7 +166,7 @@
 
   function rollOn() {
     if (!humanCanAct) return
-    game = roll(game, Math.random)
+    throwDice(roll(game, Math.random))
   }
 
   function bankTurn() {
@@ -152,7 +178,7 @@
   // dice it keeps, then roll on or bank. Each decision looks at no more than
   // 63 sets of dice, so nothing here can hold up the screen.
   $effect(() => {
-    if (!awaitingComputer || !setup.difficulty) return
+    if (!awaitingComputer || !setup.difficulty || roller.rolling) return
 
     const snapshot = game
     const difficulty = setup.difficulty
@@ -162,13 +188,14 @@
       if (game !== snapshot) return
 
       if (snapshot.phase === 'roll') {
-        game = roll(snapshot, Math.random)
+        throwDice(roll(snapshot, Math.random))
         return
       }
       if (plan?.for === snapshot) {
         const action = plan.action
         plan = null
-        game = action === 'bank' ? bank(snapshot) : roll(snapshot, Math.random)
+        if (action === 'bank') game = bank(snapshot)
+        else throwDice(roll(snapshot, Math.random))
         return
       }
       const decision = decide(snapshot, difficulty)
@@ -241,7 +268,12 @@
       <p class="status" aria-live="polite">{statusText}</p>
       <p class="turn-line">{turnText}</p>
 
-      <DiceTray dice={game.dice} canTap={(die) => canTap(die)} ontap={tap} />
+      <DiceTray
+        dice={game.dice}
+        canTap={(die) => canTap(die)}
+        ontap={tap}
+        {inAir}
+      />
 
       <div class="actions">
         <button

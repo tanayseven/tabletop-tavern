@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import type { OnlineProps } from '../../lib/net/protocol'
+  import Die from '../shared/dice/Die.svelte'
   import Board from './Board.svelte'
   import { LAYOUT_OPTIONS } from './layouts'
   import type { OnlineState } from './net'
@@ -72,14 +73,18 @@
 
   <div class="controls">
     <span class="die"
-      ><span class="sr">First die: </span>{game.lastRoll[0] ?? '–'}</span
+      ><span class="sr">First die: {game.lastRoll[0] ?? '–'}</span><Die
+        value={game.lastRoll[0] ?? null}
+      /></span
     >
     <!-- Always rendered, so the row is the same under either dice rule. -->
     <span
       class="die"
       class:hidden={!rules.chooseDie}
       aria-hidden={!rules.chooseDie}
-      ><span class="sr">Second die: </span>{game.lastRoll[1] ?? '–'}</span
+      ><span class="sr">Second die: {game.lastRoll[1] ?? '–'}</span><Die
+        value={game.lastRoll[1] ?? null}
+      /></span
     >
     <button
       class="roll"
@@ -207,15 +212,10 @@
     min-width: 96px;
   }
 
+  /* The 3D die with its number beneath, about as tall as Roll beside it. */
   .die {
-    display: grid;
-    place-items: center;
-    width: 2.4rem;
-    height: 2.4rem;
-    border: 2px solid var(--game-grid);
-    background: var(--game-bg);
-    font-size: 1.25rem;
-    font-weight: 700;
+    --die-size: 40px;
+    display: flex;
   }
 
   .hidden {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import type { Player } from '../shared/grid3'
   import {
     back,
@@ -64,6 +65,9 @@
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
+
+  /** Holds each roll back until the dice have tumbled. */
+  const roller = createRoller()
 
   /** The selected checker's index in the mover's own numbering. */
   let selected = $state<number | null>(null)
@@ -187,7 +191,8 @@
   )
 
   const canRoll = $derived(
-    game.phase === 'opening' || (game.phase === 'roll' && !computerTurn),
+    !roller.rolling &&
+      (game.phase === 'opening' || (game.phase === 'roll' && !computerTurn)),
   )
   const canUndo = $derived(humanToMove && game.history.length > 0)
 
@@ -212,11 +217,11 @@
   function pressRoll() {
     if (!canRoll) return
     selected = null
-    if (game.phase === 'opening') {
-      game = openingRoll(game, rollDie(rng), rollDie(rng))
-    } else {
-      game = rollDice(game, [rollDie(rng), rollDie(rng)])
-    }
+    const next =
+      game.phase === 'opening'
+        ? openingRoll(game, rollDie(rng), rollDie(rng))
+        : rollDice(game, [rollDie(rng), rollDie(rng)])
+    roller.roll(() => (game = next))
   }
 
   function pressUndo() {
@@ -238,6 +243,7 @@
   }
 
   function startGame() {
+    roller.cancel()
     game = newGame()
     selected = null
   }
@@ -296,6 +302,7 @@
   // bounded by a node budget rather than left to run.
   $effect(() => {
     if (step !== 'play' || !computerTurn || !setup.difficulty) return
+    if (roller.rolling) return
     if (game.phase !== 'roll' && game.phase !== 'move') return
 
     const snapshot = game
@@ -304,7 +311,8 @@
       // The game may have moved on (Play Again, navigation) meanwhile.
       if (game !== snapshot || snapshot.turn === null) return
       if (snapshot.phase === 'roll') {
-        game = rollDice(snapshot, [rollDie(rng), rollDie(rng)])
+        const next = rollDice(snapshot, [rollDie(rng), rollDie(rng)])
+        roller.roll(() => (game = next))
         return
       }
       const play = choosePlay(
@@ -389,7 +397,7 @@
     />
 
     <div class="dice-row">
-      <Dice {game} />
+      <Dice {game} rolling={roller.rolling} />
       <button class="action" disabled={!canRoll} onclick={pressRoll}
         >{game.phase === 'opening' ? 'Opening roll' : 'Roll'}</button
       >
@@ -521,13 +529,14 @@
     text-align: center;
   }
 
-  /* A fixed height, so the row stays put whether it shows no dice or four. */
+  /* A fixed height, so the row stays put whether it shows no dice or four:
+     a 3D die with its number beneath. */
   .dice-row {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 34px;
+    height: 42px;
   }
 
   .action {

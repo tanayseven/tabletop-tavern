@@ -2,8 +2,13 @@
   The five dice, shared by the local and online screens. Each is a button
   that holds or releases it; the caller decides when that is allowed. Sized
   by the --die and --die-gap custom properties the caller sets.
+
+  While `rolling`, the dice not held tumble: the local screen holds a roll
+  back until they land. The online screen leaves it off; its rolls arrive
+  settled.
 -->
 <script lang="ts">
+  import Die from '../shared/dice/Die.svelte'
   import { dieLabel } from './text'
 
   let {
@@ -11,11 +16,13 @@
     held,
     disabled,
     onhold,
+    rolling = false,
   }: {
     dice: readonly number[]
     held: readonly boolean[]
     disabled: boolean
     onhold: (die: number) => void
+    rolling?: boolean
   } = $props()
 </script>
 
@@ -29,7 +36,11 @@
       {disabled}
       onclick={() => onhold(i)}
     >
-      <span class="face">{face === 0 ? '–' : face}</span>
+      <Die
+        value={face === 0 ? null : face}
+        rolling={rolling && !held[i]}
+        tone={held[i] ? 'selected' : 'plain'}
+      />
       <span class="tag" aria-hidden="true">{held[i] ? 'Held' : ''}</span>
     </button>
   {/each}
@@ -44,12 +55,19 @@
     grid-template-rows: var(--die);
     gap: var(--die-gap);
     width: 100%;
+    /* Room for the Held tags, which hang just below their tiles. */
+    padding-bottom: calc(var(--die) * 0.13 + 4px);
   }
 
   .die {
+    /* The 3D die fills about 70% of its tile, its number beneath. */
+    --die-size: calc(var(--die) * 0.7);
     position: relative;
-    display: grid;
-    place-items: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
     min-width: 0;
     min-height: 0;
     padding: 0;
@@ -76,13 +94,16 @@
     background: var(--held);
   }
 
-  /* Absolutely positioned so the word never takes part in sizing the die. */
+  /* Hangs just below the tile, in space the row reserves, so the die can fill
+     the tile and holding it never moves anything. Positioned absolutely, so
+     it never takes part in sizing the tile either. */
   .tag {
     position: absolute;
+    top: calc(100% + 3px);
     left: 0;
     right: 0;
-    bottom: 6%;
-    font-size: calc(var(--die) * 0.17);
+    line-height: 1;
+    font-size: calc(var(--die) * 0.13);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;

@@ -2,6 +2,10 @@
   One seat at the Liar's Dice table: a name column beside five dice slots.
   Shared by the local screen and the online one, which differ only in who the
   seats are and which cups may be shown.
+
+  While `rolling`, every die left tumbles: the local screen shakes each hand
+  at the start of a round and holds play until they land. The online screen
+  leaves it off; its hands arrive settled.
 -->
 <script lang="ts" module>
   import type { Face } from './game'
@@ -16,6 +20,7 @@
 </script>
 
 <script lang="ts">
+  import DieFace from '../shared/dice/Die.svelte'
   import { dieLabel } from './text'
 
   let {
@@ -26,6 +31,7 @@
     turn,
     out,
     slots,
+    rolling = false,
   }: {
     name: string
     note: string
@@ -35,6 +41,7 @@
     turn: boolean
     out: boolean
     slots: readonly DieSlot[]
+    rolling?: boolean
   } = $props()
 </script>
 
@@ -51,10 +58,17 @@
         class:hidden-die={slot.value !== null && !slot.shown}
         class:counts={slot.counts}
         role="img"
-        aria-label={dieLabel(slot.value, slot.shown, slot.counts)}
+        aria-label={slot.value !== null && rolling
+          ? 'rolling die'
+          : dieLabel(slot.value, slot.shown, slot.counts)}
       >
         {#if slot.value !== null}
-          {slot.shown ? slot.value : '?'}
+          <DieFace
+            value={slot.value}
+            {rolling}
+            concealed={!slot.shown}
+            tone={slot.counts ? 'counted' : 'plain'}
+          />
           {#if slot.counts}
             <span class="tick" aria-hidden="true">✓</span>
           {/if}
@@ -121,26 +135,26 @@
     gap: 4px;
   }
 
-  /* Sized from the column the parent screen sets with --column. */
+  /* A slot the 3D die and its number sit in. The die is 70% of the slot's
+     width, and the slot is a little taller than wide to fit the number. */
   .die {
+    --die-size: 70cqi;
     position: relative;
     display: grid;
     place-items: center;
+    container-type: inline-size;
     min-width: 0;
     min-height: 0;
-    aspect-ratio: 1;
+    aspect-ratio: 5 / 6;
     border: 2px solid var(--game-grid);
     border-radius: 6px;
     background: var(--game-bg);
     color: var(--game-text);
-    font-size: calc(var(--column) / 18);
-    font-weight: 700;
     line-height: 1;
   }
 
   .die.hidden-die {
     background: color-mix(in srgb, var(--game-grid) 30%, var(--game-bg));
-    color: var(--text-muted);
   }
 
   .die.empty {

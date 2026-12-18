@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { OnlineProps } from '../../lib/net/protocol'
+  import Die from '../shared/dice/Die.svelte'
   import Board from './Board.svelte'
   import { phaseOf, type Seat } from './game'
   import { playerAt, seatOf, type OnlineState } from './net'
@@ -77,7 +78,7 @@
       role="img"
       aria-label={dieValue === null
         ? 'Die, not rolled yet'
-        : `Die shows ${dieValue}`}>{dieValue ?? '–'}</span
+        : `Die shows ${dieValue}`}><Die value={dieValue} /></span
     >
     <button
       class="roll"
@@ -168,16 +169,10 @@
     gap: 12px;
   }
 
+  /* The 3D die with its number beneath, about as tall as Roll beside it. */
   .die {
-    display: inline-grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 2px solid var(--game-grid);
-    border-radius: 8px;
-    background: var(--game-bg);
-    font-size: 1.375rem;
-    font-weight: 700;
+    --die-size: 40px;
+    display: inline-flex;
   }
 
   .roll,

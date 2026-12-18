@@ -2,33 +2,26 @@
   The six dice, shared by the local and online screens. Each die is a button
   that chooses it or puts it back; which ones can be tapped is the caller's
   call. Sized by the --die and --die-gap custom properties the caller sets.
+
+  `inAir` says which dice are tumbling: the local screen holds a roll back
+  until they land. The online screen leaves it out; its rolls arrive settled.
 -->
 <script lang="ts">
+  import DieFace from '../shared/dice/Die.svelte'
   import type { Die } from './game'
 
   let {
     dice,
     canTap,
     ontap,
+    inAir = () => false,
   }: {
     dice: readonly Die[]
     canTap: (die: Die, index: number) => boolean
     ontap: (index: number) => void
+    /** Whether a die is mid-tumble. */
+    inAir?: (index: number) => boolean
   } = $props()
-
-  /**
-   * Where the pips sit on a 3x3 grid, cells numbered left to right, top to
-   * bottom, for each face.
-   */
-  const PIPS: Record<number, readonly number[]> = {
-    1: [4],
-    2: [0, 8],
-    3: [0, 4, 8],
-    4: [0, 2, 6, 8],
-    5: [0, 2, 4, 6, 8],
-    6: [0, 2, 3, 5, 6, 8],
-  }
-  const NINE = [0, 1, 2, 3, 4, 5, 6, 7, 8]
 
   function dieLabel(die: Die, index: number): string {
     const where = `Die ${index + 1}`
@@ -57,14 +50,15 @@
       aria-label={dieLabel(die, index)}
       onclick={() => ontap(index)}
     >
-      <span class="pips" aria-hidden="true">
-        {#each NINE as cell (cell)}
-          <span
-            class="pip"
-            class:on={die.face !== null && PIPS[die.face].includes(cell)}
-          ></span>
-        {/each}
-      </span>
+      <DieFace
+        value={die.face}
+        rolling={inAir(index)}
+        tone={die.state === 'chosen'
+          ? 'selected'
+          : die.state === 'aside'
+            ? 'muted'
+            : 'plain'}
+      />
       <span class="word" aria-hidden="true">{choiceLabel(die)}</span>
     </button>
   {/each}
@@ -79,10 +73,18 @@
     grid-template-columns: repeat(6, 1fr);
     grid-template-rows: var(--die);
     gap: var(--die-gap);
+    /* Room for the choice words, which hang just below their tiles. */
+    padding-bottom: calc(var(--die) * 0.16 + 4px);
   }
 
+  /* The 3D die fills about 70% of its tile, its number beneath. */
   .die {
+    --die-size: calc(var(--die) * 0.68);
     position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     min-width: 0;
     min-height: 0;
     padding: 0;
@@ -118,9 +120,10 @@
     );
   }
 
-  /* Set aside earlier: dashed, with the word "aside". The pips are dimmed by
-     mixing their own colour, not by opacity, which would blend them into a
-     surface that is dark in one palette and light in the other. */
+  /* Set aside earlier: dashed, with the word "aside". The die itself is
+     dimmed by mixing its own colours (its muted tone), not by opacity, which
+     would blend it into a surface that is dark in one palette and light in
+     the other. */
   .die.aside {
     border-style: dashed;
     border-color: var(--game-grid);
@@ -128,33 +131,15 @@
     color: color-mix(in srgb, var(--game-text) 60%, var(--game-bg));
   }
 
-  .pips {
-    position: absolute;
-    inset: 12% 14% 26%;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    place-items: center;
-  }
-
-  .pip {
-    width: 70%;
-    aspect-ratio: 1;
-    min-width: 0;
-    min-height: 0;
-    border-radius: 50%;
-  }
-
-  .pip.on {
-    background: currentColor;
-  }
-
+  /* Hangs just below the tile, in space the tray reserves, so the die can fill
+     the tile and choosing it never moves anything. Positioned absolutely, so
+     it never takes part in sizing the tile either. */
   .word {
     position: absolute;
+    top: calc(100% + 3px);
     left: 0;
     right: 0;
-    bottom: 4%;
-    font-size: calc(var(--die) * 0.19);
+    font-size: calc(var(--die) * 0.16);
     font-weight: 600;
     line-height: 1;
     text-align: center;

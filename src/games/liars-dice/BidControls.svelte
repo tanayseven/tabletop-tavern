@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import DieFace from '../shared/dice/Die.svelte'
   import { FACES, type Bid, type Face } from './game'
   import { bidText, facePlural } from './text'
 
@@ -70,7 +71,11 @@
         disabled={!enabled}
         onclick={() => chooseFace(face)}
       >
-        {face}
+        <DieFace
+          value={face}
+          showNumber={false}
+          tone={selection.face === face ? 'selected' : 'plain'}
+        />
         {#if face === 1}<small aria-hidden="true">wild</small>{/if}
       </button>
     {/each}
@@ -158,10 +163,12 @@
   }
 
   .face {
+    --die-size: 30px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 1px;
     min-width: 0;
     min-height: 44px;
     padding: 2px;

@@ -28,7 +28,11 @@ test('plays the first move of hot-seat Backgammon', async ({ page }) => {
 
   // The dice are random, so roll until the opening isn't a tie.
   const opening = page.getByRole('button', { name: 'Opening roll' })
-  while (await opening.isVisible()) await opening.click()
+  while (await opening.isVisible()) {
+    await opening.click()
+    // The dice tumble before the result is in; wait for them to land.
+    await expect(page.getByRole('img', { name: 'rolling' })).toHaveCount(0)
+  }
   await expect(status).toHaveText(/starts, playing \d-\d/)
 
   // Whoever starts, some checker of theirs has a marked destination: pick

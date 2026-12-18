@@ -236,7 +236,7 @@
   .game {
     /* The room's header and the "Back to lobby" link sit around this screen,
        so the board gives up a little more height than at one device. */
-    --backgammon-board-size: min(90vw, 55vh, 420px, calc(100vh - 360px));
+    --backgammon-board-size: min(90vw, 55vh, 420px, calc(100vh - 368px));
 
     display: flex;
     flex-direction: column;
@@ -304,13 +304,14 @@
     color: var(--btn-active-text);
   }
 
-  /* A fixed height, so the row stays put whether it shows no dice or four. */
+  /* A fixed height, so the row stays put whether it shows no dice or four:
+     a 3D die with its number beneath. */
   .dice-row {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 34px;
+    height: 42px;
   }
 
   .action {

@@ -68,3 +68,56 @@ test('fits Yacht at the smallest window with four players', async ({
   expect(Math.abs(first!.width - last!.width)).toBeLessThan(1)
   await expect(page.getByText('Little Str.')).toBeVisible()
 })
+
+test('Rolling in Yacht leaves the status unchanged until the dice settle', async ({
+  page,
+}) => {
+  await page.goto('/#/game/yacht')
+  await page.getByRole('button', { name: '2 players' }).click()
+  await page
+    .getByRole('group', { name: 'Seat 2' })
+    .getByRole('button', { name: 'Person' })
+    .click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  const status = page.locator('.status .prompt')
+  const roll = page.getByRole('button', { name: /^Roll/ })
+  const tumbling = page.locator('.dice .rolling')
+  await expect(status).toHaveText("Player 1's turn — roll the dice.")
+
+  // In the air: all five dice tumble, Roll waits, and nothing is reported.
+  await roll.click()
+  await expect(tumbling).toHaveCount(5)
+  await expect(roll).toBeDisabled()
+  await expect(status).toHaveText("Player 1's turn — roll the dice.")
+  await expect(
+    page.getByRole('button', { name: /^Die 1: [1-6]$/ }),
+  ).toHaveCount(0)
+
+  // Settled: the result is in, and the dice have stopped.
+  await expect(status).toHaveText(/roll 1 of 3/)
+  await expect(tumbling).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: /^Die 1: [1-6]$/ }),
+  ).toBeVisible()
+})
+
+test('Rolling in Yacht lands at once when motion is reduced', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/#/game/yacht')
+  await page.getByRole('button', { name: '2 players' }).click()
+  await page
+    .getByRole('group', { name: 'Seat 2' })
+    .getByRole('button', { name: 'Person' })
+    .click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  await page.getByRole('button', { name: /^Roll/ }).click()
+  // Read once, without waiting: the result must already be there.
+  expect(await page.locator('.status .prompt').textContent()).toMatch(
+    /roll 1 of 3/,
+  )
+  await expect(page.locator('.dice .rolling')).toHaveCount(0)
+})

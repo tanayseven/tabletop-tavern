@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createRoller } from '../shared/dice/roll.svelte'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import type { Difficulty, Rng } from '../shared/difficulty'
@@ -54,6 +55,8 @@
   let game = $state.raw<Game>(newGame(1))
 
   let rollButton = $state<HTMLButtonElement | null>(null)
+  /** Holds each roll back until the dice have tumbled. */
+  const roller = createRoller()
 
   const step = $derived(stepFor(setup))
   const inPlay = $derived(seats(setup))
@@ -61,7 +64,10 @@
   const computerTurn = $derived(
     step === 'play' && !over && isComputerSeat(setup, game.turn),
   )
-  const personTurn = $derived(step === 'play' && !over && !computerTurn)
+  // Nothing to do while the dice are in the air: the result isn't in yet.
+  const personTurn = $derived(
+    step === 'play' && !over && !computerTurn && !roller.rolling,
+  )
 
   const nameOf = (seat: number) => seatName(setup, seat)
 
@@ -86,6 +92,7 @@
   function confirmSeats() {
     setup = { ...setup, kinds: [...draftKinds] }
     // No toss and no opening roll: seat 1 starts the first game.
+    roller.cancel()
     game = newGame(setup.players ?? 1)
   }
 
@@ -106,7 +113,8 @@
 
   function doRoll() {
     if (!personTurn) return
-    game = roll(game, rollFaces(rng))
+    const next = roll(game, rollFaces(rng))
+    roller.roll(() => (game = next))
   }
 
   function hold(die: number) {
@@ -134,7 +142,7 @@
   // again, score. Every change of game re-runs this, which is what carries a
   // computer seat through its turn and on to the next computer seat.
   $effect(() => {
-    if (!computerTurn || !setup.difficulty) return
+    if (!computerTurn || !setup.difficulty || roller.rolling) return
 
     const snapshot = game
     const level = setup.difficulty
@@ -142,7 +150,10 @@
       // Guard against the game having moved on (Play Again, navigation)
       // while the timer was pending.
       if (game !== snapshot) return
-      game = computerStep(snapshot, level, rng)
+      const next = computerStep(snapshot, level, rng)
+      // A step that rolls tumbles the dice like a person's roll does.
+      if (next.rolls > snapshot.rolls) roller.roll(() => (game = next))
+      else game = next
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -212,6 +223,7 @@
         held={game.held}
         disabled={!personTurn || !canHold(game)}
         onhold={hold}
+        rolling={roller.rolling}
       />
 
       <button

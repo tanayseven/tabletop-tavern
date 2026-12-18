@@ -1,6 +1,7 @@
 <script lang="ts">
   import { router } from '../../lib/router.svelte'
   import type { Difficulty, Rng } from '../shared/difficulty'
+  import { createRoller } from '../shared/dice/roll.svelte'
   import { chooseAction, DIFFICULTIES } from './ai'
   import {
     bidProblem,
@@ -56,11 +57,23 @@
   const seats = $derived(seatsFor(game.players))
   const over = $derived(game.phase === 'over')
   const revealed = $derived(game.phase !== 'bidding')
+  /**
+   * Every hand is shaken at the start of a round. Nobody bids until the dice
+   * settle, and until then your own dice show only a tumble, not their faces.
+   */
+  const roller = createRoller()
+
   const yourTurn = $derived(
-    step === 'play' && game.phase === 'bidding' && game.turn === PERSON,
+    step === 'play' &&
+      game.phase === 'bidding' &&
+      game.turn === PERSON &&
+      !roller.rolling,
   )
   const computerTurn = $derived(
-    step === 'play' && game.phase === 'bidding' && game.turn !== PERSON,
+    step === 'play' &&
+      game.phase === 'bidding' &&
+      game.turn !== PERSON &&
+      !roller.rolling,
   )
   const diceInPlay = $derived(totalDice(game))
   const problem = $derived(bidProblem(game.bid, selection, diceInPlay))
@@ -102,6 +115,7 @@
     firstRound = true
     setGame(newGame(setup.players, setup.opening.first, rng))
     setup = { ...setup, started: true }
+    shake()
   }
 
   function goBack() {
@@ -147,6 +161,7 @@
     if (game.phase !== 'reveal') return
     firstRound = false
     setGame(nextRound(game, rng))
+    shake()
   }
 
   function playAgain() {
@@ -157,7 +172,14 @@
     const opening = openingRoll(players, rng)
     setup = { ...setup, opening }
     firstRound = true
+    roller.cancel()
     setGame(newGame(players, opening.first, rng))
+    shake()
+  }
+
+  /** Tumble every hand just dealt; play resumes once they settle. */
+  function shake() {
+    roller.roll(() => {})
   }
 
   /** Five slots per seat; a lost die leaves an empty one behind. */
@@ -263,6 +285,7 @@
               shown: shown(seat),
               counts: countsNow(value),
             }))}
+            rolling={roller.rolling}
           />
         {/each}
       </div>
