@@ -515,11 +515,14 @@
     grid-template-rows: var(--die);
     gap: var(--die-gap);
     width: 100%;
+    /* Room for the Held tags, which hang just below their tiles. */
+    padding-bottom: calc(var(--die) * 0.13 + 4px);
   }
 
   .die {
-    /* The 3D die, its number and the Held tag stacked in the tile. */
-    --die-size: calc(var(--die) * 0.5);
+    /* The 3D die fills about 70% of its tile, its number beneath. */
+    --die-size: calc(var(--die) * 0.7);
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -528,7 +531,6 @@
     min-width: 0;
     min-height: 0;
     padding: 0;
-    overflow: hidden;
     border: 2px solid var(--game-grid);
     border-radius: 12%;
     background: var(--game-bg);
@@ -552,10 +554,15 @@
     background: var(--held);
   }
 
-  /* Always there, empty unless held, so holding a die never moves its face.
-     The tile's track is fixed, so the word can't size the die either. */
+  /* Hangs just below the tile, in space the row reserves, so the die can fill
+     the tile and holding it never moves anything. Positioned absolutely, so
+     it never takes part in sizing the tile either. */
   .tag {
-    min-height: 1em;
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 0;
+    right: 0;
+    line-height: 1;
     font-size: calc(var(--die) * 0.13);
     font-weight: 600;
     text-transform: uppercase;

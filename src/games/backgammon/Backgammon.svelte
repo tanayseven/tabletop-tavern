@@ -903,10 +903,10 @@
   /* Used dice come out dashed with their number struck through (the die's
      muted tone), not just dimmed. */
   .dice {
-    --die-size: 26px;
+    --die-size: 30px;
     display: flex;
     gap: 4px;
-    width: calc(4 * 26px + 3 * 4px);
+    width: calc(4 * 30px + 3 * 4px);
   }
 
   .die {

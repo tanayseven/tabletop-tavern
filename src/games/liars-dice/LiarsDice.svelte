@@ -602,16 +602,17 @@
     gap: 4px;
   }
 
-  /* A slot the 3D die and its number sit in, sized by the slot's width. */
+  /* A slot the 3D die and its number sit in. The die is 70% of the slot's
+     width, and the slot is a little taller than wide to fit the number. */
   .die {
-    --die-size: 58cqi;
+    --die-size: 70cqi;
     position: relative;
     display: grid;
     place-items: center;
     container-type: inline-size;
     min-width: 0;
     min-height: 0;
-    aspect-ratio: 1;
+    aspect-ratio: 5 / 6;
     border: 2px solid var(--game-grid);
     border-radius: 6px;
     background: var(--game-bg);
@@ -681,7 +682,7 @@
   }
 
   .face {
-    --die-size: 22px;
+    --die-size: 30px;
     display: flex;
     flex-direction: column;
     align-items: center;

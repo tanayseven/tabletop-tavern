@@ -695,7 +695,7 @@
 
   /* The 3D die with its number beneath, about as tall as Roll beside it. */
   .die {
-    --die-size: 32px;
+    --die-size: 40px;
     display: inline-flex;
   }
 

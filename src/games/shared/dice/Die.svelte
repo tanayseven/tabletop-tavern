@@ -63,6 +63,8 @@
 
   // Each face is the unit square, mapped onto the cube by an affine matrix:
   // front square, top and right parallelograms.
+  // Together they span 6-86 across and 14-94 down; the view box crops to
+  // that (plus room for the edge), so --die-size is the cube's own width.
   const FRONT = 'matrix(60 0 0 60 6 34)'
   const TOP = 'matrix(60 0 -20 20 26 14)'
   const RIGHT = 'matrix(20 -20 0 60 66 34)'
@@ -85,12 +87,12 @@
   class:counted={tone === 'counted'}
   aria-hidden="true"
 >
-  <svg viewBox="0 0 92 100">
+  <svg viewBox="5 13 82 82">
     {@render side(TOP, 'top', sides?.top ?? null)}
     {@render side(RIGHT, 'right', sides?.right ?? null)}
     {@render side(FRONT, 'front', face)}
     {#if concealed}
-      <text x="36" y="72" class="mystery">?</text>
+      <text x="36" y="66" class="mystery">?</text>
     {/if}
   </svg>
   {#if showNumber}
@@ -110,7 +112,7 @@
     display: inline-flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
     width: var(--die-size, 52px);
     line-height: 1;
   }
@@ -118,13 +120,14 @@
   svg {
     display: block;
     width: 100%;
-    aspect-ratio: 92 / 100;
+    aspect-ratio: 1;
     overflow: visible;
   }
 
   .face {
     stroke: var(--die-edge);
-    stroke-width: 0.035;
+    /* In screen pixels (non-scaling), so the edge reads at any size. */
+    stroke-width: 1px;
     vector-effect: non-scaling-stroke;
     transition:
       fill 120ms ease,
@@ -158,7 +161,7 @@
   /* One line, always there, so a number appearing never moves the row. */
   .number {
     min-height: 1em;
-    font-size: max(0.625rem, calc(var(--die-size, 52px) * 0.3));
+    font-size: max(0.625rem, calc(var(--die-size, 52px) * 0.24));
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--die-pip);
@@ -171,7 +174,7 @@
   }
 
   .selected .face {
-    stroke-width: 0.09;
+    stroke-width: 2.5px;
   }
 
   /* Used or set aside: dashed edges and a struck-through number as well as
@@ -194,7 +197,7 @@
   }
 
   .counted .face {
-    stroke-width: 0.09;
+    stroke-width: 2.5px;
   }
 
   /* The tumble. Its duration is pinned to timing.ts by dice.test.ts. */

@@ -530,11 +530,14 @@
     grid-template-columns: repeat(6, 1fr);
     grid-template-rows: var(--die);
     gap: var(--die-gap);
+    /* Room for the choice words, which hang just below their tiles. */
+    padding-bottom: calc(var(--die) * 0.16 + 4px);
   }
 
-  /* The 3D die, its number and the choice word stacked in the tile. */
+  /* The 3D die fills about 70% of its tile, its number beneath. */
   .die {
-    --die-size: calc(var(--die) * 0.48);
+    --die-size: calc(var(--die) * 0.68);
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -542,7 +545,6 @@
     min-width: 0;
     min-height: 0;
     padding: 0;
-    overflow: hidden;
     border: 2px solid color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
     border-radius: 14%;
     background: var(--game-bg);
@@ -586,10 +588,14 @@
     color: color-mix(in srgb, var(--game-text) 60%, var(--game-bg));
   }
 
-  /* Always there, empty unless chosen or aside, so the word appearing never
-     moves the die. The tile's track is fixed, so it can't size the tile. */
+  /* Hangs just below the tile, in space the tray reserves, so the die can fill
+     the tile and choosing it never moves anything. Positioned absolutely, so
+     it never takes part in sizing the tile either. */
   .word {
-    min-height: 1em;
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 0;
+    right: 0;
     font-size: calc(var(--die) * 0.16);
     font-weight: 600;
     line-height: 1;
