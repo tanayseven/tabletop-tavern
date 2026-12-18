@@ -1,0 +1,2401 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Twenty-One — Implementation Plan</title>
+    <style>
+      /* Palette: copied from the app's stylesheet. A test pins the copies. */
+      :root {
+        --tavern-bg: #f5e9d3;
+        --tavern-surface: #e8d2a8;
+        --tavern-primary: #b8722e;
+        --tavern-accent: #7a2e2e;
+        --tavern-text-primary: #3b2415;
+        --tavern-text-secondary: #6b5138;
+        --tavern-border: #a8825a;
+        --game-bg: #ede0c8;
+        --game-grid: #4a3320;
+        --game-x: #7a2e2e;
+        --game-o: #2e6b5e;
+        --game-win-highlight: #c67f2e;
+        --game-text: #3b2415;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tavern-bg: #1e1712;
+          --tavern-surface: #2c2115;
+          --tavern-primary: #e0a040;
+          --tavern-accent: #a8452f;
+          --tavern-text-primary: #f0e4d0;
+          --tavern-text-secondary: #b8a183;
+          --tavern-border: #4a3826;
+          --game-bg: #201a14;
+          --game-grid: #b8a183;
+          --game-x: #d9614a;
+          --game-o: #4fa88f;
+          --game-win-highlight: #e0a040;
+          --game-text: #f0e4d0;
+          color-scheme: dark;
+        }
+      }
+
+      /* Roles: everything below uses these, never a palette entry directly. */
+      :root {
+        --bg-page: var(--tavern-bg);
+        --surface: var(--tavern-surface);
+        --text: var(--tavern-text-primary);
+        --text-muted: var(--tavern-text-secondary);
+        --border: var(--tavern-border);
+        --link: var(--tavern-accent);
+        --btn: var(--tavern-surface);
+        --btn-hover: color-mix(
+          in srgb,
+          var(--tavern-primary) 35%,
+          var(--tavern-surface)
+        );
+        --btn-active: var(--tavern-primary);
+        --focus-ring: var(--tavern-primary);
+        --board-bg: var(--game-bg);
+        --grid: var(--game-grid);
+        --mark-x: var(--game-x);
+        --mark-o: var(--game-o);
+        --win: var(--game-win-highlight);
+        --game-ink: var(--game-text);
+        --muted-cell: color-mix(in srgb, var(--game-bg) 70%, var(--game-grid));
+        --felt: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
+        --card-face: color-mix(in srgb, var(--tavern-bg) 90%, var(--game-bg));
+        --suit-red: var(--game-x);
+        --suit-black: var(--game-text);
+        --card-back: color-mix(in srgb, var(--game-x) 85%, var(--game-grid));
+        --card-back-stripe: color-mix(
+          in srgb,
+          var(--game-x) 55%,
+          var(--game-bg)
+        );
+        --hand-active: color-mix(
+          in srgb,
+          var(--game-win-highlight) 30%,
+          var(--game-bg)
+        );
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text);
+        font:
+          17px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      main {
+        max-width: 72ch;
+        margin-inline: auto;
+        padding: 24px 20px 64px;
+      }
+
+      a {
+        color: var(--link);
+      }
+
+      nav {
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+
+      h2 {
+        font-size: 22px;
+        margin: 40px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 2px solid var(--border);
+      }
+
+      h3 {
+        font-size: 18px;
+        margin: 24px 0 4px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 2px 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 15px;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      /* --- Mockup --- */
+      .mockup {
+        margin: 16px 0;
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .mockup-note {
+        color: var(--text-muted);
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+        font-size: 15px;
+      }
+
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+      }
+
+      select {
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .btn {
+        min-width: 120px;
+        padding: 8px 16px;
+        background: var(--btn);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn:active {
+        background: var(--btn-active);
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .play-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .game-status {
+        min-height: 1.6em;
+        margin: 0;
+        font-weight: 600;
+        color: var(--game-ink);
+      }
+
+      .board {
+        width: min(80vw, 320px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 4px;
+        padding: 4px;
+        background: var(--grid);
+        border-radius: 8px;
+      }
+
+      .cell {
+        min-width: 0;
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: var(--board-bg);
+        font-size: clamp(28px, 12vw, 64px);
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 120ms;
+      }
+
+      .cell.x {
+        color: var(--mark-x);
+      }
+
+      .cell.o {
+        color: var(--mark-o);
+      }
+
+      .cell.win {
+        background: var(--win);
+      }
+
+      .endgame {
+        display: flex;
+        gap: 8px;
+      }
+
+      .endgame.hidden {
+        visibility: hidden;
+      }
+
+      /* --- Test cases --- */
+      .cases {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cases h4 {
+        margin: 16px 0 6px;
+        font-size: 16px;
+      }
+
+      .case-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .case-btn {
+        padding: 4px 10px;
+        background: var(--bg-page);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .case-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .case-btn[aria-pressed='true'] {
+        background: var(--btn-active);
+      }
+
+      .case-manual {
+        margin: 4px 0;
+        padding-left: 20px;
+        color: var(--text-muted);
+        font-size: 14px;
+      }
+
+      .case-brief {
+        margin: 8px 0 4px;
+        padding: 10px 14px;
+        background: var(--bg-page);
+        border-left: 4px solid var(--win);
+        border-radius: 6px;
+        font-size: 15px;
+      }
+
+      .case-brief p {
+        margin: 2px 0;
+      }
+
+      .case-title {
+        font-weight: 600;
+      }
+
+      /* --- Playing area --- */
+      .shoe-info {
+        color: var(--text-muted);
+      }
+
+      .play-surface {
+        width: min(90vw, 420px);
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        gap: 10px;
+        padding: 10px;
+        background: var(--felt);
+        border: 2px solid var(--grid);
+        border-radius: 12px;
+        color: var(--game-ink);
+        --card-w: min(52px, 12vw);
+      }
+
+      .play-surface.many {
+        --card-w: min(40px, 9vw);
+      }
+
+      .seat {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .seat-label,
+      .hand-label,
+      .hand-line {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.35;
+      }
+
+      .seat-label,
+      .hand-label {
+        font-weight: 600;
+      }
+
+      .hands {
+        display: grid;
+        grid-template-columns: repeat(var(--hand-count, 1), minmax(0, 1fr));
+        grid-template-rows: minmax(0, 1fr);
+        gap: 6px;
+      }
+
+      .hand {
+        min-width: 0;
+        min-height: 0;
+        padding: 4px 6px;
+        border: 2px dashed var(--grid);
+        border-radius: 8px;
+      }
+
+      .hand.active {
+        border-style: solid;
+        background: var(--hand-active);
+      }
+
+      .cards {
+        display: flex;
+        align-items: flex-start;
+        min-height: calc(var(--card-w) * 1.4 + 4px);
+        margin: 4px 0;
+        overflow: hidden;
+      }
+
+      .card {
+        flex: none;
+        width: var(--card-w);
+        height: calc(var(--card-w) * 1.4);
+        padding: 2px 3px;
+        border: 1px solid var(--grid);
+        border-radius: calc(var(--card-w) * 0.1);
+        background: var(--card-face);
+        font-size: calc(var(--card-w) * 0.34);
+        font-weight: 700;
+        line-height: 1.05;
+      }
+
+      .card + .card {
+        margin-left: calc(var(--card-w) * -0.45);
+      }
+
+      .hands .card + .card {
+        margin-left: calc(var(--card-w) * -0.6);
+      }
+
+      .card.red {
+        color: var(--suit-red);
+      }
+
+      .card.black {
+        color: var(--suit-black);
+      }
+
+      .card.down {
+        background: repeating-linear-gradient(
+          45deg,
+          var(--card-back) 0 4px,
+          var(--card-back-stripe) 4px 8px
+        );
+      }
+
+      .tally {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .note {
+        min-height: 1.4em;
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+
+      .action-stack {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        width: min(90vw, 420px);
+      }
+
+      .action-row {
+        grid-area: 1 / 1;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+      }
+
+      .action-row.off {
+        visibility: hidden;
+      }
+
+      .action-row .btn,
+      .endgame .btn {
+        min-width: 0;
+        min-height: 44px;
+        padding: 6px 12px;
+      }
+
+      .btn:disabled {
+        background: var(--muted-cell);
+        color: var(--text-muted);
+        border-style: dashed;
+        cursor: not-allowed;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html">← All games</a></nav>
+      <article>
+        <h1>Twenty-One — Implementation Plan</h1>
+        <p>
+          Status:
+          <span class="status"><strong>implemented</strong></span> (built to
+          this page, which remains its specification).
+        </p>
+
+        <h2>Goal</h2>
+        <p>
+          The game behind the "Twenty-One" menu button: one player against a
+          computer dealer, trying to finish closer to 21 than the dealer without
+          going over. Each round is dealt with a single "Deal" button, and the
+          game keeps a simple tally of the hands you have won, lost and tied.
+          There is nothing else to win: the aim is to beat the dealer as often
+          as you can, for as many rounds as you like.
+        </p>
+
+        <h2>Scope</h2>
+        <p>
+          <strong>Twenty-One has no wagering of any kind.</strong> There are no
+          chips, no bets or stakes, no balance and no payouts, and nothing is
+          won or lost except the hand itself. This is deliberate: it keeps the
+          app suitable for younger players. Any future change to this game must
+          keep it that way, which is why none of the plans below adds anything
+          that is staked or paid out.
+        </p>
+        <p>In scope:</p>
+        <ul>
+          <li>
+            One player against a computer dealer that follows fixed rules.
+          </li>
+          <li>
+            A shoe of one, two or six standard 52-card decks, chosen before play
+            starts (six by default), shuffled at random and reshuffled once
+            three quarters of it has been dealt.
+          </li>
+          <li>
+            Rounds started with a "Deal" button, then Hit, Stand and Split
+            (including re-splitting up to four hands and the special rule for
+            split aces).
+          </li>
+          <li>
+            Naturals (twenty-one in two cards) winning at once, the dealer
+            checking for a natural under an ace or ten-value card, and the
+            dealer standing on all 17s.
+          </li>
+          <li>
+            A status line describing the hand in play and the result of every
+            round, with each hand's result written beside it.
+          </li>
+          <li>
+            A tally of hands won, lost and tied for as long as the game stays
+            open, counting each split hand separately.
+          </li>
+          <li>
+            Automated tests for hand totals, every player action, the dealer's
+            drawing rule, the results, the tally and the shoe.
+          </li>
+        </ul>
+        <p>Out of scope (later, if at all):</p>
+        <ul>
+          <li>A hint that suggests the best play.</li>
+          <li>Keeping the tally between visits.</li>
+          <li>Rule options beyond the number of decks.</li>
+          <li>Animations of dealing and sound.</li>
+        </ul>
+
+        <h2>Flow</h2>
+        <p>
+          <strong
+            >Twenty-One does not use the setup flow the two Tic Tac Toe games
+            share</strong
+          >
+          (choose a mode, choose a difficulty, toss a coin, choose a mark).
+          Every hand is one person against the dealer, the dealer always acts
+          last, and there is no mark or side to choose, so a mode screen, a toss
+          and a mark screen would have nothing to decide. Like Solitaire, it is
+          a solo game and goes straight from options to play:
+        </p>
+        <ol>
+          <li>
+            <strong>Choose options</strong> — the number of decks in the shoe:
+            one, two or six (six is pre-selected). A "Start" button begins play;
+            a "Back" button returns to the menu.
+          </li>
+          <li>
+            <strong>Play</strong> — the playing area opens empty, with the tally
+            at "Won 0 · Lost 0 · Tied 0" and a single "Deal" button. Rounds
+            follow one another for as long as the player likes.
+          </li>
+        </ol>
+        <p>
+          There are no hidden hands to protect: only one person plays, the
+          dealer's face-down card is hidden from everyone, and so there is no
+          need for a "pass the device" screen.
+        </p>
+        <p>
+          Play has no end of its own: nothing runs out, so there is no "game
+          over" and no "New Game" row. Between rounds the only button is "Deal";
+          the game screen's own back button returns to the menu at any time, and
+          the tally starts from zero the next time the game is opened.
+        </p>
+
+        <h2>Computer players</h2>
+        <p>
+          The only computer player is the dealer, and the dealer makes no
+          decisions: it draws to 16 or less and stands on every 17 or more, as
+          set out in the rules below. There is nothing for a difficulty level to
+          change, so <strong>Twenty-One has no difficulty levels</strong> — the
+          Very Easy to Hard choice that other games offer is not shown. A
+          "kinder" dealer would mean changing the rules, which belongs under
+          rule options (planned below), not under difficulty.
+        </p>
+        <p>
+          The dealer's turn is played out a card at a time with a short pause
+          between cards, so the player can follow each draw.
+        </p>
+        <p>
+          An honest note in the spirit of the Advanced Tic Tac Toe document: the
+          dealer acts last, so a player who busts has lost even if the dealer
+          would have bust too. Over many rounds the dealer wins a little more
+          often than the player, even with the best play. Luck decides any
+          single hand, and the game should never suggest otherwise.
+        </p>
+
+        <h2>Game rules</h2>
+        <h3>Cards and the shoe</h3>
+        <ul>
+          <li>
+            The shoe holds one, two or six standard decks of 52 cards (four
+            suits of ace, 2 to 10, jack, queen and king), shuffled together.
+            Cards are dealt from the top.
+          </li>
+          <li>
+            Before a round is dealt, if fewer than a quarter of the shoe's cards
+            remain (13 cards for one deck, 26 for two, 78 for six), every card —
+            the remainder plus all the discards — is shuffled into a fresh shoe,
+            and the player is told: "The whole shoe was reshuffled before this
+            hand."
+          </li>
+          <li>
+            If the shoe runs out in the middle of a round, the discards from
+            earlier rounds are shuffled to form a new shoe and dealing carries
+            on: "The shoe ran out; the discards were shuffled in." Cards in play
+            in the current round are never shuffled back in. If even the
+            discards are empty, which needs an extraordinary run of small cards
+            with one deck, a fresh pack is opened: "The shoe and discards ran
+            out; a fresh pack was opened."
+          </li>
+          <li>
+            A counter shows how many cards are left: "Cards left in the shoe: 52
+            of 52".
+          </li>
+        </ul>
+
+        <h3>Card values and totals</h3>
+        <ul>
+          <li>Cards 2 to 10 count their face value.</li>
+          <li>Jacks, queens and kings count 10.</li>
+          <li>
+            An ace counts 11 if that keeps the hand at 21 or under, and 1
+            otherwise. A hand whose ace is currently counted as 11 is
+            <em>soft</em> ("soft 17" is ace and 6); it cannot bust on the next
+            card, because the ace simply drops to 1. A hand with no ace counted
+            as 11 is <em>hard</em>. Two aces make soft 12 — only one ace can
+            ever count 11.
+          </li>
+          <li>
+            A hand's total is always shown as the best total under these rules —
+            "Soft 17", "16", "Bust (24)" or "Natural 21".
+          </li>
+          <li>
+            A <strong>natural</strong> is twenty-one in two cards: an ace and a
+            ten-value card (10, jack, queen or king) as a hand's first two
+            cards. A 21 made from three or more cards, or from two cards after a
+            split, is an ordinary 21, not a natural.
+          </li>
+        </ul>
+
+        <h3>The deal</h3>
+        <ul>
+          <li>
+            Pressing "Deal" clears the last round's cards and deals: the player
+            one card face up, the dealer one face up (the <em>upcard</em>), the
+            player a second face up, and the dealer a second face down (the
+            <em>hole card</em>).
+          </li>
+          <li>
+            <strong>The dealer's check.</strong> If the upcard is an ace or a
+            ten-value card, the dealer checks the hole card for a natural before
+            the player does anything. If the dealer has one, the hole card is
+            turned over ("The dealer checked the face-down card: a natural.")
+            and the round ends at once: the player's hand loses, unless it is a
+            natural too, which is a tie. If not, the player is told "The dealer
+            checked for a natural and has none." and play continues.
+          </li>
+          <li>
+            If the player has a natural and the dealer does not, the hand simply
+            wins straight away; the dealer turns over the hole card and does not
+            draw.
+          </li>
+        </ul>
+
+        <h3>The player's turn</h3>
+        <ul>
+          <li>
+            <strong>Hit</strong> — take one more card. Allowed any number of
+            times.
+          </li>
+          <li>
+            <strong>Stand</strong> — keep the hand as it is and end its turn.
+          </li>
+          <li>
+            <strong>Split</strong> — only on a hand's first two cards when they
+            have the same rank (two 8s, two kings; a king and a queen cannot be
+            split). The two cards become two hands. The left hand receives a
+            second card and is played to the end first; then the right hand
+            receives its second card and is played. If a new pair arrives, it
+            may be split again, up to four hands in all.
+          </li>
+          <li>
+            <strong>Split aces</strong> each receive exactly one more card and
+            then stand — they cannot be hit or split again, even if another ace
+            arrives.
+          </li>
+          <li>
+            A hand that goes over 21 is <strong>bust</strong>: it loses
+            immediately, even if the dealer later busts too.
+          </li>
+          <li>
+            A hand that reaches exactly 21 stands automatically; there is
+            nothing to gain by hitting it.
+          </li>
+          <li>
+            With several hands after a split, the hand in play is marked with a
+            solid border and the words "in play"; the status line names it as
+            "Hand 2 of 3".
+          </li>
+        </ul>
+
+        <h3>The dealer's turn</h3>
+        <ul>
+          <li>
+            Once every player hand is finished, the dealer turns over the hole
+            card.
+          </li>
+          <li>
+            If every player hand has bust, the dealer draws nothing more — the
+            round is already decided.
+          </li>
+          <li>
+            Otherwise the dealer draws until the total is 17 or more, and then
+            stands. The dealer <strong>stands on soft 17</strong> ("the dealer
+            stands on all 17s"). A soft total that would bust turns hard
+            instead, and the dealer keeps drawing if it is then 16 or less.
+          </li>
+          <li>The dealer has no other choices — no splitting.</li>
+        </ul>
+
+        <h3>Results</h3>
+        <ul>
+          <li>
+            Each hand is decided on its own, against the dealer's final total.
+          </li>
+          <li>A bust hand has already lost.</li>
+          <li>If the dealer busts, every hand still standing wins.</li>
+          <li>
+            Otherwise the higher total wins, the lower total loses, and an equal
+            total is a tie — including 21 against 21 when neither is a natural.
+            A natural beats any other 21.
+          </li>
+          <li>
+            Each hand shows its result in a word under it — "Win", "Lose", "Tie"
+            or "Bust" — so no result relies on colour.
+          </li>
+        </ul>
+
+        <h3>The tally</h3>
+        <ul>
+          <li>
+            A line under the playing area reads "Won 3 · Lost 2 · Tied 1". It
+            starts at zero each time the game is opened and is never saved.
+          </li>
+          <li>
+            Every hand counts once, when its round ends: a win or a natural adds
+            one to Won, a loss or a bust adds one to Lost, and a tie adds one to
+            Tied. After a split, each hand counts separately, so a round split
+            into two hands adds two.
+          </li>
+          <li>
+            The tally is only a count of hands. Nothing is staked on a hand,
+            nothing is paid out, and nothing builds up that could be spent or
+            lost.
+          </li>
+          <li>
+            Changing the number of decks (going back to the options screen)
+            starts again from zero.
+          </li>
+        </ul>
+
+        <h3>The status line</h3>
+        <ul>
+          <li>Before the first round: "Press Deal to start."</li>
+          <li>
+            During the player's turn: "Your hand: 16. Dealer shows 9. Hit, stand
+            or split?" — split is listed only when it is allowed, and after a
+            split the hand is named: "Hand 1 of 2: 11. Dealer shows 9. Hit or
+            stand?". An ace upcard is read as "Dealer shows an ace".
+          </li>
+          <li>During the dealer's turn: "Dealer plays…"</li>
+          <li>
+            After a round of one hand: "You won this hand.", "You lost this
+            hand." or "You tied this hand."; after a split round, the hands are
+            counted, leaving out any count of zero, in the order won, lost,
+            tied: "This round: 1 won, 1 lost." Either way it ends "Press Deal to
+            play again."
+          </li>
+        </ul>
+
+        <h2>Interactive mockup</h2>
+        <div class="mockup">
+          <p class="mockup-note">
+            A sketch of the Play screen, for trying the rules above. The options
+            screen is shortened to the Decks control; changing it starts again
+            with a fresh shoe and a zero tally, standing in for going back to
+            the options screen. The dealer's pause between cards is shorter than
+            planned, and there is no dealing animation. The test cases below rig
+            the top of the shoe so every position is the same each time.
+          </p>
+          <div class="controls">
+            <label
+              >Decks
+              <select id="decks">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="6" selected>6</option>
+              </select>
+            </label>
+            <span class="shoe-info" id="shoe-info"></span>
+          </div>
+          <div class="play-area">
+            <div aria-live="polite">
+              <p class="game-status" id="status"></p>
+              <p class="note" id="note"></p>
+            </div>
+            <div
+              class="play-surface"
+              id="surface"
+              role="group"
+              aria-label="Twenty-One"
+            >
+              <div class="seat" id="dealer"></div>
+              <div class="hands" id="hands"></div>
+            </div>
+            <p class="tally" id="tally"></p>
+            <div class="action-stack">
+              <div class="action-row" id="deal-row">
+                <button
+                  class="btn"
+                  id="deal"
+                  type="button"
+                  aria-label="Deal a round"
+                >
+                  Deal
+                </button>
+              </div>
+              <div class="action-row off" id="play-row" inert>
+                <button
+                  class="btn"
+                  id="hit"
+                  type="button"
+                  aria-label="Hit: take another card"
+                >
+                  Hit
+                </button>
+                <button
+                  class="btn"
+                  id="stand"
+                  type="button"
+                  aria-label="Stand: keep this hand"
+                >
+                  Stand
+                </button>
+                <button
+                  class="btn"
+                  id="split"
+                  type="button"
+                  aria-label="Split the pair into two hands"
+                >
+                  Split
+                </button>
+              </div>
+            </div>
+          </div>
+          <section class="cases" aria-labelledby="cases-heading">
+            <h3 id="cases-heading">Test cases</h3>
+            <p class="mockup-note">
+              Every case from "Testing" below. Pick one to set the game up, then
+              follow its instructions. Cases marked "check in the app" can't be
+              shown in a sketch.
+            </p>
+            <div class="case-brief" id="case-brief" aria-live="polite" hidden>
+              <p class="case-title" id="case-title"></p>
+              <p id="case-do"></p>
+              <p><strong>Expected:</strong> <span id="case-expect"></span></p>
+            </div>
+            <div id="case-list"></div>
+          </section>
+        </div>
+
+        <h2>Menu integration</h2>
+        <p>
+          The "Twenty-One" button sits with the other card games and leads to
+          the options screen; searching for "21" finds it too. It gets no
+          special treatment; nothing else in the menu changes. An old link to
+          this game under its earlier name still opens it.
+        </p>
+
+        <h2>Layout notes</h2>
+        <ul>
+          <li>
+            The playing area — the dealer's row on top, the player's hands below
+            — is sized with the same rule as every board in the app: as wide as
+            min(90% of the window width, 55% of its height, 420px). In the
+            default 600×900 window that is 420px; at the 400×600 minimum it is
+            about 330px. Its height is fixed by the card size, so it never grows
+            as cards arrive.
+          </li>
+          <li>
+            Portrait suits the game: the dealer sits across from the player, so
+            the natural layout is a column — status, dealer, hands, tally,
+            buttons.
+          </li>
+          <li>
+            Cards are about 13% of the playing area's width with one or two
+            hands and about 10% with three or four. Cards in a hand overlap,
+            each showing its corner — the rank and the suit symbol — so a hand
+            of eight small cards still fits its column. Cards are never tapped;
+            they only need to be readable.
+          </li>
+          <li>
+            The smallest things to tap are the buttons, which stay at least 44px
+            tall at every size. Between rounds there is one button, "Deal";
+            during a round the three play buttons (Hit, Stand, Split) sit on one
+            row. Both occupy the same reserved space, so swapping between them
+            never moves the playing area.
+          </li>
+          <li>
+            The tightest case is four split hands at the 400×600 minimum: each
+            hand's column is then about 73px wide, enough for a small card with
+            the following cards overlapping. Everything still fits without
+            scrolling.
+          </li>
+          <li>
+            Suits are told apart by symbol (♠ ♥ ♦ ♣) as well as by red and dark
+            ink, and the face-down card has a striped back and is announced as
+            "face-down card", so nothing relies on colour alone.
+          </li>
+        </ul>
+
+        <h2>Testing</h2>
+        <p>
+          Hand totals, the player's actions, the dealer's drawing rule, the
+          results, the tally and the shoe are plain rules and should be covered
+          by automated tests with a rigged shoe, so every case below has a known
+          deck order. The look of the playing area is best checked by playing
+          it.
+        </p>
+
+        <h3>Dealing and card values</h3>
+        <ul>
+          <li>
+            Number cards count their face value and picture cards count ten
+            (king and 7 make 17).
+          </li>
+          <li>
+            An ace counts 11 unless that would take the hand over 21 (ace and 6
+            is soft 17; a 9 on top makes 16, not a bust).
+          </li>
+          <li>Two aces make a soft 12.</li>
+          <li>
+            The dealer's second card is dealt face down, and only the upcard's
+            value is shown.
+          </li>
+        </ul>
+
+        <h3>Hit and stand</h3>
+        <ul>
+          <li>Hit adds one card to the hand and the total updates.</li>
+          <li>Going over 21 busts and loses at once.</li>
+          <li>Reaching exactly 21 stands automatically.</li>
+          <li>Stand ends the hand and the dealer plays.</li>
+        </ul>
+
+        <h3>Splitting</h3>
+        <ul>
+          <li>A pair can be split into two hands.</li>
+          <li>
+            Split hands are played one at a time, left to right; the right hand
+            gets its second card only when its turn comes.
+          </li>
+          <li>Split aces get one card each and no more.</li>
+          <li>A two-card 21 after a split is an ordinary 21, not a natural.</li>
+          <li>A pair can be split again, up to four hands.</li>
+          <li>
+            Only two cards of the same rank can be split (king and queen
+            cannot).
+          </li>
+        </ul>
+
+        <h3>The dealer's play</h3>
+        <ul>
+          <li>The dealer draws on 16 or less.</li>
+          <li>The dealer stands on soft 17.</li>
+          <li>The dealer busting means every hand still standing wins.</li>
+          <li>If every hand has bust, the dealer does not draw.</li>
+          <li>
+            A soft dealer hand turns hard rather than bust, and the dealer keeps
+            drawing.
+          </li>
+        </ul>
+
+        <h3>Naturals and the dealer's check</h3>
+        <ul>
+          <li>A natural wins straight away.</li>
+          <li>A natural against a dealer natural is a tie.</li>
+          <li>A dealer natural ends the round before you act.</li>
+          <li>
+            Under an ace, the dealer checks and play carries on if there is no
+            natural.
+          </li>
+        </ul>
+
+        <h3>Results and the tally</h3>
+        <ul>
+          <li>A higher total than the dealer wins.</li>
+          <li>A lower total than the dealer loses.</li>
+          <li>Equal totals tie, including 21 against 21.</li>
+          <li>Both hands of a split count in the tally.</li>
+          <li>A bust counts as lost.</li>
+          <li>A tie counts as tied.</li>
+          <li>The tally keeps counting from one round to the next.</li>
+        </ul>
+
+        <h3>Status line and buttons</h3>
+        <ul>
+          <li>The status names the hand in play, its total and the choices.</li>
+          <li>Between rounds, Deal is the only button.</li>
+          <li>Every result is written in words, not shown by colour alone.</li>
+        </ul>
+
+        <h3>The shoe and shuffling</h3>
+        <ul>
+          <li>
+            The shoe is reshuffled before a round once three quarters are used.
+          </li>
+          <li>If the shoe runs out mid-round, the discards are shuffled in.</li>
+          <li>
+            Leaving the game and starting it again, with any number of decks,
+            starts afresh with a full shoe and a zero tally.
+          </li>
+        </ul>
+
+        <h3>Layout/resizing</h3>
+        <ul>
+          <li>A long hand overlaps its cards instead of overflowing.</li>
+          <li>
+            Four split hands sit side by side without scrolling at the 400×600
+            minimum.
+          </li>
+          <li>
+            Cards, the face-down card and the in-play marker read clearly in
+            both the light and dark palettes.
+          </li>
+          <li>
+            Swapping between the Deal button and the play buttons never moves
+            the playing area.
+          </li>
+        </ul>
+
+        <h2>Out-of-scope plans</h2>
+        <p>
+          These are planned follow-ups, not part of the first version. Each is
+          described in enough detail to build later without reopening the rules
+          above. None of them adds anything that is staked, paid out or kept
+          like a balance: the game stays free of wagering.
+        </p>
+
+        <h3>A hint that suggests the best play.</h3>
+        <h4>Summary</h4>
+        <p>
+          A "Hint" button naming the best action for the hand in play. Left out
+          because the first version should get the rules right before it teaches
+          them.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The hint follows the standard best-play chart for these rules (shoe
+            size, dealer stands on soft 17), limited to the actions this game
+            has: hit, stand and split.
+          </li>
+          <li>
+            It names one action, and only ever one that is currently allowed.
+          </li>
+          <li>It never looks at the hole card or the order of the shoe.</li>
+          <li>Using it is not recorded and does not affect the tally.</li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          A "Hint" button joins the play row, shown only while the player has a
+          choice to make; its space is reserved so the row never moves. The
+          advice appears in the note line under the status ("Hint: split — a
+          pair of 8s is a poor 16 but two good starts"), so screen readers
+          announce it and nothing in the playing area shifts. Four buttons still
+          fit one row at 400×600 and at 600×900. The button is reachable with
+          Tab, pressed with Enter or Space, and the same 44px height as the
+          others for touch. A setting on the options screen hides the button for
+          players who do not want it.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          A best-play chart per deck count, checked against freely available
+          published charts and written from scratch rather than copied. If rule
+          options are built first, the chart must cover each combination. It
+          changes only the play row and the note line; no saved data or
+          networking. Risk: a wrong entry teaches a bad habit, so every cell of
+          the chart needs a test.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>
+            Hard 16 against a 10 suggests hit; hard 12 against a 4 suggests
+            stand.
+          </li>
+          <li>
+            Two 8s suggest split against any upcard; two 10s suggest stand.
+          </li>
+          <li>
+            A soft 18 against a 9 suggests hit; against a 7 it suggests stand.
+          </li>
+          <li>The hint never changes with the hole card.</li>
+          <li>
+            The hint is unavailable between rounds and during the dealer's turn,
+            and the play row does not move when it appears.
+          </li>
+          <li>
+            Hiding the hint on the options screen removes the button until the
+            options are changed again.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Show the reason as well as the action? Assumed a one-line reason
+            ("dealer likely to bust").
+          </li>
+          <li>
+            Should the chart change with the number of decks? Assumed yes; the
+            one-deck and six-deck charts differ in a handful of cells.
+          </li>
+          <li>
+            Should the game say afterwards when the player went against the
+            hint? Assumed no; the hint only answers when asked.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — the chart is fixed advice, but every entry needs checking.
+        </p>
+
+        <h3>Keeping the tally between visits.</h3>
+        <h4>Summary</h4>
+        <p>
+          Remembering the Won, Lost and Tied counts after the game or the app is
+          closed. Left out because the app stores nothing yet, and a first
+          version should not depend on it.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            The tally is saved after every finished round and restored when the
+            game is opened again.
+          </li>
+          <li>
+            A round in progress when the app closes is dropped and not counted.
+          </li>
+          <li>
+            A "Reset tally" button sets all three counts back to zero after a
+            confirmation.
+          </li>
+          <li>
+            The tally stays a plain count of hands. It never turns into anything
+            that can be spent, staked, traded or bought.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The options screen shows the saved tally under the deck choice ("So
+          far: Won 12 · Lost 15 · Tied 2") with a "Reset tally" button beneath
+          it; it is one short line plus a button, so it fits 400×600 without
+          scrolling and needs no more room at 600×900. The play screen is
+          unchanged. Every control is a normal button, reachable with Tab, at
+          least 44px tall, and the confirmation is a two-button question that
+          keeps focus inside it until answered.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Saved data on the device, which the app does not have yet and which
+          other games would share; the storage choice should be made once for
+          all games. Changing the number of decks would no longer reset the
+          tally. Risk: saved data from an older version must be read safely or
+          discarded.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>Closing and reopening restores the tally exactly.</li>
+          <li>A round interrupted mid-play is not counted.</li>
+          <li>Each split hand is still counted separately.</li>
+          <li>
+            "Reset tally" asks for confirmation and then shows zero everywhere.
+          </li>
+          <li>
+            Unreadable saved data is ignored and the tally starts at zero.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Keep one tally per deck count? Assumed no; one tally, whatever the
+            shoe.
+          </li>
+          <li>
+            Show a win percentage as well? Assumed no; three counts are enough.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small for this game, but the storage itself is shared app work.</p>
+
+        <h3>Rule options beyond the number of decks.</h3>
+        <h4>Summary</h4>
+        <p>
+          Some people play with slightly different rules: a dealer who hits a
+          soft 17, fewer re-splits, splitting any two ten-value cards. The first
+          version fixes one common rule set so the rules above are unambiguous.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Options: dealer hits or stands on soft 17; re-split up to two, three
+            or four hands; split any two ten-value cards, or only the same rank.
+          </li>
+          <li>
+            Options change only how cards are played. None of them adds anything
+            that is staked or paid out.
+          </li>
+          <li>
+            Options are fixed once play starts and listed in a line under the
+            playing area.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          The options screen gains a "Rules" section of on/off and choice
+          controls, each with a one-line description, and a "Standard rules"
+          button that puts every option back. At 400×600 the section scrolls
+          below the deck choice, with "Start" kept visible at the bottom; at
+          600×900 it fits without scrolling. The play screen is unchanged apart
+          from a one-line rules summary ("Dealer hits soft 17 · Two hands at
+          most"), shortened rather than wrapped at the minimum width. Every
+          control is reachable with Tab and changed with the keyboard or a tap,
+          and each has a spoken label.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          The first version's rules must already be written with each of these
+          points as a setting rather than fixed. The hint (if built) must follow
+          the chosen rules, which multiplies its chart. No networking; if the
+          tally is kept between visits, the chosen options should be remembered
+          with it. Risk: every combination is a different game, so the tests
+          grow quickly.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>With "dealer hits soft 17", ace and 6 draws another card.</li>
+          <li>
+            Re-splitting limited to two hands makes Split unavailable on a
+            second pair.
+          </li>
+          <li>With "any ten-value pair", a king and a queen can be split.</li>
+          <li>The rules line matches the chosen options.</li>
+          <li>
+            "Standard rules" restores every option to the first version's rules.
+          </li>
+          <li>
+            Options cannot be changed mid-round; changing them starts afresh, as
+            changing the deck count does.
+          </li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>Offer named presets? Assumed no; individual options only.</li>
+          <li>
+            Allow re-splitting aces as an option? Assumed no; split aces stay
+            one card each.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>
+          Medium — each option is small, but every combination needs a test.
+        </p>
+
+        <h3>Animations of dealing and sound.</h3>
+        <h4>Summary</h4>
+        <p>
+          Cards sliding from the shoe, the hole card flipping, and quiet card
+          sounds. Left out to keep the first version about the rules.
+        </p>
+        <h4>Behaviour and rules</h4>
+        <ul>
+          <li>
+            Each card slides from the top right to its place in about 200ms; the
+            hole card flips when revealed.
+          </li>
+          <li>
+            Sounds: a card snap, and a short chime for a natural. All original.
+          </li>
+          <li>
+            Animations respect the system's reduced-motion setting; sound has
+            its own off switch and starts off.
+          </li>
+          <li>
+            Buttons stay unavailable until the animation they trigger has
+            finished, so a fast tap never skips a rule.
+          </li>
+        </ul>
+        <h4>Interface and layout</h4>
+        <p>
+          Animations stay inside the playing area's fixed space and never change
+          its size, so the button rows stay put at 400×600 and at 600×900. At
+          the minimum, where four split hands have small cards, a card slides
+          into its overlapped place rather than growing the hand. A sound switch
+          joins the game header beside the theme switch, labelled by its state,
+          reachable with Tab and large enough to tap. Keyboard focus never jumps
+          while cards move; it stays on the button that was pressed until the
+          next choice is offered.
+        </p>
+        <h4>What it depends on</h4>
+        <p>
+          Original sound files (or ones whose licence allows redistribution) and
+          an app-wide sound setting shared with other games. It changes the pace
+          of the dealer's turn, which already pauses between cards. Risks: audio
+          can be blocked in some webviews until the player has interacted, and
+          the timing must be checked on slow devices.
+        </p>
+        <h4>Testing</h4>
+        <ul>
+          <li>With reduced motion on, cards appear without sliding.</li>
+          <li>
+            Sound is off until switched on, and the switch is remembered while
+            the app is open.
+          </li>
+          <li>
+            Tapping Hit repeatedly during an animation deals one card per
+            finished animation, never two at once.
+          </li>
+          <li>
+            The hole card flips over when revealed, and its value appears only
+            once the flip ends.
+          </li>
+          <li>
+            The playing area and both button rows keep their size and position
+            throughout, at 400×600 and 600×900.
+          </li>
+          <li>Leaving the game mid-animation stops all motion and sound.</li>
+        </ul>
+        <h4>Open questions</h4>
+        <ol>
+          <li>
+            Should the dealer's pace speed up after many rounds? Assumed no.
+          </li>
+          <li>
+            Should a natural get a special animation? Assumed no; the chime and
+            the result text are enough.
+          </li>
+        </ol>
+        <h4>Rough size</h4>
+        <p>Small — visual only, with no rule changes.</p>
+
+        <h2>Open questions</h2>
+        <ol>
+          <li>
+            Split only same rank, or any two ten-value cards? Assumed same rank
+            only; it is a common rule and easier to explain.
+          </li>
+          <li>
+            Dealer stands or hits on soft 17? Assumed stands, the friendlier and
+            widely used variant; hitting is a rule option.
+          </li>
+          <li>
+            Should a hand reaching 21 stand automatically? Assumed yes, as there
+            is never a reason to hit it.
+          </li>
+          <li>
+            Show the count of cards left in the shoe? Assumed yes, so a player
+            can see when a reshuffle is near.
+          </li>
+          <li>
+            Show a percentage beside the tally? Assumed no; three counts read
+            more simply.
+          </li>
+        </ol>
+      </article>
+    </main>
+    <script>
+      ;(() => {
+        /* PURE START */
+        const RANKS = 'A23456789TJQK'
+        const SUITS = 'SHDC'
+        const RANK_NAME = {
+          A: 'Ace',
+          T: '10',
+          J: 'Jack',
+          Q: 'Queen',
+          K: 'King',
+        }
+        const RANK_SHORT = { T: '10' }
+        const SUIT_NAME = {
+          S: 'spades',
+          H: 'hearts',
+          D: 'diamonds',
+          C: 'clubs',
+        }
+        const SUIT_SYM = { S: '♠', H: '♥', D: '♦', C: '♣' }
+
+        const cardValue = (c) =>
+          c[0] === 'A' ? 1 : 'TJQK'.includes(c[0]) ? 10 : Number(c[0])
+        const cardName = (c) =>
+          `${RANK_NAME[c[0]] ?? c[0]} of ${SUIT_NAME[c[1]]}`
+
+        function total(cards) {
+          let t = 0
+          let aces = 0
+          for (const c of cards) {
+            t += cardValue(c)
+            if (c[0] === 'A') aces++
+          }
+          const soft = aces > 0 && t + 10 <= 21
+          return { total: soft ? t + 10 : t, soft }
+        }
+
+        const isNatural = (h) =>
+          !h.fromSplit && h.cards.length === 2 && total(h.cards).total === 21
+        const dealerNatural = (g) =>
+          g.dealer.cards.length === 2 && total(g.dealer.cards).total === 21
+
+        function rngFrom(seed) {
+          let a = seed >>> 0
+          return () => {
+            a = (a + 0x6d2b79f5) >>> 0
+            let t = a
+            t = Math.imul(t ^ (t >>> 15), t | 1)
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+          }
+        }
+
+        function shuffle(arr, rng) {
+          for (let i = arr.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1))
+            ;[arr[i], arr[j]] = [arr[j], arr[i]]
+          }
+          return arr
+        }
+
+        function packs(n) {
+          const out = []
+          for (let d = 0; d < n; d++)
+            for (const s of SUITS) for (const r of RANKS) out.push(r + s)
+          return out
+        }
+
+        function removeOne(arr, code) {
+          const i = arr.indexOf(code)
+          if (i < 0) throw new Error(`no ${code} left to rig`)
+          arr.splice(i, 1)
+        }
+
+        // opts: decks, seed, tally, top (cards on top of a shuffled shoe),
+        // stack (the exact shoe; every other card is a discard).
+        function createGame(opts) {
+          const decks = opts.decks ?? 6
+          const g = {
+            decks,
+            rng: rngFrom(opts.seed ?? 1),
+            phase: 'idle',
+            dealer: { cards: [], hidden: false },
+            hands: [],
+            active: -1,
+            notes: [],
+            tally: { won: 0, lost: 0, tied: 0, ...(opts.tally ?? {}) },
+            shoe: [],
+            discards: [],
+          }
+          const all = shuffle(packs(decks), g.rng)
+          if (opts.stack) {
+            for (const c of opts.stack) removeOne(all, c)
+            g.shoe = opts.stack.slice()
+            g.discards = all
+          } else {
+            for (const c of opts.top ?? []) removeOne(all, c)
+            g.shoe = (opts.top ?? []).concat(all)
+          }
+          return g
+        }
+
+        const shoeSize = (g) => g.decks * 52
+
+        function draw(g) {
+          if (!g.shoe.length) {
+            if (g.discards.length) {
+              g.shoe = shuffle(g.discards, g.rng)
+              g.discards = []
+              g.notes.push('The shoe ran out; the discards were shuffled in.')
+            } else {
+              g.shoe = shuffle(packs(1), g.rng)
+              g.notes.push(
+                'The shoe and discards ran out; a fresh pack was opened.',
+              )
+            }
+          }
+          return g.shoe.shift()
+        }
+
+        const newHand = () => ({
+          cards: [],
+          done: false,
+          busted: false,
+          fromSplit: false,
+          splitAces: false,
+          result: null,
+        })
+
+        function deal(g) {
+          if (g.phase !== 'idle') return false
+          g.notes = []
+          for (const h of g.hands) g.discards.push(...h.cards)
+          g.discards.push(...g.dealer.cards)
+          g.hands = []
+          g.dealer = { cards: [], hidden: true }
+          if (g.shoe.length < shoeSize(g) / 4) {
+            g.shoe = shuffle(g.shoe.concat(g.discards), g.rng)
+            g.discards = []
+            g.notes.push('The whole shoe was reshuffled before this hand.')
+          }
+          const h = newHand()
+          g.hands = [h]
+          h.cards.push(draw(g))
+          g.dealer.cards.push(draw(g))
+          h.cards.push(draw(g))
+          g.dealer.cards.push(draw(g))
+          const up = g.dealer.cards[0]
+          if (cardValue(up) === 10 || up[0] === 'A') {
+            if (dealerNatural(g)) {
+              g.dealer.hidden = false
+              g.notes.push('The dealer checked the face-down card: a natural.')
+              h.done = true
+              settle(g)
+              return true
+            }
+            g.notes.push('The dealer checked for a natural and has none.')
+          }
+          if (isNatural(h)) {
+            h.done = true
+            g.dealer.hidden = false
+            settle(g)
+            return true
+          }
+          g.phase = 'player'
+          g.active = 0
+          return true
+        }
+
+        function legal(g) {
+          const none = { hit: false, stand: false, split: false }
+          if (g.phase !== 'player') return none
+          const h = g.hands[g.active]
+          return {
+            hit: true,
+            stand: true,
+            split:
+              h.cards.length === 2 &&
+              h.cards[0][0] === h.cards[1][0] &&
+              g.hands.length < 4,
+          }
+        }
+
+        function finishIfDone(h) {
+          const t = total(h.cards).total
+          if (t > 21) {
+            h.busted = true
+            h.done = true
+          } else if (t === 21) h.done = true
+        }
+
+        function advance(g) {
+          for (;;) {
+            const i = g.hands.findIndex((h) => !h.done)
+            if (i < 0) {
+              g.phase = 'dealer'
+              g.active = -1
+              return
+            }
+            g.active = i
+            const h = g.hands[i]
+            if (h.cards.length === 1) {
+              h.cards.push(draw(g))
+              finishIfDone(h)
+              if (h.done) continue
+            }
+            return
+          }
+        }
+
+        function hit(g) {
+          if (!legal(g).hit) return false
+          const h = g.hands[g.active]
+          h.cards.push(draw(g))
+          finishIfDone(h)
+          if (h.done) advance(g)
+          return true
+        }
+
+        function stand(g) {
+          if (!legal(g).stand) return false
+          g.hands[g.active].done = true
+          advance(g)
+          return true
+        }
+
+        function split(g) {
+          if (!legal(g).split) return false
+          const h = g.hands[g.active]
+          const other = newHand()
+          other.cards.push(h.cards.pop())
+          other.fromSplit = true
+          h.fromSplit = true
+          g.hands.splice(g.active + 1, 0, other)
+          if (h.cards[0][0] === 'A') {
+            h.splitAces = other.splitAces = true
+            h.cards.push(draw(g))
+            other.cards.push(draw(g))
+            finishIfDone(h)
+            finishIfDone(other)
+            h.done = other.done = true
+            advance(g)
+            return true
+          }
+          h.cards.push(draw(g))
+          finishIfDone(h)
+          if (h.done) advance(g)
+          return true
+        }
+
+        // One visible step of the dealer's turn; false once the round ends.
+        function dealerStep(g) {
+          if (g.phase !== 'dealer') return false
+          if (g.dealer.hidden) {
+            g.dealer.hidden = false
+            return true
+          }
+          const live = g.hands.some((h) => !h.busted)
+          if (live && total(g.dealer.cards).total < 17) {
+            g.dealer.cards.push(draw(g))
+            return true
+          }
+          settle(g)
+          return false
+        }
+
+        function finishDealer(g) {
+          let guard = 0
+          while (dealerStep(g) && guard++ < 60);
+        }
+
+        // Decides every hand and adds each one to the tally.
+        function settle(g) {
+          const d = total(g.dealer.cards).total
+          const dNat = dealerNatural(g)
+          for (const h of g.hands) {
+            const t = total(h.cards).total
+            if (h.busted) h.result = 'bust'
+            else if (isNatural(h)) h.result = dNat ? 'tie' : 'win'
+            else if (dNat) h.result = 'lose'
+            else if (d > 21 || t > d) h.result = 'win'
+            else if (t === d) h.result = 'tie'
+            else h.result = 'lose'
+            if (h.result === 'win') g.tally.won++
+            else if (h.result === 'tie') g.tally.tied++
+            else g.tally.lost++
+          }
+          g.dealer.hidden = false
+          g.phase = 'idle'
+          g.active = -1
+        }
+
+        const ACTIONS = { hit, stand, split }
+
+        // Builds a preset by replaying it through the rules above.
+        function buildPreset(s) {
+          const g = createGame(s)
+          if (s.autoUntilShuffle) {
+            let guard = 0
+            while (g.shoe.length >= shoeSize(g) / 4 && guard++ < 100) {
+              deal(g)
+              while (g.phase === 'player') stand(g)
+              finishDealer(g)
+            }
+          }
+          if (s.deal) deal(g)
+          for (const a of s.actions ?? []) {
+            if (!ACTIONS[a](g)) throw new Error(`illegal preset action ${a}`)
+          }
+          finishDealer(g)
+          return g
+        }
+
+        const T = (...c) => c
+        const CASES = [
+          {
+            group: 'Dealing and card values',
+            items: [
+              {
+                text: 'Number cards count their face value and picture cards count ten',
+                setup: { deal: true, top: T('KS', '9H', '7D', '8C') },
+                do: 'Look at your hand and its total.',
+                expect:
+                  'You hold the King of spades and the 7 of diamonds, and the total reads 17.',
+              },
+              {
+                text: 'An ace counts 11 unless that would take the hand over 21',
+                setup: { deal: true, top: T('AS', '9H', '6D', '7C', '9S') },
+                do: 'Read the total, then press Hit.',
+                expect:
+                  'The total starts as Soft 17. The 9 of spades arrives and the total becomes 16, not a bust. You can still hit or stand.',
+              },
+              {
+                text: 'Two aces make a soft 12',
+                setup: { deal: true, top: T('AS', '9H', 'AD', '7C') },
+                do: 'Read the total.',
+                expect: 'The total reads Soft 12, and Split is available.',
+              },
+              {
+                text: "The dealer's second card is dealt face down",
+                setup: { deal: true, top: T('TS', '9H', '7D', '8C') },
+                do: "Look at the dealer's row.",
+                expect:
+                  'The dealer shows the 9 of hearts and a striped face-down card, and the dealer total reads Showing 9.',
+              },
+            ],
+          },
+          {
+            group: 'Hit and stand',
+            items: [
+              {
+                text: 'Hit adds one card to the hand and the total updates',
+                setup: { deal: true, top: T('2S', '9H', '3D', '7C', '4H') },
+                do: 'Press Hit once.',
+                expect:
+                  'The 4 of hearts joins your hand and the total goes from 5 to 9. It is still your turn.',
+              },
+              {
+                text: 'Going over 21 busts and loses at once',
+                setup: { deal: true, top: T('TS', '9H', '6D', '8C', 'KC') },
+                do: 'Press Hit.',
+                expect:
+                  'The King of clubs makes 26: the hand reads Bust. The dealer turns over the 8 and does not draw. The status says you lost this hand.',
+              },
+              {
+                text: 'Reaching exactly 21 stands automatically',
+                setup: { deal: true, top: T('5S', '9H', '6D', '8C', 'KH') },
+                do: 'Press Hit.',
+                expect:
+                  'The King of hearts makes 21 and the hand stands by itself. The dealer has 17, stands, and your hand reads Win.',
+              },
+              {
+                text: 'Stand ends the hand and the dealer plays',
+                setup: { deal: true, top: T('TS', '9H', '8D', '8C') },
+                do: 'Press Stand.',
+                expect:
+                  'The dealer turns over the 8 of clubs for 17 and stands. Your 18 reads Win.',
+              },
+            ],
+          },
+          {
+            group: 'Splitting',
+            items: [
+              {
+                text: 'A pair can be split into two hands',
+                setup: {
+                  deal: true,
+                  top: T('8S', '9H', '8D', '7C', '3H', 'TS'),
+                },
+                do: 'Press Split.',
+                expect:
+                  'Two hands appear. Hand 1 gets the 3 of hearts for 11 and is marked in play; Hand 2 holds just the 8 of diamonds.',
+              },
+              {
+                text: 'Split hands are played one at a time, left to right',
+                setup: {
+                  deal: true,
+                  top: T('8S', '9H', '8D', '7C', '3H', 'TS'),
+                  actions: ['split'],
+                },
+                do: 'Press Stand on Hand 1.',
+                expect:
+                  'Hand 2 now gets its second card, the 10 of spades, for 18, and becomes the hand in play. The status reads Hand 2 of 2.',
+              },
+              {
+                text: 'Split aces get one card each and no more',
+                setup: {
+                  deal: true,
+                  top: T('AS', '9H', 'AD', '7C', 'KH', '5S', '9C'),
+                },
+                do: 'Press Split.',
+                expect:
+                  'Hand 1 gets the King of hearts (Soft 21), Hand 2 the 5 of spades (Soft 16), and both stand at once with no chance to hit. The dealer draws the 9 of clubs and busts with 25: both hands read Win.',
+              },
+              {
+                text: 'A two-card 21 after a split is an ordinary 21, not a natural',
+                setup: {
+                  deal: true,
+                  top: T('AS', '9H', 'AD', '7C', 'KH', '5S', '2C'),
+                },
+                do: 'Press Split.',
+                expect:
+                  'Hand 1 (ace and King) reads Soft 21, not Natural 21. The dealer draws the 2 of clubs for 18. Hand 1 reads Win and Hand 2 with Soft 16 reads Lose.',
+              },
+              {
+                text: 'A pair can be split again, up to four hands',
+                setup: {
+                  deal: true,
+                  top: T('8S', '9H', '8D', '7C', '8H', '8C', '8S'),
+                  actions: ['split', 'split'],
+                },
+                do: 'Hand 1 holds two 8s again. Press Split, then look at Split once more.',
+                expect:
+                  'There are now four hands. Hand 1 again holds two 8s, but Split is unavailable because four hands is the limit.',
+              },
+              {
+                text: 'Only two cards of the same rank can be split',
+                setup: { deal: true, top: T('KS', '9H', 'QD', '7C') },
+                do: 'Look at the Split button.',
+                expect:
+                  'You hold a King and a Queen (20). Split is unavailable.',
+              },
+            ],
+          },
+          {
+            group: "The dealer's play",
+            items: [
+              {
+                text: 'The dealer draws on 16 or less',
+                setup: { deal: true, top: T('TS', '6H', '9D', 'TC', '4D') },
+                do: 'Press Stand.',
+                expect:
+                  'The dealer turns over the 10 of clubs (16), draws the 4 of diamonds for 20 and stands. Your 19 reads Lose.',
+              },
+              {
+                text: 'The dealer stands on soft 17',
+                setup: { deal: true, top: T('TS', 'AH', '8D', '6C', '5S') },
+                do: 'Press Stand.',
+                expect:
+                  'The dealer turns over the 6 of clubs for Soft 17 and stands without drawing. Your 18 reads Win.',
+              },
+              {
+                text: 'The dealer busting means every hand still standing wins',
+                setup: {
+                  deal: true,
+                  top: T('8S', '6H', '8D', 'TC', '4H', '9S', 'KD'),
+                },
+                do: 'Press Split, then Stand on Hand 1 (12) and Stand on Hand 2 (17).',
+                expect:
+                  'The dealer has 16, draws the King of diamonds and busts with 26. Both hands read Win.',
+              },
+              {
+                text: 'If every hand has bust, the dealer does not draw',
+                setup: {
+                  deal: true,
+                  top: T('TS', '6H', '6D', '5C', 'KC', '9S'),
+                },
+                do: 'Press Hit.',
+                expect:
+                  'You bust with 26. The dealer turns over the 5 of clubs and stops at 11 with just two cards.',
+              },
+              {
+                text: 'A soft dealer hand turns hard rather than bust',
+                setup: {
+                  deal: true,
+                  top: T('TS', 'AH', '7D', '5C', '9S', '3D'),
+                },
+                do: 'Press Stand.',
+                expect:
+                  'The dealer has Soft 16, draws the 9 of spades and counts 15 (the ace drops to 1), draws the 3 of diamonds and stands on 18. Your 17 reads Lose.',
+              },
+            ],
+          },
+          {
+            group: "Naturals and the dealer's check",
+            items: [
+              {
+                text: 'A natural wins straight away',
+                setup: { deal: true, top: T('AS', '9H', 'KD', '7C') },
+                do: 'Read the result.',
+                expect:
+                  'Your hand reads Natural 21 and Win. The dealer turns over the 7 and draws nothing. The tally reads Won 1 · Lost 0 · Tied 0.',
+              },
+              {
+                text: 'A natural against a dealer natural is a tie',
+                setup: { deal: true, top: T('AS', 'AH', 'KD', 'QC') },
+                do: 'Read the result.',
+                expect:
+                  'The dealer checks under the ace and has a natural too. Your hand reads Tie, and the status says you tied this hand.',
+              },
+              {
+                text: 'A dealer natural ends the round before you act',
+                setup: { deal: true, top: T('TS', 'KH', '9D', 'AC') },
+                do: 'Read the result and look at the buttons.',
+                expect:
+                  'The dealer checks under the King and turns over the Ace: a natural. Your 19 reads Lose at once, you were never offered Hit or Stand, and Deal is back.',
+              },
+              {
+                text: 'Under an ace, the dealer checks and play carries on if there is no natural',
+                setup: {
+                  deal: true,
+                  top: T('TS', 'AH', '7D', '5C', '9S', 'KC'),
+                },
+                do: 'Read the note under the status, then press Stand.',
+                expect:
+                  'The note says the dealer checked for a natural and has none, and you could act. After Stand the dealer draws the 9 and the King and busts with 25. Your hand reads Win.',
+              },
+            ],
+          },
+          {
+            group: 'Results and the tally',
+            items: [
+              {
+                text: 'A higher total than the dealer wins',
+                setup: { deal: true, top: T('TS', '9H', 'QD', '8C') },
+                do: 'Press Stand.',
+                expect:
+                  'Your 20 beats the dealer’s 17. The hand reads Win and the tally reads Won 1 · Lost 0 · Tied 0.',
+              },
+              {
+                text: 'A lower total than the dealer loses',
+                setup: { deal: true, top: T('TS', '9H', '7D', 'TC') },
+                do: 'Press Stand.',
+                expect:
+                  'Your 17 loses to the dealer’s 19. The hand reads Lose and the tally reads Won 0 · Lost 1 · Tied 0.',
+              },
+              {
+                text: 'Equal totals tie, including 21 against 21',
+                setup: {
+                  deal: true,
+                  top: T('5S', 'TH', '6D', '6C', 'KD', '5H'),
+                },
+                do: 'Press Hit.',
+                expect:
+                  'The King makes your 21 and the hand stands. The dealer has 16 and draws the 5 of hearts for 21. The hand reads Tie.',
+              },
+              {
+                text: 'Both hands of a split count in the tally',
+                setup: {
+                  deal: true,
+                  top: T('8S', '9H', '8D', '8C', 'TS', '5H'),
+                  actions: ['split'],
+                },
+                do: 'Press Stand on Hand 1 (18), then Stand on Hand 2 (13).',
+                expect:
+                  'The dealer stands on 17. Hand 1 reads Win and Hand 2 reads Lose. The status says "This round: 1 won, 1 lost." and the tally reads Won 1 · Lost 1 · Tied 0.',
+              },
+              {
+                text: 'A bust counts as lost',
+                setup: { deal: true, top: T('TS', '9H', '6D', '8C', 'KC') },
+                do: 'Press Hit.',
+                expect:
+                  'The hand reads Bust, and the tally reads Won 0 · Lost 1 · Tied 0.',
+              },
+              {
+                text: 'A tie counts as tied',
+                setup: { deal: true, top: T('TS', '9H', '8D', '9C') },
+                do: 'Press Stand.',
+                expect:
+                  'Your 18 meets the dealer’s 18. The hand reads Tie, and the tally reads Won 0 · Lost 0 · Tied 1.',
+              },
+              {
+                text: 'The tally keeps counting from one round to the next',
+                setup: {
+                  deal: true,
+                  tally: { won: 3, lost: 2, tied: 1 },
+                  top: T('TS', '9H', 'QD', '8C'),
+                },
+                do: 'Read the tally, then press Stand.',
+                expect:
+                  'The tally starts at Won 3 · Lost 2 · Tied 1. Your 20 beats the dealer’s 17 and it becomes Won 4 · Lost 2 · Tied 1.',
+              },
+            ],
+          },
+          {
+            group: 'Status line and buttons',
+            items: [
+              {
+                text: 'The status names the hand in play, its total and the choices',
+                setup: {
+                  deal: true,
+                  top: T('8S', '9H', '8D', '7C', '3H', 'TS'),
+                  actions: ['split'],
+                },
+                do: 'Read the status line.',
+                expect:
+                  'It reads Hand 1 of 2: 11. Dealer shows 9. Hit or stand?',
+              },
+              {
+                text: 'Between rounds, Deal is the only button',
+                setup: {
+                  deal: true,
+                  top: T('TS', '9H', '7D', '8C'),
+                  actions: ['stand'],
+                },
+                do: 'Look at the buttons, then press Tab through the page.',
+                expect:
+                  'Only Deal is shown; Hit, Stand and Split are hidden, their space stays reserved, and Tab never lands on them. The status ends "Press Deal to play again."',
+              },
+              {
+                text: 'Every result is written in words, not shown by colour alone',
+                setup: {
+                  deal: true,
+                  top: T('8S', '9H', '8D', '8C', 'TS', '5H'),
+                  actions: ['split', 'stand', 'stand'],
+                },
+                do: 'Read both hands.',
+                expect:
+                  'Hand 1 says Win and Hand 2 says Lose in plain text; each card shows its suit symbol.',
+              },
+            ],
+          },
+          {
+            group: 'The shoe and shuffling',
+            items: [
+              {
+                text: 'The shoe is reshuffled before a round once three quarters are used',
+                setup: { decks: 1, seed: 11, autoUntilShuffle: true },
+                do: 'Note that fewer than 13 of 52 cards are left, then press Deal.',
+                expect:
+                  'The note says the whole shoe was reshuffled before this hand, and the counter reads 48 of 52 cards left.',
+              },
+              {
+                text: 'If the shoe runs out mid-round, the discards are shuffled in',
+                setup: {
+                  decks: 1,
+                  deal: true,
+                  stack: T(
+                    '2S',
+                    '2H',
+                    '2D',
+                    '2C',
+                    '3S',
+                    '3H',
+                    '3D',
+                    '3C',
+                    'AS',
+                    'AH',
+                    'AD',
+                    'AC',
+                    '4H',
+                  ),
+                  actions: [
+                    'hit',
+                    'hit',
+                    'hit',
+                    'hit',
+                    'hit',
+                    'hit',
+                    'hit',
+                    'hit',
+                  ],
+                },
+                do: 'You hold 20 in ten cards and the shoe has one card left. Press Stand.',
+                expect:
+                  'The dealer turns over a 2 for 4 and draws the 4 of hearts for 8; the shoe is then empty, the note says the discards were shuffled in, and the dealer keeps drawing to 17 or more. None of the cards in play reappear.',
+              },
+              {
+                text: 'Leaving the game and starting it again starts afresh with a zero tally',
+                setup: {
+                  deal: true,
+                  tally: { won: 3, lost: 2, tied: 1 },
+                  top: T('TS', '9H', '7D', '8C'),
+                },
+                do: 'Change Decks to 1, which stands in for leaving and starting again.',
+                expect:
+                  'The round is abandoned, the tally reads Won 0 · Lost 0 · Tied 0, and the counter reads 52 of 52 cards left.',
+              },
+            ],
+          },
+          {
+            group: 'Layout/resizing',
+            items: [
+              {
+                text: 'A long hand overlaps its cards instead of overflowing',
+                setup: {
+                  deal: true,
+                  top: T(
+                    'AS',
+                    '9H',
+                    'AD',
+                    '7C',
+                    'AH',
+                    'AC',
+                    '2S',
+                    '2H',
+                    '2D',
+                    '2C',
+                  ),
+                  actions: ['hit', 'hit', 'hit', 'hit', 'hit', 'hit'],
+                },
+                do: 'Look at your hand.',
+                expect:
+                  'Eight cards (four aces and four 2s, total 12) overlap in the hand area, each corner still readable, without widening the playing area.',
+              },
+              {
+                text: 'Four split hands sit side by side without scrolling at the 400×600 minimum',
+                manual: 'try it at exactly that window size',
+              },
+              {
+                text: 'Cards, the face-down card and the in-play marker read clearly in both the light and dark palettes',
+                manual: 'switch theme and let the transitions settle first',
+              },
+              {
+                text: 'Swapping between the Deal button and the play buttons never moves the playing area',
+                manual:
+                  'this page reserves the space too, but the real screen is what counts',
+              },
+            ],
+          },
+        ]
+        /* PURE END */
+
+        // --- Page ---------------------------------------------------------
+        const $ = (id) => document.getElementById(id)
+        let g
+        let timer = null
+        let dealerDelay = 450
+
+        function totalText(cards) {
+          const t = total(cards)
+          if (t.total > 21) return `Bust (${t.total})`
+          return t.soft ? `Soft ${t.total}` : String(t.total)
+        }
+
+        function handTotalText(h) {
+          if (isNatural(h)) return 'Natural 21'
+          return totalText(h.cards)
+        }
+
+        const RESULT_TEXT = {
+          win: 'Win',
+          lose: 'Lose',
+          tie: 'Tie',
+          bust: 'Bust',
+        }
+
+        function cardEl(code, down) {
+          const el = document.createElement('span')
+          el.setAttribute('role', 'img')
+          if (down) {
+            el.className = 'card down'
+            el.setAttribute('aria-label', 'Face-down card')
+            return el
+          }
+          const red = code[1] === 'H' || code[1] === 'D'
+          el.className = `card ${red ? 'red' : 'black'}`
+          el.setAttribute('aria-label', cardName(code))
+          el.textContent = (RANK_SHORT[code[0]] ?? code[0]) + SUIT_SYM[code[1]]
+          return el
+        }
+
+        function upValueText() {
+          const up = g.dealer.cards[0]
+          return up[0] === 'A' ? 'an ace' : String(cardValue(up))
+        }
+
+        function roundText() {
+          const won = g.hands.filter((h) => h.result === 'win').length
+          const tied = g.hands.filter((h) => h.result === 'tie').length
+          const lost = g.hands.length - won - tied
+          if (g.hands.length === 1) {
+            const word = won ? 'won' : tied ? 'tied' : 'lost'
+            return `You ${word} this hand.`
+          }
+          const parts = []
+          if (won) parts.push(`${won} won`)
+          if (lost) parts.push(`${lost} lost`)
+          if (tied) parts.push(`${tied} tied`)
+          return `This round: ${parts.join(', ')}.`
+        }
+
+        function statusText() {
+          if (g.phase === 'dealer') return 'Dealer plays…'
+          if (g.phase === 'player') {
+            const h = g.hands[g.active]
+            const l = legal(g)
+            const opts = ['hit', 'stand']
+            if (l.split) opts.push('split')
+            const last = opts.pop()
+            const choice = `${opts.join(', ')} or ${last}?`
+            const lead =
+              g.hands.length > 1
+                ? `Hand ${g.active + 1} of ${g.hands.length}: `
+                : 'Your hand: '
+            return `${lead}${handTotalText(h)}. Dealer shows ${upValueText()}. ${choice[0].toUpperCase()}${choice.slice(1)}`
+          }
+          if (!g.hands.length) return 'Press Deal to start.'
+          return `${roundText()} Press Deal to play again.`
+        }
+
+        function render() {
+          $('shoe-info').textContent =
+            `Cards left in the shoe: ${g.shoe.length} of ${g.decks * 52}`
+          $('status').textContent = statusText()
+          $('note').textContent = g.notes.join(' ')
+
+          const dealer = $('dealer')
+          dealer.replaceChildren()
+          const dl = document.createElement('p')
+          dl.className = 'seat-label'
+          let dt = ''
+          if (g.dealer.cards.length)
+            dt = g.dealer.hidden
+              ? ` — Showing ${upValueText()}`
+              : ` — ${dealerNatural(g) ? 'Natural 21' : totalText(g.dealer.cards)}`
+          dl.textContent = `Dealer${dt}`
+          const dc = document.createElement('div')
+          dc.className = 'cards'
+          dc.setAttribute('role', 'group')
+          dc.setAttribute('aria-label', "Dealer's cards")
+          g.dealer.cards.forEach((c, i) =>
+            dc.append(cardEl(c, i === 1 && g.dealer.hidden)),
+          )
+          dealer.append(dl, dc)
+
+          const hands = $('hands')
+          hands.replaceChildren()
+          const shown = g.hands.length ? g.hands : [null]
+          hands.style.setProperty('--hand-count', String(shown.length))
+          $('surface').classList.toggle('many', shown.length > 2)
+          shown.forEach((h, i) => {
+            const box = document.createElement('div')
+            const active = h && g.phase === 'player' && i === g.active
+            box.className = `hand${active ? ' active' : ''}`
+            box.setAttribute('role', 'group')
+            const name = g.hands.length > 1 ? `Hand ${i + 1}` : 'Your hand'
+            box.setAttribute(
+              'aria-label',
+              `${name}${active ? ', in play' : ''}`,
+            )
+            const label = document.createElement('p')
+            label.className = 'hand-label'
+            label.textContent =
+              active && g.hands.length > 1 ? `${name} — in play` : name
+            const cards = document.createElement('div')
+            cards.className = 'cards'
+            const tl = document.createElement('p')
+            tl.className = 'hand-line'
+            const rl = document.createElement('p')
+            rl.className = 'hand-line'
+            if (h) {
+              h.cards.forEach((c) => cards.append(cardEl(c, false)))
+              tl.textContent = `Total: ${handTotalText(h)}`
+              if (h.result) rl.textContent = RESULT_TEXT[h.result]
+            }
+            tl.textContent ||= ' '
+            rl.textContent ||= ' '
+            box.append(label, cards, tl, rl)
+            hands.append(box)
+          })
+
+          const t = g.tally
+          $('tally').textContent =
+            `Won ${t.won} · Lost ${t.lost} · Tied ${t.tied}`
+
+          const idle = g.phase === 'idle'
+          setRow($('deal-row'), idle)
+          setRow($('play-row'), !idle)
+          $('deal').disabled = !idle
+          const l = legal(g)
+          for (const k of ['hit', 'stand', 'split']) $(k).disabled = !l[k]
+        }
+
+        function setRow(row, on) {
+          row.classList.toggle('off', !on)
+          if (on) row.removeAttribute('inert')
+          else row.setAttribute('inert', '')
+        }
+
+        function stopTimer() {
+          if (timer) clearTimeout(timer)
+          timer = null
+        }
+
+        function runDealer() {
+          stopTimer()
+          if (g.phase !== 'dealer') return
+          const game = g
+          timer = setTimeout(function step() {
+            if (game !== g) return
+            const more = dealerStep(g)
+            render()
+            timer = more ? setTimeout(step, dealerDelay) : null
+          }, dealerDelay)
+        }
+
+        function act(fn) {
+          if (g.phase === 'dealer') return
+          if (fn(g)) {
+            render()
+            runDealer()
+          }
+        }
+
+        function newSession() {
+          stopTimer()
+          dealerDelay = 450
+          g = createGame({
+            decks: Number($('decks').value),
+            seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0,
+          })
+          render()
+        }
+
+        $('deal').addEventListener('click', () => act(deal))
+        $('hit').addEventListener('click', () => act(hit))
+        $('stand').addEventListener('click', () => act(stand))
+        $('split').addEventListener('click', () => act(split))
+        $('decks').addEventListener('change', () => {
+          clearCase()
+          newSession()
+        })
+
+        // --- Test cases ---------------------------------------------------
+        // Each preset rigs the shoe and replays the listed actions through the
+        // same rules as live play, so every position is reachable.
+        const brief = $('case-brief')
+        let activeButton = null
+
+        function clearCase() {
+          brief.hidden = true
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = null
+        }
+
+        function loadCase(item, button) {
+          stopTimer()
+          const s = item.setup
+          $('decks').value = String(s.decks ?? 6)
+          g = buildPreset({ decks: 6, seed: 7, ...s })
+          dealerDelay = 700
+          render()
+
+          activeButton?.setAttribute('aria-pressed', 'false')
+          activeButton = button
+          button.setAttribute('aria-pressed', 'true')
+          $('case-title').textContent = item.text
+          $('case-do').textContent = item.do
+          $('case-expect').textContent = item.expect
+          brief.hidden = false
+        }
+
+        const list = $('case-list')
+        for (const { group, items } of CASES) {
+          const heading = document.createElement('h4')
+          heading.textContent = group
+          const buttons = document.createElement('div')
+          buttons.className = 'case-buttons'
+          const manual = document.createElement('ul')
+          manual.className = 'case-manual'
+          for (const item of items) {
+            if (item.manual) {
+              const li = document.createElement('li')
+              li.textContent = `${item.text} (${item.manual}) — check in the app`
+              manual.append(li)
+              continue
+            }
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'case-btn'
+            btn.textContent = item.text
+            btn.setAttribute('aria-pressed', 'false')
+            btn.addEventListener('click', () => loadCase(item, btn))
+            buttons.append(btn)
+          }
+          list.append(heading, buttons)
+          if (manual.children.length) list.append(manual)
+        }
+
+        newSession()
+      })()
+    </script>
+  </body>
+</html>
