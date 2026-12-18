@@ -12,20 +12,40 @@ export type Route =
   | { name: 'menu' }
   | { name: 'privacy' }
   | { name: 'game'; id: string }
-  | { name: 'online'; code: string | null; invite: string | null }
+  | {
+      name: 'online'
+      code: string | null
+      invite: string | null
+      /** The game a room hosted from here starts with: `#/online?game=chess`. */
+      game: string | null
+    }
+
+/**
+ * Games that have been renamed, old id first. A bookmark or shared link to
+ * the old id still opens the game rather than falling back to the menu.
+ */
+const RENAMED_GAMES: ReadonlyMap<string, string> = new Map([
+  ['blackjack', 'twenty-one'],
+])
 
 export function parseHash(hash: string): Route {
-  // Tolerate '', '#', '#/', and a trailing slash, and ignore any query string.
-  const path = hash.replace(/^#/, '').split('?')[0].replace(/\/+$/, '')
+  // Tolerate '', '#', '#/', and a trailing slash. Only the online start
+  // screen reads the query string; everywhere else ignores it.
+  const [rawPath, query = ''] = hash.replace(/^#/, '').split('?')
+  const path = rawPath.replace(/\/+$/, '')
 
   if (path === '' || path === '/') return { name: 'splash' }
   if (path === '/menu') return { name: 'menu' }
   if (path === '/privacy') return { name: 'privacy' }
 
   const game = /^\/game\/([a-z0-9-]+)$/.exec(path)
-  if (game) return { name: 'game', id: game[1] }
+  if (game) return { name: 'game', id: RENAMED_GAMES.get(game[1]) ?? game[1] }
 
-  if (path === '/online') return { name: 'online', code: null, invite: null }
+  if (path === '/online') {
+    // Only a well-formed game id is passed on; anything else is dropped.
+    const game = /(?:^|&)game=([a-z0-9-]+)(?:&|$)/.exec(query)?.[1] ?? null
+    return { name: 'online', code: null, invite: null, game }
+  }
   // Room codes are shown in capitals but typed however the player types them.
   // An invite link adds the invite itself, which is case-sensitive.
   const room = /^\/online\/([a-z]{6})(?:\/([A-Za-z0-9_-]+))?$/i.exec(path)
@@ -34,6 +54,7 @@ export function parseHash(hash: string): Route {
       name: 'online',
       code: room[1].toUpperCase(),
       invite: room[2] ?? null,
+      game: null,
     }
   }
 

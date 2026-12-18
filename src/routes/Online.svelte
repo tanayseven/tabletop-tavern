@@ -8,6 +8,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import ThemeToggle from '../components/ThemeToggle.svelte'
+  import { findGame } from '../lib/games'
   import { inviteFromLink } from '../lib/net/invite'
   import { webrtcAvailable } from '../lib/net/peer'
   import {
@@ -17,14 +18,28 @@
     leave,
     online,
     savedName,
+    send,
     type Failure,
   } from '../lib/net/session.svelte'
   import { router } from '../lib/router.svelte'
   import Lobby from './online/Lobby.svelte'
   import Playing from './online/Playing.svelte'
 
-  let { code, invite }: { code: string | null; invite: string | null } =
-    $props()
+  let {
+    code,
+    invite,
+    game = null,
+  }: {
+    code: string | null
+    invite: string | null
+    game?: string | null
+  } = $props()
+
+  /** The game this page was opened from, if it can be played online. */
+  const fromGame = $derived.by(() => {
+    const found = game ? findGame(game) : undefined
+    return found?.online ? found : undefined
+  })
 
   const supported = webrtcAvailable()
   const canShare = typeof navigator !== 'undefined' && 'share' in navigator
@@ -86,6 +101,9 @@
   async function startHosting(event: SubmitEvent) {
     event.preventDefault()
     const opened = await host(name)
+    // Opened from a game's screen: the room starts with that game chosen.
+    // The host can still change it in the lobby.
+    if (fromGame) send({ k: 'pick', gameId: fromGame.id })
     router.navigate(`/online/${opened}`)
   }
 
@@ -128,7 +146,8 @@
 
   function exit() {
     leave()
-    router.navigate('/menu')
+    // Back to the game it was opened from, if any, before a room exists.
+    router.navigate(fromGame && !inRoom ? `/game/${fromGame.id}` : '/menu')
   }
 
   function tryAgain() {
@@ -141,11 +160,19 @@
     <button class="back" onclick={exit}>
       {#if inRoom}
         {isHost ? 'Close room' : 'Leave room'}
+      {:else if fromGame}
+        ← Back
       {:else}
         ← Menu
       {/if}
     </button>
-    <h1>{room ? `Room ${room.code}` : 'Play online'}</h1>
+    <h1>
+      {room
+        ? `Room ${room.code}`
+        : fromGame
+          ? `${fromGame.title} online`
+          : 'Play online'}
+    </h1>
     <ThemeToggle />
   </header>
 
@@ -228,7 +255,12 @@
         <form class="option" onsubmit={startHosting}>
           <h2>Host a room</h2>
           <p class="note">
-            You get a link to share. Your device runs the game for everyone.
+            {#if fromGame}
+              You get a link to share, and the room starts with {fromGame.title}.
+              Your device runs the game for everyone.
+            {:else}
+              You get a link to share. Your device runs the game for everyone.
+            {/if}
           </p>
           <button class="primary" type="submit">Host</button>
         </form>

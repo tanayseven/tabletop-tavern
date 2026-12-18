@@ -32,7 +32,7 @@ export const CATEGORY_INTROS: Record<GameCategory, string> = {
     'Numbers, logic and sliding tiles, for one player, at your own pace.',
   'Word games': 'Guess, find and fill in words against the clock or yourself.',
   'Card games':
-    'Patience games for one, and a seat at the table for Hearts and Blackjack.',
+    'Patience games for one, and a seat at the table for Hearts and Twenty-One.',
 }
 
 /** The anchor each category's section is reachable at. */

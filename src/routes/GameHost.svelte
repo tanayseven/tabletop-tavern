@@ -25,6 +25,16 @@
   <header>
     <button class="back" onclick={back}>← Menu</button>
     <h1>{game?.title ?? 'Unknown game'}</h1>
+    <!-- Online play starts from the game, not only from the menu, so choosing
+         between playing here and playing with others is one tap either way.
+         It ends any round in progress, as the Menu button does. -->
+    {#if game?.online}
+      <button
+        class="online"
+        onclick={() => router.navigate(`/online?game=${game.id}`)}
+        >Play online</button
+      >
+    {/if}
     <!-- Also here, not just on the menu: the glare of the wrong palette is most
          likely to be noticed mid-game, and backing out to change it would end
          the round. -->
@@ -96,6 +106,25 @@
 
   .back:hover {
     background: var(--btn-hover);
+  }
+
+  .online {
+    flex: none;
+    white-space: nowrap;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    background: var(--btn);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .online:hover {
+    background: var(--btn-hover);
+  }
+
+  .online:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .stage {

@@ -440,8 +440,9 @@
           nine small Tic Tac Toe boards arranged in a 3x3 grid. Like Tic Tac
           Toe, it is played with the mouse, either hot-seat against another
           local player or against a computer opponent of a chosen difficulty. No
-          networking, no persistent score across rounds — each match starts from
-          a fresh setup.
+          networking at one device (online play is described under Online play),
+          no persistent score across rounds — each match starts from a fresh
+          setup.
         </p>
         <p>
           This game exists partly on its own merits and partly as proof: Tic Tac
@@ -813,6 +814,45 @@
           Marks stay legible in both the light and dark palettes, and the game
           brings in no new colours of its own.
         </p>
+
+        <h2>Online play</h2>
+        <p>
+          Advanced Tic Tac Toe can also be played online, reached from the
+          menu's "Play online" button. Rooms, links, invites, reconnecting and
+          the host ending a game work exactly as described under Online play in
+          the Tic Tac Toe page; this section covers only what is particular to
+          Advanced Tic Tac Toe.
+        </p>
+        <ul>
+          <li>
+            The host chooses Advanced Tic Tac Toe and the two seats are filled:
+            by people in the room, or one of them by a computer player at any of
+            the difficulties offered at one device. Seats follow the order
+            players sat in.
+          </li>
+          <li>
+            The host's device flips the coin. Whoever it picks chooses a mark,
+            and that mark moves first, as at one device. The other player sees
+            who won the toss and waits.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the board and checks
+            every move, so a move out of turn, onto a taken cell, or on a small
+            board the last move did not send play to is ignored however it was
+            sent. Only the player whose turn it is can move; the other player's
+            board is locked and says whose turn it is.
+          </li>
+          <li>
+            When a round ends, either player can start the next one, and the
+            same mark moves first, as Play Again does at one device. The score
+            counts each player's wins and the draws for as long as they keep
+            playing.
+          </li>
+          <li>
+            Everyone in the room who is not seated watches: they see the board,
+            whose turn it is and the score, but cannot move.
+          </li>
+        </ul>
 
         <h2>Testing</h2>
         <p>

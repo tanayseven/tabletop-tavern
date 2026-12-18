@@ -20,7 +20,7 @@
 {:else if route.name === 'privacy'}
   <Privacy />
 {:else if route.name === 'online'}
-  <Online code={route.code} invite={route.invite} />
+  <Online code={route.code} invite={route.invite} game={route.game} />
 {:else}
   <Menu />
 {/if}

@@ -306,3 +306,30 @@ test('the menu links to online play', async ({ page }) => {
   await page.getByRole('button', { name: 'Play online' }).click()
   await expect(page.getByRole('heading', { name: 'Host a room' })).toBeVisible()
 })
+
+test('a game that plays online offers it from its own screen', async ({
+  browser,
+}) => {
+  const ann = await player(browser)
+  await ann.goto('/#/game/tic-tac-toe')
+  await ann.getByRole('button', { name: 'Play online' }).click()
+  await expect(
+    ann.getByRole('heading', { level: 1, name: 'Tic Tac Toe online' }),
+  ).toBeVisible()
+
+  // Back returns to the game rather than the menu.
+  await ann.getByRole('button', { name: '← Back' }).click()
+  await expect(ann).toHaveURL(/#\/game\/tic-tac-toe$/)
+
+  // Hosting from there starts the room with that game already chosen.
+  await ann.getByRole('button', { name: 'Play online' }).click()
+  await ann.getByLabel('Your name').fill('Ann')
+  await ann.getByRole('button', { name: 'Host', exact: true }).click()
+  await expect(
+    ann.getByRole('heading', { level: 1, name: /^Room [A-Z]{6}$/ }),
+  ).toBeVisible()
+  await expect(ann.getByRole('combobox', { name: 'Game' })).toHaveValue(
+    'tic-tac-toe',
+  )
+  await ann.context().close()
+})

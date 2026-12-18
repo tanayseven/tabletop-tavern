@@ -11,7 +11,6 @@
     dealAgain,
     hint,
     hinted,
-    nameAt,
     newGame,
     pairsAvailable,
     phase,
@@ -20,14 +19,8 @@
     undo,
     type Game,
   } from './game'
-  import {
-    geometryOf,
-    isFree,
-    LAYOUTS,
-    layoutOf,
-    type LayoutId,
-  } from './layout'
-  import { faceInfo } from './tiles'
+  import { geometryOf, LAYOUTS, layoutOf, type LayoutId } from './layout'
+  import MahjongTable from './MahjongTable.svelte'
 
   /**
    * Both props exist for tests only; the game host passes neither. `rng`
@@ -35,13 +28,6 @@
    * and opens on a prepared game.
    */
   let { rng = Math.random, start }: { rng?: Rng; start?: Game } = $props()
-
-  /**
-   * How far each layer is drawn up and to the left of the one beneath, in
-   * pixels. Fixed rather than scaled, and absorbed by the frame's padding, so
-   * a raised layer never changes the board's size.
-   */
-  const LAYER_PX = 3
 
   const DEAL_TYPES: readonly { id: DealType; label: string; blurb: string }[] =
     [
@@ -66,7 +52,6 @@
   // immutable value.
   let game = $state.raw<Game | null>(untrack(() => start ?? null))
 
-  const geometry = $derived(game ? geometryOf(game.layout) : null)
   const result = $derived(game ? phase(game) : 'playing')
   const ended = $derived(result !== 'playing')
   const hintedPair = $derived(game ? hinted(game) : [])
@@ -77,11 +62,6 @@
           `Free pairs: ${result === 'won' ? 0 : pairsAvailable(game).length} · ` +
           `Shuffles left: ${game.shufflesLeft}`
       : '',
-  )
-
-  /** Tile width over height is 3:4, and positions are in half tiles. */
-  const ratio = $derived(
-    geometry ? (geometry.width * 3) / (geometry.height * 4) : 1,
   )
 
   function chooseLayout(id: LayoutId) {
@@ -103,15 +83,6 @@
 
   function take(i: number) {
     if (game) game = clickTile(game, i)
-  }
-
-  function tileLabel(g: Game, i: number): string {
-    const z = geometry!.positions[i].z
-    const free = isFree(geometry!, g.faces, i)
-    return (
-      `${nameAt(g, i)}, layer ${z + 1}, ${free ? 'free' : 'blocked'}` +
-      (hintedPair.includes(i) ? ', hinted' : '')
-    )
   }
 
   /** A small outline of a layout for its setup button: one rect per place. */
@@ -177,49 +148,10 @@
       </div>
     {/if}
     <button class="back" onclick={goBack}>Back</button>
-  {:else if geometry}
+  {:else}
     <p class="status" role="status">{game.message}</p>
 
-    <!-- Tiles are placed by position inside a box of fixed proportions rather
-         than as grid tracks, so taking tiles off never resizes anything. -->
-    <div
-      class="frame"
-      style:--ratio={ratio}
-      style:--lift={`${LAYER_PX}px`}
-      style:--layers={geometry.layers}
-    >
-      <div
-        class="board"
-        role="group"
-        aria-label="Mahjong Solitaire table"
-        style:aspect-ratio={`${geometry.width * 3} / ${geometry.height * 4}`}
-      >
-        {#each geometry.positions as p, i (i)}
-          {@const face = game.faces[i]}
-          {#if face}
-            {@const info = faceInfo(face)}
-            <button
-              class={`tile ${info.kind}`}
-              class:selected={game.selected === i}
-              class:hint={hintedPair.includes(i)}
-              style:left={`${(p.x / geometry.width) * 100}%`}
-              style:top={`${(p.y / geometry.height) * 100}%`}
-              style:width={`${(2 / geometry.width) * 100}%`}
-              style:height={`${(2 / geometry.height) * 100}%`}
-              style:z-index={p.z + 1}
-              style:--z={p.z}
-              aria-pressed={game.selected === i}
-              aria-label={tileLabel(game, i)}
-              disabled={ended}
-              onclick={() => take(i)}
-            >
-              <span class="top">{info.top}</span>
-              <span class="sub">{info.sub}</span>
-            </button>
-          {/if}
-        {/each}
-      </div>
-    </div>
+    <MahjongTable {game} hinted={hintedPair} locked={ended} ontake={take} />
 
     <p class="info">{infoText}</p>
 
@@ -400,139 +332,6 @@
     text-align: center;
   }
 
-  /* The other games' square of min(90vw, 55vh, 420px), read as a box: no
-     wider than 90vw or 420px, no taller than 55vh. A layout is taller than
-     wide, so for the 144-tile ones the height decides. The padding is where
-     the raised layers are drawn, inside the frame's own box. */
-  .frame {
-    --pad: calc(var(--lift) * (var(--layers) - 1) + 4px);
-    padding: var(--pad) 4px 4px var(--pad);
-    background: var(--game-bg);
-    border: 2px solid var(--game-grid);
-    border-radius: 8px;
-  }
-
-  .board {
-    position: relative;
-    width: min(
-      calc(90vw - var(--pad) - 8px),
-      calc(420px - var(--pad) - 8px),
-      calc(55vh * var(--ratio))
-    );
-  }
-
-  /* Placed absolutely, so a tile never takes part in sizing anything. Its
-     own size is the query container its text scales against. */
-  .tile {
-    position: absolute;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    padding: 0;
-    overflow: hidden;
-    container-type: inline-size;
-    transform: translate(
-      calc(var(--z) * var(--lift) * -1),
-      calc(var(--z) * var(--lift) * -1)
-    );
-    background: color-mix(in srgb, var(--game-bg) 55%, var(--bg-page));
-    border: 1px solid color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
-    border-radius: 4px;
-    box-shadow: 2px 2px 0
-      color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
-    line-height: 1.05;
-    cursor: pointer;
-    transition: background-color 120ms ease;
-  }
-
-  .tile:disabled {
-    cursor: default;
-  }
-
-  .top {
-    font-size: 42cqi;
-    font-weight: 700;
-  }
-
-  .sub {
-    max-width: 100%;
-    overflow: hidden;
-    font-size: 22cqi;
-    white-space: nowrap;
-  }
-
-  /* At the smallest sizes the word goes and the number or letter stays. */
-  @container (max-width: 30px) {
-    .sub {
-      display: none;
-    }
-  }
-
-  /* Suit colours from the game palette. Every face also says its kind in
-     words, so none of these is the only signal. */
-  .tile.dots {
-    color: var(--game-o);
-  }
-
-  .tile.bamboo {
-    color: color-mix(in srgb, var(--game-o) 55%, var(--game-text));
-  }
-
-  .tile.chars {
-    color: var(--game-x);
-  }
-
-  .tile.honour {
-    color: var(--game-text);
-  }
-
-  .tile.bonus {
-    color: color-mix(in srgb, var(--game-win-highlight) 70%, var(--game-text));
-  }
-
-  /* Selection and hints carry a mark as well as an outline, so neither rests
-     on colour alone. */
-  .tile.selected {
-    background: color-mix(
-      in srgb,
-      var(--game-win-highlight) 45%,
-      var(--bg-page)
-    );
-    outline: 3px solid var(--game-win-highlight);
-    outline-offset: -1px;
-  }
-
-  .tile.hint {
-    outline: 3px dashed var(--game-win-highlight);
-    outline-offset: -1px;
-  }
-
-  .tile.selected::after,
-  .tile.hint::after {
-    position: absolute;
-    top: 0;
-    right: 2px;
-    font-size: 10px;
-    color: var(--game-text);
-  }
-
-  .tile.selected::after {
-    content: '✓';
-  }
-
-  .tile.hint::after {
-    content: '★';
-  }
-
-  .tile:focus-visible {
-    outline: 3px solid var(--focus-ring);
-    outline-offset: -1px;
-  }
-
   .back {
     padding: 8px 16px;
     border: none;
@@ -548,7 +347,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .tile,
     .choices button {
       transition: none;
     }
