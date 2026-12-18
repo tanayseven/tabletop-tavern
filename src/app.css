@@ -8,8 +8,8 @@
  *   --game-*    the playing surface, pushed to higher contrast than the shell
  *               so pieces and grid lines stay legible
  *
- * The palette is a warm tavern at candlelight: parchment, aged wood, ale amber
- * and wine red. It replaces the greys carried over from the Bevy build.
+ * The palette is a warm tavern at candlelight: parchment, aged wood, honey amber
+ * and deep berry red. It replaces the greys carried over from the Bevy build.
  *
  * Light is the default; dark comes from the system preference. Setting
  * `data-theme="light"` or `"dark"` on <html> overrides the preference, for
@@ -23,8 +23,8 @@
   /* --- Shell, light --- */
   --tavern-bg: #f5e9d3; /* app background */
   --tavern-surface: #e8d2a8; /* cards, panels, nav bars */
-  --tavern-primary: #b8722e; /* primary buttons, active states (ale amber) */
-  --tavern-accent: #7a2e2e; /* secondary accent, highlights (wine) */
+  --tavern-primary: #b8722e; /* primary buttons, active states (honey amber) */
+  --tavern-accent: #7a2e2e; /* secondary accent, highlights (berry red) */
   --tavern-text-primary: #3b2415; /* headings, body text */
   --tavern-text-secondary: #6b5138; /* captions, muted text */
   --tavern-border: #a8825a; /* dividers, card borders */
@@ -102,7 +102,7 @@
  * literal colour, so a palette swap only touches the block above. They resolve
  * through whichever palette is live, so they need no light/dark variants of
  * their own -- each hover and active mix is written to move in the right
- * direction in both modes (towards the ale amber in light, towards the candle
+ * direction in both modes (towards the honey amber in light, towards the candle
  * glow in dark).
  */
 :root {
