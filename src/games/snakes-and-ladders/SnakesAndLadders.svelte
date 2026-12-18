@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import PlayersIcon from '../shared/PlayersIcon.svelte'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
@@ -318,7 +319,7 @@
     <div class="choices">
       {#each PLAYER_COUNTS as count (count)}
         <button onclick={() => update(chooseCount(setup, count))}>
-          {count} players
+          <PlayersIcon people={count} />{count} players
         </button>
       {/each}
     </div>
@@ -330,7 +331,7 @@
           <span class="token p{seat + 1}" aria-hidden="true">{seat + 1}</span>
           <span class="seat-name">{seatLabel(seat)}</span>
           {#if seat === 0}
-            <span class="fixed">Person</span>
+            <span class="fixed"><PlayersIcon people={1} />Person</span>
           {:else}
             <div
               class="toggle"
@@ -339,11 +340,13 @@
             >
               <button
                 aria-pressed={kind === 'person'}
-                onclick={() => setKind(seat, 'person')}>Person</button
+                onclick={() => setKind(seat, 'person')}
+                ><PlayersIcon people={1} />Person</button
               >
               <button
                 aria-pressed={kind === 'computer'}
-                onclick={() => setKind(seat, 'computer')}>Computer</button
+                onclick={() => setKind(seat, 'computer')}
+                ><PlayersIcon computers={1} />Computer</button
               >
             </div>
           {/if}
@@ -708,9 +711,11 @@
     display: flex;
   }
 
+  /* Narrower sides make room for the pictures of who plays, which would
+     otherwise push the toggle under its name at 400px with Linux's fonts. */
   .toggle button {
     font-size: 1rem;
-    padding: 8px 12px;
+    padding: 8px 8px;
   }
 
   /* --- Board and rules --- */

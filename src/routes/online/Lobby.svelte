@@ -8,6 +8,7 @@
   import { roomLink } from '../../lib/net/config'
   import { online, send } from '../../lib/net/session.svelte'
   import Invites from './Invites.svelte'
+  import PlayersIcon from '../../games/shared/PlayersIcon.svelte'
   import type { Difficulty } from '../../games/shared/difficulty'
 
   let { room, isHost }: { room: RoomView; isHost: boolean } = $props()
@@ -200,7 +201,7 @@
               <span class="who">{nameOf(seat.id)}</span>
               {#if seat.id === room.you}
                 <button onclick={() => send({ k: 'sit', seat: null })}
-                  >Stand up</button
+                  ><PlayersIcon people={1} />Stand up</button
                 >
               {/if}
             {:else if seat.kind === 'computer'}
@@ -211,24 +212,30 @@
                 <button
                   onclick={() =>
                     send({ k: 'computer', seat: index, difficulty: null })}
-                  >Remove</button
+                  ><PlayersIcon computers={1} />Remove</button
                 >
               {/if}
             {:else}
               <span class="who empty">Empty</span>
               <button onclick={() => send({ k: 'sit', seat: index })}>
-                {mySeat === -1 ? 'Sit here' : 'Move here'}
+                <PlayersIcon people={1} />{mySeat === -1
+                  ? 'Sit here'
+                  : 'Move here'}
               </button>
               {#if isHost && computer}
-                <select
-                  aria-label={`Add a computer player to seat ${index + 1}`}
-                  onchange={(event) => addComputer(index, event)}
-                >
-                  <option value="">Add computer…</option>
-                  {#each computer.difficulties as level (level.id)}
-                    <option value={level.id}>{level.label}</option>
-                  {/each}
-                </select>
+                <!-- A select can't hold a picture, so it stands beside it. -->
+                <span class="add-computer">
+                  <PlayersIcon computers={1} />
+                  <select
+                    aria-label={`Add a computer player to seat ${index + 1}`}
+                    onchange={(event) => addComputer(index, event)}
+                  >
+                    <option value="">Add computer…</option>
+                    {#each computer.difficulties as level (level.id)}
+                      <option value={level.id}>{level.label}</option>
+                    {/each}
+                  </select>
+                </span>
               {/if}
             {/if}
           </li>
@@ -421,6 +428,11 @@
 
   .who.empty {
     color: var(--text-muted);
+  }
+
+  .add-computer {
+    display: inline-flex;
+    align-items: center;
   }
 
   .start {

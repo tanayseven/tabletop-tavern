@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlayersIcon from '../shared/PlayersIcon.svelte'
   import { router } from '../../lib/router.svelte'
   import type { Difficulty, Rng } from '../shared/difficulty'
   import { createRoller } from '../shared/dice/roll.svelte'
@@ -230,7 +231,9 @@
     <p class="note">You play against computer players.</p>
     <div class="choices">
       {#each [2, 3, 4] as const as count (count)}
-        <button onclick={() => choosePlayers(count)}>{count} players</button>
+        <button onclick={() => choosePlayers(count)}
+          ><PlayersIcon people={1} computers={count - 1} />{count} players</button
+        >
       {/each}
     </div>
   {:else if step === 'difficulty'}
