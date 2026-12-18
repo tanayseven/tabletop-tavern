@@ -505,8 +505,9 @@
           lane, pick an angle, roll it, and watch the pins scatter. A game is
           ten frames scored the standard way, with strikes, spares and the extra
           balls of the tenth frame. Up to four bowlers take turns on one device,
-          and any of them can be a computer bowler of a chosen difficulty. No
-          networking and no saved scores — each game starts fresh.
+          and any of them can be a computer bowler of a chosen difficulty.
+          Bowlers on other devices can also play online (see Online play). No
+          saved scores — each game starts fresh.
         </p>
         <p>
           This is the first game in the app where something moves in real time.
@@ -569,7 +570,6 @@
           </li>
           <li>Fouls for crossing the foul line.</li>
           <li>Handicaps, teams and league-style match scoring.</li>
-          <li>Online play against people on other devices.</li>
           <li>High scores and statistics kept between sessions.</li>
           <li>Animations and sound beyond the ball and pins moving.</li>
           <li>
@@ -1070,6 +1070,51 @@
           status text. Slow motion, on the pause screen, is there for anyone who
           wants to follow the pins more easily.
         </p>
+
+        <h2>Online play</h2>
+        <p>
+          A game of bowling can be played by one to four people on different
+          devices, with anyone else in the room watching.
+        </p>
+        <ul>
+          <li>
+            Online play is reached from the menu's "Play online" button, as
+            described in the Tic Tac Toe document: one person hosts a room of up
+            to ten people and shares its link or code, and everyone in the room
+            who isn't playing watches.
+          </li>
+          <li>
+            Any seat can be a person in the room or a computer bowler at any of
+            the four difficulties. Bowlers take turns in the order they sat
+            down, each rolling their own frame, as at one device.
+          </li>
+          <li>
+            Only the bowler whose turn it is can choose a starting board and an
+            aim and roll; everyone else sees whose turn it is.
+          </li>
+          <li>
+            The small random wobble every ball gets is added on the host's
+            device, so the ball goes down the same line on every screen. Every
+            shot is played out once, on the host's device. Each screen then
+            shows the same shot moving, replayed from where everything stood
+            when it was struck, before settling on the host's result. With
+            reduced motion turned on, the result appears straight away.
+          </li>
+          <li>
+            The score sheet fills in on every screen together. When the tenth
+            frame is finished, any bowler can start a new game.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every shot before playing it, so a shot out of turn, or one the
+            controls could never have produced, is ignored however it was sent.
+          </li>
+          <li>
+            If a player's connection drops, their seat is kept and everyone sees
+            that the game is waiting for them to come back. The host can end the
+            game at any time, which takes everyone back to the room.
+          </li>
+        </ul>
 
         <h2>Testing</h2>
         <p>
@@ -1732,86 +1777,6 @@
         </ol>
         <h4>Rough size</h4>
         <p>Small: arithmetic and a few setup fields.</p>
-
-        <h3>Online play against people on other devices.</h3>
-        <h4>Summary</h4>
-        <p>
-          Bowling with friends who are elsewhere. Left out because the app has
-          no networking at all, and it would be the first game to need it.
-        </p>
-        <h4>Behaviour and rules</h4>
-        <ul>
-          <li>
-            One device hosts and shares a short code; up to three others join.
-            The host sets the seats, levels and aiming style. Turns follow the
-            same seat order as on one device.
-          </li>
-          <li>
-            Only each ball's start, angle and wobble are sent; every device runs
-            the same pin rules in the same fixed steps and reaches the same
-            result. The host's result is final if they ever disagree.
-          </li>
-          <li>
-            A bowler who drops out is taken over by a Medium computer bowler
-            until they return. A bowler who does not roll within two minutes
-            gets a reminder, then is taken over the same way.
-          </li>
-          <li>
-            Pause is not available online; the game waits only for the bowler
-            whose turn it is.
-          </li>
-        </ul>
-        <h4>Interface and layout</h4>
-        <ul>
-          <li>
-            A "Host" and "Join" choice on the bowlers screen, and a waiting room
-            listing who has joined. The code is typed with any keyboard, on
-            screen or real.
-          </li>
-          <li>
-            During play, other people's balls are watched live with the controls
-            locked, as for computer turns now, and the status line names the
-            bowler.
-          </li>
-          <li>
-            A connection word ("Online", "Reconnecting") in the header, not a
-            colour alone. No new rows, so the 400 by 600 layout is unchanged.
-          </li>
-        </ul>
-        <h4>What it depends on</h4>
-        <ul>
-          <li>
-            A server or peer-to-peer connection, which the app doesn't have.
-          </li>
-          <li>
-            Risk: privacy and moderation for anything beyond codes shared in
-            person, and keeping results identical on every device.
-          </li>
-        </ul>
-        <h4>Testing</h4>
-        <ul>
-          <li>Two devices given the same ball show the same pins falling.</li>
-          <li>Controls are locked on every device but the bowler's.</li>
-          <li>
-            A dropped bowler is replaced by a Medium computer and can rejoin at
-            their next frame.
-          </li>
-          <li>A bowler idle for two minutes is reminded, then replaced.</li>
-          <li>A wrong code is refused with a clear message.</li>
-          <li>The final sheet is identical on every device.</li>
-        </ul>
-        <h4>Open questions</h4>
-        <ol>
-          <li>Chat? Assumed none; quick reactions only, if anything.</li>
-          <li>
-            Local network only, or over the internet? Assumed local network
-            first.
-          </li>
-        </ol>
-        <h4>Rough size</h4>
-        <p>
-          Large: the networking is new to the whole app, not just this game.
-        </p>
 
         <h3>High scores and statistics kept between sessions.</h3>
         <h4>Summary</h4>

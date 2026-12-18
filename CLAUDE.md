@@ -157,7 +157,10 @@ A room holds up to ten people. The host's device runs the game: guests send
 only what they want to do, the host checks it against the game's own rules,
 and everyone is sent a fresh view of the room. Nobody's device holds anything
 it isn't allowed to see, except the host's. There is no public list of
-rooms. Normally the signalling server introduces devices: the host shares the
+rooms. Players reach it from the menu's Play online button, or from the
+Play online button in the header of any game that has an `online` entry,
+which opens `#/online?game=<id>` so the room starts with that game chosen.
+Normally the signalling server introduces devices: the host shares the
 room's link (or six-letter code) and anyone who opens it joins. If the host
 can't reach the server, or a guest can't, the host falls back to invites: a
 single-use link per guest, answered by a reply code the host pastes in, each
@@ -372,7 +375,7 @@ wants a different shape.
 
 Most of the fifty games are square boards, which is what keeps portrait the
 right shape, but the card tables (Klondike, Spider, FreeCell) are genuinely
-wide and several screens are tight at 400×600. Darts, Backgammon, Blackjack
+wide and several screens are tight at 400×600. Darts, Backgammon, Twenty-One
 and Sea Battle cap their board by the height left after their other rows
 (`calc(100vh - …px)`) because the shared rule alone overflowed the stage. A
 game that carries more than a status line and an endgame row under its board
