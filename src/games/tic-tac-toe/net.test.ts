@@ -6,7 +6,7 @@ const rng0 = () => 0
 const rng1 = () => 0.99
 
 function marked(tossWinner = 0, mark: 'X' | 'O' = 'X'): OnlineState {
-  const state = ticTacToe.init(2, tossWinner === 0 ? rng0 : rng1)
+  const state = ticTacToe.init(2, tossWinner === 0 ? rng0 : rng1, {})
   return ticTacToe.apply(state, tossWinner, { type: 'mark', mark }, rng0)!
 }
 
@@ -21,7 +21,7 @@ function play(state: OnlineState, ...moves: [number, number][]): OnlineState {
 
 describe('online Tic Tac Toe', () => {
   it('lets only the toss winner pick a mark, and that mark moves first', () => {
-    const state = ticTacToe.init(2, rng1)
+    const state = ticTacToe.init(2, rng1, {})
     expect(state.tossWinner).toBe(1)
     expect(ticTacToe.toAct(state)).toEqual([1])
     expect(
@@ -102,7 +102,7 @@ describe('online Tic Tac Toe', () => {
 
   it('has a computer that picks a mark, plays, and leaves rematches to people', () => {
     const brain = ticTacToe.computer!
-    const fresh = ticTacToe.init(2, rng1)
+    const fresh = ticTacToe.init(2, rng1, {})
     expect(brain.choose(fresh, 1, 'hard', rng0)).toEqual({
       type: 'mark',
       mark: 'X',
