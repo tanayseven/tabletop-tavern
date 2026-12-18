@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
   <title id="title">Tabletop Tavern</title>
-  <!-- Tabletop Tavern mark: an ale tankard whose body is the face of a die,
-       on a dark wood tile. Colours come from the tavern palette. -->
+  <!-- Tabletop Tavern mark: a six-sided die resting on a dark wood tile.
+       Colours come from the tavern palette. -->
   <defs>
     <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#3b2415"/>
@@ -11,14 +11,6 @@
       <stop offset="0" stop-color="#e0a040" stop-opacity="0.3"/>
       <stop offset="1" stop-color="#e0a040" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="ale" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#e9b357"/>
-      <stop offset="0.55" stop-color="#e0a040"/>
-      <stop offset="1" stop-color="#c8842f"/>
-    </linearGradient>
-    <clipPath id="body">
-      <rect x="118" y="178" width="232" height="250" rx="34"/>
-    </clipPath>
   </defs>
 
   <!-- Tile -->
@@ -26,52 +18,38 @@
   <rect x="16" y="16" width="480" height="480" rx="104" fill="url(#glow)"/>
   <rect x="34" y="34" width="444" height="444" rx="88" fill="none" stroke="#a8825a" stroke-opacity="0.45" stroke-width="6"/>
 
-  <g transform="translate(-26 6)">
   <!-- Shadow on the table -->
-  <ellipse cx="262" cy="440" rx="170" ry="22" fill="#000" fill-opacity="0.35"/>
+  <path d="M112 352 L256 435 L424 338 L300 266 Z" fill="#000" fill-opacity="0.35"/>
 
-  <!-- Handle -->
-  <path d="M346 232 C430 228 440 252 440 300 C440 352 424 376 346 372"
-        fill="none" stroke="#b8722e" stroke-width="38" stroke-linecap="round"/>
-  <path d="M346 232 C430 228 440 252 440 300 C440 352 424 376 346 372"
-        fill="none" stroke="#7a2e2e" stroke-opacity="0.25" stroke-width="10" stroke-linecap="round"/>
+  <!-- The die, drawn in isometric view. Each face is a unit square mapped onto
+       the cube, so its pips foreshorten with it. The gaps between faces are
+       the die's rounded edges, left dark. -->
+  <path d="M256 92 L400 175 L400 341 L256 424 L112 341 L112 175 Z"
+        fill="#4a3826" stroke="#4a3826" stroke-width="18" stroke-linejoin="round"/>
 
-  <!-- Tankard body: a die face -->
-  <rect x="118" y="178" width="232" height="250" rx="34" fill="url(#ale)"/>
-  <g clip-path="url(#body)">
-    <!-- Hoops -->
-    <rect x="100" y="400" width="270" height="30" fill="#b8722e"/>
-    <rect x="100" y="404" width="270" height="4" fill="#f5e9d3" fill-opacity="0.25"/>
-    <!-- Glass highlight -->
-    <rect x="140" y="210" width="16" height="180" rx="8" fill="#f5e9d3" fill-opacity="0.35"/>
+  <!-- Top: one -->
+  <g transform="matrix(144 -83 144 83 112 175)">
+    <rect x="0.03" y="0.03" width="0.94" height="0.94" rx="0.14" fill="#f5e9d3"/>
+    <circle cx="0.5" cy="0.5" r="0.13" fill="#7a2e2e"/>
   </g>
-  <!-- Five pips -->
-  <g fill="#7a2e2e">
-    <circle cx="186" cy="252" r="22"/>
-    <circle cx="282" cy="252" r="22"/>
-    <circle cx="234" cy="306" r="22"/>
-    <circle cx="186" cy="360" r="22"/>
-    <circle cx="282" cy="360" r="22"/>
+  <!-- Left: five -->
+  <g transform="matrix(144 83 0 166 112 175)">
+    <rect x="0.03" y="0.03" width="0.94" height="0.94" rx="0.14" fill="#e8d2a8"/>
+    <g fill="#7a2e2e">
+      <circle cx="0.25" cy="0.25" r="0.1"/>
+      <circle cx="0.75" cy="0.25" r="0.1"/>
+      <circle cx="0.5" cy="0.5" r="0.1"/>
+      <circle cx="0.25" cy="0.75" r="0.1"/>
+      <circle cx="0.75" cy="0.75" r="0.1"/>
+    </g>
   </g>
-
-  <!-- Foam head, spilling over the rim -->
-  <g fill="#f5e9d3">
-    <path d="M104 190 C104 176 120 168 134 168 L336 168 C352 168 364 178 364 192
-             C364 206 356 210 352 214 C350 240 326 244 326 218
-             C318 216 300 214 292 214 C290 228 276 230 274 214
-             L170 214 C168 246 140 246 142 216 C126 214 104 206 104 190 Z"/>
-    <circle cx="146" cy="160" r="38"/>
-    <circle cx="200" cy="130" r="46"/>
-    <circle cx="262" cy="124" r="50"/>
-    <circle cx="320" cy="148" r="42"/>
-    <circle cx="232" cy="168" r="40"/>
-  </g>
-  <g fill="#e8d2a8">
-    <circle cx="190" cy="186" r="8"/>
-    <circle cx="268" cy="192" r="6"/>
-    <circle cx="318" cy="184" r="7"/>
-  </g>
-  <circle cx="244" cy="104" r="11" fill="#fffaf0"/>
-  <circle cx="190" cy="120" r="6" fill="#fffaf0"/>
+  <!-- Right: three -->
+  <g transform="matrix(144 -83 0 166 256 258)">
+    <rect x="0.03" y="0.03" width="0.94" height="0.94" rx="0.14" fill="#b8a183"/>
+    <g fill="#7a2e2e">
+      <circle cx="0.75" cy="0.25" r="0.1"/>
+      <circle cx="0.5" cy="0.5" r="0.1"/>
+      <circle cx="0.25" cy="0.75" r="0.1"/>
+    </g>
   </g>
 </svg>

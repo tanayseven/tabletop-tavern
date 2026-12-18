@@ -375,7 +375,7 @@ wants a different shape.
 
 Most of the fifty games are square boards, which is what keeps portrait the
 right shape, but the card tables (Klondike, Spider, FreeCell) are genuinely
-wide and several screens are tight at 400×600. Darts, Backgammon, Blackjack
+wide and several screens are tight at 400×600. Darts, Backgammon, Twenty-One
 and Sea Battle cap their board by the height left after their other rows
 (`calc(100vh - …px)`) because the shared rule alone overflowed the stage. A
 game that carries more than a status line and an endgame row under its board

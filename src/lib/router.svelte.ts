@@ -20,6 +20,14 @@ export type Route =
       game: string | null
     }
 
+/**
+ * Games that have been renamed, old id first. A bookmark or shared link to
+ * the old id still opens the game rather than falling back to the menu.
+ */
+const RENAMED_GAMES: ReadonlyMap<string, string> = new Map([
+  ['blackjack', 'twenty-one'],
+])
+
 export function parseHash(hash: string): Route {
   // Tolerate '', '#', '#/', and a trailing slash. Only the online start
   // screen reads the query string; everywhere else ignores it.
@@ -31,7 +39,7 @@ export function parseHash(hash: string): Route {
   if (path === '/privacy') return { name: 'privacy' }
 
   const game = /^\/game\/([a-z0-9-]+)$/.exec(path)
-  if (game) return { name: 'game', id: game[1] }
+  if (game) return { name: 'game', id: RENAMED_GAMES.get(game[1]) ?? game[1] }
 
   if (path === '/online') {
     // Only a well-formed game id is passed on; anything else is dropped.
