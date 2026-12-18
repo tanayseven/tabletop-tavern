@@ -3,12 +3,12 @@ import { cardCode, packs, parseCard, shuffle, type Card } from './cards'
 import {
   ACTIONS,
   deal,
-  maxBet,
   newGame,
   playOutDealer,
   type Action,
   type Decks,
   type Game,
+  type Tally,
 } from './game'
 
 /**
@@ -32,8 +32,8 @@ export function seeded(seed: number): Rng {
 
 export interface Rig {
   decks?: Decks
-  chips?: number
-  bet?: number
+  /** The session tally so far; empty by default. */
+  tally?: Tally
   /** Cards on top of an otherwise shuffled shoe, top first. */
   top?: string[]
   /** The whole shoe, top first; every other card starts in the discards. */
@@ -66,11 +66,10 @@ export function rigged(rig: Rig): Game {
     for (const code of rig.top ?? []) takeOut(rest, code)
     shoe = [...(rig.top ?? []), ...rest]
   }
-  const chips = rig.chips ?? newGame(decks, rng).chips
+  const fresh = newGame(decks, rng)
   let game: Game = {
-    ...newGame(decks, rng),
-    chips,
-    bet: Math.min(rig.bet ?? 10, maxBet(chips)),
+    ...fresh,
+    tally: rig.tally ?? fresh.tally,
     shoe: shoe.map(parseCard),
     discards: discards.map(parseCard),
   }
