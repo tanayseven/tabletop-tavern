@@ -12,7 +12,7 @@ section: games
 maintainer: Tanay PrabhuDesai
 description: A collection of tabletop games.
 homepage: https://tabletoptavern.tanay.tech
-license: MIT
+license: AGPL-3.0-or-later
 overrides:
   archlinux:
     depends:

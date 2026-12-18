@@ -108,3 +108,31 @@ This started as a [Bevy](https://bevyengine.org) (Rust) app. It was migrated to
 TypeScript to make web, desktop and mobile a single build rather than four
 cross-compilation targets. The Bevy version is preserved in git history at
 commit `5992733`.
+
+## Licence
+
+Copyright (C) 2026 Tanay PrabhuDesai
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License along
+with this program, in [LICENSE](LICENSE). If not, see
+<https://www.gnu.org/licenses/>.
+
+Because the licence covers use over a network, anyone who runs a modified
+version for others to use online must offer those users its source. The game
+links to this repository from its menu and the website's footer for that
+reason; keep those links pointing at the source of what's actually running.
+
+Releases up to and including `2026.12.18.3` (and every `v*` tag) were published
+under the MIT licence, and anyone who has them keeps that licence for those
+copies. Everything after that is under AGPL-3.0-or-later. Third-party files
+keep their own licences, such as the Apache-2.0 Gradle wrapper under
+`src-tauri/gen/android/`.
