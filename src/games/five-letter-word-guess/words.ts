@@ -21,7 +21,7 @@ const ANSWER_TEXT = `
   chief child civil claim class clean clear clerk click climb clock close
   cloud coach coast count court cover craft crane crash cream crime cross
   crowd crown curve cycle daily dance death delay depth dirty doubt dozen
-  draft drama dream dress drink drive eager early earth eight elect empty
+  draft drama dream dress drift drive eager early earth eight elect empty
   enemy enjoy enter entry equal error event every exact exist extra faith
   false fault feast field fifth fifty fight final first flame flash fleet
   floor fluid focus force forty found frame fresh front frost fruit funny
@@ -69,7 +69,7 @@ const GUESS_ONLY_TEXT = `
   bunny burns burnt burst bushy cacao cakes calls camel camps canal canny
   canoe caper cards carol carts carve cases caste cater cease cedar cells
   chant chaos cheek cheer chess chewy chick chili chime chips chirp choir
-  choke chord chore chose chunk churn cider cigar cinch cited cites civic
+  choke chord chore chose chunk churn cinch cited cites civic
   clamp clang clank clash clasp claws cliff clips cloak clove clown clubs
   clues coals coats cobra cocoa coded codes coils coins colds color comet
   comic cooks cools copes coral cords corny costs couch cough could crabs
@@ -79,8 +79,8 @@ const GUESS_ONLY_TEXT = `
   deals dealt debit debut decal decay decks decoy deeds delta demon denim
   dense depot derby devil diary digit dimly diner dingy disco disks ditch
   diver dizzy docks dodge dodgy dogma doing dolls dolly donor doors doses
-  dough dowel dozed drain drank drawn draws dread dried dries drift drill
-  drone droop drops drown drums drunk dryer ducks dummy dumps dunes dusty
+  dough dowel dozed drain drank drawn draws dread dried dries drill drink
+  drone droop drops drown drums dryer ducks dummy dumps dunes dusty
   dwarf dwell dying eagle easel eaten eater ebony edged edges eerie elbow
   elder elite elves email ember enact ended endow ensue epoch equip erase
   erode essay ethic evade evict evoke excel exert exile expel fable faced
@@ -109,7 +109,7 @@ const GUESS_ONLY_TEXT = `
   jacks jaded jails jeans jeeps jelly jerks jests jetty jewel joker jokes
   jolly jolts joust juicy jumbo jumps jumpy karma kayak kebab keeps kicks
   kills kinds kings kiosk kites kitty knack knead kneel knees knelt knobs
-  knock knots known knows koala labor laced laces lacks laden ladle lager
+  knock knots known knows koala labor laced laces lacks laden ladle
   lakes lamps lance lanes lapse lasso lasts latch latte lawns leads leafy
   leaks leans leaps leapt lease leash leech lefty lends liars libel liked
   likes lilac limbs limes limps lined linen liner lines lingo links lions
@@ -131,7 +131,7 @@ const GUESS_ONLY_TEXT = `
   parks parse parts pasta paste pasty patch pause paved paves pawns peach
   peaks pears pecan pedal peels peers penal pence perch perky pesky pests
   petal petty phony picks picky piers piety piled piles pills pinch pinky
-  pints pious piper pipes pivot pixel pizza plaid plank plans plays plaza
+  pious piper pipes pivot pixel pizza plaid plank plans plays plaza
   plead pleat plied plots ploys plugs plumb plume plump plums plunk plush
   poems poets poker polar poles polka polls ponds pools poppy porch pores
   ports posed poser poses posts pouch pours prank prawn prays preen pried
@@ -171,7 +171,7 @@ const GUESS_ONLY_TEXT = `
   tapir tardy tarot tarts tasks tasty taunt teams tears teary tease teddy
   teeth tells tempo tempt tends tenor tense tenth tents terms tests texts
   theft their there these thief thigh thorn those threw thumb thump thyme
-  tidal tides tiers tiles tilts timed times timid tipsy titan toads tolls
+  tidal tides tiers tiles tilts timed times timid titan toads tolls
   tombs tones tongs tonic tools tooth topaz torch torso totem tours towel
   towns toxic toxin toyed trace trait tramp traps trash trawl trays tread
   trees treks trims trips trite troll troop trots trout truce trunk tubes
@@ -180,12 +180,12 @@ const GUESS_ONLY_TEXT = `
   ulcer ultra unfit unify unite units unlit unset untie unzip usage users
   usher using utter vague valet valve vapor vases vault veils veins venom
   venue verbs verge verse vests vibes views vigor villa vines vinyl viola
-  viper virus visor vista vivid vocal vodka vogue voter votes vouch vowed
+  viper virus visor vista vivid vocal vogue voter votes vouch vowed
   vowel wacky waded wafer wager wages wagon waist waits waive wakes walks
   walls waltz wands wants wards wares warms warns warps wasps waved waves
   waxed weary weave wedge weeds weedy weeks weeps weigh weird wells whack
   whale wheat where which whiff whims whine whiny whips whirl whisk whose
-  widen widow width wield wilds wills windy wines wings winks wiped wiper
+  widen widow width wield wilds wills windy wings winks wiped wiper
   wipes wired wires wiser witty wives woken women woods woody woozy words
   wordy works worms worse worst would wound woven wraps wrath wreck wrist
   yacht yards yarns yawns years yeast yells yelps yield yolks zebra zeros

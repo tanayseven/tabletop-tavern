@@ -136,9 +136,19 @@ jobs:
           role-to-assume: 'arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-actions-for-tabletop-tavern'
           aws-region: us-east-1
 
-      # No CloudFront invalidation: the role is scoped to S3 only, so updates
-      # serve stale from the edge until the cache TTL expires.
+      # No CloudFront invalidation: the role is scoped to S3 only. Instead the
+      # pages (the landing page, play/index.html and privacy/index.html) are
+      # uploaded with no-cache, so the edge revalidates them on every request and
+      # a release shows up straight away. Everything else keeps the default
+      # caching: the assets are hashed and change name with each build, so a
+      # stale copy is never served in place of a new one (the unhashed favicons
+      # can lag, which is harmless). The pages go last, so none ever points at
+      # assets not yet uploaded.
       # The landing page at the root, the game under play/. Files from before the
       # game moved to play/ stay in the bucket, unreferenced but harmless.
       - name: Deploy to S3
-        run: aws s3 cp --recursive dist-site/ s3://tabletoptavern.tanay.tech/
+        run: |
+          aws s3 cp --recursive dist-site/ s3://tabletoptavern.tanay.tech/ --exclude '*.html'
+          aws s3 cp --recursive dist-site/ s3://tabletoptavern.tanay.tech/ \
+            --exclude '*' --include '*.html' \
+            --cache-control no-cache --content-type 'text/html; charset=utf-8'
