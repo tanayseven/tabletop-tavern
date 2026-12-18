@@ -1,8 +1,8 @@
 import type { Rng } from '../shared/difficulty'
 
 /**
- * Playing cards and hand totals: the part of Blackjack that knows nothing
- * about bets, turns or the dealer. Kept apart from the rules so it can be
+ * Playing cards and hand totals: the part of Twenty-One that knows nothing
+ * about turns, results or the dealer. Kept apart from the rules so it can be
  * promoted to `../shared/` alongside the other card games' decks one day.
  */
 
@@ -91,7 +91,7 @@ export function cardValue(card: Card): number {
   return Math.min(card.rank, 10)
 }
 
-/** 10, Jack, Queen and King: the cards that make a blackjack with an ace. */
+/** 10, Jack, Queen and King: the cards that make a natural with an ace. */
 export function isTenValue(card: Card): boolean {
   return cardValue(card) === 10
 }
@@ -120,7 +120,7 @@ export function isTwoCardTwentyOne(cards: readonly Card[]): boolean {
   return cards.length === 2 && handTotal(cards).total === 21
 }
 
-/** `Soft 17`, `16` or `Bust (24)`; the caller decides when it is a blackjack. */
+/** `Soft 17`, `16` or `Bust (24)`; the caller decides when it is a natural. */
 export function totalText(cards: readonly Card[]): string {
   const { total, soft } = handTotal(cards)
   if (total > 21) return `Bust (${total})`

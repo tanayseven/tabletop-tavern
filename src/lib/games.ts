@@ -417,12 +417,12 @@ export const GAMES: readonly GameEntry[] = [
     load: () => import('../games/hearts/Hearts.svelte'),
   },
   {
-    id: 'blackjack',
+    id: 'twenty-one',
     category: 'Card games',
-    title: 'Blackjack',
-    keywords: ['21', 'twenty-one'],
+    title: 'Twenty-One',
+    keywords: ['21'],
     status: 'ready',
-    load: () => import('../games/blackjack/Blackjack.svelte'),
+    load: () => import('../games/twenty-one/TwentyOne.svelte'),
   },
   {
     id: 'memory-match',

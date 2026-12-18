@@ -2,7 +2,7 @@ import { hide, show } from '../kit'
 import type { Scene, Sprite } from '../scene'
 
 /**
- * Blackjack: the dealer shows a 9 over a face-down card; the player's King
+ * Twenty-One: the dealer shows a 9 over a face-down card; the player's King
  * and 6 make 16, a hit brings a 5 for 21, and the dealer turns over an 8 and
  * stands on 17. Each card is a face (a rect) and its corner (a text), both
  * hidden until dealt.
@@ -49,7 +49,7 @@ function total(y: number): Sprite {
   return { kind: 'text', x: 92, y, text: '', size: 7, role: 'muted' }
 }
 
-export default function blackjack(): Scene {
+export default function twentyOne(): Scene {
   return {
     width: W,
     height: H,
@@ -76,7 +76,7 @@ export default function blackjack(): Scene {
       // A hit: the 5 makes 21, and the hand stands by itself.
       { p2: show, p2i: show, player: { text: '21', role: 'win' } },
       { hole: hide, d1: show, d1i: show, dealer: { text: '17' } },
-      { player: { text: 'Win +100', role: 'win' } },
+      { player: { text: 'Win', role: 'win' } },
     ],
   }
 }
