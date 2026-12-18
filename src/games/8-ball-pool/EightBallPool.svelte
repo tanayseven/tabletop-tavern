@@ -15,10 +15,10 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import { applyPlan, chooseShot, DIFFICULTIES } from './ai'
+  import PoolTable, { RAIL } from './PoolTable.svelte'
   import {
     callPocket,
     canShoot,
-    groupOf,
     groupsText,
     mustCall,
     newRack,
@@ -31,12 +31,7 @@
     type Seat,
   } from './game'
   import {
-    aimEnd,
-    BALL_RADIUS,
     DEGREE,
-    FOOT_SPOT,
-    HEAD_STRING,
-    LENGTH,
     POCKETS,
     restingBalls,
     rotate,
@@ -58,8 +53,6 @@
   const AIM_SWEEP_MS = 500
   /** Frames are capped so a stalled tab can't make one frame do a second's work. */
   const MAX_TICKS_PER_FRAME = 12
-  /** Rail width around the felt, in table inches. */
-  const RAIL = 3.5
   /** How far one press of a move button or arrow key nudges the cue ball. */
   const NUDGE = 0.5
 
@@ -128,7 +121,6 @@
 
   const cue = $derived(balls[0])
   const showAim = $derived(!rolling && !over && !cue.down)
-  const aimLine = $derived(aimEnd(balls, cue, aim))
   const aimDegrees = $derived(
     Math.round(((Math.atan2(aim.x, -aim.y) / DEGREE + 360) % 360) * 10) / 10,
   )
@@ -453,16 +445,6 @@
 
   // --- Drawing ------------------------------------------------------------
 
-  function ballClass(id: number): string {
-    const g = groupOf(id)
-    return g === 'cue' ? 'cue' : g === 'eight' ? 'eight' : g
-  }
-
-  function ballLabel(b: Ball): string {
-    if (b.id === 0) return 'Cue ball'
-    return `${b.id} ball, ${ballClass(b.id) === 'eight' ? 'the 8' : ballClass(b.id).slice(0, -1)}`
-  }
-
   const tableLabel = $derived(
     `Pool table. Aim ${aimDegrees} degrees, power ${Math.round(power)}.` +
       (placing && inHand ? ' Placing the cue ball.' : ''),
@@ -516,123 +498,21 @@
       <span class="short">{groupsShort}</span>
     </p>
 
-    <!-- The table takes focus for the keyboard controls; every one of them
-         also has a visible button below. "application" is the right role for
-         a surface that handles its own keys, but Svelte's checker doesn't
-         count it as interactive. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <svg
-      bind:this={svg}
-      class="table"
-      class:placing={placing && inHand}
-      viewBox={`${-RAIL} ${-RAIL} ${WIDTH + 2 * RAIL} ${LENGTH + 2 * RAIL}`}
-      role="application"
-      aria-label={tableLabel}
-      tabindex="0"
+    <PoolTable
+      bind:svg
+      {balls}
+      {drops}
+      {aim}
+      {showAim}
+      {called}
+      placing={placing && inHand}
+      label={tableLabel}
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
       onpointerup={() => (dragging = false)}
       onpointercancel={() => (dragging = false)}
       onkeydown={onKeyDown}
-    >
-      <defs>
-        <clipPath id="pool-ball-clip">
-          <circle r={BALL_RADIUS} />
-        </clipPath>
-      </defs>
-      <rect
-        class="rail"
-        x={-RAIL}
-        y={-RAIL}
-        width={WIDTH + 2 * RAIL}
-        height={LENGTH + 2 * RAIL}
-        rx="1.5"
-      />
-      <rect class="felt" x="0" y="0" width={WIDTH} height={LENGTH} />
-      <line
-        class="head-string"
-        x1="0"
-        y1={HEAD_STRING}
-        x2={WIDTH}
-        y2={HEAD_STRING}
-      />
-      <circle class="spot" cx={FOOT_SPOT.x} cy={FOOT_SPOT.y} r="0.35" />
-
-      {#each POCKETS as pocket, i (i)}
-        <circle class="pocket" cx={pocket.x} cy={pocket.y} r={pocket.r} />
-        {#if called === i}
-          <circle
-            class="called"
-            cx={pocket.x}
-            cy={pocket.y}
-            r={pocket.r + 0.6}
-          />
-          <text
-            class="called-label"
-            x={pocket.x === 0
-              ? 4.5
-              : pocket.x === WIDTH
-                ? WIDTH - 4.5
-                : pocket.x}
-            y={pocket.y === 0
-              ? 4.5
-              : pocket.y === LENGTH
-                ? LENGTH - 4.5
-                : pocket.y}
-          >
-            8
-          </text>
-        {/if}
-      {/each}
-
-      {#if showAim}
-        <line class="aim" x1={cue.x} y1={cue.y} x2={aimLine.x} y2={aimLine.y} />
-        {#if aimLine.ball !== null}
-          <circle class="ghost" cx={aimLine.x} cy={aimLine.y} r={BALL_RADIUS} />
-        {/if}
-      {/if}
-
-      {#each drops as drop (drop.id)}
-        {@const p = POCKETS[drop.pocket]}
-        <g transform={`translate(${p.x} ${p.y})`}>
-          <g class="sinking">
-            <circle class={`ball ${ballClass(drop.id)}`} r={BALL_RADIUS} />
-          </g>
-        </g>
-      {/each}
-
-      {#each balls as b (b.id)}
-        {#if !b.down}
-          <g
-            class="ball-group"
-            transform={`translate(${b.x} ${b.y})`}
-            aria-label={ballLabel(b)}
-            role="img"
-          >
-            <circle class={`ball ${ballClass(b.id)}`} r={BALL_RADIUS} />
-            {#if groupOf(b.id) === 'stripes'}
-              <rect
-                class="band"
-                clip-path="url(#pool-ball-clip)"
-                x={-BALL_RADIUS}
-                y={-BALL_RADIUS * 0.55}
-                width={BALL_RADIUS * 2}
-                height={BALL_RADIUS * 1.1}
-              />
-            {/if}
-            <circle class="edge" r={BALL_RADIUS} />
-            {#if b.id !== 0}
-              <circle class="number-disc" r={BALL_RADIUS * 0.55} />
-              <text class="number" y="0.05">{b.id}</text>
-            {/if}
-          </g>
-        {/if}
-      {/each}
-
-      {#if showAim && placing && inHand}
-        <circle class="in-hand" cx={cue.x} cy={cue.y} r={BALL_RADIUS + 0.8} />
-      {/if}
-    </svg>
+    />
 
     <div class="controls">
       <div class="row shot-row">
@@ -724,21 +604,8 @@
 </div>
 
 <style>
-  /* The felt, cushions, pockets and balls are mixed from the game palette, so
-     both themes work without a colour of their own. Solids and stripes differ
-     by shape (a full colour against a band) and by number, never by colour
-     alone. */
+  /* The table's own palette lives in PoolTable.svelte. */
   .game {
-    --felt: color-mix(in srgb, var(--game-o) 70%, var(--game-bg));
-    --rail: color-mix(in srgb, var(--game-x) 55%, var(--game-grid));
-    --pocket: color-mix(in srgb, var(--game-text) 80%, var(--game-grid));
-    --ball-cue: var(--game-bg);
-    --ball-solid: var(--game-x);
-    --ball-stripe: var(--game-win-highlight);
-    --ball-eight: var(--game-text);
-    --aim-line: var(--game-bg);
-    --win: var(--game-win-highlight);
-
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -832,126 +699,6 @@
    */
   .game {
     --table-width: min(90vw, 37.5vh, 420px, calc((100vh - 240px) * 57 / 107));
-  }
-
-  .table {
-    display: block;
-    width: var(--table-width);
-    aspect-ratio: 57 / 107;
-    flex: none;
-    touch-action: none;
-    cursor: crosshair;
-  }
-
-  .table.placing {
-    cursor: pointer;
-  }
-
-  .rail {
-    fill: var(--rail);
-  }
-
-  .felt {
-    fill: var(--felt);
-  }
-
-  /* Mixed towards the felt rather than faded with opacity, so the markings
-     read the same in both palettes. */
-  .head-string {
-    stroke: color-mix(in srgb, var(--aim-line) 60%, var(--felt));
-    stroke-width: 0.2;
-    stroke-dasharray: 1 1;
-  }
-
-  .spot {
-    fill: color-mix(in srgb, var(--aim-line) 60%, var(--felt));
-  }
-
-  .pocket {
-    fill: var(--pocket);
-  }
-
-  .called {
-    fill: none;
-    stroke: var(--win);
-    stroke-width: 0.6;
-  }
-
-  .called-label {
-    fill: var(--win);
-    font-size: 2.6px;
-    font-weight: 700;
-    text-anchor: middle;
-    dominant-baseline: central;
-  }
-
-  .aim {
-    stroke: var(--aim-line);
-    stroke-width: 0.25;
-    stroke-dasharray: 0.8 0.6;
-  }
-
-  .ghost {
-    fill: none;
-    stroke: var(--aim-line);
-    stroke-width: 0.25;
-  }
-
-  .ball.cue,
-  .ball.stripes {
-    fill: var(--ball-cue);
-  }
-
-  .ball.solids {
-    fill: var(--ball-solid);
-  }
-
-  .ball.eight {
-    fill: var(--ball-eight);
-  }
-
-  .band {
-    fill: var(--ball-stripe);
-  }
-
-  .edge {
-    fill: none;
-    stroke: var(--game-text);
-    stroke-width: 0.12;
-  }
-
-  .number-disc {
-    fill: var(--ball-cue);
-  }
-
-  .number {
-    fill: var(--game-text);
-    font-size: 0.9px;
-    font-weight: 700;
-    text-anchor: middle;
-    dominant-baseline: central;
-  }
-
-  .in-hand {
-    fill: none;
-    stroke: var(--win);
-    stroke-width: 0.3;
-    stroke-dasharray: 0.6 0.4;
-  }
-
-  /* A ball shrinking into its pocket. Decoration only: reduced motion drops
-     it, and the ball simply vanishes. */
-  .sinking {
-    animation: sink 250ms ease-in forwards;
-  }
-
-  @keyframes sink {
-    from {
-      transform: scale(1);
-    }
-    to {
-      transform: scale(0);
-    }
   }
 
   .controls {
@@ -1107,10 +854,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .sinking {
-      display: none;
-    }
-
     .row button,
     .choices button {
       transition: none;

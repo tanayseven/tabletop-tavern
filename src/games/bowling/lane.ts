@@ -334,3 +334,16 @@ export const clampBoard = (b: number) =>
 
 export const clampAngle = (a: number) =>
   Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, a))
+
+/** The rack at rest, as pins to draw: `standing` up, the rest cleared away. */
+export function rackPins(standing: readonly PinId[]): Pin[] {
+  return PIN_SPOTS.map((s) => ({
+    id: s.id,
+    x: s.x,
+    y: s.y,
+    vx: 0,
+    vy: 0,
+    state: standing.includes(s.id) ? 'standing' : 'gone',
+    byBall: false,
+  }))
+}

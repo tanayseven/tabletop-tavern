@@ -280,6 +280,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Carrom',
     status: 'ready',
     load: () => import('../games/carrom/Carrom.svelte'),
+    online: () =>
+      import('../games/carrom/online').then((module) => module.default),
   },
   {
     id: '8-ball-pool',
@@ -287,6 +289,8 @@ export const GAMES: readonly GameEntry[] = [
     title: '8-Ball Pool',
     status: 'ready',
     load: () => import('../games/8-ball-pool/EightBallPool.svelte'),
+    online: () =>
+      import('../games/8-ball-pool/online').then((module) => module.default),
   },
   {
     id: 'mini-golf',
@@ -294,6 +298,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Mini Golf',
     status: 'ready',
     load: () => import('../games/mini-golf/MiniGolf.svelte'),
+    online: () =>
+      import('../games/mini-golf/online').then((module) => module.default),
   },
   {
     id: 'air-hockey',
@@ -308,6 +314,8 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Bowling',
     status: 'ready',
     load: () => import('../games/bowling/Bowling.svelte'),
+    online: () =>
+      import('../games/bowling/online').then((module) => module.default),
   },
   {
     id: 'darts',
@@ -316,6 +324,8 @@ export const GAMES: readonly GameEntry[] = [
     keywords: ['501'],
     status: 'ready',
     load: () => import('../games/darts/Darts.svelte'),
+    online: () =>
+      import('../games/darts/online').then((module) => module.default),
   },
   {
     id: 'killer-sudoku',
