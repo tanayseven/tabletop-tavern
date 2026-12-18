@@ -966,6 +966,62 @@
           depends on hover.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Online play is reached from the menu's "Play online" button rather
+          than from the game's own setup screen, because a room outlives any one
+          game: the same people can play several games in a row without
+          reconnecting. Hosting, joining by link or code, and invites work as
+          described in the Tic Tac Toe design document; what follows is what is
+          particular to Liar's Dice.
+        </p>
+        <ul>
+          <li>
+            The host chooses Liar's Dice and two to four seats are filled by
+            people in the room or computer players at any of the game's
+            difficulties. Unlike one device, every seat can be a person.
+            Everyone else in the room watches.
+          </li>
+          <li>
+            The host's device rolls every cup. Each player sees only their own
+            dice; the others' cups stay hidden from them, and watchers see no
+            cup at all, until a challenge reveals them.
+          </li>
+          <li>
+            The player on turn raises the bid or calls the last bid a lie. A
+            challenge shows every cup to everyone, settles who loses a die, and
+            the next round starts at once, so a computer or an absent player
+            never holds the table up. The challenge stays on show until the next
+            one replaces it.
+          </li>
+          <li>
+            Nobody's dice running out ends the game for everyone: play goes on
+            until one player has dice left, and anyone who is out watches the
+            rest. When it ends, every cup is shown, and any player can start the
+            next game. The score counts each player's wins for as long as they
+            keep playing.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every action against the same rules as at one device, so a move out
+            of turn, or one the rules don't allow, is ignored however it was
+            sent.
+          </li>
+          <li>
+            Every die is rolled on the host's device. Each player's screen shows
+            the roll as soon as it is made, drawn the same way as at one device.
+          </li>
+          <li>
+            Each screen says whose turn it is. Controls are locked while it is
+            someone else's turn, and for anyone who is only watching.
+          </li>
+          <li>
+            If a player's connection drops mid-game, their seat is kept and
+            everyone sees that the game is waiting for them. The host can end
+            the game at any time, which takes everyone back to the room.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           The rules — bid legality, counting with ones wild, who loses a die,
@@ -1211,6 +1267,11 @@
         </p>
 
         <h3>Play over a network, or players on separate devices.</h3>
+        <p>
+          Since this plan was written, a first version of online play has been
+          built: see the Online play section above. This plan is kept for what
+          that version leaves out.
+        </p>
         <h4>Summary</h4>
         <p>
           Each person playing on their own device, which is the natural home for

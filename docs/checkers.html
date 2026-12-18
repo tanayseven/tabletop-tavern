@@ -868,6 +868,62 @@
           during a multi-jump is shown hollow rather than faded.
         </p>
 
+        <h2>Online play</h2>
+        <p>
+          Checkers can also be played across devices, from the menu's "Play
+          online" button, in a room shared by link as Tic Tac Toe is. Everything
+          about joining a room, watching, dropped connections and the host
+          ending the game works the same way; this section covers only what is
+          particular to checkers. The goal above describes the first version,
+          played at one device; online play came later and changes nothing about
+          the game at one device.
+        </p>
+        <ul>
+          <li>
+            The host chooses Checkers and the two seats are filled: by people in
+            the room, or one of them by a computer player at any of the
+            difficulties described above. Everyone else in the room watches.
+          </li>
+          <li>
+            The host's device flips the coin. Whoever it picks chooses Dark or
+            Light, as at one device, and Dark moves first whoever holds it. The
+            other player sees who won the toss and waits. A computer that wins
+            the toss picks a side for itself.
+          </li>
+          <li>
+            Each player sees the board with their own pieces at the bottom;
+            watchers see it from Light's side. The status line says whose move
+            it is and which side they play, and says when a capture is
+            compulsory.
+          </li>
+          <li>
+            Only the player to move can pick up a piece. Selecting a piece shows
+            its landing squares, and a multi-jump is played out one landing at a
+            time with the same reminder to keep jumping, exactly as at one
+            device. Only the finished move, every landing included, is sent. On
+            the other player's turn, and for watchers, the board does nothing
+            when clicked.
+          </li>
+          <li>
+            The host's device keeps the only true copy of the game and checks
+            every move against the full rules, so a move out of turn, a quiet
+            move when a capture is available, or a multi-jump stopped short is
+            ignored however it was sent.
+          </li>
+          <li>
+            A side with no pieces or no legal move loses, and the forty-move
+            draw applies as at one device; the status line names the result for
+            everyone. Either player can then start a fresh game with Play Again;
+            the sides stay as they were, and a running tally of each player's
+            wins and the draws is shown under the board for as long as the room
+            plays. A computer player never starts the next game itself.
+          </li>
+          <li>
+            As at one device there is no resigning or offering a draw; the host
+            can end the game at any time, which takes everyone back to the room.
+          </li>
+        </ul>
+
         <h2>Testing</h2>
         <p>
           The rules are the main piece of real logic, especially compulsory and

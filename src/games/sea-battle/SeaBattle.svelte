@@ -1,11 +1,11 @@
 <script lang="ts">
   import ModeIcon from '../shared/ModeIcon.svelte'
+  import SeaGrid, { markLook, WORD, type CellView } from './SeaGrid.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
   import { chooseShot, DIFFICULTIES } from './ai'
   import {
     CELL_COUNT,
     cellName,
-    columnOf,
     draftOf,
     emptyDraft,
     FLEET,
@@ -16,9 +16,7 @@
     placeShip,
     PROBLEM_TEXT,
     randomFleet,
-    rowOf,
     SHIP_TYPES,
-    SIZE,
     slotAt,
     unplacedCount,
     type Draft,
@@ -33,7 +31,6 @@
     newGame,
     opponent,
     type Game,
-    type Mark,
     type Seat,
     type Shot,
   } from './game'
@@ -79,10 +76,7 @@
   // toss caller (Player 1, or you against the computer) and seat 1 the other.
   const FIRES_FIRST = 'X'
 
-  const ROW_LETTERS = 'ABCDEFGHIJ'
   const CELLS = Array.from({ length: CELL_COUNT }, (_, index) => index)
-  /** Row or column numbers 0–9, for the header labels. */
-  const AXIS = Array.from({ length: SIZE }, (_, index) => index)
 
   type Phase = 'place' | 'battle'
 
@@ -116,7 +110,6 @@
 
   /** The main board's one Tab stop: the cell the arrow keys move from. */
   let focusIndex = $state(0)
-  let boardEl = $state<HTMLElement | null>(null)
 
   let innerHeight = $state(900)
   /** Only meaningful while folded: the main board shows your own fleet. */
@@ -435,7 +428,6 @@
   }
 
   function onCell(cell: number) {
-    focusIndex = cell
     if (cover) return
     if (phase === 'place') placeAt(cell)
     else fireAt(cell)
@@ -465,27 +457,8 @@
 
   // --- Keyboard -------------------------------------------------------------
 
-  function moveFocus(cell: number) {
-    focusIndex = cell
-    boardEl?.querySelectorAll<HTMLButtonElement>('.cell')[cell]?.focus()
-  }
-
+  /** The arrow keys are the board's own; R rotates while placing. */
   function keyDown(event: KeyboardEvent) {
-    const steps: Record<string, [number, number]> = {
-      ArrowUp: [-1, 0],
-      ArrowDown: [1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
-    }
-    const move = steps[event.key]
-    if (move) {
-      event.preventDefault()
-      const r = rowOf(focusIndex) + move[0]
-      const c = columnOf(focusIndex) + move[1]
-      if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) moveFocus(r * SIZE + c)
-      return
-    }
-    // Enter and Space need no handler: they click the focused button.
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (phase === 'place' && (event.key === 'r' || event.key === 'R')) {
       event.preventDefault()
@@ -494,36 +467,6 @@
   }
 
   // --- Drawing --------------------------------------------------------------
-
-  type Look = 'empty' | 'ship' | 'miss' | 'hit' | 'sunk' | 'water' | 'unfound'
-
-  interface CellView {
-    look: Look
-    label: string
-  }
-
-  const GLYPH: Record<Look, string> = {
-    empty: '',
-    ship: '■',
-    miss: '•',
-    hit: '✕',
-    sunk: '✖',
-    water: '~',
-    unfound: '○',
-  }
-
-  const WORD: Record<Mark, string> = {
-    untried: 'untried',
-    miss: 'miss',
-    hit: 'hit',
-    sunk: 'sunk ship',
-    water: 'water beside a sunk ship',
-  }
-
-  /** A shot mark as it looks on either grid. */
-  function markLook(mark: Mark): Look {
-    return mark === 'untried' ? 'empty' : mark
-  }
 
   function placementView(cell: number): CellView {
     const where = `${whose(placer)} fleet, ${cellName(cell)}`
@@ -573,6 +516,9 @@
     return cover ? BLANK : ownView(cell)
   }
 
+  const mainCells = $derived(CELLS.map(mainView))
+  const smallCells = $derived(CELLS.map(smallView))
+
   const mainLabel = $derived(
     phase === 'place'
       ? `${whose(placer)} fleet`
@@ -603,20 +549,6 @@
 </script>
 
 <svelte:window bind:innerHeight />
-
-{#snippet headers()}
-  <span class="corner" aria-hidden="true"></span>
-  {#each AXIS as c (c)}
-    <span class="head" aria-hidden="true" style:grid-area={`1 / ${c + 2}`}
-      >{c + 1}</span
-    >
-  {/each}
-  {#each AXIS as r (r)}
-    <span class="head" aria-hidden="true" style:grid-area={`${r + 2} / 1`}
-      >{ROW_LETTERS[r]}</span
-    >
-  {/each}
-{/snippet}
 
 <div class="game">
   {#if step === 'mode'}
@@ -664,32 +596,14 @@
 
     <div class="field">
       <div class="boards" class:covered={cover !== null} inert={cover !== null}>
-        <!-- `group` rather than `grid`, as in Minesweeper: the cells are plain
-             buttons in one flat list, which ARIA's grid/row/gridcell model
-             doesn't describe. The board is one Tab stop -- only the focused
-             cell carries tabindex 0 -- and the arrow keys move within it. -->
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-          class="board main"
-          role="group"
-          aria-label={mainLabel}
-          bind:this={boardEl}
-          onkeydown={keyDown}
-        >
-          {@render headers()}
-          {#each CELLS as cell (cell)}
-            {@const view = mainView(cell)}
-            <button
-              class="cell {view.look}"
-              style:grid-area={`${rowOf(cell) + 2} / ${columnOf(cell) + 2}`}
-              tabindex={cell === focusIndex ? 0 : -1}
-              aria-label={view.label}
-              aria-disabled={!actionable(cell)}
-              onclick={() => onCell(cell)}
-              onfocus={() => (focusIndex = cell)}>{GLYPH[view.look]}</button
-            >
-          {/each}
-        </div>
+        <SeaGrid
+          cells={mainCells}
+          label={mainLabel}
+          bind:focusIndex
+          {actionable}
+          oncell={onCell}
+          onkey={keyDown}
+        />
 
         {#if phase === 'place'}
           <div class="ships" role="group" aria-label="Ships to place">
@@ -726,22 +640,11 @@
             {/if}
           </div>
           {#if !folded}
-            <div
-              class="board small"
-              role="group"
-              aria-label={`${whose(viewer)} fleet`}
-            >
-              {@render headers()}
-              {#each CELLS as cell (cell)}
-                {@const view = smallView(cell)}
-                <span
-                  class="cell {view.look}"
-                  role="img"
-                  style:grid-area={`${rowOf(cell) + 2} / ${columnOf(cell) + 2}`}
-                  aria-label={view.label}>{GLYPH[view.look]}</span
-                >
-              {/each}
-            </div>
+            <SeaGrid
+              cells={smallCells}
+              label={`${whose(viewer)} fleet`}
+              size="small"
+            />
           {/if}
         {/if}
       </div>
@@ -915,116 +818,6 @@
     font-size: 1.125rem;
   }
 
-  .board {
-    display: grid;
-    /* Eleven tracks each way: a header row and column, then the sea. Both
-       axes are explicit and every track may shrink below its content, so a
-       mark landing never resizes a row or column. */
-    grid-template-columns: repeat(11, minmax(0, 1fr));
-    grid-template-rows: repeat(11, minmax(0, 1fr));
-    gap: 1px;
-    aspect-ratio: 1;
-    /* The glyphs size from the board, not the window. */
-    container-type: inline-size;
-  }
-
-  /* The shared rule, also capped by the height left after the header, status,
-     tally and endgame rows: with a wider system font (Linux's DejaVu Sans)
-     the tally wraps and the shared rule alone overflowed 400x600. */
-  .board.main {
-    width: min(90vw, 55vh, 420px, calc(100vh - 285px));
-  }
-
-  /* Only looked at, never tapped: a quarter of the window height. */
-  .board.small {
-    width: min(25vh, 90vw);
-  }
-
-  .head,
-  .corner {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-    font-size: calc(100cqw / 11 * 0.42);
-    color: var(--text-muted);
-  }
-
-  .corner {
-    grid-area: 1 / 1;
-  }
-
-  .cell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    overflow: hidden;
-    border: none;
-    /* The grid lines: each cell's shadow spills one pixel into the gaps
-       around it. A shadow takes no layout space, so the tracks stay equal. */
-    --line: 0 0 0 1px var(--game-grid);
-    box-shadow: var(--line);
-    background: var(--game-bg);
-    color: var(--game-text);
-    font-size: calc(100cqw / 11 * 0.6);
-    line-height: 1;
-    transition: background-color 120ms ease;
-  }
-
-  button.cell {
-    cursor: pointer;
-  }
-
-  button.cell[aria-disabled='true'] {
-    cursor: default;
-  }
-
-  .cell:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-  }
-
-  /* Each result has its own symbol as well as its own colour, so nothing is
-     told by colour alone. */
-  .cell.ship {
-    background: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
-    color: var(--game-o);
-  }
-
-  .cell.miss {
-    color: var(--text-muted);
-  }
-
-  .cell.hit {
-    color: var(--game-x);
-  }
-
-  .cell.sunk {
-    background: color-mix(in srgb, var(--game-x) 18%, var(--game-bg));
-    color: var(--game-x);
-    /* Sunk ships are outlined as well as marked. */
-    box-shadow:
-      var(--line),
-      inset 0 0 0 2px var(--game-x);
-  }
-
-  .cell.water {
-    background: color-mix(in srgb, var(--game-o) 10%, var(--game-bg));
-    color: var(--game-o);
-  }
-
-  .cell.unfound {
-    color: var(--game-o);
-    box-shadow:
-      var(--line),
-      inset 0 0 0 2px var(--game-o);
-  }
-
   .ships,
   .tools,
   .tally {
@@ -1085,7 +878,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .cell,
     .choices button {
       transition: none;
     }

@@ -19,11 +19,22 @@ import {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 /** A game where each player holds a secret only they may see. */
-const secrets: NetGame<{ secrets: string[]; turn: number }> = {
+const secrets: NetGame<{ secrets: string[]; turn: number; mode: string }> = {
   seats: { min: 2, max: 3 },
-  init: (players) => ({
+  options: [
+    {
+      id: 'mode',
+      label: 'Mode',
+      choices: [
+        { id: 'race', label: 'Race' },
+        { id: 'coop', label: 'Co-op' },
+      ],
+    },
+  ],
+  init: (players, _rng, options) => ({
     secrets: Array.from({ length: players }, (_, i) => `secret-${i}`),
     turn: 0,
+    mode: options.mode,
   }),
   toAct: (state) => [state.turn],
   apply: (state, player, action) => {
@@ -33,6 +44,7 @@ const secrets: NetGame<{ secrets: string[]; turn: number }> = {
   },
   view: (state, player) => ({
     turn: state.turn,
+    mode: state.mode,
     mine: player === null ? null : state.secrets[player],
   }),
 }
@@ -184,6 +196,44 @@ describe('the lobby', () => {
     expect(ana.view?.playing).not.toBeNull()
   })
 
+  it('lets only the host set the game’s options, and starts with them', async () => {
+    const { host, join, hostView } = setup()
+    const ana = join('Ana')
+    await flush()
+    await host.do({ k: 'pick', gameId: 'secrets' })
+    await flush()
+    // A new pick starts from each option's first choice.
+    expect(ana.view?.options).toEqual({ mode: 'race' })
+
+    ana.room.do({ k: 'option', id: 'mode', value: 'coop' })
+    await flush()
+    expect(hostView().options).toEqual({ mode: 'race' })
+
+    // Unknown options and choices are ignored.
+    await host.do({ k: 'option', id: 'mode', value: 'chaos' })
+    await host.do({ k: 'option', id: 'speed', value: 'fast' })
+    expect(hostView().options).toEqual({ mode: 'race' })
+
+    await host.do({ k: 'option', id: 'mode', value: 'coop' })
+    await flush()
+    expect(ana.view?.options).toEqual({ mode: 'coop' })
+
+    ana.room.do({ k: 'sit', seat: 0 })
+    await host.do({ k: 'sit', seat: 1 })
+    await host.do({ k: 'start' })
+    await flush()
+    expect(ana.view?.playing?.view).toMatchObject({ mode: 'coop' })
+
+    // Options are fixed once the game is under way.
+    await host.do({ k: 'option', id: 'mode', value: 'race' })
+    expect(hostView().options).toEqual({ mode: 'coop' })
+
+    // Another game resets them to its own defaults.
+    await host.do({ k: 'end' })
+    await host.do({ k: 'pick', gameId: 'tic-tac-toe' })
+    expect(hostView().options).toEqual({})
+  })
+
   it('ignores an unknown game', async () => {
     const { host, hostView } = setup()
     await host.do({ k: 'pick', gameId: 'no-such-game' })
@@ -326,8 +376,16 @@ describe('playing', () => {
     await host.do({ k: 'start' })
     await flush()
 
-    expect(ana.view?.playing?.view).toEqual({ turn: 0, mine: 'secret-0' })
-    expect(ben.view?.playing?.view).toEqual({ turn: 0, mine: 'secret-1' })
+    expect(ana.view?.playing?.view).toEqual({
+      turn: 0,
+      mode: 'race',
+      mine: 'secret-0',
+    })
+    expect(ben.view?.playing?.view).toEqual({
+      turn: 0,
+      mode: 'race',
+      mine: 'secret-1',
+    })
     expect(cal.view?.playing).toMatchObject({ you: null, view: { mine: null } })
 
     cal.room.do({ k: 'act', action: 'pass' })

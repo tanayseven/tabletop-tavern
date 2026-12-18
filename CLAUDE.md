@@ -157,7 +157,10 @@ A room holds up to ten people. The host's device runs the game: guests send
 only what they want to do, the host checks it against the game's own rules,
 and everyone is sent a fresh view of the room. Nobody's device holds anything
 it isn't allowed to see, except the host's. There is no public list of
-rooms. Normally the signalling server introduces devices: the host shares the
+rooms. Players reach it from the menu's Play online button, or from the
+Play online button in the header of any game that has an `online` entry,
+which opens `#/online?game=<id>` so the room starts with that game chosen.
+Normally the signalling server introduces devices: the host shares the
 room's link (or six-letter code) and anyone who opens it joins. If the host
 can't reach the server, or a guest can't, the host falls back to invites: a
 single-use link per guest, answered by a reply code the host pastes in, each
@@ -183,7 +186,15 @@ server only carries them, so there is one connection code path.
 To make a game playable online, add `net.ts` beside its rules (the
 `NetGame`, with a `computer` if it has an opponent), an `Online.svelte`
 that draws a view and calls `act`, an `online.ts` exporting both, and point
-the registry entry's `online` at it. Tic Tac Toe is the worked example; its
+the registry entry's `online` at it. A game with lobby choices (race or co-op,
+a board size, a puzzle's difficulty) declares them as `NetGame.options`; the
+host picks them in the lobby, every member sees the choice, and `init`
+receives them. They are fixed once the game starts.
+One-player games (puzzles, solitaires) don't write a `NetGame` by hand: they
+give their solo rules to `soloNetGame` in `src/lib/net/solo.ts`, which adds a
+race mode (the same puzzle for everyone, each on their own board with the
+same random stream, first to finish wins) and a co-op mode (one shared
+board), and their online screen shows `shared/SoloStandings.svelte`. Tic Tac Toe is the worked example; its
 board is shared between the local and online screens as `BoardGrid.svelte`.
 Unit-test the `NetGame` directly, and add the game to `e2e/online.spec.ts` if
 it needs more than the generic flow.

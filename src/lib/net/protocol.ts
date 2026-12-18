@@ -16,7 +16,7 @@ import type {
  */
 
 /** Bumped whenever a message changes shape; mismatched builds refuse to pair. */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 /** The host plus nine guests. */
 export const MAX_MEMBERS = 10
@@ -33,9 +33,34 @@ export const NAME_MAX = 20
  * must validate the action's shape as well as its legality, returning `null`
  * for anything it won't accept.
  */
+/**
+ * A choice the host makes in the lobby before starting, such as race or
+ * co-op, a board size or a puzzle's difficulty. The first choice is the
+ * default.
+ */
+export interface GameOption {
+  id: string
+  label: string
+  choices: readonly { id: string; label: string }[]
+}
+
+/** The host's selections, one choice id per option id. */
+export type OptionValues = Record<string, string>
+
+/** Every option at its first choice. */
+export function defaultOptions(
+  options: readonly GameOption[] | undefined,
+): OptionValues {
+  return Object.fromEntries(
+    (options ?? []).map((option) => [option.id, option.choices[0].id]),
+  )
+}
+
 export interface NetGame<S = unknown, V = unknown> {
   seats: { min: number; max: number }
-  init(players: number, rng: Rng): S
+  /** Lobby choices; `init` receives the host's selections. */
+  options?: readonly GameOption[]
+  init(players: number, rng: Rng, options: OptionValues): S
   /** Players who may act now. Several at once for simultaneous phases. */
   toAct(state: S): number[]
   apply(state: S, player: number, action: unknown, rng: Rng): S | null
@@ -95,6 +120,8 @@ export interface RoomView {
   you: string
   members: MemberView[]
   gameId: string | null
+  /** The chosen game's options as the host has set them. */
+  options: OptionValues
   seats: Seat[]
   playing: PlayingView | null
 }
@@ -104,6 +131,7 @@ export interface RoomView {
 export type Command =
   | { k: 'sit'; seat: number | null }
   | { k: 'pick'; gameId: string }
+  | { k: 'option'; id: string; value: string }
   | { k: 'computer'; seat: number; difficulty: Difficulty | null }
   | { k: 'start' }
   | { k: 'end' }
@@ -156,6 +184,10 @@ export function parseCommand(value: unknown): Command | null {
     case 'pick':
       return typeof cmd.gameId === 'string'
         ? { k: 'pick', gameId: cmd.gameId }
+        : null
+    case 'option':
+      return typeof cmd.id === 'string' && typeof cmd.value === 'string'
+        ? { k: 'option', id: cmd.id, value: cmd.value }
         : null
     case 'computer':
       return Number.isInteger(cmd.seat) &&

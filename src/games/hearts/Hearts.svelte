@@ -3,14 +3,9 @@
   import { router } from '../../lib/router.svelte'
   import type { Difficulty, Rng } from '../shared/difficulty'
   import { choosePass, computerPlay, DIFFICULTIES } from './ai'
-  import {
-    cardName,
-    isRed,
-    rankLabel,
-    SUIT_SYMBOLS,
-    suitOf,
-    type Card,
-  } from './cards'
+  import { cardName, type Card } from './cards'
+  import HeartsHand from './HeartsHand.svelte'
+  import HeartsTable from './HeartsTable.svelte'
   import {
     collectTrick,
     legalCards,
@@ -27,7 +22,6 @@
     winningPlay,
     YOU,
     type Game,
-    type Seat,
     type Target,
   } from './game'
   import {
@@ -223,18 +217,6 @@
     return () => clearTimeout(timer)
   })
 
-  function seatLabel(g: Game, seat: Seat): string {
-    const count = g.hands[seat].length
-    const parts = [
-      SEAT_NAMES[seat],
-      `${count} ${count === 1 ? 'card' : 'cards'}`,
-      `total ${g.totals[seat]}`,
-      `${points[seat]} this hand`,
-    ]
-    if (g.phase === 'playing' && g.turn === seat) parts.push('to play')
-    return parts.join(', ')
-  }
-
   function cardLabel(card: Card): string {
     let label = cardName(card)
     if (selected.includes(card)) label += ', chosen to pass'
@@ -242,8 +224,6 @@
     if (fresh.includes(card)) label += ', passed to you'
     return label
   }
-
-  const SEAT_CLASS = ['south', 'west', 'north', 'east'] as const
 </script>
 
 <div class="game">
@@ -279,76 +259,33 @@
   {:else}
     <p class="status" role="status" aria-live="polite">{status}</p>
 
-    <div class="table" role="group" aria-label="Hearts table">
-      {#each SEATS as seat (seat)}
-        {@const toMove = game.phase === 'playing' && game.turn === seat}
-        <div
-          class="seat {SEAT_CLASS[seat]}"
-          class:to-move={toMove}
-          role="group"
-          aria-label={seatLabel(game, seat)}
-        >
-          <span class="name"
-            ><span class="marker" aria-hidden="true">{toMove ? '▶ ' : ''}</span
-            >{SEAT_NAMES[seat]}</span
-          >
-          <span class="line" aria-hidden="true">
-            {game.hands[seat].length}
-            {game.hands[seat].length === 1 ? 'card' : 'cards'}
-          </span>
-          <span class="line" aria-hidden="true">
-            {game.totals[seat]} pts · +{points[seat]}
-          </span>
-        </div>
-      {/each}
-
-      <div class="trick" role="group" aria-label="Current trick">
-        {#each game.trick as play (play.seat)}
-          {@const wins = winningSeat === play.seat}
-          <div
-            class="card played {SEAT_CLASS[play.seat]}"
-            class:red={isRed(play.card)}
-            class:wins
-            role="img"
-            aria-label={`${SEAT_NAMES[play.seat]}: ${cardName(play.card)}${wins ? ', takes the trick' : ''}`}
-          >
-            <span class="rank">{rankLabel(play.card)}</span>
-            <span class="suit">{SUIT_SYMBOLS[suitOf(play.card)]}</span>
-            {#if wins}<span class="star" aria-hidden="true">★</span>{/if}
-          </div>
-        {/each}
-      </div>
-    </div>
+    <HeartsTable
+      seats={SEATS.map((seat) => ({
+        seat,
+        name: SEAT_NAMES[seat],
+        cards: game!.hands[seat].length,
+        total: game!.totals[seat],
+        points: points[seat],
+        toMove: game!.phase === 'playing' && game!.turn === seat,
+      }))}
+      trick={game.trick}
+      winner={winningSeat}
+      side={(seat) => seat}
+    />
 
     <p class="info">{infoText(game)}</p>
 
-    <div
-      class="hand"
-      role="group"
-      aria-label="Your hand"
-      tabindex="-1"
-      bind:this={handGroup}
-    >
-      {#each game.hands[YOU] as card (card)}
-        {@const chosen = selected.includes(card)}
-        {@const unplayable = yourTurn && !legal.includes(card)}
-        <button
-          class="card"
-          class:red={isRed(card)}
-          class:chosen
-          class:unplayable
-          class:fresh={fresh.includes(card)}
-          disabled={!passing && !yourTurn}
-          aria-pressed={passing ? chosen : undefined}
-          aria-label={cardLabel(card)}
-          onclick={() => clickCard(card)}
-        >
-          <span class="rank">{rankLabel(card)}</span>
-          <span class="suit">{SUIT_SYMBOLS[suitOf(card)]}</span>
-          {#if chosen}<span class="lift" aria-hidden="true">▲</span>{/if}
-        </button>
-      {/each}
-    </div>
+    <HeartsHand
+      cards={game.hands[YOU]}
+      chosen={(card) => selected.includes(card)}
+      unplayable={(card) => yourTurn && !legal.includes(card)}
+      fresh={(card) => fresh.includes(card)}
+      disabled={() => !passing && !yourTurn}
+      pressable={passing}
+      label={cardLabel}
+      onclick={clickCard}
+      bind:element={handGroup}
+    />
 
     <!-- One reserved row: the pass button, "Next hand" and the end-of-game
          buttons take turns in the same grid cell. Each is always rendered and
@@ -501,199 +438,6 @@
     white-space: nowrap;
   }
 
-  /* A square table, a seat box on each side and the trick in the middle.
-     Both axes are explicit so no track is ever content-sized. */
-  .table {
-    display: grid;
-    grid-template-columns: minmax(0, 22fr) minmax(0, 56fr) minmax(0, 22fr);
-    grid-template-rows: minmax(0, 22fr) minmax(0, 56fr) minmax(0, 22fr);
-    gap: 4px;
-    padding: 4px;
-    width: var(--table-size);
-    aspect-ratio: 1;
-    background: color-mix(in srgb, var(--game-o) 22%, var(--game-bg));
-    border: 2px solid var(--game-grid);
-    font-size: clamp(10px, calc(var(--table-size) / 30), 14px);
-  }
-
-  .seat,
-  .trick,
-  .hand > .card {
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .seat {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--game-grid);
-    background: var(--game-bg);
-    text-align: center;
-    line-height: 1.15;
-    overflow: hidden;
-  }
-
-  .seat.north {
-    grid-area: 1 / 2;
-  }
-
-  .seat.west {
-    grid-area: 2 / 1;
-  }
-
-  .seat.east {
-    grid-area: 2 / 3;
-  }
-
-  .seat.south {
-    grid-area: 3 / 2;
-  }
-
-  .seat.to-move {
-    border: 3px solid var(--game-win-highlight);
-  }
-
-  .name {
-    font-weight: 700;
-  }
-
-  .line {
-    color: color-mix(in srgb, var(--game-text) 75%, var(--game-bg));
-  }
-
-  /* The trick laid out as a cross, each card in front of whoever played it. */
-  .trick {
-    grid-area: 2 / 2;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: repeat(3, minmax(0, 1fr));
-    place-items: center;
-  }
-
-  .card {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 1px solid var(--game-grid);
-    border-radius: 4px;
-    background: var(--game-bg);
-    color: var(--game-text);
-    line-height: 1;
-    font-weight: 700;
-  }
-
-  .card.red {
-    color: var(--game-x);
-  }
-
-  .played {
-    height: 100%;
-    aspect-ratio: 5 / 7;
-    min-width: 0;
-    min-height: 0;
-    font-size: calc(var(--table-size) / 16);
-  }
-
-  .played.north {
-    grid-area: 1 / 2;
-  }
-
-  .played.west {
-    grid-area: 2 / 1;
-  }
-
-  .played.east {
-    grid-area: 2 / 3;
-  }
-
-  .played.south {
-    grid-area: 3 / 2;
-  }
-
-  .played.wins {
-    outline: 3px solid var(--game-win-highlight);
-  }
-
-  .star {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    font-size: 0.6em;
-    color: var(--game-win-highlight);
-  }
-
-  /* Two fixed rows of seven, so the hand keeps its size as cards are played. */
-  .hand {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    grid-template-rows: repeat(2, var(--hand-card-h));
-    gap: var(--hand-gap);
-    width: var(--table-size);
-  }
-
-  .hand:focus-visible {
-    outline: 2px dashed var(--focus-ring);
-    outline-offset: 4px;
-  }
-
-  .hand > .card {
-    font-size: calc(var(--hand-card-w) * 0.36);
-    cursor: pointer;
-    transition:
-      transform 120ms ease,
-      background-color 120ms ease;
-  }
-
-  .hand > .card:disabled {
-    cursor: default;
-  }
-
-  /* Chosen to pass: lifted, ringed and marked, never colour alone. */
-  .hand > .card.chosen {
-    transform: translateY(-8%);
-    outline: 3px solid var(--game-win-highlight);
-    outline-offset: -1px;
-  }
-
-  .lift {
-    position: absolute;
-    top: 1px;
-    right: 2px;
-    font-size: 0.5em;
-    color: var(--game-win-highlight);
-  }
-
-  /* Not playable now: a dashed edge as well as a duller face. The face is a
-     colour mix rather than an opacity fade, which would blend into the felt
-     differently in each palette. */
-  .hand > .card.unplayable {
-    border-style: dashed;
-    background: color-mix(in srgb, var(--game-grid) 18%, var(--game-bg));
-    color: color-mix(in srgb, var(--game-text) 55%, var(--game-bg));
-  }
-
-  .hand > .card.unplayable.red {
-    color: color-mix(in srgb, var(--game-x) 55%, var(--game-bg));
-  }
-
-  /* The cards just passed to you, until the first trick is collected. */
-  .hand > .card.fresh {
-    box-shadow: inset 0 -3px 0 var(--game-o);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .hand > .card:hover:not(:disabled):not(.unplayable) {
-      background: color-mix(in srgb, var(--game-grid) 10%, var(--game-bg));
-    }
-  }
-
   .actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -725,7 +469,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .hand > .card,
     .choices button {
       transition: none;
     }

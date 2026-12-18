@@ -1,7 +1,6 @@
 <script lang="ts">
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
-  import DieFace from '../shared/dice/Die.svelte'
   import { createRoller } from '../shared/dice/roll.svelte'
   import {
     back,
@@ -25,7 +24,6 @@
     canContinue,
     choose,
     diceToRoll,
-    isFinalTurn,
     newGame,
     roll,
     toggle,
@@ -33,7 +31,9 @@
     type Game,
     type Seat,
   } from './game'
-  import { points, statusLine, turnLine, type Names } from './text'
+  import { statusLine, turnLine, type Names } from './text'
+  import DiceTray from './DiceTray.svelte'
+  import Panels from './Panels.svelte'
 
   /** How long the computer "thinks" between its actions. */
   const COMPUTER_DELAY_MS = 650
@@ -100,20 +100,6 @@
 
   const statusText = $derived(statusLine(game, names))
   const turnText = $derived(turnLine(game))
-
-  function dieLabel(die: Die, index: number): string {
-    const where = `Die ${index + 1}`
-    if (die.face === null) return `${where}: not rolled yet`
-    if (die.state === 'chosen') return `${where}: ${die.face}, kept`
-    if (die.state === 'aside') return `${where}: ${die.face}, set aside`
-    return `${where}: ${die.face}`
-  }
-
-  function choiceLabel(die: Die): string {
-    if (die.state === 'chosen') return 'kept'
-    if (die.state === 'aside') return 'aside'
-    return ''
-  }
 
   function canTap(die: Die): boolean {
     return humanCanAct && game.phase === 'choose' && die.state !== 'aside'
@@ -277,54 +263,17 @@
     </div>
   {:else}
     <div class="play">
-      <div class="panels">
-        {#each names as name, seat (seat)}
-          {@const active = !over && game.turn === seat}
-          <div
-            class="panel"
-            class:active
-            role="group"
-            aria-label={`${name}: ${points(game.scores[seat])} points${active ? ', to roll' : ''}`}
-          >
-            <span class="name">{name}</span>
-            <span class="points">{points(game.scores[seat])}</span>
-            <!-- Always rendered, so the panel's height never changes as the
-                 turn passes. -->
-            <span class="tag" class:hidden={!active}>
-              {active && isFinalTurn(game) ? 'final turn' : 'to roll'}
-            </span>
-          </div>
-        {/each}
-      </div>
+      <Panels {game} {names} />
 
       <p class="status" aria-live="polite">{statusText}</p>
       <p class="turn-line">{turnText}</p>
 
-      <div class="tray" role="group" aria-label="Dice">
-        {#each game.dice as die, index (index)}
-          <button
-            class="die"
-            class:chosen={die.state === 'chosen'}
-            class:aside={die.state === 'aside'}
-            class:blank={die.face === null}
-            disabled={!canTap(die)}
-            aria-pressed={die.state === 'chosen'}
-            aria-label={dieLabel(die, index)}
-            onclick={() => tap(index)}
-          >
-            <DieFace
-              value={die.face}
-              rolling={inAir(index)}
-              tone={die.state === 'chosen'
-                ? 'selected'
-                : die.state === 'aside'
-                  ? 'muted'
-                  : 'plain'}
-            />
-            <span class="word" aria-hidden="true">{choiceLabel(die)}</span>
-          </button>
-        {/each}
-      </div>
+      <DiceTray
+        dice={game.dice}
+        canTap={(die) => canTap(die)}
+        ontap={tap}
+        {inAir}
+      />
 
       <div class="actions">
         <button
@@ -448,59 +397,6 @@
     width: var(--play);
   }
 
-  .panels {
-    display: grid;
-    /* Both axes explicit, so neither panel sizes the other. */
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto;
-    gap: var(--die-gap);
-  }
-
-  .panel {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    min-width: 0;
-    min-height: 0;
-    padding: 6px 4px;
-    border: 2px solid color-mix(in srgb, var(--game-grid) 30%, var(--game-bg));
-    background: var(--game-bg);
-  }
-
-  /* The highlight never stands alone: the panel also reads "to roll". */
-  .panel.active {
-    border-color: var(--game-win-highlight);
-    background: color-mix(
-      in srgb,
-      var(--game-win-highlight) 16%,
-      var(--game-bg)
-    );
-  }
-
-  .name {
-    font-size: 0.95rem;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    text-align: center;
-  }
-
-  .points {
-    font-size: 1.5rem;
-    font-weight: 700;
-    line-height: 1.2;
-  }
-
-  .tag {
-    font-size: 0.8rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .tag.hidden {
-    visibility: hidden;
-  }
-
   /* Three lines reserved, so a long roll report or the final-turn message
      never pushes the dice down mid-turn. */
   .status {
@@ -519,86 +415,6 @@
     line-height: 1.3;
     min-height: calc(2 * 1.3em);
     color: var(--text-muted);
-    text-align: center;
-  }
-
-  .tray {
-    display: grid;
-    /* Both axes are fixed: six equal columns and one row exactly a die tall,
-       so no die changes size when it is chosen, set aside or rolled, and an
-       empty slot is the same size as a full one. */
-    grid-template-columns: repeat(6, 1fr);
-    grid-template-rows: var(--die);
-    gap: var(--die-gap);
-    /* Room for the choice words, which hang just below their tiles. */
-    padding-bottom: calc(var(--die) * 0.16 + 4px);
-  }
-
-  /* The 3D die fills about 70% of its tile, its number beneath. */
-  .die {
-    --die-size: calc(var(--die) * 0.68);
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 2px solid color-mix(in srgb, var(--game-grid) 55%, var(--game-bg));
-    border-radius: 14%;
-    background: var(--game-bg);
-    color: var(--game-text);
-    cursor: pointer;
-    transition: background-color 120ms ease;
-  }
-
-  .die:disabled {
-    cursor: default;
-  }
-
-  /* Hover is a nicety for a mouse, never the only sign a die can be tapped;
-     gated so a touch screen doesn't leave a die looking stuck. */
-  @media (hover: hover) and (pointer: fine) {
-    .die:hover:not(:disabled, .chosen, .aside) {
-      background: color-mix(in srgb, var(--game-grid) 12%, var(--game-bg));
-    }
-  }
-
-  /* Chosen: a stronger border (drawn inside, so the box never changes) and
-     the word "kept", never colour alone. */
-  .die.chosen {
-    border-color: var(--game-win-highlight);
-    box-shadow: inset 0 0 0 2px var(--game-win-highlight);
-    background: color-mix(
-      in srgb,
-      var(--game-win-highlight) 22%,
-      var(--game-bg)
-    );
-  }
-
-  /* Set aside earlier: dashed, with the word "aside". The die itself is
-     dimmed by mixing its own colours (its muted tone), not by opacity, which
-     would blend it into a surface that is dark in one palette and light in
-     the other. */
-  .die.aside {
-    border-style: dashed;
-    border-color: var(--game-grid);
-    background: color-mix(in srgb, var(--game-grid) 10%, var(--game-bg));
-    color: color-mix(in srgb, var(--game-text) 60%, var(--game-bg));
-  }
-
-  /* Hangs just below the tile, in space the tray reserves, so the die can fill
-     the tile and choosing it never moves anything. Positioned absolutely, so
-     it never takes part in sizing the tile either. */
-  .word {
-    position: absolute;
-    top: calc(100% + 3px);
-    left: 0;
-    right: 0;
-    font-size: calc(var(--die) * 0.16);
-    font-weight: 600;
-    line-height: 1;
     text-align: center;
   }
 
@@ -629,7 +445,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .die,
     .choices button,
     .actions button {
       transition: none;
