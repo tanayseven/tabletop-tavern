@@ -960,9 +960,10 @@
           </li>
           <li>
             Sound is on by default. A mute toggle on the game screen turns it
-            off and on, says which it is in words, and is remembered for the
-            rest of the visit — through "Play Again" and back to the menu — but
-            not saved after the app closes.
+            off and on, shows a speaker when sound is on and a muted speaker
+            when it is off (and says which in words to screen readers), and is
+            remembered for the rest of the visit — through "Play Again" and back
+            to the menu — but not saved after the app closes.
           </li>
           <li>
             No sound plays until the player has pressed something on the game
@@ -1163,9 +1164,10 @@
                 id="sound"
                 type="button"
                 aria-pressed="true"
-                aria-label="Sound"
+                aria-label="Sound: on"
+                title="Sound: on"
               >
-                Sound: on
+                🔊
               </button>
             </div>
             <div class="board" id="board" role="list" aria-label="Board"></div>
@@ -2787,7 +2789,9 @@
         function renderSound() {
           const s = $('sound')
           s.setAttribute('aria-pressed', String(!muted))
-          s.textContent = muted ? 'Sound: off' : 'Sound: on'
+          s.textContent = muted ? '🔇' : '🔊'
+          s.setAttribute('aria-label', muted ? 'Sound: off' : 'Sound: on')
+          s.title = muted ? 'Sound: off' : 'Sound: on'
         }
 
         function readSetup() {
@@ -3289,7 +3293,7 @@
             group: 'Sound',
             text: 'Mute silences every sound, and stays muted through "Play Again".',
             expected:
-              'Press "Sound: on" so it says off. Player 1 is on 96, dice rigged to 4: press Roll — a silent win. Press Play Again: the button still says off. Press it again to turn sound back on.',
+              'Press the speaker button so it shows a muted speaker. Player 1 is on 96, dice rigged to 4: press Roll — a silent win. Press Play Again: the button still shows the muted speaker. Press it again to turn sound back on.',
             preset: { kinds: [H, H], rigged: [4], pos: [96, 40] },
           },
           {

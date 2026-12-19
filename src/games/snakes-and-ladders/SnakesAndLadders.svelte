@@ -544,8 +544,10 @@
       <button
         class="sound"
         aria-pressed={!sound.muted}
+        aria-label="Sound: {sound.muted ? 'off' : 'on'}"
+        title="Sound: {sound.muted ? 'off' : 'on'}"
         onclick={() => press(() => sound.setMuted(!sound.muted))}
-        >Sound: {sound.muted ? 'off' : 'on'}</button
+        ><span aria-hidden="true">{sound.muted ? '🔇' : '🔊'}</span></button
       >
     </div>
 
@@ -857,8 +859,10 @@
     min-width: 88px;
   }
 
+  /* A speaker or a muted one, in a fixed width so the row stays put as it
+     flips. The label carries the state in words for screen readers. */
   .sound {
-    min-width: 7em;
+    min-width: 3em;
   }
 
   /* Tokens carry their seat number, so colour is never the only signal. The
