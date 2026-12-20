@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { BAR, CHECKERS, OFF, other, type Position, type Side } from './game'
+  import { plural } from '../shared/text'
 
   let {
     position,
@@ -74,10 +75,6 @@
     }
     if (cell.side !== side) return null
     return cell.kind === 'bar' ? BAR : OFF
-  }
-
-  function plural(n: number, word: string): string {
-    return `${n} ${word}${n === 1 ? '' : 's'}`
   }
 
   function checkersOn(cell: Cell): { side: Side | null; count: number } {

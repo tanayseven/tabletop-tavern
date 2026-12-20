@@ -9,6 +9,7 @@ import {
   type PuzzleDifficulty,
   type Rng,
 } from './code'
+import { plural } from '../shared/text'
 
 /** One slot of the row being entered: a colour, or empty. */
 export type Slot = Colour | null
@@ -130,10 +131,6 @@ export function submit(game: Game): Game {
   }
 }
 
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`
-}
-
 export function statusText(game: Game): string {
   const s = status(game)
   if (s.kind === 'won') {
@@ -143,9 +140,7 @@ export function statusText(game: Game): string {
     return `Out of guesses — the code was ${game.code.join(' ')}.`
   }
   const left = slotsLeft(game)
-  const what = left
-    ? `${plural(left, 'slot', 'slots')} to fill`
-    : 'ready to submit'
+  const what = left ? `${plural(left, 'slot')} to fill` : 'ready to submit'
   return `Guess ${game.rows.length + 1} of ${game.preset.guesses} — ${what}`
 }
 

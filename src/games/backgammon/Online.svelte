@@ -17,6 +17,7 @@
     type Side,
   } from './game'
   import { moverOf, playerOf, type OnlineState } from './net'
+  import { plural } from '../shared/text'
 
   let { view, you, players, act }: OnlineProps<OnlineState> = $props()
 
@@ -83,10 +84,6 @@
   function named(side: Side): string {
     if (!table.sides) return SIDE_NAME[side]
     return `${SIDE_NAME[side]} (${nameOf(playerOf(table, side))})`
-  }
-
-  function plural(n: number, word: string): string {
-    return `${n} ${word}${n === 1 ? '' : 's'}`
   }
 
   /** Point names use your numbering, as on your board. */

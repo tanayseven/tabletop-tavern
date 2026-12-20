@@ -38,6 +38,7 @@
     type PlayedStep,
     type Side,
   } from './game'
+  import { plural } from '../shared/text'
 
   /**
    * `rng` drives the coin, the dice and the computer, so a test can rig all
@@ -125,10 +126,6 @@
 
   function named(side: Side): string {
     return `${SIDE_NAME[side]} (${who(side)})`
-  }
-
-  function plural(n: number, word: string): string {
-    return `${n} ${word}${n === 1 ? '' : 's'}`
   }
 
   function describe(event: GameEvent | null): string {

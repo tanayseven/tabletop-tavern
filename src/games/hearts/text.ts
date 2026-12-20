@@ -11,16 +11,13 @@ import {
   type PassDirection,
   type Seat,
 } from './game'
+import { plural } from '../shared/text'
 
 /**
  * Every sentence the game shows, kept out of the component so it can be
  * tested without rendering. "You" is a seat name like the others, so the
  * verbs need agreeing with it.
  */
-
-function plural(points: number): string {
-  return points === 1 ? '1 point' : `${points} points`
-}
 
 function takes(seat: Seat): string {
   return seat === YOU ? 'You take' : `${SEAT_NAMES[seat]} takes`
@@ -70,7 +67,9 @@ export function resultText(game: Game): string {
 export function trickText(game: Game): string {
   const last = game.lastTrick
   if (!last) return ''
-  const points = last.points ? `(${plural(last.points)})` : '(no points)'
+  const points = last.points
+    ? `(${plural(last.points, 'point')})`
+    : '(no points)'
   return `${takes(last.winner)} the trick ${points}.`
 }
 
