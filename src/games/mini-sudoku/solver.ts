@@ -1,5 +1,6 @@
 import type { Rng } from '../shared/difficulty'
 import { SHAPE, type Cell, type Grid, type Shape } from './grid'
+import { shuffle } from '../shared/random'
 
 /**
  * Solving, used only to *make* puzzles: the game itself never checks an entry
@@ -10,16 +11,6 @@ import { SHAPE, type Cell, type Grid, type Shape } from './grid'
  * `solvableBySingles` is the opposite -- deliberately weak, using only the two
  * simplest deductions a person makes -- and is what grades Easy and Medium.
  */
-
-/** Fisher-Yates over a copy. */
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const out = [...items]
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[out[i], out[j]] = [out[j], out[i]]
-  }
-  return out
-}
 
 /**
  * Backtracking search that always fills the cell with the fewest candidates

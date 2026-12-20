@@ -18,15 +18,7 @@ import {
   type Game,
   type Level,
 } from './game'
-
-/** A seeded generator, so a run of deals is repeatable. */
-function seeded(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 2 ** 32
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 /**
  * Reads a board from four rows of space-separated numbers, '.' for the space:
@@ -77,7 +69,7 @@ describe('isSolvable', () => {
   })
 
   it('stays true over a long run of legal slides', () => {
-    const { tiles } = randomWalk(500, seeded(7))
+    const { tiles } = randomWalk(500, seededLcg(7))
     expect(isSolvable(tiles)).toBe(true)
   })
 })
@@ -240,7 +232,7 @@ describe('randomWalk', () => {
   }
 
   it('can be undone in at most as many moves as it made', () => {
-    const { tiles, path } = randomWalk(20, seeded(3))
+    const { tiles, path } = randomWalk(20, seededLcg(3))
     // Each slide was legal, so tapping where the space was before it, last
     // slide first, walks the board home.
     let back: readonly Cell[] = tiles
@@ -252,7 +244,7 @@ describe('randomWalk', () => {
   })
 
   it('never slides straight back the tile it just moved', () => {
-    const { path } = randomWalk(200, seeded(11))
+    const { path } = randomWalk(200, seededLcg(11))
     const before = spacesBefore(path)
     // The space returning to where it stood one slide ago would be an undo.
     for (let k = 1; k < path.length; k++) {
@@ -263,7 +255,7 @@ describe('randomWalk', () => {
 
 describe('uniformShuffle', () => {
   it('always gives a solvable arrangement of all sixteen cells', () => {
-    const rng = seeded(99)
+    const rng = seededLcg(99)
     for (let n = 0; n < 2000; n++) {
       const tiles = uniformShuffle(rng)
       expect(isSolvable(tiles)).toBe(true)
@@ -274,7 +266,7 @@ describe('uniformShuffle', () => {
 
 describe('deal', () => {
   it('is never solved and always solvable, at every level', () => {
-    const rng = seeded(2026)
+    const rng = seededLcg(2026)
     for (const level of LEVEL_IDS) {
       for (let n = 0; n < 2000; n++) {
         const tiles = deal(level, rng)
@@ -296,7 +288,7 @@ describe('deal', () => {
 
   it('scrambles each level more than the one before', () => {
     const average = (level: Level) => {
-      const rng = seeded(5)
+      const rng = seededLcg(5)
       let total = 0
       for (let n = 0; n < 500; n++) total += scramble(deal(level, rng))
       return total / 500
@@ -314,7 +306,7 @@ describe('deal', () => {
   })
 
   it('keeps every Easy deal within 20 slides of home', () => {
-    const rng = seeded(8)
+    const rng = seededLcg(8)
     for (let n = 0; n < 500; n++) {
       expect(scramble(deal('easy', rng))).toBeLessThanOrEqual(20)
     }
@@ -323,7 +315,7 @@ describe('deal', () => {
 
 describe('newGame', () => {
   it('starts at zero moves on the chosen level', () => {
-    const fresh = newGame('medium', seeded(1))
+    const fresh = newGame('medium', seededLcg(1))
     expect(fresh.moves).toBe(0)
     expect(fresh.level).toBe('medium')
     expect(isSolved(fresh.tiles)).toBe(false)

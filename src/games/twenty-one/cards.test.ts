@@ -7,10 +7,9 @@ import {
   packs,
   parseCard,
   shortName,
-  shuffle,
   totalText,
 } from './cards'
-import { seeded } from './fixtures'
+import { seededRng, shuffle } from '../shared/random'
 
 const hand = (...codes: string[]) => codes.map(parseCard)
 
@@ -94,13 +93,15 @@ describe('packs and shuffle', () => {
 
   it('shuffles a copy, keeping every card', () => {
     const cards = packs(2)
-    const shuffled = shuffle(cards, seeded(3))
+    const shuffled = shuffle(cards, seededRng(3))
     expect(shuffled).not.toEqual(cards)
     expect(shuffled.map(cardCode).sort()).toEqual(cards.map(cardCode).sort())
     expect(cards).toEqual(packs(2))
   })
 
   it('shuffles the same way for the same seed', () => {
-    expect(shuffle(packs(1), seeded(9))).toEqual(shuffle(packs(1), seeded(9)))
+    expect(shuffle(packs(1), seededRng(9))).toEqual(
+      shuffle(packs(1), seededRng(9)),
+    )
   })
 })

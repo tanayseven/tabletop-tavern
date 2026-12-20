@@ -14,6 +14,7 @@ import {
   type Side,
   type Status,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -24,15 +25,6 @@ const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
  */
 const HARD_TIMEOUT_MS = 30_000
 const PLAYOUT_TIMEOUT_MS = 120_000
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 function isLegal(game: Game, move: Move): boolean {
   return legalMoves(game).some(
@@ -86,9 +78,9 @@ describe('every difficulty plays only legal moves', () => {
         for (const [, fen] of positions) {
           const game = gameFromFen(fen)
           for (let seed = 1; seed <= 5; seed++) {
-            expect(isLegal(game, chooseMove(game, level, seeded(seed)))).toBe(
-              true,
-            )
+            expect(
+              isLegal(game, chooseMove(game, level, seededLcg(seed))),
+            ).toBe(true)
           }
         }
       },
@@ -103,7 +95,7 @@ describe('promotion', () => {
     const game = gameFromFen('3r3k/4P3/8/8/8/8/8/K7 w - - 0 1')
     for (const level of LEVELS) {
       for (let seed = 1; seed <= 10; seed++) {
-        const move = chooseMove(game, level, seeded(seed))
+        const move = chooseMove(game, level, seededLcg(seed))
         if (move.from === squareAt('e7')) expect(move.promotion).toBe('queen')
       }
     }
@@ -142,14 +134,14 @@ describe('medium', () => {
   it("won't take a pawn that costs its queen", () => {
     const game = gameFromFen('4k3/8/2p5/3p4/8/8/3Q4/4K3 w - - 0 1')
     for (let seed = 1; seed <= 10; seed++) {
-      expect(name(chooseMove(game, 'medium', seeded(seed)))).not.toBe('d2d5')
+      expect(name(chooseMove(game, 'medium', seededLcg(seed)))).not.toBe('d2d5')
     }
   })
 
   it('takes a free queen', () => {
     const game = gameFromFen('4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1')
     for (let seed = 1; seed <= 5; seed++) {
-      expect(name(chooseMove(game, 'medium', seeded(seed)))).toBe('d1d5')
+      expect(name(chooseMove(game, 'medium', seededLcg(seed)))).toBe('d1d5')
     }
   })
 
@@ -158,7 +150,7 @@ describe('medium', () => {
     // rook leaves the back rank open to Re8, mate.
     const game = gameFromFen('k3r3/p7/8/8/8/8/5PPP/R5K1 w - - 0 1')
     for (let seed = 1; seed <= 10; seed++) {
-      expect(name(chooseMove(game, 'medium', seeded(seed)))).not.toBe('a1a7')
+      expect(name(chooseMove(game, 'medium', seededLcg(seed)))).not.toBe('a1a7')
     }
   })
 })
@@ -195,8 +187,8 @@ describe('hard', () => {
       const game = gameFromFen(
         'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1',
       )
-      const first = chooseMove(game, 'hard', seeded(1))
-      const second = chooseMove(game, 'hard', seeded(99))
+      const first = chooseMove(game, 'hard', seededLcg(1))
+      const second = chooseMove(game, 'hard', seededLcg(99))
       expect(second).toEqual(first)
     },
     HARD_TIMEOUT_MS,
@@ -289,7 +281,7 @@ describe('games between difficulties', () => {
     it(
       `${light} against ${dark} reaches a legal finish`,
       () => {
-        const { result } = playOut({ light, dark }, seeded(7))
+        const { result } = playOut({ light, dark }, seededLcg(7))
         expect(result.kind).not.toBe('in-progress')
       },
       PLAYOUT_TIMEOUT_MS,
@@ -308,7 +300,7 @@ describe('games between difficulties', () => {
           [hard]: 'hard',
           [hard === 'light' ? 'dark' : 'light']: 'very-easy',
         } as Record<Side, Difficulty>
-        const { result } = playOut(levels, seeded(seed))
+        const { result } = playOut(levels, seededLcg(seed))
         if (result.kind === 'checkmate' && result.winner === hard) wins++
       }
       expect(wins).toBeGreaterThanOrEqual(games - 1)

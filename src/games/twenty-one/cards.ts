@@ -1,5 +1,3 @@
-import type { Rng } from '../shared/difficulty'
-
 /**
  * Playing cards and hand totals: the part of Twenty-One that knows nothing
  * about turns, results or the dealer. Kept apart from the rules so it can be
@@ -136,14 +134,4 @@ export function packs(decks: number): Card[] {
     }
   }
   return cards
-}
-
-/** Fisher-Yates on a copy; the input is left alone. */
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const out = [...items]
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[out[i], out[j]] = [out[j], out[i]]
-  }
-  return out
 }

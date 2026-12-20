@@ -24,20 +24,12 @@ import {
   type Play,
   type Seat,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
 /** The deterministic rng the rest of the suite uses: always the first option. */
 const firstChoice: Rng = () => 0
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /** A seat's view of a trick in progress, after the first trick. */
 function view(
@@ -68,7 +60,7 @@ describe('Very Easy', () => {
   it('plays any legal card, at random', () => {
     const v = view('9C JC AC 3D', 'W:5C')
     const seen = new Set<Card>()
-    const rng = seeded(1)
+    const rng = seededLcg(1)
     for (let i = 0; i < 40; i++) {
       const card = choosePlay(v, 'very-easy', rng)
       expect(cards('9C JC AC')).toContain(card)
@@ -80,7 +72,7 @@ describe('Very Easy', () => {
   it('passes three different cards of its own', () => {
     const hand = BASE_DEAL[1]
     for (let seed = 1; seed <= 20; seed++) {
-      const chosen = choosePass(hand, 'very-easy', seeded(seed))
+      const chosen = choosePass(hand, 'very-easy', seededLcg(seed))
       expect(new Set(chosen).size).toBe(3)
       for (const card of chosen) expect(hand).toContain(card)
     }
@@ -216,7 +208,7 @@ describe('Hard', () => {
 
 describe('what the computer players can see', () => {
   it('a seat’s view holds no other seat’s hand', () => {
-    const game = newGame(100, seeded(5))
+    const game = newGame(100, seededLcg(5))
     const v = viewFor(game, 2)
     expect(v.hand).toEqual(game.hands[2])
     expect(JSON.stringify(v)).not.toContain(JSON.stringify(game.hands[1]))
@@ -253,7 +245,7 @@ describe('what the computer players can see', () => {
 
 /** Plays a whole game with a level per seat; every card must be legal. */
 function playGame(levels: readonly Difficulty[], seed: number): Game {
-  const rng = seeded(seed)
+  const rng = seededLcg(seed)
   let game = newGame(100, rng)
   let hands = 0
   let plays: Play[] = []

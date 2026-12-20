@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Card } from './cards'
-import { codes, fillerRow, fullRun, layout, seeded } from './fixtures'
+import { codes, fillerRow, fullRun, layout } from './fixtures'
+import { seededLcg } from '../shared/testing'
 import {
   COLUMN_COUNT,
   deal,
@@ -31,14 +32,14 @@ function refusal(outcome: { ok: boolean; reason?: string }): string {
 
 describe('deal', () => {
   it('puts six cards in the first four columns and five in the other six', () => {
-    const game = deal(1, seeded(1))
+    const game = deal(1, seededLcg(1))
     expect(game.tableau.map((column) => column.length)).toEqual([
       6, 6, 6, 6, 5, 5, 5, 5, 5, 5,
     ])
   })
 
   it('leaves only the last card of each column face up', () => {
-    const game = deal(4, seeded(2))
+    const game = deal(4, seededLcg(2))
     for (const column of game.tableau) {
       expect(column.map((card) => card.faceUp)).toEqual([
         ...Array<boolean>(column.length - 1).fill(false),
@@ -48,7 +49,7 @@ describe('deal', () => {
   })
 
   it('leaves 50 cards in the stock: five deals of ten', () => {
-    const game = deal(2, seeded(3))
+    const game = deal(2, seededLcg(3))
     expect(game.stock).toHaveLength(50)
     expect(dealsLeft(game)).toBe(5)
     expect(game.stock.every((card) => !card.faceUp)).toBe(true)
@@ -56,22 +57,22 @@ describe('deal', () => {
 
   it('uses each of the 104 cards exactly once', () => {
     for (const suits of [1, 2, 4] as const) {
-      const ids = allCards(deal(suits, seeded(suits))).map((card) => card.id)
+      const ids = allCards(deal(suits, seededLcg(suits))).map((card) => card.id)
       expect(ids).toHaveLength(104)
       expect(new Set(ids).size).toBe(104)
     }
   })
 
   it('starts with no moves and no completed runs', () => {
-    const game = deal(1, seeded(4))
+    const game = deal(1, seededLcg(4))
     expect(game.moves).toBe(0)
     expect(game.completed).toEqual([])
     expect(isWon(game)).toBe(false)
   })
 
   it('is reproducible from the same random numbers', () => {
-    expect(deal(4, seeded(9))).toEqual(deal(4, seeded(9)))
-    expect(deal(4, seeded(9))).not.toEqual(deal(4, seeded(10)))
+    expect(deal(4, seededLcg(9))).toEqual(deal(4, seededLcg(9)))
+    expect(deal(4, seededLcg(9))).not.toEqual(deal(4, seededLcg(10)))
   })
 })
 
@@ -80,15 +81,15 @@ describe('suits', () => {
     [...new Set(allCards(game).map((card) => card.suit))].sort()
 
   it('one suit deals only spades', () => {
-    expect(suitsIn(deal(1, seeded(5)))).toEqual([0])
+    expect(suitsIn(deal(1, seededLcg(5)))).toEqual([0])
   })
 
   it('two suits deals only spades and hearts', () => {
-    expect(suitsIn(deal(2, seeded(5)))).toEqual([0, 1])
+    expect(suitsIn(deal(2, seededLcg(5)))).toEqual([0, 1])
   })
 
   it('four suits deals all four suits', () => {
-    expect(suitsIn(deal(4, seeded(5)))).toEqual([0, 1, 2, 3])
+    expect(suitsIn(deal(4, seededLcg(5)))).toEqual([0, 1, 2, 3])
   })
 })
 
@@ -218,7 +219,7 @@ describe('dealing from the stock', () => {
   })
 
   it('runs out after the fifth deal', () => {
-    let game = deal(1, seeded(6))
+    let game = deal(1, seededLcg(6))
     for (let n = 0; n < 5; n++) {
       const outcome = dealRow(game)
       if (!outcome.ok) throw new Error(outcome.reason)
@@ -339,7 +340,7 @@ describe('random play', () => {
   it.each([1, 2, 4] as const)(
     'keeps all 104 cards accounted for through a long %i-suit game',
     (suits) => {
-      const rng = seeded(suits * 31)
+      const rng = seededLcg(suits * 31)
       let game = deal(suits, rng)
       for (let step = 0; step < 400 && !isWon(game); step++) {
         const options = legalMoves(game)

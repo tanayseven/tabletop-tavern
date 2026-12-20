@@ -7,17 +7,8 @@ import {
   PRESETS,
   randomCode,
   score,
-  type Rng,
 } from './code'
-
-/** A small seeded generator, so a code can be dealt twice and compared. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 describe('presets', () => {
   it('match the doc', () => {
@@ -55,7 +46,7 @@ describe('presets', () => {
 
 describe('randomCode', () => {
   it('never repeats a colour on Easy', () => {
-    const rng = seeded(1)
+    const rng = seededLcg(1)
     for (let n = 0; n < 2000; n++) {
       const code = randomCode(PRESETS.easy, rng)
       expect(new Set(code).size).toBe(4)
@@ -64,7 +55,7 @@ describe('randomCode', () => {
   })
 
   it('may repeat a colour on Medium', () => {
-    const rng = seeded(2)
+    const rng = seededLcg(2)
     const codes = Array.from({ length: 500 }, () =>
       randomCode(PRESETS.medium, rng),
     )
@@ -82,8 +73,8 @@ describe('randomCode', () => {
 
   it('gives the same code for the same seed and difficulty', () => {
     for (const preset of Object.values(PRESETS)) {
-      expect(randomCode(preset, seeded(42))).toEqual(
-        randomCode(preset, seeded(42)),
+      expect(randomCode(preset, seededLcg(42))).toEqual(
+        randomCode(preset, seededLcg(42)),
       )
     }
   })
@@ -91,7 +82,7 @@ describe('randomCode', () => {
   it.each(Object.entries(PRESETS))(
     'on %s puts every colour in every slot and none outside its range',
     (_, preset) => {
-      const rng = seeded(7)
+      const rng = seededLcg(7)
       const seen = Array.from({ length: preset.pegs }, () => new Set<number>())
       for (let n = 0; n < 5000; n++) {
         const code = randomCode(preset, rng)
@@ -150,7 +141,7 @@ describe('score', () => {
   })
 
   it('never totals more than the code length, and only the code scores all right', () => {
-    const rng = seeded(9)
+    const rng = seededLcg(9)
     const preset = PRESETS.medium
     for (let n = 0; n < 3000; n++) {
       const code = randomCode(preset, rng)

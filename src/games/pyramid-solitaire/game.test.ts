@@ -36,6 +36,7 @@ import {
   oneHope,
   wasteKing,
 } from './fixtures'
+import { seededLcg } from '../shared/testing'
 
 const code = (card: Card | null) => (card ? cardId(card) : null)
 
@@ -302,15 +303,6 @@ describe('winning and losing', () => {
   })
 })
 
-/** A small seeded generator, so the random games are reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
 /**
  * Plays a whole deal: removes a random legal King or pair when there is one,
  * otherwise turns the stock. Returns the end and the number of actions.
@@ -343,7 +335,7 @@ describe('whole games', () => {
   it('always ends in a win or a loss, on every level', () => {
     for (const passes of ['relaxed', 'standard', 'strict'] as const) {
       for (let n = 1; n <= 40; n++) {
-        const { game } = playOut(deal(n, passes), seeded(n))
+        const { game } = playOut(deal(n, passes), seededLcg(n))
         expect(['won', 'lost']).toContain(outcome(game))
         // Removed cards leave for good; nothing is ever duplicated.
         const left = [
@@ -380,7 +372,7 @@ describe('whole games', () => {
     let checked = 0
     for (const passes of ['relaxed', 'standard', 'strict'] as const) {
       for (let n = 1; n <= 30; n++) {
-        const rng = seeded(n * 31 + 7)
+        const rng = seededLcg(n * 31 + 7)
         let game = deal(n, passes)
         for (let step = 0; step < 400 && !isWon(game); step++) {
           expect(isStuck(game)).toBe(!reachable(game))

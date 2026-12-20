@@ -29,14 +29,15 @@ import {
   strike,
   unit,
 } from './table'
-import { dropped, layout, park, seeded, shoot, SOLIDS } from './testing'
+import { dropped, layout, park, shoot, SOLIDS } from './testing'
+import { seededRng } from '../shared/random'
 
 const NAMES = ['Player 1', 'Player 2'] as const
 const R = BALL_RADIUS
 
 /** The opening rack with the cue ball moved to `x` on the head spot's line. */
 function breakFrom(x: number, breaker: 0 | 1 = 0): Game {
-  return placeCue(newRack(breaker, seeded(1)), x, 87.5)
+  return placeCue(newRack(breaker, seededRng(1)), x, 87.5)
 }
 
 /** Breaks from `x`, aiming `off` inches to the side of the foot spot. */
@@ -48,14 +49,14 @@ describe('the rack', () => {
   it('puts the 8 in the middle of the third row', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const slot = rackSlots()[EIGHT_SLOT]
-      const eight = newRack(0, seeded(seed)).balls[8]
+      const eight = newRack(0, seededRng(seed)).balls[8]
       expect(eight).toMatchObject({ x: slot.x, y: slot.y, down: false })
     }
   })
 
   it('puts one solid and one stripe in the back corners', () => {
     for (let seed = 1; seed <= 20; seed++) {
-      const game = newRack(0, seeded(seed))
+      const game = newRack(0, seededRng(seed))
       const corners = BACK_CORNER_SLOTS.map((i) => rackSlots()[i])
       const groups = corners.map((c) => {
         const ball = game.balls.find((b) => b.x === c.x && b.y === c.y)!
@@ -66,7 +67,7 @@ describe('the rack', () => {
   })
 
   it('has its apex on the foot spot and every ball on the table', () => {
-    const game = newRack(0, seeded(3))
+    const game = newRack(0, seededRng(3))
     expect(game.balls).toHaveLength(16)
     expect(game.balls.every((b) => !b.down)).toBe(true)
     expect(
@@ -83,7 +84,7 @@ describe('the rack', () => {
 
 describe('the break', () => {
   it('only lets the cue ball go behind the head string', () => {
-    const game = newRack(0, seeded(1))
+    const game = newRack(0, seededRng(1))
     expect(game.inHand).toBe('kitchen')
     expect(placeProblem(game, 25, HEAD_STRING - 5)).toBe('kitchen')
     expect(placeCue(game, 25, HEAD_STRING - 5)).toBe(game)

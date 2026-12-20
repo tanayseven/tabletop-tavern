@@ -8,6 +8,7 @@
     roleLabel,
     stepFor,
     tossWinner,
+    withToss,
     type Coin,
     type Mode,
     type Setup,
@@ -156,11 +157,8 @@
   function acknowledgeToss() {
     if (!pendingToss) return
     const { call: c, flip } = pendingToss
-    let next: Setup = { ...setup, call: c, flip }
     // The computer always chooses to break, so that screen is skipped for it.
-    if (tossWinner(c, flip) === 'second' && setup.mode === 'pvc') {
-      next = { ...next, startingMark: BREAK }
-    }
+    const next = withToss(setup, c, flip, () => BREAK)
     setup = next
     pendingToss = null
     if (next.startingMark) startRack(breakerFor(next))

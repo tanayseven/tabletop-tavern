@@ -3,7 +3,6 @@ import {
   ACE,
   KING,
   longName,
-  shuffle,
   spiderDeck,
   withArticle,
   withFace,
@@ -11,6 +10,7 @@ import {
   type Suit,
   type SuitCount,
 } from './cards'
+import { shuffle } from '../shared/random'
 
 /**
  * The rules of Spider. Every function here is pure: a move returns a new game

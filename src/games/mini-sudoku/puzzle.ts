@@ -1,11 +1,7 @@
 import type { Difficulty, DifficultyOption, Rng } from '../shared/difficulty'
 import { SHAPE, type Cell, type Shape } from './grid'
-import {
-  countSolutions,
-  randomFullGrid,
-  shuffle,
-  solvableBySingles,
-} from './solver'
+import { countSolutions, randomFullGrid, solvableBySingles } from './solver'
+import { shuffle } from '../shared/random'
 
 /**
  * Puzzle generation, and the difficulties it is graded by.

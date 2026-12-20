@@ -12,7 +12,8 @@ import {
   type Game,
   type Rng,
 } from './game'
-import { PRACTICE, seeded } from './testing'
+import { PRACTICE } from './testing'
+import { seededRng } from '../shared/random'
 
 // Positions from the doc's computer cases, on the practice layout, with the
 // computer as seat 1 and Player 1 starting.
@@ -121,13 +122,15 @@ describe('computer players', () => {
     // Club whose partner it has never seen.
     const game = turnCard(at([2, 3]), 12)
     for (let seed = 0; seed < 50; seed++) {
-      expect([2, 3, 12]).not.toContain(chooseCard(game, 'hard', seeded(seed)))
+      expect([2, 3, 12]).not.toContain(
+        chooseCard(game, 'hard', seededRng(seed)),
+      )
     }
   })
 
   it('only ever picks a card that can be turned', () => {
     for (let seed = 0; seed < 30; seed++) {
-      const rng = seeded(seed)
+      const rng = seededRng(seed)
       for (const { id } of DIFFICULTIES) {
         const game = at(LONG_AGO)
         const a = chooseCard(game, id, rng)
@@ -167,7 +170,7 @@ describe('games between computers', () => {
     (a, b) => {
       for (let seed = 0; seed < 5; seed++) {
         for (const size of [4, 6] as const) {
-          const game = playOut(size, [a, b], seeded(seed * 31 + size))
+          const game = playOut(size, [a, b], seededRng(seed * 31 + size))
           expect(isOver(game)).toBe(true)
           expect(game.scores[0] + game.scores[1]).toBe((size * size) / 2)
         }
@@ -178,7 +181,7 @@ describe('games between computers', () => {
   it('hard beats very easy far more often than not', () => {
     let hardWins = 0
     for (let seed = 0; seed < 60; seed++) {
-      const result = outcome(playOut(4, ['very-easy', 'hard'], seeded(seed)))
+      const result = outcome(playOut(4, ['very-easy', 'hard'], seededRng(seed)))
       if (result.kind === 'won' && result.winner === 1) hardWins += 1
     }
     expect(hardWins).toBeGreaterThan(40)
@@ -187,7 +190,7 @@ describe('games between computers', () => {
   it('hard is strong but beatable: an equally careful player wins some', () => {
     const wins = [0, 0]
     for (let seed = 0; seed < 60; seed++) {
-      const result = outcome(playOut(6, ['hard', 'hard'], seeded(seed)))
+      const result = outcome(playOut(6, ['hard', 'hard'], seededRng(seed)))
       if (result.kind === 'won') wins[result.winner] += 1
     }
     expect(wins[0]).toBeGreaterThan(0)

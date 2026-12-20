@@ -11,13 +11,13 @@ import {
   optionFor,
   parsePuzzle,
   related,
-  seededRng,
   segment,
   type Direction,
   type Puzzle,
   type PuzzleDifficulty,
 } from './puzzle'
 import { BLOCKED, THEME_NAMES, THEMES } from './words'
+import { seededRng } from '../shared/random'
 
 const LEVELS: PuzzleDifficulty[] = ['easy', 'medium', 'hard']
 

@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Rng } from '../shared/difficulty'
 import Crossword, { resetSession } from './Crossword.svelte'
 import { analyse, type Level, type Puzzle } from './grid'
 import { deal } from './library'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The rules are covered in game.test.ts and grid.test.ts. This covers what
@@ -16,23 +16,14 @@ import { deal } from './library'
 
 const SEED = 4242
 
-/** A small seeded generator, so the test knows which puzzle it was given. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
-/** The puzzle the component will deal first from `seeded(SEED)`. */
+/** The puzzle the component will deal first from `seededLcg(SEED)`. */
 function expectedPuzzle(level: Level = 'easy'): Puzzle {
-  return analyse(deal({}, level, seeded(SEED)).spec)
+  return analyse(deal({}, level, seededLcg(SEED)).spec)
 }
 
 async function start(level = 'Easy') {
   const user = userEvent.setup()
-  render(Crossword, { rng: seeded(SEED) })
+  render(Crossword, { rng: seededLcg(SEED) })
   await user.click(screen.getByRole('button', { name: level }))
   return user
 }
@@ -419,13 +410,13 @@ describe('Crossword', () => {
   it('counts an abandoned puzzle as seen when coming back', async () => {
     const user = userEvent.setup()
     const puzzle = expectedPuzzle()
-    const first = render(Crossword, { rng: seeded(SEED) })
+    const first = render(Crossword, { rng: seededLcg(SEED) })
     await user.click(screen.getByRole('button', { name: 'Easy' }))
     first.unmount()
 
     // A remount, as when the player leaves and comes back: same seed, but
     // the session remembers the first deal.
-    render(Crossword, { rng: seeded(SEED) })
+    render(Crossword, { rng: seededLcg(SEED) })
     await user.click(screen.getByRole('button', { name: 'Easy' }))
     const label = within(lists())
       .getAllByRole('button', { name: / Across: / })[0]

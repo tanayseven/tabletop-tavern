@@ -13,6 +13,7 @@ import {
   type Face,
   type Game,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -22,15 +23,6 @@ const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
  * fails the test instead of hanging it.
  */
 const MAX_ACTIONS = 20_000
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 function keptFaces(game: Game, keep: readonly number[]): Face[] {
   return keep.map((i) => game.dice[i].face as Face).sort()
@@ -53,7 +45,7 @@ describe('every level', () => {
   it.each(LEVELS)(
     '%s only ever keeps a scoring set from the latest roll',
     (level) => {
-      const rng = seeded(7)
+      const rng = seededLcg(7)
       for (let n = 0; n < 200; n++) {
         const faces = Array.from({ length: 6 }, () => rollDie(rng))
         if (!hasScore(faces)) continue // a farkle never reaches `decide`
@@ -76,7 +68,7 @@ describe('every level', () => {
 describe('very easy', () => {
   it('plays its turns on its own, setting aside only scoring sets', () => {
     let game = newGame()
-    const rng = seeded(3)
+    const rng = seededLcg(3)
     for (let n = 0; n < 50 && game.phase !== 'over'; n++) {
       if (game.phase === 'choose') {
         const decision = decide(game, 'very-easy', rng)
@@ -238,7 +230,7 @@ describe('play-outs', () => {
     '%s against %s always finishes legally',
     (first, second) => {
       for (let seed = 1; seed <= 15; seed++) {
-        const game = playOut(first, second, seeded(seed * 97 + 13))
+        const game = playOut(first, second, seededLcg(seed * 97 + 13))
         expect(game.phase).toBe('over')
         expect(outcome(game).kind).not.toBe('in-progress')
         // Somebody banked to the target to trigger the final turn.
@@ -256,8 +248,8 @@ describe('play-outs', () => {
       // Alternate seats, so rolling first or last favours neither side.
       const hardFirst = seed % 2 === 0
       const game = hardFirst
-        ? playOut('hard', 'very-easy', seeded(seed))
-        : playOut('very-easy', 'hard', seeded(seed))
+        ? playOut('hard', 'very-easy', seededLcg(seed))
+        : playOut('very-easy', 'hard', seededLcg(seed))
       const result = outcome(game)
       if (result.kind === 'won' && result.winner === (hardFirst ? 0 : 1)) {
         hardWins += 1

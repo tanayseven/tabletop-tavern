@@ -2,7 +2,8 @@
   import PlayersIcon from '../shared/PlayersIcon.svelte'
   import { router } from '../../lib/router.svelte'
   import type { Difficulty, Rng } from '../shared/difficulty'
-  import { DIFFICULTIES, planShot, seededRng, type Shot } from './ai'
+  import { DIFFICULTIES, planShot, type Shot } from './ai'
+  import { seededRng } from '../shared/random'
   import {
     aimAt,
     AIM_FINE_STEP,

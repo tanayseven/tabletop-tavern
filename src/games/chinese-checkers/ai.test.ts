@@ -11,20 +11,12 @@ import {
   type Move,
   type Side,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
 /** The deterministic rng the rest of the suite uses: always the first option. */
 const firstChoice: Rng = () => 0
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 function isLegal(g: Game, move: Move): boolean {
   return legalMoves(g).some((m) => m.from === move.from && m.to === move.to)
@@ -69,17 +61,17 @@ describe('every difficulty', () => {
     it(`${level} returns a legal move from the opening and mid-game`, () => {
       for (let seed = 1; seed <= 10; seed++) {
         const opening = newGame('top')
-        expect(isLegal(opening, chooseMove(opening, level, seeded(seed)))).toBe(
-          true,
-        )
+        expect(
+          isLegal(opening, chooseMove(opening, level, seededLcg(seed))),
+        ).toBe(true)
         const mid = ladder()
-        expect(isLegal(mid, chooseMove(mid, level, seeded(seed)))).toBe(true)
+        expect(isLegal(mid, chooseMove(mid, level, seededLcg(seed)))).toBe(true)
       }
     })
 
     it(`${level} is deterministic for a given rng`, () => {
-      const a = chooseMove(newGame(), level, seeded(7))
-      const b = chooseMove(newGame(), level, seeded(7))
+      const a = chooseMove(newGame(), level, seededLcg(7))
+      const b = chooseMove(newGame(), level, seededLcg(7))
       expect(a).toEqual(b)
     })
   }
@@ -96,7 +88,11 @@ describe('Very Easy', () => {
     for (let seed = 1; seed <= 20; seed++) {
       // Spread the seeds out: neighbouring seeds give nearly the same first
       // draw from this generator.
-      const m = chooseMove(newGame('top'), 'very-easy', seeded(seed * 100_003))
+      const m = chooseMove(
+        newGame('top'),
+        'very-easy',
+        seededLcg(seed * 100_003),
+      )
       seen.add(`${m.from}-${m.to}`)
     }
     expect(seen.size).toBeGreaterThan(3)
@@ -117,12 +113,12 @@ describe('Easy', () => {
   it('always moves a peg forward when it can', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const g = newGame('top')
-      expect(gain(chooseMove(g, 'easy', seeded(seed)), 'top')).toBeGreaterThan(
-        0,
-      )
+      expect(
+        gain(chooseMove(g, 'easy', seededLcg(seed)), 'top'),
+      ).toBeGreaterThan(0)
       const mid = ladder()
       expect(
-        gain(chooseMove(mid, 'easy', seeded(seed)), 'top'),
+        gain(chooseMove(mid, 'easy', seededLcg(seed)), 'top'),
       ).toBeGreaterThan(0)
     }
   })
@@ -144,7 +140,7 @@ describe('Easy', () => {
 describe('Medium', () => {
   it('prefers its longest advance -- the whole ladder in one move', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      const m = chooseMove(ladder(), 'medium', seeded(seed))
+      const m = chooseMove(ladder(), 'medium', seededLcg(seed))
       expect(label(m.from)).toBe('7-5')
       expect(label(m.to)).toBe('13-9')
       expect(m.jumps).toBe(3)
@@ -161,7 +157,7 @@ describe('Medium', () => {
   })
 
   it('takes a winning move', () => {
-    const m = chooseMove(topOneFromWin(), 'medium', seeded(3))
+    const m = chooseMove(topOneFromWin(), 'medium', seededLcg(3))
     expect(label(m.to)).toBe('14-4')
   })
 })
@@ -170,7 +166,7 @@ describe('Hard', () => {
   it('takes a winning move whenever it has one', () => {
     for (let seed = 1; seed <= 10; seed++) {
       const g = topOneFromWin()
-      const next = play(g, chooseMove(g, 'hard', seeded(seed)))
+      const next = play(g, chooseMove(g, 'hard', seededLcg(seed)))
       expect(next.status).toEqual({ kind: 'won', winner: 'top', mover: 'top' })
     }
   })
@@ -178,7 +174,7 @@ describe('Hard', () => {
   it('answers promptly, even mid-game with a crowded centre', () => {
     // Twenty Hard moves on from the opening, timing each one.
     let g = newGame()
-    const rng = seeded(11)
+    const rng = seededLcg(11)
     let slowest = 0
     for (let i = 0; i < 40 && g.status.kind === 'in-progress'; i++) {
       const started = performance.now()
@@ -192,9 +188,10 @@ describe('Hard', () => {
 
   it('beats Medium from either side', () => {
     for (let seed = 1; seed <= 4; seed++) {
-      const asBottom = playOut('hard', 'medium', seeded(seed)).game.status
+      const asBottom = playOut('hard', 'medium', seededLcg(seed)).game.status
       expect(asBottom).toMatchObject({ kind: 'won', winner: 'bottom' })
-      const asTop = playOut('medium', 'hard', seeded(seed), 'top').game.status
+      const asTop = playOut('medium', 'hard', seededLcg(seed), 'top').game
+        .status
       expect(asTop).toMatchObject({ kind: 'won', winner: 'top' })
     }
   })
@@ -211,7 +208,7 @@ describe('games between computers', () => {
   for (const [bottom, top] of pairs) {
     it(`${bottom} vs ${top} always ends legally`, () => {
       for (let seed = 1; seed <= 3; seed++) {
-        const { game } = playOut(bottom, top, seeded(seed))
+        const { game } = playOut(bottom, top, seededLcg(seed))
         expect(game.status.kind).not.toBe('in-progress')
         expect(game.pegs.filter((p) => p === 'bottom')).toHaveLength(10)
         expect(game.pegs.filter((p) => p === 'top')).toHaveLength(10)

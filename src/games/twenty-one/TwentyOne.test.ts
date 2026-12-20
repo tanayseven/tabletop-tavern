@@ -2,7 +2,8 @@ import { render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import TwentyOne from './TwentyOne.svelte'
-import { rigged, seeded, type Rig } from './fixtures'
+import { rigged, type Rig } from './fixtures'
+import { seededRng } from '../shared/random'
 
 /**
  * The rules are covered in game.test.ts; this covers what only the component
@@ -31,7 +32,7 @@ function button(name: string) {
 function open(rig: Rig) {
   const user = userEvent.setup()
   render(TwentyOne, {
-    props: { start: rigged(rig), rng: seeded(1), dealerDelay: 0 },
+    props: { start: rigged(rig), rng: seededRng(1), dealerDelay: 0 },
   })
   return user
 }
@@ -48,7 +49,7 @@ describe('Twenty-One', () => {
   describe('the options screen', () => {
     it('pre-selects six decks and starts with an empty tally', async () => {
       const user = userEvent.setup()
-      render(TwentyOne, { props: { rng: seeded(1) } })
+      render(TwentyOne, { props: { rng: seededRng(1) } })
 
       expect(screen.getByRole('button', { name: '6 decks' })).toHaveAttribute(
         'aria-pressed',
@@ -66,7 +67,7 @@ describe('Twenty-One', () => {
 
     it('starts a one-deck shoe when one deck is chosen', async () => {
       const user = userEvent.setup()
-      render(TwentyOne, { props: { rng: seeded(1) } })
+      render(TwentyOne, { props: { rng: seededRng(1) } })
       await user.click(screen.getByRole('button', { name: '1 deck' }))
       expect(screen.getByRole('button', { name: '1 deck' })).toHaveAttribute(
         'aria-pressed',

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { seeded } from './fixtures'
 import { CELLS, isJoined, UNITS, type Grid } from './grid'
 import {
   CAGE_SIZES,
@@ -11,6 +10,7 @@ import {
   type PuzzleDifficulty,
 } from './puzzle'
 import { countSolutions, reason, solve } from './solver'
+import { seededRng } from '../shared/random'
 
 const LEVELS: PuzzleDifficulty[] = ['easy', 'medium', 'hard']
 
@@ -41,7 +41,7 @@ const SAMPLES: Record<PuzzleDifficulty, Puzzle[]> = {
 }
 for (const level of LEVELS) {
   for (let seed = 1; seed <= 8; seed++) {
-    SAMPLES[level].push(generate(level, seeded(seed * 97 + level.length)))
+    SAMPLES[level].push(generate(level, seededRng(seed * 97 + level.length)))
   }
 }
 
@@ -132,14 +132,14 @@ describe('generate', () => {
 
   it('is deterministic for a given rng', () => {
     for (const level of LEVELS) {
-      const a = generate(level, seeded(77))
-      const b = generate(level, seeded(77))
+      const a = generate(level, seededRng(77))
+      const b = generate(level, seededRng(77))
       expect(layout(b)).toBe(layout(a))
     }
   })
 
   it('does not repeat a puzzle twice in a row', () => {
-    const rng = seeded(2024)
+    const rng = seededRng(2024)
     for (const level of LEVELS) {
       const first = generate(level, rng)
       const second = generate(level, rng)
@@ -152,7 +152,7 @@ describe('generate', () => {
   it.each(LEVELS)('makes a %s puzzle quickly', (level) => {
     for (let seed = 1; seed <= 3; seed++) {
       const start = performance.now()
-      generate(level, seeded(seed * 31337))
+      generate(level, seededRng(seed * 31337))
       expect(performance.now() - start).toBeLessThan(500)
     }
   })

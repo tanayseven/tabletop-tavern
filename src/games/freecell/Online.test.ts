@@ -1,11 +1,12 @@
 import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { seededRng, type SoloView } from '../../lib/net/solo'
+import { type SoloView } from '../../lib/net/solo'
 import { cards } from './fixtures'
 import type { Game } from './game'
 import { freecell, type Board } from './net'
 import Online from './Online.svelte'
+import { seededRng } from '../shared/random'
 
 /** Everything up but the King of spades, and the 9 of clubs to park. */
 const game: Game = {

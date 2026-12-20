@@ -27,17 +27,9 @@ import {
   type Game,
   type Shot,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /** Always the middle: no wobble in aim or power. */
 const steady: Rng = () => 0.5
@@ -83,7 +75,7 @@ describe('the computer', () => {
   it('strikes Very Easy in a random forward direction', () => {
     const game = linedUp()
     const shots = [1, 2, 3, 4].map((s) =>
-      chooseShot(game, 'very-easy', seeded(s)),
+      chooseShot(game, 'very-easy', seededLcg(s)),
     )
     for (const shot of shots) expectLegal(game, shot)
     expect(new Set(shots.map((s) => s.angle)).size).toBeGreaterThan(1)
@@ -98,7 +90,7 @@ describe('the computer', () => {
 
   it('pockets a simple lined-up coin at Medium', () => {
     const game = linedUp()
-    const after = simulate(game, chooseShot(game, 'medium', seeded(1)))
+    const after = simulate(game, chooseShot(game, 'medium', seededLcg(1)))
     expect(onBoard(after, 'B')).toBeLessThan(9)
     expect(after.turn).toBe(1)
   })
@@ -106,7 +98,7 @@ describe('the computer', () => {
   it('covers the queen at Hard when it has the chance', () => {
     for (const seed of [1, 2, 3]) {
       const game = linedUp({ queen: { state: 'pending', by: 1 } }, 4)
-      const after = simulate(game, chooseShot(game, 'hard', seeded(seed)))
+      const after = simulate(game, chooseShot(game, 'hard', seededLcg(seed)))
       expect(after.queen).toEqual({ state: 'covered', by: 1 })
     }
   })
@@ -119,7 +111,7 @@ describe('the computer', () => {
       ['medium', MEDIUM_TRIALS],
       ['hard', HARD_TRIALS],
     ] as const) {
-      const planner = makePlanner(game, level, seeded(1))
+      const planner = makePlanner(game, level, seededLcg(1))
       while (!planner.next(1000)) {
         // Finishes within the budget.
       }
@@ -129,7 +121,7 @@ describe('the computer', () => {
 
   it('plans a few trial strokes at a time', () => {
     const game = runToRest(strike(newMatch(), { x: 370, angle: 0, power: 100 }))
-    const planner = makePlanner(game, 'hard', seeded(1))
+    const planner = makePlanner(game, 'hard', seededLcg(1))
     expect(planner.next(6)).toBe(false)
     expect(planner.trials).toBe(6)
     expect(planner.shot).toBeNull()
@@ -137,8 +129,8 @@ describe('the computer', () => {
 
   it('chooses the same shot from the same position and seed', () => {
     const game = linedUp()
-    expect(chooseShot(game, 'hard', seeded(9))).toEqual(
-      chooseShot(game, 'hard', seeded(9)),
+    expect(chooseShot(game, 'hard', seededLcg(9))).toEqual(
+      chooseShot(game, 'hard', seededLcg(9)),
     )
   })
 })
@@ -146,7 +138,7 @@ describe('the computer', () => {
 describe('computer against computer', () => {
   /** Plays a whole match, checking every stroke is legal. */
   function playMatch(first: Difficulty, second: Difficulty, seed: number) {
-    const rng = seeded(seed)
+    const rng = seededLcg(seed)
     let game = newMatch(seed % 2 === 0 ? 0 : 1)
     let strokes = 0
     while (!game.matchOver) {

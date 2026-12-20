@@ -9,6 +9,7 @@ import {
   type Seat,
   type StrokeEvent,
 } from './game'
+import { plural } from '../shared/text'
 
 /**
  * Everything the status line, score panel and screen reader say, kept out of
@@ -20,10 +21,6 @@ import {
 export type NameOf = (seat: Seat) => string
 
 export const COLOUR_NAME: Record<Colour, string> = { W: 'White', B: 'Black' }
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
-}
 
 /** "Player 1 (White)". */
 export function seatName(game: Game, seat: Seat, nameOf: NameOf): string {

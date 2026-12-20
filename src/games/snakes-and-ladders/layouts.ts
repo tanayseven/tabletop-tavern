@@ -1,3 +1,4 @@
+import { seededRng } from '../shared/random'
 /**
  * The board: its winding numbering, the snakes and ladders on it, and the
  * rules every layout keeps.
@@ -205,21 +206,6 @@ export function layoutProblems(layout: Layout, random = false): string[] {
   }
 
   return problems
-}
-
-/**
- * A small, fast seeded generator (mulberry32). The board must be reproducible
- * from its seed on any device, so this can't be `Math.random`.
- */
-export function seededRng(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 /** True for a whole number the seed box accepts. */

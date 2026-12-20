@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { FLEET_A, FLEET_B, seeded, specCells } from './fixtures'
+import { FLEET_A, FLEET_B, specCells } from './fixtures'
 import { parseCell, type Fleet } from './fleet'
 import { seaBattle, type OnlineState } from './net'
+import { seededRng } from '../shared/random'
 
 const rng0 = () => 0
 const rng1 = () => 0.99
@@ -166,7 +167,7 @@ describe('online Sea Battle', () => {
   it('has a computer that places a fleet and fires legally at every level', () => {
     const brain = seaBattle.computer!
     for (const level of brain.difficulties) {
-      const rng = seeded(3)
+      const rng = seededRng(3)
       let state = seaBattle.init(2, rng, {})
       for (const seat of [0, 1]) {
         const placed = seaBattle.apply(

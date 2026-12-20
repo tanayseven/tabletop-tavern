@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rigged, riggedAndSettled, seeded } from './fixtures'
+import { rigged, riggedAndSettled } from './fixtures'
 import { newGame } from './game'
 import {
   dealerTotalText,
@@ -11,6 +11,7 @@ import {
   tallyLabel,
   tallyText,
 } from './status'
+import { seededRng } from '../shared/random'
 
 describe('totals', () => {
   it('reads a two-card 21 as Natural 21', () => {
@@ -88,7 +89,7 @@ describe('the tally line', () => {
 
 describe('statusText', () => {
   it('asks for Deal before the first hand', () => {
-    expect(statusText(newGame(6, seeded(1)))).toBe('Press Deal to start.')
+    expect(statusText(newGame(6, seededRng(1)))).toBe('Press Deal to start.')
   })
 
   it('names the hand in play, its total and the choices', () => {
@@ -165,7 +166,7 @@ describe('notes and the shoe counter', () => {
   })
 
   it('counts the cards left in the shoe', () => {
-    expect(shoeText(newGame(1, seeded(1)))).toBe(
+    expect(shoeText(newGame(1, seededRng(1)))).toBe(
       'Cards left in the shoe: 52 of 52',
     )
   })

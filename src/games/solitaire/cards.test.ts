@@ -7,7 +7,6 @@ import {
   longName,
   sameColour,
   shortName,
-  shuffle,
 } from './cards'
 
 describe('fullDeck', () => {
@@ -19,22 +18,6 @@ describe('fullDeck', () => {
       expect(deck.filter((card) => card.suit === suit)).toHaveLength(13)
     }
     expect(deck.every((card) => !card.faceUp)).toBe(true)
-  })
-})
-
-describe('shuffle', () => {
-  it('keeps every card and leaves the input untouched', () => {
-    const deck = fullDeck()
-    const before = deck.map(cardId)
-    const shuffled = shuffle(deck, () => 0.3)
-    expect(deck.map(cardId)).toEqual(before)
-    expect(shuffled.map(cardId).sort()).toEqual([...before].sort())
-  })
-
-  it('is deterministic for the same rng', () => {
-    const a = shuffle(fullDeck(), () => 0.7).map(cardId)
-    const b = shuffle(fullDeck(), () => 0.7).map(cardId)
-    expect(a).toEqual(b)
   })
 })
 

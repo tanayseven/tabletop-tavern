@@ -1,5 +1,3 @@
-import type { Rng } from '../shared/difficulty'
-
 /**
  * The cards of Spider: 104 of them, eight full sets of Ace to King, drawn from
  * one, two or four suits. Kept apart from the rules, as Solitaire keeps its
@@ -115,16 +113,6 @@ export function spiderDeck(count: SuitCount): Card[] {
     }
   }
   return cards
-}
-
-/** A Fisher-Yates shuffle into a new array; `items` is left untouched. */
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const result = [...items]
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[result[i], result[j]] = [result[j], result[i]]
-  }
-  return result
 }
 
 /**

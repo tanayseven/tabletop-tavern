@@ -23,6 +23,7 @@ import {
   type Game,
   type Side,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -36,15 +37,6 @@ const firstChoice: Rng = () => 0
  */
 const PLAYOUT_TIMEOUT_MS = 60_000
 
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
 /** Same notation as the rules tests: D, L, anything else empty. */
 function boardOf(rows: readonly string[]): Cell[] {
   const cells = rows.join('').replace(/ /g, '')
@@ -55,7 +47,7 @@ function boardOf(rows: readonly string[]): Cell[] {
 
 /** Random play from the start until `empties` squares are left. */
 function positionWith(empties: number, seed: number): Game {
-  const rng = seeded(seed)
+  const rng = seededLcg(seed)
   for (;;) {
     let game = newGame()
     while (
@@ -140,7 +132,7 @@ describe('very easy', () => {
   })
 
   it('uses every legal move over many tries', () => {
-    const rng = seeded(7)
+    const rng = seededLcg(7)
     const seen = new Set<string>()
     for (let i = 0; i < 200; i++) {
       seen.add(squareName(chooseMove(newGame(), 'very-easy', rng)))
@@ -167,7 +159,7 @@ describe('easy', () => {
     )
     expect(flipsFor(game.board, squareAt('h4'), 'dark')).toHaveLength(3)
     for (const seed of [1, 2, 3]) {
-      expect(squareName(chooseMove(game, 'easy', seeded(seed)))).toBe('h4')
+      expect(squareName(chooseMove(game, 'easy', seededLcg(seed)))).toBe('h4')
     }
   })
 
@@ -194,7 +186,7 @@ describe('medium', () => {
       'dark',
     )
     for (const seed of [1, 2, 3, 4, 5]) {
-      expect(squareName(chooseMove(game, 'medium', seeded(seed)))).toBe('a1')
+      expect(squareName(chooseMove(game, 'medium', seededLcg(seed)))).toBe('a1')
     }
   })
 
@@ -215,7 +207,7 @@ describe('medium', () => {
     )
     expect(legalMoves(game)).toContain(squareAt('b2'))
     for (const seed of [1, 2, 3, 4, 5]) {
-      expect(squareName(chooseMove(game, 'medium', seeded(seed)))).not.toBe(
+      expect(squareName(chooseMove(game, 'medium', seededLcg(seed)))).not.toBe(
         'b2',
       )
     }
@@ -224,7 +216,7 @@ describe('medium', () => {
   it('varies its choice a little between games', () => {
     const seen = new Set<number>()
     for (let seed = 1; seed <= 20; seed++) {
-      seen.add(chooseMove(newGame(), 'medium', seeded(seed)))
+      seen.add(chooseMove(newGame(), 'medium', seededLcg(seed)))
     }
     expect(seen.size).toBeGreaterThan(1)
   })
@@ -242,10 +234,10 @@ describe('hard', () => {
             forSide(bruteForce(play(game, m)), game.turn),
           ),
         )
-        const chosen = chooseMove(game, 'hard', seeded(seed))
+        const chosen = chooseMove(game, 'hard', seededLcg(seed))
         expect(forSide(bruteForce(play(game, chosen)), game.turn)).toBe(best)
 
-        const solved = solveExact(game, seeded(seed))!
+        const solved = solveExact(game, seededLcg(seed))!
         expect(solved.exact).toBe(true)
         expect(solved.score).toBe(best)
       }
@@ -258,10 +250,10 @@ describe('hard', () => {
     () => {
       for (const seed of [11, 12, 13, 14, 15]) {
         const game = positionWith(ENDGAME_EMPTIES, seed)
-        const solved = solveExact(game, seeded(seed))
+        const solved = solveExact(game, seededLcg(seed))
         expect(solved).not.toBeNull()
         expect(solved!.nodes).toBeLessThan(ENDGAME_NODE_BUDGET / 10)
-        expect(chooseMove(game, 'hard', seeded(seed))).toBe(solved!.move)
+        expect(chooseMove(game, 'hard', seededLcg(seed))).toBe(solved!.move)
       }
     },
     PLAYOUT_TIMEOUT_MS,
@@ -270,9 +262,9 @@ describe('hard', () => {
   it('never throws away a win or a draw it could have had', () => {
     for (const seed of [1, 2, 3]) {
       const game = positionWith(4, seed)
-      const solved = solveExact(game, seeded(seed))!
+      const solved = solveExact(game, seededLcg(seed))!
       const outcome = forSide(
-        bruteForce(play(game, chooseMove(game, 'hard', seeded(seed)))),
+        bruteForce(play(game, chooseMove(game, 'hard', seededLcg(seed)))),
         game.turn,
       )
       expect(outcome).toBe(solved.score)
@@ -281,7 +273,7 @@ describe('hard', () => {
 
   it('caps its middle-game thinking', () => {
     const game = positionWith(40, 3)
-    const result = search(game, seeded(3))
+    const result = search(game, seededLcg(3))
     expect(result.nodes).toBeLessThanOrEqual(HARD_NODE_BUDGET + 1)
     expect(result.exact).toBe(false)
     expect(legalMoves(game)).toContain(result.move)
@@ -315,8 +307,8 @@ describe('hard', () => {
 
   it('is deterministic given the same rng', () => {
     const game = positionWith(44, 9)
-    expect(chooseMove(game, 'hard', seeded(5))).toBe(
-      chooseMove(game, 'hard', seeded(5)),
+    expect(chooseMove(game, 'hard', seededLcg(5))).toBe(
+      chooseMove(game, 'hard', seededLcg(5)),
     )
   })
 
@@ -324,7 +316,7 @@ describe('hard', () => {
     'beats Very Easy',
     () => {
       for (const seed of [1, 2]) {
-        const { game } = playOut('hard', 'very-easy', seeded(seed))
+        const { game } = playOut('hard', 'very-easy', seededLcg(seed))
         const result = status(game)
         expect(result).toMatchObject({ kind: 'over', winner: 'dark' })
       }
@@ -357,7 +349,7 @@ describe('games between difficulties', () => {
       it(
         `${dark} (Dark) against ${light} (Light) ends legally`,
         () => {
-          const { game, moves } = playOut(dark, light, seeded(42))
+          const { game, moves } = playOut(dark, light, seededLcg(42))
           const result = status(game)
           expect(result.kind).toBe('over')
           const { dark: d, light: l, empty } = counts(game.board)

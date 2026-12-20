@@ -4,7 +4,6 @@ import {
   codeOf,
   longName,
   shortName,
-  shuffle,
   spiderDeck,
   suitsFor,
   withArticle,
@@ -40,15 +39,6 @@ describe('spiderDeck', () => {
     expect(suitsFor(1)).toEqual([0])
     expect(suitsFor(2)).toEqual([0, 1])
     expect(suitsFor(4)).toEqual([0, 1, 2, 3])
-  })
-})
-
-describe('shuffle', () => {
-  it('keeps every item and leaves the input alone', () => {
-    const items = [1, 2, 3, 4, 5]
-    const shuffled = shuffle(items, () => 0)
-    expect([...shuffled].sort()).toEqual(items)
-    expect(items).toEqual([1, 2, 3, 4, 5])
   })
 })
 

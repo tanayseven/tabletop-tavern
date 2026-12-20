@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { handTotal } from './cards'
-import { codes, rigged, riggedAndSettled, seeded } from './fixtures'
+import { codes, rigged, riggedAndSettled } from './fixtures'
 import {
   addToTally,
   canDeal,
@@ -16,13 +16,14 @@ import {
   stand,
   type Game,
 } from './game'
+import { seededRng } from '../shared/random'
 
 /**
  * Every rules case in the Testing section of docs/twenty-one.html, with the
  * shoe rigged the same way as the doc's own test-case buttons.
  */
 
-const rng = seeded(1)
+const rng = seededRng(1)
 
 /** An action, then the dealer's turn played out if it has begun. */
 function then(game: Game, action: (g: Game, r: typeof rng) => Game): Game {
@@ -404,8 +405,8 @@ describe('the tally', () => {
 
 describe('the shoe and shuffling', () => {
   it('reshuffles before a hand once three quarters are used', () => {
-    let game = newGame(1, seeded(11))
-    const r = seeded(11)
+    let game = newGame(1, seededRng(11))
+    const r = seededRng(11)
     while (game.shoe.length >= 13) {
       game = deal(game, r)
       while (game.phase === 'player') game = stand(game, r)
@@ -450,7 +451,7 @@ describe('the shoe and shuffling', () => {
   })
 
   it('never loses or duplicates a card over many rounds', () => {
-    const r = seeded(5)
+    const r = seededRng(5)
     let game = newGame(2, r)
     for (let round = 0; round < 200; round++) {
       game = deal(game, r)
@@ -464,7 +465,7 @@ describe('the shoe and shuffling', () => {
 describe('whole sessions', () => {
   /** A random but legal player, so every path through the rules gets walked. */
   function playSession(seed: number, decks: 1 | 2 | 6): Game {
-    const r = seeded(seed)
+    const r = seededRng(seed)
     let game = newGame(decks, r)
     let hands = 0
     for (let round = 0; round < 300; round++) {
@@ -509,8 +510,8 @@ describe('whole sessions', () => {
   })
 
   it('is reproducible for a given seed', () => {
-    const a = deal(newGame(6, seeded(7)), seeded(8))
-    const b = deal(newGame(6, seeded(7)), seeded(8))
+    const a = deal(newGame(6, seededRng(7)), seededRng(8))
+    const b = deal(newGame(6, seededRng(7)), seededRng(8))
     expect(a).toEqual(b)
   })
 })

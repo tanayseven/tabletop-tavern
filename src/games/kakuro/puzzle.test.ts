@@ -19,20 +19,11 @@ import {
   type Board,
   type Puzzle,
   type PuzzleDifficulty,
-  type Rng,
   type Value,
 } from './puzzle'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: PuzzleDifficulty[] = ['easy', 'medium', 'hard']
-
-/** A small seeded generator, so puzzles vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /** Row and column, both from 1 -- the way the doc names squares. */
 function at(board: Board, row: number, column: number): number {
@@ -220,7 +211,7 @@ describe('reasoning', () => {
     // does -- and some of its puzzles need the extra step.
     let needed = 0
     for (let seed = 1; seed <= 12; seed++) {
-      const { board, solution } = generate('medium', seeded(seed * 13))
+      const { board, solution } = generate('medium', seededLcg(seed * 13))
       expect(solveByReasoning(board, 'medium')).toEqual(solution)
       if (solveByReasoning(board, 'easy') === null) needed++
     }
@@ -241,7 +232,7 @@ describe('generation', () => {
   it('makes each step up a larger board: 6x6, then 8x8, then 10x10', () => {
     expect(LEVELS.map((l) => SPECS[l].size)).toEqual([6, 8, 10])
     for (const level of LEVELS) {
-      expect(generate(level, seeded(3)).board.size).toBe(SPECS[level].size)
+      expect(generate(level, seededLcg(3)).board.size).toBe(SPECS[level].size)
     }
   })
 
@@ -249,7 +240,7 @@ describe('generation', () => {
     'gives every %s puzzle exactly one solution',
     (level) => {
       for (let seed = 1; seed <= 12; seed++) {
-        const puzzle = generate(level, seeded(seed))
+        const puzzle = generate(level, seededLcg(seed))
         const { solutions, complete } = solve(puzzle.board)
         expect(complete).toBe(true)
         expect(solutions).toEqual([puzzle.solution])
@@ -261,7 +252,7 @@ describe('generation', () => {
   it.each(LEVELS)('keeps %s puzzles to their spec', (level) => {
     const spec = SPECS[level]
     for (let seed = 1; seed <= 12; seed++) {
-      const puzzle: Puzzle = generate(level, seeded(seed * 31))
+      const puzzle: Puzzle = generate(level, seededLcg(seed * 31))
       const { board } = puzzle
       const n = whiteCount(board)
       expect(n).toBeGreaterThanOrEqual(spec.whites[0])
@@ -275,14 +266,14 @@ describe('generation', () => {
 
   it('makes Easy puzzles the simplest deductions can finish', () => {
     for (let seed = 1; seed <= 12; seed++) {
-      const puzzle = generate('easy', seeded(seed * 7))
+      const puzzle = generate('easy', seededLcg(seed * 7))
       expect(solveByReasoning(puzzle.board, 'easy')).toEqual(puzzle.solution)
     }
   })
 
   it('makes Medium puzzles the Medium deductions can finish', () => {
     for (let seed = 1; seed <= 12; seed++) {
-      const puzzle = generate('medium', seeded(seed * 7))
+      const puzzle = generate('medium', seededLcg(seed * 7))
       expect(solveByReasoning(puzzle.board, 'medium')).toEqual(puzzle.solution)
     }
   })
@@ -293,7 +284,7 @@ describe('generation', () => {
       // Generous, for a slow CI machine; a fast one takes a few milliseconds.
       for (let seed = 1; seed <= 5; seed++) {
         const start = performance.now()
-        generate(level, seeded(seed * 1009))
+        generate(level, seededLcg(seed * 1009))
         expect(performance.now() - start).toBeLessThan(1000)
       }
     },
@@ -301,7 +292,7 @@ describe('generation', () => {
   )
 
   it('does not repeat a puzzle twice in a row', () => {
-    const rng = seeded(99)
+    const rng = seededLcg(99)
     for (const level of LEVELS) {
       const first = formatSolution(generate(level, rng))
       const second = formatSolution(generate(level, rng))
@@ -310,8 +301,8 @@ describe('generation', () => {
   })
 
   it('makes the same puzzle from the same random numbers', () => {
-    expect(formatSolution(generate('medium', seeded(5)))).toEqual(
-      formatSolution(generate('medium', seeded(5))),
+    expect(formatSolution(generate('medium', seededLcg(5)))).toEqual(
+      formatSolution(generate('medium', seededLcg(5))),
     )
   })
 
@@ -342,7 +333,7 @@ describe('building blocks', () => {
   it('draws random shapes that are valid whenever it returns one', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const spec = SPECS.hard
-      const white = randomShape(spec, seeded(seed))
+      const white = randomShape(spec, seededLcg(seed))
       if (white) {
         expect(isValidShape(spec.size, white, spec.maxRun)).toBe(true)
       }
@@ -351,7 +342,7 @@ describe('building blocks', () => {
 
   it('fills a shape with no digit twice in a run', () => {
     const { board } = parsePuzzle(REFERENCE)
-    const values = randomFill(board.size, board.white, seeded(4))
+    const values = randomFill(board.size, board.white, seededLcg(4))
     expect(values).not.toBeNull()
     const filled = boardOf(board.size, values!)
     expect(isValidSolution(filled, values!)).toBe(true)

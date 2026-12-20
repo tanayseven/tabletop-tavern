@@ -12,15 +12,7 @@ import {
   type Puzzle,
   type Rng,
 } from './puzzle'
-
-/** A small seeded generator, so a failing case can be replayed. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 /** `'#'`/`'.'` per row, for comparing a whole grid at a glance. */
 function picture(size: number, cells: readonly (boolean | null)[]): string[] {
@@ -161,16 +153,16 @@ describe('solveByLines', () => {
 
 describe('generate', () => {
   it('gives grids of 5 by 5, 8 by 8 and 10 by 10', () => {
-    expect(generate('easy', seeded(1)).size).toBe(5)
-    expect(generate('medium', seeded(1)).size).toBe(8)
-    expect(generate('hard', seeded(1)).size).toBe(10)
+    expect(generate('easy', seededLcg(1)).size).toBe(5)
+    expect(generate('medium', seededLcg(1)).size).toBe(8)
+    expect(generate('hard', seededLcg(1)).size).toBe(10)
     expect(DIFFICULTIES.map((d) => d.size)).toEqual([5, 8, 10])
   })
 
   it('always gives one solution, reachable one line at a time', () => {
     for (const { id } of DIFFICULTIES) {
       for (let seed = 1; seed <= 25; seed++) {
-        const p = generate(id, seeded(seed))
+        const p = generate(id, seededLcg(seed))
         expect(solvableByLines(p), `${id} seed ${seed}`).toBe(true)
         expect(solutionCount(p), `${id} seed ${seed}`).toBe(1)
       }
@@ -178,7 +170,7 @@ describe('generate', () => {
   })
 
   it('reads its clues off its own solution', () => {
-    const p = generate('medium', seeded(7))
+    const p = generate('medium', seededLcg(7))
     const again = parsePuzzle(picture(p.size, p.solution))
     expect(again.rows).toEqual(p.rows)
     expect(again.columns).toEqual(p.columns)
@@ -188,7 +180,7 @@ describe('generate', () => {
     let shaded = 0
     let cells = 0
     for (let seed = 1; seed <= 40; seed++) {
-      const p = generate('hard', seeded(seed))
+      const p = generate('hard', seededLcg(seed))
       shaded += p.solution.filter(Boolean).length
       cells += p.solution.length
     }
@@ -198,7 +190,7 @@ describe('generate', () => {
 
   it('appears in well under a second, even at Hard', () => {
     const started = performance.now()
-    for (let seed = 1; seed <= 20; seed++) generate('hard', seeded(seed))
+    for (let seed = 1; seed <= 20; seed++) generate('hard', seededLcg(seed))
     // Twenty puzzles in a fraction of the budget one is allowed.
     expect(performance.now() - started).toBeLessThan(500)
   })
@@ -206,14 +198,14 @@ describe('generate', () => {
   it('never repeats the puzzle it is told to avoid', () => {
     // Generate once, counting the rng calls it took...
     let used = 0
-    const counting = seeded(3)
+    const counting = seededLcg(3)
     const first = generate('easy', () => (used++, counting()))
 
     // ...then replay exactly those calls, so the next grid it builds is the
     // same one, followed by fresh numbers.
     let calls = 0
-    const replay = seeded(3)
-    const fresh = seeded(99)
+    const replay = seededLcg(3)
+    const fresh = seededLcg(99)
     const sticky: Rng = () => (calls++ < used ? replay() : fresh())
     const second = generate('easy', sticky, first)
     expect(calls).toBeGreaterThan(used)
@@ -221,7 +213,7 @@ describe('generate', () => {
   })
 
   it('gives two different puzzles in a row at the same difficulty', () => {
-    const rng = seeded(11)
+    const rng = seededLcg(11)
     const a = generate('easy', rng)
     const b = generate('easy', rng, a)
     expect(b.solution).not.toEqual(a.solution)

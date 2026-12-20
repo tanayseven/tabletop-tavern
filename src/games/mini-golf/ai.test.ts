@@ -7,7 +7,6 @@ import {
   HARD_STRENGTHS,
   planShot,
   routeTarget,
-  seededRng,
   type Difficulty,
 } from './ai'
 import { HOLES, holesFor, parOf } from './course'
@@ -21,6 +20,7 @@ import {
   type Game,
 } from './game'
 import { rollOut, position } from './testing'
+import { seededRng } from '../shared/random'
 
 /** The pause, in frames, before a computer strikes: about 0.75 s. */
 const DELAY = 90

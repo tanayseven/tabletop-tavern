@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { neighbours, type Game } from './game'
 import { minesweeper } from './net'
+import { seededRng } from '../shared/random'
 
 /**
  * The online rules over the real game. The host's state is opaque to

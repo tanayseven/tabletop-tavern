@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import Kakuro from './Kakuro.svelte'
-import { generate, type Rng, type Run } from './puzzle'
+import { generate, type Run } from './puzzle'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The rules are covered in game.test.ts and puzzle.test.ts. This covers what
@@ -13,18 +14,9 @@ import { generate, type Rng, type Run } from './puzzle'
 
 const SEED = 4242
 
-/** A small seeded generator, so the test knows which puzzle it was given. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
-/** The Easy puzzle the component will generate from `seeded(SEED)`. */
+/** The Easy puzzle the component will generate from `seededLcg(SEED)`. */
 function expectedPuzzle() {
-  return generate('easy', seeded(SEED))
+  return generate('easy', seededLcg(SEED))
 }
 
 const PUZZLE = expectedPuzzle()
@@ -33,7 +25,7 @@ const WHITES = PUZZLE.board.white.flatMap((w, i) => (w ? [i] : []))
 
 async function startEasy() {
   const user = userEvent.setup()
-  render(Kakuro, { rng: seeded(SEED) })
+  render(Kakuro, { rng: seededLcg(SEED) })
   await user.click(screen.getByRole('button', { name: 'Easy' }))
   return user
 }
@@ -108,7 +100,7 @@ describe('Kakuro', () => {
 
   it('makes each Hard square part of a 10x10 board', async () => {
     const user = userEvent.setup()
-    render(Kakuro, { rng: seeded(SEED) })
+    render(Kakuro, { rng: seededLcg(SEED) })
     await user.click(screen.getByRole('button', { name: 'Hard' }))
     expect(board().children).toHaveLength(100)
   })

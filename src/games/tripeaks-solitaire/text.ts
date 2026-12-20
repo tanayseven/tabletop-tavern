@@ -7,15 +7,12 @@ import {
   type Game,
   type Outcome,
 } from './game'
+import { plural } from '../shared/text'
 
 /**
  * Everything TriPeaks says to the player, kept out of the rules so the rules
  * stay free of wording and the wording can be tested on its own.
  */
-
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`
-}
 
 /** One sentence on what the last action did, or why it was refused. */
 export function describeOutcome(outcome: Outcome): string {

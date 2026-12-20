@@ -10,6 +10,7 @@
     roleOf,
     stepFor,
     tossWinner,
+    withToss,
     type Coin,
     type Mode,
     type Role,
@@ -112,13 +113,9 @@
   function acknowledgeToss() {
     if (!pendingToss) return
     const { call: c, flip } = pendingToss
-    let next: Setup = { ...setup, call: c, flip }
-
     // The computer always takes Black -- the stronger side -- so the colour
     // screen is skipped for it.
-    if (tossWinner(c, flip) === 'second' && setup.mode === 'pvc') {
-      next = { ...next, startingMark: MARK.black }
-    }
+    const next = withToss(setup, c, flip, () => MARK.black)
 
     setup = next
     pendingToss = null

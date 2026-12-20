@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import Nonograms from './Nonograms.svelte'
-import { generate, type Rng } from './puzzle'
+import { generate } from './puzzle'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The rules are covered in game.test.ts and puzzle.test.ts. This covers what
@@ -13,23 +14,14 @@ import { generate, type Rng } from './puzzle'
 
 const SEED = 4242
 
-/** A small seeded generator, so the test knows which puzzle it was given. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
-/** The Easy puzzle the component will generate from `seeded(SEED)`. */
+/** The Easy puzzle the component will generate from `seededLcg(SEED)`. */
 function expectedPuzzle() {
-  return generate('easy', seeded(SEED))
+  return generate('easy', seededLcg(SEED))
 }
 
 async function startEasy() {
   const user = userEvent.setup()
-  render(Nonograms, { rng: seeded(SEED) })
+  render(Nonograms, { rng: seededLcg(SEED) })
   await user.click(screen.getByRole('button', { name: 'Easy' }))
   return user
 }

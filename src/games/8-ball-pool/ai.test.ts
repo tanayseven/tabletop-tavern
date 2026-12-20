@@ -27,7 +27,8 @@ import {
   strike,
   unit,
 } from './table'
-import { layout, seeded, SOLIDS } from './testing'
+import { layout, SOLIDS } from './testing'
+import { seededRng } from '../shared/random'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -36,10 +37,10 @@ const PLAYOUT_TIMEOUT_MS = 60_000
 
 /** Plans a shot, plays it on the real table and applies the rules. */
 function play(game: Game, level: Difficulty, seed: number) {
-  const plan = chooseShot(game, level, seeded(seed))
+  const plan = chooseShot(game, level, seededRng(seed))
   const ready = applyPlan(game, plan)
   const shot = runToRest(strike(ready.balls, plan.aim, plan.power))
-  return { plan, ready, shot, game: resolve(ready, shot, seeded(seed + 1)) }
+  return { plan, ready, shot, game: resolve(ready, shot, seededRng(seed + 1)) }
 }
 
 const angle = (a: { x: number; y: number }, b: { x: number; y: number }) =>
@@ -73,7 +74,7 @@ describe('chooseShot', () => {
   it('Very Easy rolls straight at a ball it may hit, with no pocket in mind', () => {
     const game = potOn()
     for (let seed = 1; seed <= 10; seed++) {
-      const plan = chooseShot(game, 'very-easy', seeded(seed))
+      const plan = chooseShot(game, 'very-easy', seededRng(seed))
       const cue = game.balls[0]
       const off = Math.min(
         ...legalTargets(game).map((t) =>
@@ -97,7 +98,7 @@ describe('chooseShot', () => {
 
   it('Easy plays the easiest straight pot', () => {
     const game = potOn()
-    const plan = chooseShot(game, 'easy', seeded(1))
+    const plan = chooseShot(game, 'easy', seededRng(1))
     expect(angle(plan.aim, pots(game)[0].aim)).toBeLessThanOrEqual(
       WOBBLE.easy + 1e-6,
     )
@@ -111,7 +112,7 @@ describe('chooseShot', () => {
       turn: 1,
     })
     expect(mustCall(game)).toBe(true)
-    const plan = chooseShot(game, level, seeded(4))
+    const plan = chooseShot(game, level, seededRng(4))
     expect(plan.call).not.toBeNull()
     expect(canShoot(applyPlan(game, plan))).toBe(true)
   })
@@ -141,7 +142,7 @@ describe('chooseShot', () => {
       turn: 1,
       inHand: 'anywhere',
     })
-    const plan = chooseShot(game, 'hard', seeded(4))
+    const plan = chooseShot(game, 'hard', seededRng(4))
     expect(plan.place).not.toBeNull()
     expect(canPlace(game, plan.place!.x, plan.place!.y)).toBe(true)
     const placed = applyPlan(game, plan)
@@ -167,7 +168,7 @@ describe('chooseShot', () => {
       kitchenRule: true,
     })
     for (let seed = 1; seed <= 5; seed++) {
-      const plan = chooseShot(game, level, seeded(seed))
+      const plan = chooseShot(game, level, seededRng(seed))
       expect(plan.place).not.toBeNull()
       expect(plan.place!.y).toBeGreaterThanOrEqual(HEAD_STRING)
       expect(canPlace(game, plan.place!.x, plan.place!.y)).toBe(true)
@@ -175,8 +176,8 @@ describe('chooseShot', () => {
   })
 
   it.each(LEVELS)('%s breaks from behind the head string', (level) => {
-    const game = newRack(1, seeded(1))
-    const plan = chooseShot(game, level, seeded(2))
+    const game = newRack(1, seededRng(1))
+    const plan = chooseShot(game, level, seededRng(2))
     expect(plan.place!.y).toBeGreaterThanOrEqual(HEAD_STRING)
     expect(canPlace(game, plan.place!.x, plan.place!.y)).toBe(true)
     // Aimed up the table, at the rack.
@@ -196,7 +197,7 @@ describe('chooseShot', () => {
       groups: SOLIDS,
     })
     expect(pots(game)).toHaveLength(0)
-    const plan = chooseShot(game, 'medium', seeded(1))
+    const plan = chooseShot(game, 'medium', seededRng(1))
     expect(angle(plan.aim, unit(0, -1))).toBeLessThanOrEqual(
       WOBBLE.medium + 1e-6,
     )
@@ -204,18 +205,18 @@ describe('chooseShot', () => {
 
   it('is deterministic given its rng', () => {
     for (const level of LEVELS) {
-      expect(chooseShot(potOn(), level, seeded(9))).toEqual(
-        chooseShot(potOn(), level, seeded(9)),
+      expect(chooseShot(potOn(), level, seededRng(9))).toEqual(
+        chooseShot(potOn(), level, seededRng(9)),
       )
     }
   })
 
   it('keeps Hard’s thinking quick', () => {
-    const game = newRack(0, seeded(5))
+    const game = newRack(0, seededRng(5))
     // Play the break so the table is open and spread, then time a Hard turn.
     const { game: open } = play(game, 'hard', 5)
     const started = performance.now()
-    chooseShot(open, 'hard', seeded(6))
+    chooseShot(open, 'hard', seededRng(6))
     expect(performance.now() - started).toBeLessThan(2000)
   })
 })
@@ -226,7 +227,7 @@ describe('computer against computer', () => {
    * Every state along the way must be one the rules allow.
    */
   function playRack(levels: [Difficulty, Difficulty], seed: number) {
-    let game = newRack(0, seeded(seed))
+    let game = newRack(0, seededRng(seed))
     let shots = 0
     while (!game.over && shots < 400) {
       const level = levels[game.turn]

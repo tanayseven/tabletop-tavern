@@ -49,19 +49,3 @@ export function fleetFrom(specs: readonly string[]): Fleet {
 
 export const FLEET_A = fleetFrom(FLEET_A_SPECS)
 export const FLEET_B = fleetFrom(FLEET_B_SPECS)
-
-/**
- * A seeded generator (mulberry32), so random fleets and computer shots are
- * repeatable. Nearby seeds give unrelated sequences, which a plain LCG's first
- * outputs don't -- and the tests lean on seeds 1, 2, 3...
- */
-export function seeded(seed: number): () => number {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}

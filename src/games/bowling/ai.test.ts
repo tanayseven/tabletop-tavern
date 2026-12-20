@@ -13,6 +13,7 @@ import {
 } from './ai'
 import { bowl, newGame, totalOf, type Game } from './game'
 import { ALL_PINS, MAX_ANGLE, MAX_BOARD, runRoll, standingAfter } from './lane'
+import { seededRng } from '../shared/random'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -21,18 +22,6 @@ const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
  * need room. These are generous multiples, not measurements.
  */
 const PLAYOUT_TIMEOUT_MS = 60_000
-
-/** A small seeded generator (mulberry32), so play-outs vary but replay. */
-function seeded(seed: number): Rng {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 /** One computer delivery, wobble and all, straight through the pin rules. */
 function deliver(game: Game, level: Difficulty, rng: Rng): Game {
@@ -64,7 +53,7 @@ describe('the release wobble', () => {
 
 describe('Very Easy', () => {
   it('picks a random line anywhere a person could', () => {
-    const rng = seeded(4)
+    const rng = seededRng(4)
     const lines = Array.from({ length: 200 }, () =>
       computerLine('very-easy', ALL_PINS, rng),
     )
@@ -77,7 +66,7 @@ describe('Very Easy', () => {
   })
 
   it('throws gutter balls', () => {
-    const rng = seeded(5)
+    const rng = seededRng(5)
     let gutters = 0
     for (let i = 0; i < 100; i++) {
       const line = computerLine('very-easy', ALL_PINS, rng)
@@ -90,7 +79,7 @@ describe('Very Easy', () => {
 describe('Easy', () => {
   it('aims at the head pin from near the centre on a full rack', () => {
     expect(intendedLine('easy', ALL_PINS)).toEqual({ board: 0, angle: 0 })
-    const rng = seeded(2)
+    const rng = seededRng(2)
     for (let i = 0; i < 200; i++) {
       const { board } = computerLine('easy', ALL_PINS, rng)
       expect(Math.abs(board)).toBeLessThanOrEqual(3)
@@ -105,7 +94,7 @@ describe('Easy', () => {
   })
 
   it('is off by a degree or two most of the time', () => {
-    const rng = seeded(3)
+    const rng = seededRng(3)
     const errors = Array.from({ length: 400 }, () =>
       Math.abs(computerLine('easy', ALL_PINS, rng).angle),
     )
@@ -118,7 +107,7 @@ describe('Easy', () => {
 describe('Medium', () => {
   it('plays the pocket line on a full rack', () => {
     expect(intendedLine('medium', ALL_PINS)).toEqual(POCKET)
-    const rng = seeded(2)
+    const rng = seededRng(2)
     for (let i = 0; i < 200; i++) {
       const { board, angle } = computerLine('medium', ALL_PINS, rng)
       expect(board).toBeGreaterThanOrEqual(9)
@@ -139,7 +128,7 @@ describe('Medium', () => {
 
 describe('Hard', () => {
   it('always starts 10 boards right and aims tightly at the pocket', () => {
-    const rng = seeded(2)
+    const rng = seededRng(2)
     const angles: number[] = []
     for (let i = 0; i < 200; i++) {
       const { board, angle } = computerLine('hard', ALL_PINS, rng)
@@ -161,7 +150,7 @@ describe('Hard', () => {
   })
 
   it('strikes most of the time, but nowhere near always', () => {
-    const rng = seeded(11)
+    const rng = seededRng(11)
     let strikes = 0
     const n = 200
     for (let i = 0; i < n; i++) {
@@ -178,7 +167,7 @@ describe('whole games', () => {
   it.each(LEVELS)(
     '%s plays a game that ends legally',
     (level) => {
-      const game = playOut([level], seeded(LEVELS.indexOf(level) + 1))
+      const game = playOut([level], seededRng(LEVELS.indexOf(level) + 1))
       const total = totalOf(game.bowlers[0])
       expect(total).toBeGreaterThanOrEqual(0)
       expect(total).toBeLessThanOrEqual(300)
@@ -189,7 +178,7 @@ describe('whole games', () => {
   it(
     'plays a four-way game between every level to the end',
     () => {
-      const game = playOut(LEVELS, seeded(99))
+      const game = playOut(LEVELS, seededRng(99))
       expect(game.over).toBe(true)
       for (const b of game.bowlers) {
         expect(b.rolls.length).toBeGreaterThanOrEqual(11)
@@ -202,7 +191,7 @@ describe('whole games', () => {
   it(
     'ranks the levels: Hard outscores Very Easy across a few games',
     () => {
-      const rng = seeded(7)
+      const rng = seededRng(7)
       let veryEasy = 0
       let hard = 0
       for (let i = 0; i < 3; i++) {
@@ -221,7 +210,7 @@ describe('whole games', () => {
 describe('typical scores', () => {
   /** The middle game of `n` solo games at `level`. */
   function median(level: Difficulty, n: number, seed: number): number {
-    const rng = seeded(seed)
+    const rng = seededRng(seed)
     const totals = Array.from({ length: n }, () =>
       totalOf(playOut([level], rng).bowlers[0]),
     ).sort((a, b) => a - b)

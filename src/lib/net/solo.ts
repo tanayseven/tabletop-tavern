@@ -1,5 +1,6 @@
 import type { Rng } from '../../games/shared/difficulty'
 import type { GameOption, NetGame, OptionValues } from './protocol'
+import { seededRng } from '../../games/shared/random'
 
 /**
  * Online play for one-player games (puzzles and solitaires), in two modes the
@@ -71,18 +72,6 @@ interface SoloState<S> {
   rngs: Rng[]
   /** Players who have won, in the order they finished. */
   winners: number[]
-}
-
-/** mulberry32: small, fast, and the same sequence for the same seed. */
-export function seededRng(seed: number): Rng {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 export function soloNetGame<S, B = S>(

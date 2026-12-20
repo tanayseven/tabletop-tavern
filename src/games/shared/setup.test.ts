@@ -1,13 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   back,
   EMPTY_SETUP,
   flipCoin,
   isComputer,
+  randomMark,
   roleLabel,
   roleOf,
   stepFor,
   tossWinner,
+  withToss,
   type Setup,
 } from './setup'
 
@@ -124,5 +126,41 @@ describe('roleOf / isComputer', () => {
     }
     expect(isComputer(setup, 'X')).toBe(false)
     expect(isComputer(setup, 'O')).toBe(false)
+  })
+})
+
+describe('randomMark', () => {
+  it('splits at a half', () => {
+    expect(randomMark(() => 0)).toBe('X')
+    expect(randomMark(() => 0.49)).toBe('X')
+    expect(randomMark(() => 0.5)).toBe('O')
+  })
+})
+
+describe('withToss', () => {
+  it('records the call and flip, leaving the mark to the human who won', () => {
+    const pick = vi.fn(() => 'O' as const)
+    const next = withToss(pvc, 'heads', 'heads', pick)
+    expect(next).toEqual({ ...pvc, call: 'heads', flip: 'heads' })
+    expect(stepFor(next)).toBe('mark')
+    expect(pick).not.toHaveBeenCalled()
+  })
+
+  it('lets the computer pick its own mark when it wins, skipping that screen', () => {
+    const next = withToss(pvc, 'heads', 'tails', () => 'O')
+    expect(next.startingMark).toBe('O')
+    expect(stepFor(next)).toBe('play')
+  })
+
+  it('never picks for a hot-seat loser: they choose on the mark screen', () => {
+    const pick = vi.fn(() => 'X' as const)
+    const next = withToss(pvp, 'heads', 'tails', pick)
+    expect(next.startingMark).toBeNull()
+    expect(pick).not.toHaveBeenCalled()
+  })
+
+  it('keeps any extra fields of a game-specific setup', () => {
+    const extended = { ...pvc, size: 5 }
+    expect(withToss(extended, 'tails', 'tails', () => 'X').size).toBe(5)
   })
 })

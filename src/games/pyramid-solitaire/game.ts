@@ -1,5 +1,6 @@
 import type { Rng } from '../shared/difficulty'
-import { cardId, fullPack, KING, shuffle, type Card } from './cards'
+import { cardId, fullPack, KING, type Card } from './cards'
+import { seededRng, shuffle } from '../shared/random'
 
 /**
  * The rules of Pyramid Solitaire: the deal, which cards are available, what may
@@ -117,25 +118,9 @@ export function randomDealNumber(rng: Rng): number {
   return 1 + Math.floor(rng() * MAX_DEAL_NUMBER)
 }
 
-/**
- * A small seeded generator (mulberry32). The deal number is the seed, so the
- * same number always shuffles the same pack -- on any level, and on any
- * machine, which `Math.random` could never promise.
- */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
 /** The shuffled pack for a deal number. */
 export function packFor(dealNumber: number): Card[] {
-  return shuffle(fullPack(), seeded(dealNumber * 7919 + 17))
+  return shuffle(fullPack(), seededRng(dealNumber * 7919 + 17))
 }
 
 /**

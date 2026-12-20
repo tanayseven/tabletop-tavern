@@ -1,10 +1,10 @@
 import { render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Rng } from '../shared/difficulty'
 import { cardFromCode, type Card } from './cards'
 import { gameOf, type Draw, type Game } from './game'
 import Solitaire from './Solitaire.svelte'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The rules and the click handling are covered without rendering in
@@ -31,15 +31,6 @@ function layout(spec: {
     tableau: (spec.cols ?? []).map(cards),
     draw: spec.draw,
   })
-}
-
-/** A small seeded generator, so a deal is reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
 }
 
 function startWith(game: Game) {
@@ -74,7 +65,7 @@ describe('Solitaire', () => {
 
   it('deals 28 cards into seven columns and 24 into the stock', async () => {
     const user = userEvent.setup()
-    render(Solitaire, { rng: seeded(3) })
+    render(Solitaire, { rng: seededLcg(3) })
     await user.click(screen.getByRole('button', { name: 'Draw Three' }))
 
     for (let n = 1; n <= 7; n++) {

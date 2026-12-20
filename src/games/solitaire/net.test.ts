@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng, type SoloView } from '../../lib/net/solo'
+import { type SoloView } from '../../lib/net/solo'
 import { cardFromCode, type Card } from './cards'
 import { gameOf, type Game } from './game'
 import { solitaire, type Board } from './net'
+import { seededRng } from '../shared/random'
 
 type State = ReturnType<typeof solitaire.init>
 

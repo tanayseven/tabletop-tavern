@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrange, seeded, type NamedPair, type Place } from './fixtures'
+import { arrange, type NamedPair, type Place } from './fixtures'
 import {
   canHint,
   canShuffle,
@@ -20,6 +20,7 @@ import {
 } from './game'
 import { geometryOf, isFree, placeAt } from './layout'
 import { matchKey } from './tiles'
+import { seededRng } from '../shared/random'
 
 const teacup = geometryOf('teacup')
 const at = (...p: Place) => placeAt(teacup, ...p)
@@ -44,7 +45,7 @@ const FIVES: NamedPair = { a: [0, 2, 0], b: [5, 2, 0], fa: 'b5' }
 
 describe('a new deal', () => {
   it('starts with three shuffles, no history and an invitation', () => {
-    const game = newGame('teacup', 'winnable', seeded(1))
+    const game = newGame('teacup', 'winnable', seededRng(1))
     expect(game.shufflesLeft).toBe(3)
     expect(game.history).toEqual([])
     expect(tilesLeft(game)).toBe(36)
@@ -174,7 +175,7 @@ describe('hint', () => {
   })
 
   it('every hinted pair is free and matching', () => {
-    let game = newGame('pagoda', 'random', seeded(11))
+    let game = newGame('pagoda', 'random', seededRng(11))
     const n = pairsAvailable(game).length
     for (let k = 0; k < n; k++) {
       game = hint(game)
@@ -195,7 +196,7 @@ describe('hint', () => {
     const game = hint(table([FIVES]))
     expect(hinted(game)).toHaveLength(2)
     expect(hinted(click(game, [0, 2, 0]))).toEqual([])
-    expect(hinted(shuffle(game, seeded(1)))).toEqual([])
+    expect(hinted(shuffle(game, seededRng(1)))).toEqual([])
   })
 })
 
@@ -218,7 +219,7 @@ describe('undo', () => {
 describe('shuffle', () => {
   it('rearranges the faces, keeps the places, and spends one', () => {
     const start = table([FIVES])
-    const after = shuffle(start, seeded(3))
+    const after = shuffle(start, seededRng(3))
     expect(after.shufflesLeft).toBe(2)
     expect(after.faces.map((f) => f === null)).toEqual(
       start.faces.map((f) => f === null),
@@ -230,15 +231,15 @@ describe('shuffle', () => {
 
   it('is unavailable once all three are spent', () => {
     let game = table([FIVES])
-    for (let k = 0; k < 3; k++) game = shuffle(game, seeded(k + 1))
+    for (let k = 0; k < 3; k++) game = shuffle(game, seededRng(k + 1))
     expect(game.shufflesLeft).toBe(0)
     expect(canShuffle(game)).toBe(false)
-    expect(shuffle(game, seeded(9))).toBe(game)
+    expect(shuffle(game, seededRng(9))).toBe(game)
   })
 
   it('undo after a shuffle restores the arrangement but not the shuffle', () => {
     const start = table([FIVES])
-    const after = undo(shuffle(start, seeded(3)))
+    const after = undo(shuffle(start, seededRng(3)))
     expect(after.faces).toEqual(start.faces)
     expect(after.shufflesLeft).toBe(2)
     expect(after.message).toBe('Undid the shuffle. Shuffles left: 2.')
@@ -246,7 +247,7 @@ describe('shuffle', () => {
 
   it('in a winnable deal, keeps the board clearable', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      const rng = seeded(seed)
+      const rng = seededRng(seed)
       let game = newGame('teacup', 'winnable', rng)
       // Take a few pairs, then shuffle. Replaying the new arrangement's own
       // winning order is covered in deal.test.ts; here, the message and a
@@ -319,8 +320,8 @@ describe('winning and losing', () => {
 
   it('deal again starts a fresh deal with three shuffles', () => {
     let game = table([FIVES])
-    game = shuffle(click(game, [0, 2, 0], [5, 2, 0]), seeded(2))
-    const again = dealAgain(game, seeded(8))
+    game = shuffle(click(game, [0, 2, 0], [5, 2, 0]), seededRng(2))
+    const again = dealAgain(game, seededRng(8))
     expect(again.layout).toBe('teacup')
     expect(again.dealType).toBe('random')
     expect(again.shufflesLeft).toBe(3)

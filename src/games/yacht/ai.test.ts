@@ -18,20 +18,12 @@ import {
   type Game,
   type PlayerCount,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
 function d(faces: string): number[] {
   return Array.from(faces, Number)
-}
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
 }
 
 /** A solo game with `faces` just rolled. */
@@ -95,7 +87,7 @@ describe('helpers', () => {
 
 describe('very easy', () => {
   it('never rolls more than once', () => {
-    const rng = seeded(1)
+    const rng = seededLcg(1)
     for (let t = 0; t < 20; t++) {
       const game = rolled(rollFaces(rng).join(''))
       expect(decide(game, 'very-easy', rng).kind).toBe('score')
@@ -254,7 +246,7 @@ describe('whole games', () => {
     'a game of four %s computer players always finishes',
     (level) => {
       for (let seed = 1; seed <= 3; seed++) {
-        const game = playOut(4, [level, level, level, level], seeded(seed))
+        const game = playOut(4, [level, level, level, level], seededLcg(seed))
         for (const sheet of game.sheets) expect(openBoxes(sheet)).toEqual([])
       }
     },
@@ -265,7 +257,7 @@ describe('whole games', () => {
     let hardWins = 0
     const games = 40
     for (let g = 0; g < games; g++) {
-      const game = playOut(2, ['hard', 'easy'], seeded(100 + g), g % 2)
+      const game = playOut(2, ['hard', 'easy'], seededLcg(100 + g), g % 2)
       if (leaders(game).length === 1 && leaders(game)[0] === 0) hardWins++
       expect(total(game.sheets[0])).toBeLessThanOrEqual(297)
     }

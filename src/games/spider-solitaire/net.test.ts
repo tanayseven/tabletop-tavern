@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng, type SoloView } from '../../lib/net/solo'
+import { type SoloView } from '../../lib/net/solo'
 import type { Game } from './game'
 import { fullRun, layout } from './fixtures'
 import { spider, type Board } from './net'
+import { seededRng } from '../shared/random'
 
 type State = ReturnType<typeof spider.init>
 

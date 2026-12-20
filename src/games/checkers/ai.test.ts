@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Difficulty, Rng } from '../shared/difficulty'
+import type { Difficulty } from '../shared/difficulty'
 import {
   chooseMove,
   evaluate,
@@ -18,6 +18,7 @@ import {
   type Move,
   type Side,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 const EMPTY_ROW = '........'
@@ -25,15 +26,6 @@ const EMPTY_ROW = '........'
 /** Hard runs a real search; anything calling it many times needs room. */
 const HARD_TIMEOUT_MS = 30_000
 const PLAYOUT_TIMEOUT_MS = 120_000
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 function isLegal(game: Game, move: Move): boolean {
   return legalMoves(game).some(
@@ -78,9 +70,9 @@ describe('every difficulty plays legally', () => {
       () => {
         for (const [, game] of positions) {
           for (let seed = 1; seed <= 5; seed++) {
-            expect(isLegal(game, chooseMove(game, level, seeded(seed)))).toBe(
-              true,
-            )
+            expect(
+              isLegal(game, chooseMove(game, level, seededLcg(seed))),
+            ).toBe(true)
           }
         }
       },
@@ -88,7 +80,7 @@ describe('every difficulty plays legally', () => {
     )
 
     it(`${level} always captures when it must, and completes the chain`, () => {
-      const move = chooseMove(UNEQUAL_CAPTURES, level, seeded(3))
+      const move = chooseMove(UNEQUAL_CAPTURES, level, seededLcg(3))
       expect(move.captures.length).toBeGreaterThan(0)
       // A chain stopped early is not in the legal list at all.
       expect(isLegal(UNEQUAL_CAPTURES, move)).toBe(true)
@@ -100,7 +92,7 @@ describe('easy', () => {
   it('takes the capture that removes the most', () => {
     expect(legalMoves(UNEQUAL_CAPTURES)).toHaveLength(2)
     for (let seed = 1; seed <= 10; seed++) {
-      const move = chooseMove(UNEQUAL_CAPTURES, 'easy', seeded(seed))
+      const move = chooseMove(UNEQUAL_CAPTURES, 'easy', seededLcg(seed))
       expect(describeMove(move)).toBe('g3-e5-c7')
     }
   })
@@ -121,7 +113,7 @@ describe('easy', () => {
       'light',
     )
     for (let seed = 1; seed <= 10; seed++) {
-      const move = chooseMove(game, 'easy', seeded(seed))
+      const move = chooseMove(game, 'easy', seededLcg(seed))
       expect(squareName(move.captures[0])).toBe('d4')
     }
   })
@@ -141,7 +133,7 @@ describe('easy', () => {
       'light',
     )
     for (let seed = 1; seed <= 10; seed++) {
-      const move = chooseMove(game, 'easy', seeded(seed))
+      const move = chooseMove(game, 'easy', seededLcg(seed))
       expect(describeMove(move)).toBe('a7-b8')
     }
   })
@@ -168,7 +160,7 @@ const HANGING = fromDiagram(
 describe('medium', () => {
   it('will not hand over a piece for nothing', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      const move = chooseMove(HANGING, 'medium', seeded(seed))
+      const move = chooseMove(HANGING, 'medium', seededLcg(seed))
       expect(squareName(move.path[0])).toBe('b4')
     }
   })
@@ -240,8 +232,8 @@ describe('hard', () => {
 
   it('is deterministic: the same position always produces the same move', () => {
     const game = play(newGame(), legalMoves(newGame())[0])
-    const first = chooseMove(game, 'hard', seeded(1))
-    const again = chooseMove(game, 'hard', seeded(99))
+    const first = chooseMove(game, 'hard', seededLcg(1))
+    const again = chooseMove(game, 'hard', seededLcg(99))
     expect(again).toEqual(first)
   })
 
@@ -284,7 +276,7 @@ describe('hard', () => {
  */
 describe('play-outs always terminate', () => {
   function playOut(dark: Difficulty, light: Difficulty, seed: number) {
-    const rng = seeded(seed)
+    const rng = seededLcg(seed)
     let game = newGame()
     let plies = 0
     while (status(game).kind === 'in-progress') {

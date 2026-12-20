@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import type { Game } from './game'
 import { wordSearch as net } from './net'
 import type { Placement } from './puzzle'
+import { seededRng } from '../shared/random'
 
 const rng = seededRng(1)
 

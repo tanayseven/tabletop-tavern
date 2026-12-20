@@ -17,6 +17,7 @@ import {
   viewOf,
   type Game,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 /**
  * A board drawn as one string per row: `*` a mine, `.` a safe cell. Upper case
@@ -39,15 +40,6 @@ function board(...rows: string[]): Game {
 /** Same coordinates the screen reader uses: row and column, from 0 here. */
 function at(game: Game, row: number, column: number): number {
   return row * game.width + column
-}
-
-/** A seeded linear congruential generator, for sweeping many boards. */
-function seeded(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 2 ** 32
-  }
 }
 
 const BEGINNER = levelOf('beginner')
@@ -119,7 +111,7 @@ describe('countNumbers', () => {
   })
 
   it('agrees with a brute-force count on random boards', () => {
-    const rng = seeded(7)
+    const rng = seededLcg(7)
     for (let trial = 0; trial < 20; trial++) {
       const size = INTERMEDIATE
       const mine = placeMines(size, Math.floor(rng() * 256), rng)
@@ -143,7 +135,7 @@ describe('countNumbers', () => {
 
 describe('placeMines', () => {
   it('places exactly the right number, never two in one cell', () => {
-    const rng = seeded(1)
+    const rng = seededLcg(1)
     for (const level of LEVELS) {
       for (let trial = 0; trial < 50; trial++) {
         const safe = Math.floor(rng() * level.width * level.height)
@@ -156,7 +148,7 @@ describe('placeMines', () => {
   })
 
   it('keeps the first cell and its neighbours clear', () => {
-    const rng = seeded(2)
+    const rng = seededLcg(2)
     for (const level of LEVELS) {
       for (let safe = 0; safe < level.width * level.height; safe++) {
         const mine = placeMines(level, safe, rng)
@@ -191,7 +183,7 @@ describe('placeMines', () => {
 
 describe('the first reveal', () => {
   it('is never a mine and always opens an area, on both levels', () => {
-    const rng = seeded(3)
+    const rng = seededLcg(3)
     for (const level of LEVELS) {
       for (let trial = 0; trial < 100; trial++) {
         const first = Math.floor(rng() * level.width * level.height)
@@ -209,7 +201,7 @@ describe('the first reveal', () => {
   })
 
   it('makes Intermediate a 16 by 16 board with 40 mines', () => {
-    const g = reveal(newGame(INTERMEDIATE), 0, seeded(4))
+    const g = reveal(newGame(INTERMEDIATE), 0, seededLcg(4))
     expect(g.width).toBe(16)
     expect(g.height).toBe(16)
     expect(g.mine.filter(Boolean)).toHaveLength(40)
@@ -218,21 +210,21 @@ describe('the first reveal', () => {
   it('leaves flags placed beforehand alone and unrevealed', () => {
     let g = newGame(BEGINNER)
     g = toggleFlag(g, 1) // next to the first reveal
-    g = reveal(g, 0, seeded(5))
+    g = reveal(g, 0, seededLcg(5))
     expect(g.flagged[1]).toBe(true)
     expect(g.revealed[1]).toBe(false)
   })
 
   it('does nothing on a flagged cell, and places no mines', () => {
     const g = toggleFlag(newGame(BEGINNER), 0)
-    const after = reveal(g, 0, seeded(6))
+    const after = reveal(g, 0, seededLcg(6))
     expect(after).toBe(g)
     expect(after.status).toBe('ready')
   })
 
   it('places mines the same way with or without flags', () => {
-    const plain = reveal(newGame(BEGINNER), 40, seeded(8))
-    const flagged = reveal(toggleFlag(newGame(BEGINNER), 80), 40, seeded(8))
+    const plain = reveal(newGame(BEGINNER), 40, seededLcg(8))
+    const flagged = reveal(toggleFlag(newGame(BEGINNER), 80), 40, seededLcg(8))
     expect(flagged.mine).toEqual(plain.mine)
   })
 })
@@ -267,7 +259,7 @@ describe('reveal', () => {
   })
 
   it('never reveals a mine while opening', () => {
-    const rng = seeded(9)
+    const rng = seededLcg(9)
     for (let trial = 0; trial < 50; trial++) {
       const g = reveal(newGame(INTERMEDIATE), Math.floor(rng() * 256), rng)
       g.revealed.forEach((r, i) => {
@@ -435,7 +427,7 @@ describe('tap', () => {
 
   it('places mines on the first tap in reveal mode only', () => {
     expect(tap(newGame(BEGINNER), 0, 'flag').status).toBe('ready')
-    expect(tap(newGame(BEGINNER), 0, 'reveal', seeded(10)).status).toBe(
+    expect(tap(newGame(BEGINNER), 0, 'reveal', seededLcg(10)).status).toBe(
       'playing',
     )
   })
@@ -543,7 +535,7 @@ describe('random play-outs', () => {
   for (const level of [BEGINNER, INTERMEDIATE]) {
     it(`always ends legally on ${level.width} × ${level.height}`, () => {
       for (let seed = 1; seed <= 20; seed++) {
-        const rng = seeded(seed)
+        const rng = seededLcg(seed)
         let g = newGame(level)
         for (let step = 0; step < 2000 && !isOverStatus(g); step++) {
           const index = Math.floor(rng() * level.width * level.height)

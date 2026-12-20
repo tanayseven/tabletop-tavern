@@ -1,10 +1,10 @@
 import { render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { seeded } from './fixtures'
 import { specOf } from './grid'
 import MiniSudoku from './MiniSudoku.svelte'
 import { generatePuzzle } from './puzzle'
+import { seededRng } from '../shared/random'
 
 /**
  * Which cells are marked, tinted and locked is real logic that changes on
@@ -19,13 +19,13 @@ const SEED = 11
 
 /** The puzzle and answer the component will deal on its first New Puzzle. */
 function expected(level: 'easy' | 'medium' | 'hard' = 'easy') {
-  const puzzle = generatePuzzle(level, seeded(SEED))
+  const puzzle = generatePuzzle(level, seededRng(SEED))
   return { givens: puzzle.givens, solution: puzzle.solution }
 }
 
 async function startPuzzle(level: 'Easy' | 'Medium' | 'Hard' = 'Easy') {
   const user = userEvent.setup()
-  render(MiniSudoku, { rng: seeded(SEED) })
+  render(MiniSudoku, { rng: seededRng(SEED) })
   await user.click(screen.getByRole('button', { name: level }))
   return user
 }
@@ -419,7 +419,7 @@ describe('MiniSudoku', () => {
       await user.click(screen.getByRole('button', { name: 'New Puzzle' }))
 
       // The same seeded source deals the next Easy puzzle, as the game would.
-      const rng = seeded(SEED)
+      const rng = seededRng(SEED)
       generatePuzzle('easy', rng)
       const next = generatePuzzle('easy', rng)
       expect(status()).toBe(`${emptyCells(next.givens).length} cells left`)

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { hitAt, targetPoint } from './board'
-import { seeded } from './fixtures'
 import { newMatch, type Match } from './game'
 import {
   COMPUTER_WAIT_STEPS,
@@ -22,6 +21,7 @@ import {
   type Thrower,
   type Throwing,
 } from './throwing'
+import { seededRng } from '../shared/random'
 
 const HOT_SEAT: [Thrower, Thrower] = ['human', 'human']
 
@@ -85,7 +85,7 @@ describe('the sight', () => {
   })
 
   it('adds a small scatter of a few units', () => {
-    const rng = seeded(5)
+    const rng = seededRng(5)
     const state = startThrowing(newMatch(), HOT_SEAT)
     const sight = sightAt(state, false)
     let worst = 0

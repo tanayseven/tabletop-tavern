@@ -20,6 +20,7 @@ import {
   type Side,
   type Status,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -33,15 +34,6 @@ const PLAYOUT_TIMEOUT_MS = 180_000
 
 /** The deterministic rng the rest of the suite uses: always the first option. */
 const firstChoice: Rng = () => 0
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 function name(move: Move): string {
   return `${pointName(move.from)}-${pointName(move.to)}`
@@ -92,7 +84,7 @@ describe('every difficulty plays only legal moves', () => {
       { e1: 'G', e5: 'R', e10: 'g', f10: 'a', c8: 'h' },
       'black',
     )
-    const move = chooseMove(game, level, seeded(3))
+    const move = chooseMove(game, level, seededLcg(3))
     expect(isLegal(game, move)).toBe(true)
   })
 })
@@ -103,7 +95,9 @@ describe('very easy', () => {
     const chosen = new Set<string>()
     // Spread the seeds: neighbouring seeds give almost the same first draw.
     for (let seed = 1; seed <= 20; seed++) {
-      chosen.add(name(chooseMove(game, 'very-easy', seeded(seed * 2654435761))))
+      chosen.add(
+        name(chooseMove(game, 'very-easy', seededLcg(seed * 2654435761))),
+      )
     }
     // Twenty draws from 44 moves land on many different ones.
     expect(chosen.size).toBeGreaterThan(5)
@@ -124,7 +118,7 @@ describe('easy', () => {
       'black',
     )
     for (let seed = 1; seed <= 5; seed++) {
-      expect(name(chooseMove(game, 'easy', seeded(seed)))).toBe('c7-b5')
+      expect(name(chooseMove(game, 'easy', seededLcg(seed)))).toBe('c7-b5')
     }
   })
 
@@ -138,13 +132,15 @@ describe('medium', () => {
   it('sees the reply and declines the bait', () => {
     const game = gameFrom(BAIT, 'black')
     for (let seed = 1; seed <= 10; seed++) {
-      expect(name(chooseMove(game, 'medium', seeded(seed)))).not.toBe('c10-c6')
+      expect(name(chooseMove(game, 'medium', seededLcg(seed)))).not.toBe(
+        'c10-c6',
+      )
     }
   })
 
   it('takes a checkmate in one', () => {
     const game = gameFrom(MATE_LAYOUT)
-    const after = play(game, chooseMove(game, 'medium', seeded(1)))
+    const after = play(game, chooseMove(game, 'medium', seededLcg(1)))
     expect(after.status).toEqual({
       kind: 'won',
       winner: 'red',
@@ -154,21 +150,21 @@ describe('medium', () => {
 
   it('takes a free chariot', () => {
     const game = gameFrom({ d1: 'G', a1: 'R', f10: 'g', a7: 'r' })
-    expect(name(chooseMove(game, 'medium', seeded(2)))).toBe('a1-a7')
+    expect(name(chooseMove(game, 'medium', seededLcg(2)))).toBe('a1-a7')
   })
 })
 
 describe('hard', () => {
   it('takes a checkmate in one', () => {
     const game = gameFrom(MATE_LAYOUT)
-    const after = play(game, chooseMove(game, 'hard', seeded(1)))
+    const after = play(game, chooseMove(game, 'hard', seededLcg(1)))
     expect(after.status).toMatchObject({ kind: 'won', winner: 'red' })
   })
 
   it('declines the bait too', () => {
     const game = gameFrom(BAIT, 'black')
     for (let seed = 1; seed <= 5; seed++) {
-      expect(name(chooseMove(game, 'hard', seeded(seed)))).not.toBe('c10-c6')
+      expect(name(chooseMove(game, 'hard', seededLcg(seed)))).not.toBe('c10-c6')
     }
   })
 
@@ -180,7 +176,7 @@ describe('hard', () => {
       'black',
     )
     for (let seed = 1; seed <= 5; seed++) {
-      expect(name(chooseMove(bait, 'hard', seeded(seed)))).not.toBe('e9-e5')
+      expect(name(chooseMove(bait, 'hard', seededLcg(seed)))).not.toBe('e9-e5')
     }
   })
 
@@ -195,7 +191,7 @@ describe('hard', () => {
           quiescence: 4,
           jitter: 6,
         },
-        seeded(1),
+        seededLcg(1),
       )
       expect(result.depth).toBe(HARD_DEPTH)
       expect(result.nodes).toBeLessThanOrEqual(HARD_NODE_BUDGET + 1)
@@ -207,8 +203,8 @@ describe('hard', () => {
     // A tiny budget stops the search early but still yields a legal move,
     // and the same rng gives the same answer every time.
     const options = { depth: HARD_DEPTH, budget: 200, quiescence: 4, jitter: 6 }
-    const a = search(newGame(), options, seeded(5))
-    const b = search(newGame(), options, seeded(5))
+    const a = search(newGame(), options, seededLcg(5))
+    const b = search(newGame(), options, seededLcg(5))
     expect(a.depth).toBeLessThan(HARD_DEPTH)
     expect(isLegal(newGame(), a.move)).toBe(true)
     expect(a.move).toEqual(b.move)
@@ -216,8 +212,8 @@ describe('hard', () => {
 
   it('is deterministic given the rng', () => {
     const game = playAll(newGame(), ['h3-e3'])
-    expect(chooseMove(game, 'hard', seeded(9))).toEqual(
-      chooseMove(game, 'hard', seeded(9)),
+    expect(chooseMove(game, 'hard', seededLcg(9))).toEqual(
+      chooseMove(game, 'hard', seededLcg(9)),
     )
   })
 })
@@ -239,7 +235,7 @@ describe('repetition', () => {
         play(brink, { from: pointAt('f5'), to: pointAt('e5') }).status,
       ).toMatchObject({ kind: 'won', winner: 'black', reason: 'perpetual' })
       for (let seed = 1; seed <= 3; seed++) {
-        const move = chooseMove(brink, level, seeded(seed))
+        const move = chooseMove(brink, level, seededLcg(seed))
         expect(play(brink, move).status).not.toMatchObject({
           reason: 'perpetual',
         })
@@ -286,7 +282,7 @@ describe('games between difficulties', () => {
     'always end legally',
     () => {
       pairs.forEach(([red, black], index) => {
-        const { result, plies } = playOut({ red, black }, seeded(index + 1))
+        const { result, plies } = playOut({ red, black }, seededLcg(index + 1))
         expect(result.kind).not.toBe('in-progress')
         expect(plies).toBeGreaterThan(0)
       })

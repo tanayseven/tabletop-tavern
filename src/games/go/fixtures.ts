@@ -1,6 +1,7 @@
 import type { Rng } from '../shared/difficulty'
 import { parseCoordinate, positionKey, type Point, type Size } from './board'
 import { attempt, isRefusal, newGame, pass, type Game } from './game'
+import { seededRng } from '../shared/random'
 
 /**
  * Test support only: positions built the way the design doc's test cases
@@ -21,23 +22,11 @@ export const TWO_TARGETS =
 export const EVEN = walls('D', 'F')
 export const DEAD_CHAIN = `${walls('C', 'D')} A1 B5 A9 B6 pass pass`
 
-/** A small seeded generator, so random play replays identically. */
-export function seeded(seed: number): Rng {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
 /**
  * Replays a list such as "E5 E6 pass D4" from an empty board, Black first,
  * through the real rules, and throws on anything refused.
  */
-export function replay(moves: string, size: Size = 9, rng: Rng = seeded(1)) {
+export function replay(moves: string, size: Size = 9, rng: Rng = seededRng(1)) {
   let game = newGame(size)
   for (const move of moves.split(/\s+/).filter(Boolean)) {
     if (move === 'pass') {

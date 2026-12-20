@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { nonograms, type Board, type BoardView } from './net'
+import { seededRng } from '../shared/random'
 
 /**
  * The online rules over the real puzzle generator. The host's state is

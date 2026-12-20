@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { Rng } from '../shared/difficulty'
 import { bySuit, cards, DECK, type Card } from './cards'
 import { BASE_DEAL, LEAD_DEAL, plays, position } from './fixtures'
 import {
@@ -21,15 +20,7 @@ import {
   winningPlay,
   type Game,
 } from './game'
-
-/** A small seeded generator, so shuffles vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 /** Plays `list` in order, collecting each finished trick on the way. */
 function playAll(game: Game, list: string): Game {
@@ -45,7 +36,7 @@ function playAll(game: Game, list: string): Game {
 
 describe('dealing', () => {
   it('deals 13 cards each, every card once, sorted by suit then rank', () => {
-    const hands = deal(seeded(7))
+    const hands = deal(seededLcg(7))
     expect(hands.map((h) => h.length)).toEqual([13, 13, 13, 13])
     expect(new Set(hands.flat()).size).toBe(52)
     expect([...hands.flat()].sort()).toEqual([...DECK].sort())
@@ -65,7 +56,7 @@ describe('dealing', () => {
   })
 
   it('starts a new game with every total at zero, passing left', () => {
-    const game = newGame(50, seeded(1))
+    const game = newGame(50, seededLcg(1))
     expect(game.totals).toEqual([0, 0, 0, 0])
     expect(game.target).toBe(50)
     expect(game.phase).toBe('passing')
@@ -343,7 +334,7 @@ describe('scoring', () => {
     expect(game.handScores).toEqual([13, 13, 0, 0])
     expect(game.totals).toEqual([23, 33, 30, 40])
 
-    const next = nextHand({ ...game, handNumber: 1 }, seeded(3))
+    const next = nextHand({ ...game, handNumber: 1 }, seededLcg(3))
     expect(next.handNumber).toBe(2)
     expect(next.totals).toEqual([23, 33, 30, 40])
     expect(passDirection(next.handNumber)).toBe('right')
@@ -384,7 +375,7 @@ describe('scoring', () => {
 
     it('does nothing once the game is over', () => {
       const game = lastTrick([90, 50, 60, 70])
-      expect(nextHand(game, seeded(1))).toBe(game)
+      expect(nextHand(game, seededLcg(1))).toBe(game)
       expect(playCard(game, '2C')).toBe(game)
     })
   })

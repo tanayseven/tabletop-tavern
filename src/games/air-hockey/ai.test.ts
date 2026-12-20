@@ -29,18 +29,7 @@ import {
   type GameEvent,
   type Side,
 } from './game'
-
-/** A small seeded generator, so every run replays exactly. */
-function seeded(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { seededRng } from '../shared/random'
 
 const LEVEL_IDS = DIFFICULTIES.map((d) => d.id)
 
@@ -64,7 +53,7 @@ function play(
     each?: (before: Game, after: Game, controls: [Control, Control]) => void
   } = {},
 ) {
-  const rng = seeded(opts.seed ?? 7)
+  const rng = seededRng(opts.seed ?? 7)
   const seats: [Seat, Seat] = [
     { level: levels[0], mind: FRESH_MIND },
     { level: levels[1], mind: FRESH_MIND },
@@ -123,7 +112,7 @@ describe('fold and bounceCount', () => {
 
 describe('computerControl', () => {
   it('does nothing during the wait before a serve', () => {
-    const r = computerControl(newGame(), 1, 'hard', FRESH_MIND, seeded(1))
+    const r = computerControl(newGame(), 1, 'hard', FRESH_MIND, seededRng(1))
     expect(r.control).toBe(IDLE)
   })
 

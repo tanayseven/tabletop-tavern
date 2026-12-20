@@ -14,7 +14,8 @@ import {
   statusText,
   turnCard,
 } from './game'
-import { PRACTICE, seeded } from './testing'
+import { PRACTICE } from './testing'
+import { seededRng } from '../shared/random'
 
 // Card turns from the doc's test cases, on the practice layout.
 const ALL_PAIRS = [0, 9, 1, 8, 2, 11, 3, 10, 4, 13, 5, 12, 6, 15, 7, 14]
@@ -30,7 +31,7 @@ describe('dealing', () => {
     [4, 16, 8],
     [6, 36, 18],
   ] as const)('a %ix%i deal has every card face down', (size, cards, pairs) => {
-    const game = newGame(deal(size, seeded(1)), 1)
+    const game = newGame(deal(size, seededRng(1)), 1)
     expect(game.layout).toHaveLength(cards)
     expect(faceDown(game)).toHaveLength(cards)
     expect(game.up).toEqual([])
@@ -40,7 +41,7 @@ describe('dealing', () => {
   it('puts every symbol on exactly two cards', () => {
     for (let seed = 0; seed < 50; seed++) {
       for (const size of [4, 6] as const) {
-        const layout = deal(size, seeded(seed))
+        const layout = deal(size, seededRng(seed))
         const counts = new Map<number, number>()
         for (const face of layout) counts.set(face, (counts.get(face) ?? 0) + 1)
         expect(counts.size).toBe((size * size) / 2)
@@ -51,7 +52,7 @@ describe('dealing', () => {
 
   it('shuffles each deal independently', () => {
     const layouts = new Set(
-      Array.from({ length: 20 }, (_, seed) => deal(6, seeded(seed)).join()),
+      Array.from({ length: 20 }, (_, seed) => deal(6, seededRng(seed)).join()),
     )
     expect(layouts.size).toBe(20)
   })
@@ -60,7 +61,7 @@ describe('dealing', () => {
     // Fisher-Yates, not a sort by random key: symbol 0 should land in each of
     // the 16 slots roughly 1 in 8 times (it has two cards).
     const hits = Array<number>(16).fill(0)
-    const rng = seeded(42)
+    const rng = seededRng(42)
     const runs = 8000
     for (let n = 0; n < runs; n++) {
       deal(4, rng).forEach((face, i) => {

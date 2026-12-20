@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng, type SoloView } from '../../lib/net/solo'
+import { type SoloView } from '../../lib/net/solo'
 import { cardFromCode, type Card } from './cards'
 import { dealFrom, PYRAMID_SIZE, type Game } from './game'
 import { fixedPack } from './fixtures'
@@ -10,6 +10,7 @@ import {
   type Board,
   type BoardView,
 } from './net'
+import { seededRng } from '../shared/random'
 
 type State = ReturnType<typeof pyramidSolitaire.init>
 

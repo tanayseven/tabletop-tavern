@@ -1,6 +1,7 @@
 import { hitAt, targetName } from './board'
 import { dartsLeft, other, type Seat } from './game'
 import { isComputerSeat, type Throwing } from './throwing'
+import { plural } from '../shared/text'
 
 /**
  * Everything the Play screen says, as plain functions of the state, so the
@@ -9,10 +10,6 @@ import { isComputerSeat, type Throwing } from './throwing'
  */
 
 export type Names = readonly [string, string]
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
-}
 
 /** "Player 1 to throw — 501 left, 3 darts to throw." */
 export function upNow(state: Throwing, names: Names): string {

@@ -8,10 +8,12 @@
     EMPTY_SETUP,
     flipCoin,
     isComputer,
+    randomMark,
     roleLabel,
     roleOf,
     stepFor,
     tossWinner,
+    withToss,
     type Coin,
     type Mode,
     type Setup,
@@ -38,6 +40,7 @@
     type PlayedStep,
     type Side,
   } from './game'
+  import { plural } from '../shared/text'
 
   /**
    * `rng` drives the coin, the dice and the computer, so a test can rig all
@@ -125,10 +128,6 @@
 
   function named(side: Side): string {
     return `${SIDE_NAME[side]} (${who(side)})`
-  }
-
-  function plural(n: number, word: string): string {
-    return `${n} ${word}${n === 1 ? '' : 's'}`
   }
 
   function describe(event: GameEvent | null): string {
@@ -251,12 +250,8 @@
   function acknowledgeToss() {
     if (!pendingToss) return
     const { call: c, flip } = pendingToss
-    let next: Setup = { ...setup, call: c, flip }
-
     // The computer picks its own side, so that screen is skipped for it.
-    if (tossWinner(c, flip) === 'second' && setup.mode === 'pvc') {
-      next = { ...next, startingMark: rng() < 0.5 ? 'X' : 'O' }
-    }
+    const next = withToss(setup, c, flip, () => randomMark(rng))
 
     setup = next
     pendingToss = null

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { refusalFor, wordGuess, type BoardView } from './net'
 import { ANSWERS, isGuessWord } from './words'
+import { seededRng } from '../shared/random'
 
 const rng = seededRng(1)
 

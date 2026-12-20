@@ -25,6 +25,7 @@ import {
   type Game,
   type GameEvent,
 } from './game'
+import { seededRng } from '../shared/random'
 
 type Controls = readonly [Control, Control]
 
@@ -423,20 +424,8 @@ describe('winning the match', () => {
 })
 
 describe('the puck stays on the table', () => {
-  /** A small seeded generator, so the scramble replays exactly. */
-  function seeded(seed: number) {
-    let a = seed >>> 0
-    return () => {
-      a = (a + 0x6d2b79f5) >>> 0
-      let t = a
-      t = Math.imul(t ^ (t >>> 15), t | 1)
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-    }
-  }
-
   it('leaves the table only through a goal mouth, whatever the mallets do', () => {
-    const rng = seeded(3)
+    const rng = seededRng(3)
     let g = newGame(50, 0)
     let controls: Controls = NONE
     const faults: string[] = []

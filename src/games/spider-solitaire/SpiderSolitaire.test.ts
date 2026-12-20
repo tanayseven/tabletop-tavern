@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { fillerRow, fullRun, layout, seeded } from './fixtures'
+import { fillerRow, fullRun, layout } from './fixtures'
+import { seededLcg } from '../shared/testing'
 import type { Game } from './game'
 import { forgetSuits } from './session'
 import SpiderSolitaire from './SpiderSolitaire.svelte'
@@ -57,18 +58,18 @@ describe('SpiderSolitaire', () => {
 
   it('defaults to One suit, and remembers the last choice for the session', async () => {
     const user = userEvent.setup()
-    const first = render(SpiderSolitaire, { rng: seeded(1) })
+    const first = render(SpiderSolitaire, { rng: seededLcg(1) })
     expect(button('One suit')).toHaveFocus()
     await user.click(button('Four suits'))
     first.unmount()
 
-    render(SpiderSolitaire, { rng: seeded(1) })
+    render(SpiderSolitaire, { rng: seededLcg(1) })
     expect(button('Four suits')).toHaveFocus()
   })
 
   it('deals 54 cards into ten columns, only the last of each face up', async () => {
     const user = userEvent.setup()
-    render(SpiderSolitaire, { rng: seeded(3) })
+    render(SpiderSolitaire, { rng: seededLcg(3) })
     await user.click(button('Two suits'))
 
     for (let n = 1; n <= 10; n++) {
@@ -89,7 +90,7 @@ describe('SpiderSolitaire', () => {
 
   it('deals only spades with one suit', async () => {
     const user = userEvent.setup()
-    render(SpiderSolitaire, { rng: seeded(4) })
+    render(SpiderSolitaire, { rng: seededLcg(4) })
     await user.click(button('One suit'))
     const table = screen.getByRole('group', { name: 'Spider Solitaire table' })
     const faces = within(table)
@@ -101,7 +102,7 @@ describe('SpiderSolitaire', () => {
 
   it('deals a fresh game with New Deal, keeping the suits', async () => {
     const user = userEvent.setup()
-    render(SpiderSolitaire, { rng: seeded(5) })
+    render(SpiderSolitaire, { rng: seededLcg(5) })
     await user.click(button('One suit'))
     await user.click(button('Stock, 5 deals left'))
     expect(moves()).toBe('Moves: 1')

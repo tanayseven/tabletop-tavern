@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { score } from './code'
 import { codeBreaker } from './net'
+import { seededRng } from '../shared/random'
 
 type State = ReturnType<typeof codeBreaker.init>
 

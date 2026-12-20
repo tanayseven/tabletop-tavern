@@ -1,5 +1,3 @@
-import type { Rng } from '../shared/difficulty'
-
 /**
  * A standard 52-card pack: the part of Pyramid Solitaire that knows nothing
  * about pyramids. Kept apart from the rules so it can be promoted to
@@ -85,16 +83,6 @@ export function fullPack(): Card[] {
   return SUITS.flatMap((suit) =>
     RANK_LABELS.map((_, index) => ({ rank: index + 1, suit })),
   )
-}
-
-/** A Fisher-Yates shuffle into a new array; `items` is left untouched. */
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const result = [...items]
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[result[i], result[j]] = [result[j], result[i]]
-  }
-  return result
 }
 
 /**

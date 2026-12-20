@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng, soloNetGame, type SoloRules } from './solo'
+import { soloNetGame, type SoloRules } from './solo'
+import { seededRng } from '../../games/shared/random'
 
 /**
  * A toy puzzle: reach `target` by adding 1 or 2. Each board's target is

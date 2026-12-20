@@ -6,6 +6,7 @@ import {
   type Game,
   type Scored,
 } from './game'
+import { plural } from '../shared/text'
 
 /**
  * Everything the status line and the screen reader say, kept out of the
@@ -15,10 +16,6 @@ import {
  */
 
 export type NameOf = (seat: number) => string
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
-}
 
 /** "Player 1 and Player 2", "Player 1, Player 2 and Player 3". */
 export function listNames(names: readonly string[]): string {
