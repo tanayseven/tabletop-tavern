@@ -9,10 +9,16 @@
  * "Play Again" and a trip back to the menu, but not a reload.
  */
 
-export type SoundKind = 'roll' | 'ladder' | 'snake' | 'win'
+import {
+  browserAudio,
+  createTones,
+  type AudioFactory,
+  type Note,
+} from '../shared/tones'
 
-/** Start frequency, end frequency, start offset and duration, in Hz and seconds. */
-type Note = readonly [number, number, number, number]
+export type { AudioLike } from '../shared/tones'
+
+export type SoundKind = 'roll' | 'ladder' | 'snake' | 'win'
 
 export const SOUNDS: Readonly<Record<SoundKind, readonly Note[]>> = {
   roll: [
@@ -29,40 +35,6 @@ export const SOUNDS: Readonly<Record<SoundKind, readonly Note[]>> = {
   ],
 }
 
-/** The slice of the Web Audio API this file uses, so tests can fake it. */
-export interface AudioLike {
-  readonly currentTime: number
-  readonly state: string
-  readonly destination: unknown
-  resume(): Promise<void> | void
-  createOscillator(): {
-    type: string
-    frequency: {
-      setValueAtTime(value: number, time: number): unknown
-      exponentialRampToValueAtTime(value: number, time: number): unknown
-    }
-    connect(node: unknown): unknown
-    start(time: number): void
-    stop(time: number): void
-  }
-  createGain(): {
-    gain: {
-      setValueAtTime(value: number, time: number): unknown
-      exponentialRampToValueAtTime(value: number, time: number): unknown
-    }
-    connect(node: unknown): unknown
-  }
-}
-
-export type AudioFactory = () => AudioLike | null
-
-/** The browser's AudioContext, where there is one. jsdom has none. */
-function browserAudio(): AudioLike | null {
-  const Context = (globalThis as { AudioContext?: new () => AudioLike })
-    .AudioContext
-  return Context ? new Context() : null
-}
-
 export interface SoundPlayer {
   readonly muted: boolean
   setMuted(muted: boolean): void
@@ -74,7 +46,7 @@ export interface SoundPlayer {
 export function createSoundPlayer(
   factory: AudioFactory = browserAudio,
 ): SoundPlayer {
-  let audio: AudioLike | null = null
+  const tones = createTones(factory)
   let muted = $state(false)
 
   return {
@@ -84,32 +56,10 @@ export function createSoundPlayer(
     setMuted(value: boolean) {
       muted = value
     },
-    wake() {
-      try {
-        audio ??= factory()
-        if (audio?.state === 'suspended') void audio.resume()
-      } catch {
-        // Sound is a nicety; a webview that refuses it loses nothing, because
-        // the status line says everything a sound does.
-        audio = null
-      }
-    },
+    wake: tones.wake,
     play(kind: SoundKind) {
-      if (muted || !audio) return
-      const now = audio.currentTime
-      for (const [from, to, at, duration] of SOUNDS[kind]) {
-        const osc = audio.createOscillator()
-        const gain = audio.createGain()
-        osc.type = 'triangle'
-        osc.frequency.setValueAtTime(from, now + at)
-        osc.frequency.exponentialRampToValueAtTime(to, now + at + duration)
-        gain.gain.setValueAtTime(0.12, now + at)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + at + duration)
-        osc.connect(gain)
-        gain.connect(audio.destination)
-        osc.start(now + at)
-        osc.stop(now + at + duration + 0.02)
-      }
+      if (muted) return
+      tones.play(SOUNDS[kind], { wave: 'triangle', volume: 0.12 })
     },
   }
 }
