@@ -10,9 +10,9 @@ import {
   type Difficulty,
 } from './ai'
 import { hitAt, targetPoint } from './board'
-import { seeded } from './fixtures'
 import { newMatch, type Seat } from './game'
 import { startThrowing, update, type Throwing } from './throwing'
+import { seededRng } from '../shared/random'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -90,7 +90,7 @@ describe('choosing a target', () => {
 describe('the computer throws', () => {
   it('groups more tightly at each level than the level below', () => {
     const spreads = LEVELS.map((level) => {
-      const rng = seeded(7)
+      const rng = seededRng(7)
       let total = 0
       for (let i = 0; i < 400; i++) {
         const p = computerThrow('T20', level, rng)
@@ -106,8 +106,8 @@ describe('the computer throws', () => {
   })
 
   it('throws the same darts for the same random numbers', () => {
-    expect(computerThrow('D16', 'medium', seeded(3))).toEqual(
-      computerThrow('D16', 'medium', seeded(3)),
+    expect(computerThrow('D16', 'medium', seededRng(3))).toEqual(
+      computerThrow('D16', 'medium', seededRng(3)),
     )
   })
 
@@ -118,7 +118,7 @@ describe('the computer throws', () => {
 
 /** Runs a computer-vs-computer match to the end, checking every dart. */
 function playOut(a: Difficulty, b: Difficulty, seed: number) {
-  const rng = seeded(seed)
+  const rng = seededRng(seed)
   let state: Throwing = startThrowing(newMatch({ start: 501, legsToWin: 2 }), [
     a,
     b,

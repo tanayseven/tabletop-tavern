@@ -1,12 +1,13 @@
 import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { seededRng, type SoloView } from '../../lib/net/solo'
+import { type SoloView } from '../../lib/net/solo'
 import { arrange, type NamedPair } from './fixtures'
 import { gameOf } from './game'
 import { mahjongSolitaire as net, type Board } from './net'
 import Online from './Online.svelte'
 import { geometryOf, placeAt } from './layout'
+import { seededRng } from '../shared/random'
 
 /** Two free Bamboo 5s at the ends of the middle row of Teacup. */
 const FIVES: NamedPair = { a: [0, 2, 0], b: [5, 2, 0], fa: 'b5' }

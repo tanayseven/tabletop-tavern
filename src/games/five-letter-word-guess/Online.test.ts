@@ -2,9 +2,9 @@ import { render, screen, within } from '@testing-library/svelte'
 import type { PlayerView } from '../../lib/net/protocol'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { wordGuess } from './net'
 import Online from './Online.svelte'
+import { seededRng } from '../shared/random'
 
 /**
  * The online screen draws the host's view and sends whole guesses. The rules

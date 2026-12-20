@@ -2,9 +2,9 @@ import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { PlayerView } from '../../lib/net/protocol'
-import { seededRng } from '../../lib/net/solo'
 import { codeBreaker } from './net'
 import Online from './Online.svelte'
+import { seededRng } from '../shared/random'
 
 /**
  * The online screen drives the row being entered on this device and sends

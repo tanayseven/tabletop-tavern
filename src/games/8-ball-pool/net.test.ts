@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { HEAD_SPOT, runToRest, strike } from './table'
 import { eightBallPool as pool, SHOT_HISTORY, type PoolState } from './net'
-import { layout, park, seeded, SOLIDS } from './testing'
+import { layout, park, SOLIDS } from './testing'
 import type { Game } from './game'
+import { seededRng } from '../shared/random'
 
 const rng0 = () => 0
 const rng1 = () => 0.99
@@ -45,7 +46,7 @@ describe('online 8-ball pool', () => {
 
   it('plays a break and records the shot for replay', () => {
     const state = fresh(0)
-    const next = pool.apply(state, 0, BREAK, seeded(3))!
+    const next = pool.apply(state, 0, BREAK, seededRng(3))!
     expect(next).not.toBeNull()
     expect(next.seq).toBe(1)
     expect(next.shots).toHaveLength(1)
@@ -113,7 +114,7 @@ describe('online 8-ball pool', () => {
       state,
       0,
       { ...BREAK, place: { x: HEAD_SPOT.x - 3, y: HEAD_SPOT.y } },
-      seeded(2),
+      seededRng(2),
     )!
     expect(next.shots[0].balls[0]).toMatchObject({
       x: HEAD_SPOT.x - 3,
@@ -201,7 +202,7 @@ describe('online 8-ball pool', () => {
       { type: 'shot', call: 0, aim: toward(state, 5, 5), power: 30 },
       rng0,
     )!
-    const again = pool.apply(won, 1, { type: 'again' }, seeded(4))!
+    const again = pool.apply(won, 1, { type: 'again' }, seededRng(4))!
     expect(again.game.isBreak).toBe(true)
     expect(again.game.breaker).toBe(1)
     expect(again.game.over).toBeNull()
@@ -236,7 +237,7 @@ describe('online 8-ball pool', () => {
   it("plays the computer's shot at every difficulty, from the break on", () => {
     for (const level of pool.computer!.difficulties) {
       let state = fresh(1)
-      const rng = seeded(7)
+      const rng = seededRng(7)
       for (let i = 0; i < 6 && !state.game.over; i++) {
         const shooter = state.game.turn
         const action = pool.computer!.choose(state, shooter, level.id, rng)
@@ -249,11 +250,11 @@ describe('online 8-ball pool', () => {
 
   it('has the computer call a pocket when it is on the 8', () => {
     const state = onTheEight()
-    const action = pool.computer!.choose(state, 0, 'hard', seeded(1)) as {
+    const action = pool.computer!.choose(state, 0, 'hard', seededRng(1)) as {
       call: number | null
     }
     expect(action.call).not.toBeNull()
-    expect(pool.apply(state, 0, action, seeded(1))).not.toBeNull()
+    expect(pool.apply(state, 0, action, seededRng(1))).not.toBeNull()
   })
 
   it('leaves starting the next rack to the people', () => {
@@ -268,7 +269,7 @@ describe('online 8-ball pool', () => {
   })
 
   it('shows watchers the same table as the players', () => {
-    const state = pool.apply(fresh(0), 0, BREAK, seeded(3))!
+    const state = pool.apply(fresh(0), 0, BREAK, seededRng(3))!
     expect(pool.view(state, null)).toEqual(pool.view(state, 0))
     expect(pool.view(state, null)).toEqual(state)
   })

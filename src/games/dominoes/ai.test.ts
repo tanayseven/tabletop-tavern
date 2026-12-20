@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Difficulty, Rng } from '../shared/difficulty'
+import type { Difficulty } from '../shared/difficulty'
 import { chooseAction, imagine, mediumScore, unseenBy } from './ai'
 import {
   act,
@@ -22,23 +22,12 @@ import {
   type Seat,
   type Variant,
 } from './game'
+import { seededRng } from '../shared/random'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
 /** Hard plays hundreds of hands out per move, so whole matches need room. */
 const PLAYOUT_TIMEOUT_MS = 60_000
-
-/** A small seeded generator (mulberry32), so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 /** Moves written as the design doc writes them: '6-5', '6-5:L', 'pass'. */
 function replay(round: Round, moves: readonly string[]): Round {
@@ -103,7 +92,7 @@ const KNOWN_LACK = replay(
 )
 
 describe('every difficulty acts legally', () => {
-  const lead = newRound('draw', 1, deal(seeded(1)))
+  const lead = newRound('draw', 1, deal(seededRng(1)))
   const forcedDraw = replay(
     newRound(
       'draw',
@@ -121,16 +110,16 @@ describe('every difficulty acts legally', () => {
     it(`${level} leads, plays, draws and passes legally`, () => {
       for (let seed = 1; seed <= 5; seed++) {
         for (const round of [lead, AFTER_SIX_ONE, KNOWN_LACK]) {
-          const action = chooseAction(round, level, seeded(seed))
+          const action = chooseAction(round, level, seededRng(seed))
           expect(action.kind).toBe('play')
           expect(isLegal(round, action)).toBe(true)
         }
       }
-      expect(chooseAction(forcedDraw, level, seeded(1))).toEqual({
+      expect(chooseAction(forcedDraw, level, seededRng(1))).toEqual({
         kind: 'draw',
       })
       expect(canPass(forcedPass)).toBe(true)
-      expect(chooseAction(forcedPass, level, seeded(1))).toEqual({
+      expect(chooseAction(forcedPass, level, seededRng(1))).toEqual({
         kind: 'pass',
       })
     })
@@ -141,7 +130,7 @@ describe('the levels', () => {
   it('Very Easy plays a random tile that fits', () => {
     const seen = new Set<string>()
     for (let seed = 1; seed <= 40; seed++) {
-      const action = chooseAction(AFTER_SIX_ONE, 'very-easy', seeded(seed))
+      const action = chooseAction(AFTER_SIX_ONE, 'very-easy', seededRng(seed))
       expect(isLegal(AFTER_SIX_ONE, action)).toBe(true)
       seen.add(describeAction(action))
     }
@@ -150,7 +139,7 @@ describe('the levels', () => {
 
   it('Easy always plays its heaviest tile that fits', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      const action = chooseAction(AFTER_SIX_ONE, 'easy', seeded(seed))
+      const action = chooseAction(AFTER_SIX_ONE, 'easy', seededRng(seed))
       expect(describeAction(action)).toBe('6-5:left')
     }
   })
@@ -178,7 +167,7 @@ describe('the levels', () => {
   })
 
   it('Hard answers promptly', () => {
-    const rng = seeded(9)
+    const rng = seededRng(9)
     for (const round of [
       newRound('draw', 1, deal(rng)),
       AFTER_SIX_ONE,
@@ -209,15 +198,15 @@ describe('what the computer may know', () => {
       ],
     }
     for (const level of LEVELS) {
-      expect(chooseAction(swapped, level, seeded(4))).toEqual(
-        chooseAction(hidden, level, seeded(4)),
+      expect(chooseAction(swapped, level, seededRng(4))).toEqual(
+        chooseAction(hidden, level, seededRng(4)),
       )
     }
   })
 
   it('imagines only splits that agree with what the opponent lacks', () => {
     for (let seed = 1; seed <= 20; seed++) {
-      const world = imagine(KNOWN_LACK, 1, seeded(seed))
+      const world = imagine(KNOWN_LACK, 1, seededRng(seed))
       expect(world.hands[1]).toEqual(KNOWN_LACK.hands[1])
       expect(world.hands[0]).toHaveLength(KNOWN_LACK.hands[0].length)
       for (const tile of world.hands[0]) expect(tile).not.toContain(3)
@@ -248,7 +237,7 @@ function playMatch(
   seed: number,
   target = 100,
 ): Match {
-  const rng = seeded(seed)
+  const rng = seededRng(seed)
   let match = newMatch(variant, (seed % 2) as Seat, deal(rng), target)
   for (let guard = 0; match.winner === null && guard < 5000; guard++) {
     if (match.round.result) {
@@ -297,7 +286,7 @@ describe('games between difficulties', () => {
     () => {
       let hardWins = 0
       let hardLosses = 0
-      const rng = seeded(21)
+      const rng = seededRng(21)
       for (let i = 0; i < 30; i++) {
         const leader = (i % 2) as Seat
         let round = newRound('draw', leader, deal(rng))

@@ -2,7 +2,8 @@ import { render, screen, waitFor } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Go from './Go.svelte'
-import { DEAD_CHAIN, EVEN, seeded } from './fixtures'
+import { DEAD_CHAIN, EVEN } from './fixtures'
+import { seededRng } from '../shared/random'
 
 /**
  * Turn order, refusals, the pass/resign/marking buttons and the status line
@@ -15,7 +16,7 @@ import { DEAD_CHAIN, EVEN, seeded } from './fixtures'
  * generator, so the suggested dead-stone marking is the same every run.
  */
 function pinRandom() {
-  const rng = seeded(7)
+  const rng = seededRng(7)
   let first = true
   vi.spyOn(Math, 'random').mockImplementation(() => {
     if (!first) return rng()

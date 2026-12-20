@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { miniSudoku, type Board, type MiniView } from './net'
 import { SHAPE } from './grid'
+import { seededRng } from '../shared/random'
 
 /**
  * The online rules over the real puzzle generator. The host's state is

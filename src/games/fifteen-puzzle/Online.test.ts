@@ -1,10 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import type { PlayerView } from '../../lib/net/protocol'
 import { describe, expect, it, vi } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { arrowTarget } from './game'
 import { fifteenPuzzle as net } from './net'
 import Online from './Online.svelte'
+import { seededRng } from '../shared/random'
 
 const players: PlayerView[] = [
   { name: 'Ada', kind: 'member', connected: true },

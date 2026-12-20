@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng, type SoloView } from '../../lib/net/solo'
+import { type SoloView } from '../../lib/net/solo'
 import { arrange } from './fixtures'
 import { gameOf, pairsAvailable, type Game } from './game'
 import { geometryOf, placeAt, type Faces } from './layout'
 import { mahjongSolitaire as net, type Board } from './net'
+import { seededRng } from '../shared/random'
 
 type State = ReturnType<typeof net.init>
 

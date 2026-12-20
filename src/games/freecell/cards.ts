@@ -1,5 +1,3 @@
-import type { Rng } from '../shared/difficulty'
-
 /**
  * A standard 52-card deck: the part of FreeCell that knows nothing about
  * FreeCell. Solitaire keeps a near-identical module of its own; the two are
@@ -91,22 +89,6 @@ export function fullDeck(): Card[] {
   return SUITS.flatMap((suit) =>
     RANK_LABELS.map((_, index) => ({ rank: index + 1, suit })),
   )
-}
-
-/**
- * A small seeded generator (mulberry32). The deal numbers depend on it
- * bit-for-bit, so it must never change: the doc promises that a number gives
- * the same layout on every device and in every later version.
- */
-export function seededRng(seed: number): Rng {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 /**

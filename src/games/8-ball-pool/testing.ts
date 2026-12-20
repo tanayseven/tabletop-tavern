@@ -8,22 +8,11 @@ import {
   type Seat,
 } from './game'
 import { runToRest, strike, unit, type Ball, type Shot } from './table'
+import { seededRng } from '../shared/random'
 
 /**
  * Fixtures shared by this game's tests. Not imported by the game itself.
  */
-
-/** A small seeded generator, so racks and the computer stay reproducible. */
-export function seeded(seed: number): Rng {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 export const SOLIDS: [Group, Group] = ['solids', 'stripes']
 
@@ -82,7 +71,7 @@ export function shoot(
   game: Game,
   at: [number, number],
   power: number,
-  rng: Rng = seeded(1),
+  rng: Rng = seededRng(1),
 ): { game: Game; shot: Shot } {
   const cue = game.balls[0]
   const shot = runToRest(

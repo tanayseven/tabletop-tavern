@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import WordSearch from './WordSearch.svelte'
-import { generate, seededRng, type Placement, type Puzzle } from './puzzle'
+import { generate, type Placement, type Puzzle } from './puzzle'
+import { seededRng } from '../shared/random'
 
 /**
  * The rules are covered in game.test.ts and puzzle.test.ts. This covers what

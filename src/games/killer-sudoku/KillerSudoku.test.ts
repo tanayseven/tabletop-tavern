@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { seeded } from './fixtures'
 import KillerSudoku from './KillerSudoku.svelte'
 import { generate } from './puzzle'
+import { seededRng } from '../shared/random'
 
 /**
  * The rules are covered in game.test.ts, puzzle.test.ts and solver.test.ts.
@@ -15,15 +15,15 @@ import { generate } from './puzzle'
 
 const SEED = 12345
 
-/** The Easy puzzle the component will generate from `seeded(SEED)`. */
+/** The Easy puzzle the component will generate from `seededRng(SEED)`. */
 function expectedPuzzle() {
-  return generate('easy', seeded(SEED))
+  return generate('easy', seededRng(SEED))
 }
 
 /** Chooses Easy and waits for the puzzle to be built. */
 async function startEasy() {
   const user = userEvent.setup()
-  render(KillerSudoku, { rng: seeded(SEED) })
+  render(KillerSudoku, { rng: seededRng(SEED) })
   await user.click(screen.getByRole('button', { name: 'Easy' }))
   await screen.findByRole('button', { name: /^row 1, column 1,/ })
   return user
@@ -100,7 +100,7 @@ describe('KillerSudoku', () => {
 
   it('says it is building, then goes straight to an empty puzzle', async () => {
     const user = userEvent.setup()
-    render(KillerSudoku, { rng: seeded(SEED) })
+    render(KillerSudoku, { rng: seededRng(SEED) })
     await user.click(screen.getByRole('button', { name: 'Easy' }))
     // The board's space is there from the start, so nothing jumps.
     expect(board()).toBeInTheDocument()

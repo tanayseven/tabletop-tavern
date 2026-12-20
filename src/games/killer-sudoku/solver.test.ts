@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { referenceCages, referenceSolution, seeded } from './fixtures'
+import { referenceCages, referenceSolution } from './fixtures'
 import { CELLS, formatGrid, UNITS, withTotals, type Grid } from './grid'
 import {
   combinations,
@@ -9,6 +9,7 @@ import {
   search,
   solve,
 } from './solver'
+import { seededRng } from '../shared/random'
 
 /** True when every row, column and box holds 1 to 9 exactly once. */
 function isValidGrid(grid: Grid): boolean {
@@ -124,13 +125,13 @@ describe('search', () => {
 describe('randomGrid', () => {
   it('fills a valid grid', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      expect(isValidGrid(randomGrid(seeded(seed)))).toBe(true)
+      expect(isValidGrid(randomGrid(seededRng(seed)))).toBe(true)
     }
   })
 
   it('is deterministic for a given rng, and varies between seeds', () => {
-    const a = formatGrid(randomGrid(seeded(7)))
-    expect(formatGrid(randomGrid(seeded(7)))).toBe(a)
-    expect(formatGrid(randomGrid(seeded(8)))).not.toBe(a)
+    const a = formatGrid(randomGrid(seededRng(7)))
+    expect(formatGrid(randomGrid(seededRng(7)))).toBe(a)
+    expect(formatGrid(randomGrid(seededRng(8)))).not.toBe(a)
   })
 })

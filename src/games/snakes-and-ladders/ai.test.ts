@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { chooseDie, expectedNext, type Level } from './ai'
 import { choose, newGame, roll, rollDice, type Game, type Rules } from './game'
-import {
-  FINISH,
-  NAMED_LAYOUTS,
-  randomLayout,
-  seededRng,
-  type Layout,
-} from './layouts'
+import { FINISH, NAMED_LAYOUTS, randomLayout, type Layout } from './layouts'
+import { seededRng } from '../shared/random'
 
 function rules(changes: Partial<Rules> = {}): Rules {
   return {

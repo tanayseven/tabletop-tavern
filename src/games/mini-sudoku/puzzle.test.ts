@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { REFERENCE, REFERENCE_SOLUTION, seeded } from './fixtures'
+import { REFERENCE, REFERENCE_SOLUTION } from './fixtures'
 import { gridOf, SHAPE, specOf } from './grid'
 import {
   DIFFICULTIES,
@@ -15,6 +15,7 @@ import {
   solvableBySingles,
   solve,
 } from './solver'
+import { seededRng } from '../shared/random'
 
 const LEVELS: readonly PuzzleDifficulty[] = ['easy', 'medium', 'hard']
 
@@ -55,7 +56,7 @@ describe('solver', () => {
 
   it('builds a valid full grid from any seed', () => {
     for (const seed of SEEDS.slice(0, 20)) {
-      expect(isValidSolution(randomFullGrid(seeded(seed)))).toBe(true)
+      expect(isValidSolution(randomFullGrid(seededRng(seed)))).toBe(true)
     }
   })
 })
@@ -64,14 +65,14 @@ describe('generatePuzzle', () => {
   it('only ever offers puzzles with exactly one solution', () => {
     for (const level of LEVELS) {
       for (const seed of SEEDS) {
-        const puzzle = generatePuzzle(level, seeded(seed))
+        const puzzle = generatePuzzle(level, seededRng(seed))
         expect(countSolutions(puzzle.givens, 2), `${level} #${seed}`).toBe(1)
       }
     }
   })
 
   it('keeps its own solution, and the givens agree with it', () => {
-    const puzzle = generatePuzzle('medium', seeded(7))
+    const puzzle = generatePuzzle('medium', seededRng(7))
     expect(isValidSolution([...puzzle.solution])).toBe(true)
     expect(solve(puzzle.givens)).toEqual(puzzle.solution)
     puzzle.givens.forEach((given, i) => {
@@ -85,7 +86,7 @@ describe('generatePuzzle', () => {
 
     for (const seed of SEEDS) {
       const counts = LEVELS.map((level) =>
-        givenCount(generatePuzzle(level, seeded(seed))),
+        givenCount(generatePuzzle(level, seededRng(seed))),
       )
       expect(counts).toEqual(LEVELS.map((level) => TARGET_GIVENS[level]))
     }
@@ -94,7 +95,7 @@ describe('generatePuzzle', () => {
   it('makes every Easy and Medium puzzle finishable by the simple deductions', () => {
     for (const level of ['easy', 'medium'] as const) {
       for (const seed of SEEDS) {
-        const puzzle = generatePuzzle(level, seeded(seed))
+        const puzzle = generatePuzzle(level, seededRng(seed))
         expect(solvableBySingles(puzzle.givens), `${level} #${seed}`).toBe(true)
       }
     }
@@ -107,7 +108,7 @@ describe('generatePuzzle', () => {
     for (const level of LEVELS) {
       const start = performance.now()
       for (const seed of SEEDS.slice(0, 20)) {
-        generatePuzzle(level, seeded(seed))
+        generatePuzzle(level, seededRng(seed))
       }
       const each = (performance.now() - start) / 20
       expect(each, level).toBeLessThan(50)
@@ -116,7 +117,7 @@ describe('generatePuzzle', () => {
 
   it('does not deal the same puzzle twice in a row', () => {
     for (const level of LEVELS) {
-      const rng = seeded(42)
+      const rng = seededRng(42)
       const first = specOf(generatePuzzle(level, rng).givens)
       const second = specOf(generatePuzzle(level, rng).givens)
       expect(second).not.toBe(first)
@@ -124,8 +125,8 @@ describe('generatePuzzle', () => {
   })
 
   it('is deterministic given the same random source', () => {
-    expect(generatePuzzle('hard', seeded(3))).toEqual(
-      generatePuzzle('hard', seeded(3)),
+    expect(generatePuzzle('hard', seededRng(3))).toEqual(
+      generatePuzzle('hard', seededRng(3)),
     )
   })
 

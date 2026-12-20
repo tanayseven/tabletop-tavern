@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FLEET_A, seeded, specCells } from './fixtures'
+import { FLEET_A, specCells } from './fixtures'
 import {
   around,
   beside,
@@ -21,6 +21,7 @@ import {
   unplacedCount,
   type Fleet,
 } from './fleet'
+import { seededRng } from '../shared/random'
 
 const cell = parseCell
 
@@ -133,17 +134,17 @@ describe('isLegalFleet', () => {
 describe('randomFleet', () => {
   it('is always complete and legal', () => {
     for (let seed = 1; seed <= 200; seed++) {
-      const fleet = randomFleet(seeded(seed))
+      const fleet = randomFleet(seededRng(seed))
       expect(isLegalFleet(fleet)).toBe(true)
     }
   })
 
   it('is the same for the same random numbers', () => {
-    expect(randomFleet(seeded(7))).toEqual(randomFleet(seeded(7)))
+    expect(randomFleet(seededRng(7))).toEqual(randomFleet(seededRng(7)))
   })
 
   it('varies with the random numbers', () => {
-    expect(randomFleet(seeded(7))).not.toEqual(randomFleet(seeded(8)))
+    expect(randomFleet(seededRng(7))).not.toEqual(randomFleet(seededRng(8)))
   })
 
   it('still fits when every choice is the first', () => {

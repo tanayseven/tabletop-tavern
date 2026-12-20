@@ -26,6 +26,7 @@ import {
   type Difficulty,
   type Round,
 } from './game'
+import { seededRng } from '../shared/random'
 
 /** Plays each character of `keys` in turn, as if typed. */
 function play(round: Round, keys: string): Round {
@@ -34,18 +35,6 @@ function play(round: Round, keys: string): Round {
 
 const banana = () => newRound('banana', 'Food and drink')
 const FIVE_MISSES = 'QXZJK'
-
-/** A seeded generator, so a shuffle test isn't tied to one fixed order. */
-function mulberry32(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -114,7 +103,7 @@ describe('deal', () => {
     ['hard', 3, 5],
   ] as const)('deals %s words of %i to %i letters', (level, min, max) => {
     let bag: string[] = []
-    const rng = mulberry32(7)
+    const rng = seededRng(7)
     for (let i = 0; i < 40; i++) {
       const dealt = deal(bag, level, rng)
       bag = dealt.bag
@@ -133,7 +122,7 @@ describe('deal', () => {
 
   it("doesn't repeat a word until every word at its level has been dealt", () => {
     const pool = wordsAt('hard')
-    const rng = mulberry32(42)
+    const rng = seededRng(42)
     let bag: string[] = []
     const seen = new Set<string>()
     for (let i = 0; i < pool.length; i++) {
@@ -352,7 +341,7 @@ describe('score', () => {
 
 describe('complete rounds', () => {
   it('always ends, won or lost but never both, within the alphabet', () => {
-    const rng = mulberry32(3)
+    const rng = seededRng(3)
     for (const level of LEVELS) {
       let bag: string[] = []
       for (let n = 0; n < 60; n++) {

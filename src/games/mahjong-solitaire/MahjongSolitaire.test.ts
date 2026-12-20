@@ -1,10 +1,11 @@
 import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { arrange, seeded, type NamedPair } from './fixtures'
+import { arrange, type NamedPair } from './fixtures'
 import { gameOf } from './game'
 import type { Faces } from './layout'
 import MahjongSolitaire from './MahjongSolitaire.svelte'
+import { seededRng } from '../shared/random'
 
 /**
  * The rules are covered without rendering in `game.test.ts`, `layout.test.ts`
@@ -32,7 +33,7 @@ function startWith(
 ) {
   const user = userEvent.setup()
   render(MahjongSolitaire, {
-    rng: seeded(1),
+    rng: seededRng(1),
     start: gameOf('teacup', 'random', faces, { shufflesLeft }),
   })
   return user
@@ -66,7 +67,7 @@ describe('MahjongSolitaire', () => {
 
   it('walks layout, then deal type, then deals the table', async () => {
     const user = userEvent.setup()
-    render(MahjongSolitaire, { rng: seeded(4) })
+    render(MahjongSolitaire, { rng: seededRng(4) })
     await user.click(screen.getByRole('button', { name: 'Lantern, 72 tiles' }))
     expect(
       screen.getByRole('button', { name: 'Random' }),

@@ -1,11 +1,12 @@
 import { render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { seededRng, type SoloView } from '../../lib/net/solo'
+import { type SoloView } from '../../lib/net/solo'
 import { cardFromCode } from './cards'
 import { gameOf } from './game'
 import { solitaire, type Board } from './net'
 import Online from './Online.svelte'
+import { seededRng } from '../shared/random'
 
 /** A race view of one board, as the host would send it. */
 function viewOf(

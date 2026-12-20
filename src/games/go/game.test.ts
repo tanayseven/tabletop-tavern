@@ -7,7 +7,6 @@ import {
   at,
   fromDiagram,
   replay,
-  seeded,
   walls,
 } from './fixtures'
 import {
@@ -23,6 +22,7 @@ import {
   toggleDead,
   type Game,
 } from './game'
+import { seededRng } from '../shared/random'
 
 /** Plays `name` and insists it was allowed. */
 function play(game: Game, name: string): Game {
@@ -170,7 +170,7 @@ describe('suicide and repetition', () => {
 
   it('never counts a pass as a repetition', () => {
     let game = replay('E5')
-    game = pass(game, seeded(1))
+    game = pass(game, seededRng(1))
     expect(game.phase).toBe('play')
     expect(game.turn).toBe('black')
   })
@@ -178,7 +178,7 @@ describe('suicide and repetition', () => {
 
 describe('passing and resigning', () => {
   it('hands the turn over on a single pass', () => {
-    const game = pass(newGame(9), seeded(1))
+    const game = pass(newGame(9), seededRng(1))
     expect(game.turn).toBe('white')
     expect(game.phase).toBe('play')
     expect(game.last).toEqual({ kind: 'pass', stone: 'black' })
@@ -186,12 +186,12 @@ describe('passing and resigning', () => {
   })
 
   it('ends play and starts marking on two passes in a row', () => {
-    const game = pass(replay('E5 pass'), seeded(1))
+    const game = pass(replay('E5 pass'), seededRng(1))
     expect(game.phase).toBe('marking')
   })
 
   it('carries on when a stone is played between two passes', () => {
-    const game = pass(replay('pass E5'), seeded(1))
+    const game = pass(replay('pass E5'), seededRng(1))
     expect(game.phase).toBe('play')
     expect(game.turn).toBe('white')
   })
@@ -205,7 +205,7 @@ describe('passing and resigning', () => {
   it('accepts no moves once the game is over', () => {
     const game = resign(newGame(9))
     expect(attempt(game, at('E5'))).toBe('not-playing')
-    expect(pass(game, seeded(1))).toBe(game)
+    expect(pass(game, seededRng(1))).toBe(game)
   })
 })
 
@@ -241,7 +241,7 @@ describe('dead stones and counting', () => {
   })
 
   it('suggests marking shut-in stones dead, giving their points away', () => {
-    const game = replay(DEAD_CHAIN, 9, seeded(7))
+    const game = replay(DEAD_CHAIN, 9, seededRng(7))
     expect(game.phase).toBe('marking')
     expect(game.dead.has(at('B5'))).toBe(true)
     expect(game.dead.has(at('B6'))).toBe(true)
@@ -252,13 +252,13 @@ describe('dead stones and counting', () => {
   })
 
   it('suggests no dead stones between two settled walls', () => {
-    const game = replay(`${EVEN} pass pass`, 9, seeded(3))
+    const game = replay(`${EVEN} pass pass`, 9, seededRng(3))
     expect(game.dead.size).toBe(0)
     expect(game.suggested.size).toBe(0)
   })
 
   it('marks and unmarks a whole chain with one tap', () => {
-    let game = replay(DEAD_CHAIN, 9, seeded(7))
+    let game = replay(DEAD_CHAIN, 9, seededRng(7))
     game = toggleDead(game, at('B5'))
     expect(game.dead.has(at('B5'))).toBe(false)
     expect(game.dead.has(at('B6'))).toBe(false)
@@ -283,7 +283,7 @@ describe('dead stones and counting', () => {
     // Black passed first, White second, so Black moves on.
     expect(game.turn).toBe('black')
 
-    game = pass(game, seeded(1))
+    game = pass(game, seededRng(1))
     expect(game.phase).toBe('play')
     expect(game.turn).toBe('white')
   })

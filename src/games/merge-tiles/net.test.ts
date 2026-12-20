@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { seededRng } from '../../lib/net/solo'
 import { DIRECTIONS, gameOf, slide, type Cell, type Game } from './game'
 import { bestTile, mergeTiles as net, parse, towardsTarget } from './net'
+import { seededRng } from '../shared/random'
 
 const rng = seededRng(5)
 type State = ReturnType<typeof net.init>
