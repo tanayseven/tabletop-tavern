@@ -5,9 +5,9 @@ import {
   isTenValue,
   isTwoCardTwentyOne,
   packs,
-  shuffle,
   type Card,
 } from './cards'
+import { shuffle } from '../shared/random'
 
 /**
  * The rules of Twenty-One as docs/twenty-one.html sets them out: one player

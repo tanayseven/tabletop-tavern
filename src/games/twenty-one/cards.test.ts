@@ -7,10 +7,10 @@ import {
   packs,
   parseCard,
   shortName,
-  shuffle,
   totalText,
 } from './cards'
 import { seeded } from './fixtures'
+import { shuffle } from '../shared/random'
 
 const hand = (...codes: string[]) => codes.map(parseCard)
 

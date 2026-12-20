@@ -5,7 +5,6 @@ import {
   RANK_LABELS,
   sameColour,
   shortName,
-  shuffle,
   SUIT_NAMES,
   SUIT_SYMBOLS,
   SUITS,
@@ -13,6 +12,7 @@ import {
   type Card,
   type Suit,
 } from './cards'
+import { shuffle } from '../shared/random'
 
 /**
  * The rules of Klondike. Every function here is pure: a move returns a new

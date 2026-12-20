@@ -1,5 +1,6 @@
 import type { Rng } from '../shared/difficulty'
-import { cardId, fullPack, KING, shuffle, type Card } from './cards'
+import { cardId, fullPack, KING, type Card } from './cards'
+import { shuffle } from '../shared/random'
 
 /**
  * The rules of Pyramid Solitaire: the deal, which cards are available, what may

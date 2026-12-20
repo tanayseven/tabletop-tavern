@@ -9,7 +9,6 @@ import {
   other,
   pips,
   sameTile,
-  shuffle,
   TILES,
   type Action,
   type Play,
@@ -17,6 +16,7 @@ import {
   type Seat,
   type Tile,
 } from './game'
+import { shuffle } from '../shared/random'
 
 export type { Difficulty, Rng } from '../shared/difficulty'
 

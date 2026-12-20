@@ -1,4 +1,5 @@
 import type { Difficulty, DifficultyOption, Rng } from '../shared/difficulty'
+import { shuffle } from '../shared/random'
 
 export type { Rng } from '../shared/difficulty'
 
@@ -275,15 +276,6 @@ export interface Puzzle {
   readonly givens: Grid
   readonly solution: Grid
   readonly difficulty: PuzzleDifficulty
-}
-
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const a = [...items]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
 }
 
 export function countGivens(grid: Grid): number {

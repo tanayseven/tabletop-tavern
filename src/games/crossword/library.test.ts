@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Rng } from '../shared/difficulty'
-import { deal, puzzlesFor, shuffle, type Decks } from './library'
+import { deal, puzzlesFor, type Decks } from './library'
 import type { Level } from './grid'
 
 /** A small seeded generator, so a run is repeatable. */
@@ -23,15 +23,6 @@ function dealMany(level: Level, count: number, rng: Rng): string[] {
   }
   return ids
 }
-
-describe('shuffle', () => {
-  it('keeps every item exactly once', () => {
-    const items = [1, 2, 3, 4, 5, 6, 7]
-    const out = shuffle(items, seeded(3))
-    expect([...out].sort()).toEqual(items)
-    expect(items).toEqual([1, 2, 3, 4, 5, 6, 7]) // not mutated
-  })
-})
 
 describe('deal', () => {
   it.each(['easy', 'medium', 'hard'] as const)(

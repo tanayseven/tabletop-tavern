@@ -2,7 +2,8 @@ import type { GameOption } from '../../lib/net/protocol'
 import { soloNetGame } from '../../lib/net/solo'
 import { isSolved, newGame, type Game } from './game'
 import { analyse, DIFFICULTIES, isWhite, type Level, type Puzzle } from './grid'
-import { puzzlesFor, shuffle } from './library'
+import { puzzlesFor } from './library'
+import { shuffle } from '../shared/random'
 
 /**
  * Crossword online, through `soloNetGame`: race (everyone gets the same

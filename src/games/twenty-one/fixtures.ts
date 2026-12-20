@@ -1,5 +1,5 @@
 import type { Rng } from '../shared/difficulty'
-import { cardCode, packs, parseCard, shuffle, type Card } from './cards'
+import { cardCode, packs, parseCard, type Card } from './cards'
 import {
   ACTIONS,
   deal,
@@ -10,6 +10,7 @@ import {
   type Game,
   type Tally,
 } from './game'
+import { shuffle } from '../shared/random'
 
 /**
  * Rigged tables for the tests, in the style of the doc's test cases: name the

@@ -9,6 +9,7 @@ import {
   type Grid,
 } from './grid'
 import { randomGrid, reason, search, type Reasoning } from './solver'
+import { shuffle } from '../shared/random'
 
 export type { Rng } from '../shared/difficulty'
 
@@ -86,15 +87,6 @@ export interface Puzzle {
   readonly cages: readonly Cage[]
   readonly solution: Grid
   readonly difficulty: PuzzleDifficulty
-}
-
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const a = [...items]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
 }
 
 export function countSingles(cages: readonly Cage[]): number {

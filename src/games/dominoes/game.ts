@@ -1,4 +1,5 @@
 import type { Rng } from '../shared/difficulty'
+import { shuffle } from '../shared/random'
 
 /**
  * The rules of the two-player Block and Draw games with a double-six set, as
@@ -90,16 +91,6 @@ export function deal(rng: Rng = Math.random): Dealt {
     hands: [all.slice(0, HAND_SIZE), all.slice(HAND_SIZE, HAND_SIZE * 2)],
     boneyard: all.slice(HAND_SIZE * 2),
   }
-}
-
-/** Fisher-Yates, into a new array. */
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const out = [...items]
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[out[i], out[j]] = [out[j], out[i]]
-  }
-  return out
 }
 
 /**

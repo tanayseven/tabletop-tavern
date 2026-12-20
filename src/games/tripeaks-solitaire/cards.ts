@@ -1,4 +1,5 @@
 import type { Rng } from '../shared/difficulty'
+import { shuffle } from '../shared/random'
 
 /**
  * A standard 52-card deck and the numbered shuffle that deals it: the part of
@@ -96,16 +97,6 @@ export function fullDeck(): Card[] {
   return SUITS.flatMap((suit) =>
     RANK_LABELS.map((_, index) => ({ rank: index + 1, suit })),
   )
-}
-
-/** A Fisher-Yates shuffle into a new array; `items` is left untouched. */
-export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
-  const result = [...items]
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[result[i], result[j]] = [result[j], result[i]]
-  }
-  return result
 }
 
 /**

@@ -8,10 +8,10 @@ import {
   sameColour,
   seededRng,
   shortName,
-  shuffle,
   type Card,
   type Suit,
 } from './cards'
+import { shuffle } from '../shared/random'
 
 /**
  * The rules of FreeCell: the deal, which moves are legal, the run limit, and
