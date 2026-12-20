@@ -11,6 +11,7 @@
   import { reducedMotion } from '../motion'
   import type { Coin as CoinFace } from '../setup'
   import Coin from './Coin.svelte'
+  import { coinSound } from './sound'
   import { TOSS_MS } from './timing'
 
   let {
@@ -38,14 +39,26 @@
       landed = false
       return
     }
-    if (reducedMotion()) {
+    const reduced = reducedMotion()
+    // The sound follows the flight, and stops if the player leaves mid-toss.
+    const stopSound = coinSound.play(reduced)
+    if (reduced) {
       landed = true
-      return
+      return stopSound
     }
     landed = false
     const timer = setTimeout(() => (landed = true), TOSS_MS)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      stopSound()
+    }
   })
+
+  function call(face: CoinFace) {
+    // Inside the press, so the browser lets the toss make a sound.
+    coinSound.wake()
+    oncall(face)
+  }
 
   const calling = $derived(toss === null)
   const tossing = $derived(toss !== null && !landed)
@@ -68,8 +81,8 @@
   {#if calling || tossing}
     <!-- Kept on screen, inert, while the coin is in the air: swapping the row
          mid-flight would only flicker. -->
-    <button onclick={() => oncall('heads')} disabled={tossing}>Heads</button>
-    <button onclick={() => oncall('tails')} disabled={tossing}>Tails</button>
+    <button onclick={() => call('heads')} disabled={tossing}>Heads</button>
+    <button onclick={() => call('tails')} disabled={tossing}>Tails</button>
   {:else}
     <button onclick={oncontinue}>Continue</button>
     <!-- Holds the second button's room, so the panel keeps its height. -->
