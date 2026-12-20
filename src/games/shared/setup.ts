@@ -38,6 +38,29 @@ export function flipCoin(rng: () => number = Math.random): Coin {
   return rng() < 0.5 ? 'heads' : 'tails'
 }
 
+/** A mark chosen at random, for a computer that won the toss and doesn't mind. */
+export function randomMark(rng: () => number = Math.random): Player {
+  return rng() < 0.5 ? 'X' : 'O'
+}
+
+/**
+ * The setup once the toss is in. If the computer won it, it picks the starting
+ * mark itself and the mark screen is skipped; `computerPick` is only asked
+ * then, so a random pick draws nothing when the human wins.
+ */
+export function withToss<S extends Setup>(
+  setup: S,
+  call: Coin,
+  flip: Coin,
+  computerPick: () => Player,
+): S {
+  const next = { ...setup, call, flip }
+  if (tossWinner(call, flip) === 'second' && setup.mode === 'pvc') {
+    return { ...next, startingMark: computerPick() }
+  }
+  return next
+}
+
 /** Label for each side, which differs between hot-seat and computer play. */
 export function roleLabel(mode: Mode | null, role: Role): string {
   if (mode === 'pvc') return role === 'first' ? 'Player' : 'Computer'

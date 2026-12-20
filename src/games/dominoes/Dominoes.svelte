@@ -11,6 +11,7 @@
     roleOf,
     stepFor,
     tossWinner,
+    withToss,
     type Coin,
     type Mode,
     type Setup,
@@ -287,11 +288,8 @@
   function acknowledgeToss() {
     if (!pendingToss) return
     const { call: c, flip } = pendingToss
-    let next: Setup = { ...setup, call: c, flip }
     // The computer always chooses to lead, so that screen is skipped for it.
-    if (tossWinner(c, flip) === 'second' && setup.mode === 'pvc') {
-      next = { ...next, startingMark: 'X' }
-    }
+    const next = withToss(setup, c, flip, () => 'X')
     setup = next
     pendingToss = null
     if (next.startingMark !== null) startMatch()

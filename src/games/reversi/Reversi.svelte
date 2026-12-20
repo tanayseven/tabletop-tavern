@@ -7,10 +7,12 @@
     EMPTY_SETUP,
     flipCoin,
     isComputer,
+    randomMark,
     roleLabel,
     roleOf,
     stepFor,
     tossWinner,
+    withToss,
     type Coin,
     type Mode,
     type Setup,
@@ -121,12 +123,8 @@
   function acknowledgeToss() {
     if (!pendingToss) return
     const { call: c, flip } = pendingToss
-    let next: Setup = { ...setup, call: c, flip }
-
     // The computer picks its own side, so that screen is skipped for it.
-    if (tossWinner(c, flip) === 'second' && setup.mode === 'pvc') {
-      next = { ...next, startingMark: Math.random() < 0.5 ? 'X' : 'O' }
-    }
+    const next = withToss(setup, c, flip, randomMark)
 
     setup = next
     pendingToss = null
