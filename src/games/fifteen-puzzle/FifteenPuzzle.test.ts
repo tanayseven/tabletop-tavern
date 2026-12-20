@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import FifteenPuzzle from './FifteenPuzzle.svelte'
 import { canSlide, columnOf, deal, randomWalk, rowOf, SIZE } from './game'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The rules have their own tests; this covers what only the screen can get
@@ -11,20 +12,11 @@ import { canSlide, columnOf, deal, randomWalk, rowOf, SIZE } from './game'
  * e2e spec.
  */
 
-/** A seeded generator, so the component and the test agree on the deal. */
-function seeded(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 2 ** 32
-  }
-}
-
 const SEED = 4242
 
 async function startGame(level: 'Easy' | 'Medium' | 'Hard' = 'Easy') {
   const user = userEvent.setup()
-  render(FifteenPuzzle, { props: { rng: seeded(SEED) } })
+  render(FifteenPuzzle, { props: { rng: seededLcg(SEED) } })
   await user.click(screen.getByRole('button', { name: level }))
   return user
 }
@@ -81,9 +73,9 @@ function alongColumn(distance: number): number | null {
 
 /** The Easy deal the component makes from SEED, and how to undo it. */
 function easySolution(): number[] {
-  const { tiles: walked, path } = randomWalk(20, seeded(SEED))
+  const { tiles: walked, path } = randomWalk(20, seededLcg(SEED))
   // The deal must be that walk, unredone, or the solution below is wrong.
-  expect(deal('easy', seeded(SEED))).toEqual(walked)
+  expect(deal('easy', seededLcg(SEED))).toEqual(walked)
   // Tap where the space stood before each slide, last slide first.
   return [SIZE * SIZE - 1, ...path.slice(0, -1)].reverse()
 }

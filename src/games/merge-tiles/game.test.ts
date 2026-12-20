@@ -20,6 +20,7 @@ import {
   type Direction,
   type Game,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 /**
  * A board from four rows of four space-separated tokens, `.` for an empty
@@ -52,15 +53,6 @@ function rowsOf(cells: readonly Cell[]): string[] {
 function scripted(...values: number[]) {
   let i = 0
   return () => values[Math.min(i++, values.length - 1)]
-}
-
-/** A seeded linear congruential generator, for sweeping many tiles. */
-function seeded(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 2 ** 32
-  }
 }
 
 /** Puts the new tile on the first empty cell, and makes it a 2. */
@@ -192,7 +184,7 @@ describe('spawn', () => {
   })
 
   it('spreads new tiles evenly and keeps the 2:4 ratio over many draws', () => {
-    const rng = seeded(42)
+    const rng = seededLcg(42)
     const cells = Array<Cell>(CELLS).fill(null)
     const perCell = Array<number>(CELLS).fill(0)
     let fours = 0
@@ -219,7 +211,7 @@ describe('spawn', () => {
 describe('newGame', () => {
   it('starts with exactly two tiles, score 0 and moves 0', () => {
     for (let seed = 1; seed <= 50; seed++) {
-      const game = newGame(seeded(seed))
+      const game = newGame(seededLcg(seed))
       const tiles = game.cells.filter((c) => c !== null)
       expect(tiles).toHaveLength(2)
       for (const t of tiles) expect([2, 4]).toContain(t)
@@ -384,7 +376,7 @@ describe('report', () => {
   })
 
   it('greets a fresh game', () => {
-    expect(report(newGame(seeded(1)))).toMatch(/^New game\./)
+    expect(report(newGame(seededLcg(1)))).toMatch(/^New game\./)
   })
 })
 
@@ -445,7 +437,7 @@ describe('emptyCells', () => {
 describe('random play', () => {
   it('always ends legally, with a score equal to the sum of its merges', () => {
     for (let seed = 1; seed <= 20; seed++) {
-      const rng = seeded(seed)
+      const rng = seededLcg(seed)
       let game: Game = newGame(rng)
       let total = 0
       for (let step = 0; step < 5000 && game.phase !== 'over'; step++) {

@@ -17,8 +17,8 @@ import {
   UNITS,
   type Grid,
   type PuzzleDifficulty,
-  type Rng,
 } from './puzzle'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The reference puzzle from docs/sudoku.html: a fixed puzzle with exactly one
@@ -28,15 +28,6 @@ const REFERENCE =
   '6....9.1885..26...49..........8.39643....25...76....3.5.....4...839......245.739.'
 
 const LEVELS: PuzzleDifficulty[] = ['easy', 'medium', 'hard']
-
-/** A small seeded generator, so puzzles vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /** True when every row, column and box holds 1 to 9 exactly once. */
 function isValidSolution(grid: Grid): boolean {
@@ -118,7 +109,7 @@ describe('generate', () => {
     'gives every %s puzzle exactly one solution',
     (level) => {
       for (let seed = 1; seed <= 8; seed++) {
-        const puzzle = generate(level, seeded(seed * 97 + level.length))
+        const puzzle = generate(level, seededLcg(seed * 97 + level.length))
         expect(countSolutions(puzzle.givens)).toBe(1)
         expect(isValidSolution(puzzle.solution)).toBe(true)
         expect(solve(puzzle.givens)).toEqual(puzzle.solution)
@@ -132,7 +123,7 @@ describe('generate', () => {
     'makes every %s puzzle finishable by singles alone',
     (level) => {
       for (let seed = 1; seed <= 8; seed++) {
-        const puzzle = generate(level, seeded(seed * 13))
+        const puzzle = generate(level, seededLcg(seed * 13))
         expect(solvableBySingles(puzzle.givens)).toBe(true)
       }
     },
@@ -142,7 +133,7 @@ describe('generate', () => {
   it('gives away fewer cells at each step up', () => {
     for (let seed = 1; seed <= 6; seed++) {
       const counts = LEVELS.map((level) =>
-        countGivens(generate(level, seeded(seed * 1009)).givens),
+        countGivens(generate(level, seededLcg(seed * 1009)).givens),
       )
       expect(counts[0]).toBeGreaterThan(counts[1])
       expect(counts[1]).toBeGreaterThan(counts[2])
@@ -151,27 +142,27 @@ describe('generate', () => {
 
   it('lands on or near each difficulty’s target', () => {
     for (const level of LEVELS) {
-      const givens = countGivens(generate(level, seeded(4242)).givens)
+      const givens = countGivens(generate(level, seededLcg(4242)).givens)
       expect(givens).toBeGreaterThanOrEqual(17) // nothing fewer is ever unique
       expect(givens).toBeLessThanOrEqual(GIVEN_TARGETS[level] + 2)
     }
   })
 
   it('keeps the givens consistent with the solution', () => {
-    const puzzle = generate('medium', seeded(5))
+    const puzzle = generate('medium', seededLcg(5))
     puzzle.givens.forEach((v, i) => {
       if (v !== null) expect(puzzle.solution[i]).toBe(v)
     })
   })
 
   it('is deterministic for a given rng', () => {
-    const a = generate('hard', seeded(77))
-    const b = generate('hard', seeded(77))
+    const a = generate('hard', seededLcg(77))
+    const b = generate('hard', seededLcg(77))
     expect(formatGrid(a.givens)).toBe(formatGrid(b.givens))
   })
 
   it('does not repeat a puzzle twice in a row', () => {
-    const rng = seeded(2024)
+    const rng = seededLcg(2024)
     for (const level of LEVELS) {
       const first = generate(level, rng)
       const second = generate(level, rng)
@@ -184,7 +175,7 @@ describe('generate', () => {
   it.each(LEVELS)('makes a %s puzzle quickly', (level) => {
     for (let seed = 1; seed <= 3; seed++) {
       const start = performance.now()
-      generate(level, seeded(seed * 31337))
+      generate(level, seededLcg(seed * 31337))
       expect(performance.now() - start).toBeLessThan(500)
     }
   })

@@ -21,6 +21,7 @@ import {
   type Rules,
 } from './game'
 import { ANSWERS } from './words'
+import { seededLcg } from '../shared/testing'
 
 /** Reads marks from a 5-char string: R right, E elsewhere, '.' absent. */
 function marks(spec: string): Mark[] {
@@ -285,18 +286,9 @@ describe('status line and labels', () => {
   })
 })
 
-/** A small seeded generator, so the sweeps below are the same every run. */
-function seeded(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0
-    return s / 2 ** 32
-  }
-}
-
 describe('marking, swept over many answers and guesses', () => {
   it('claims each copy of a letter at most once, right places first', () => {
-    const rng = seeded(7)
+    const rng = seededLcg(7)
     for (let n = 0; n < 2000; n++) {
       const answer = ANSWERS[Math.floor(rng() * ANSWERS.length)]
       const word = ANSWERS[Math.floor(rng() * ANSWERS.length)]
@@ -320,7 +312,7 @@ describe('marking, swept over many answers and guesses', () => {
   it('always accepts the answer under Strict, whatever came before', () => {
     // The answer keeps every finding by definition, so Strict can never
     // lock a player out of the solution.
-    const rng = seeded(11)
+    const rng = seededLcg(11)
     for (let n = 0; n < 300; n++) {
       const answer = ANSWERS[Math.floor(rng() * ANSWERS.length)]
       let game = start(answer, 'strict')

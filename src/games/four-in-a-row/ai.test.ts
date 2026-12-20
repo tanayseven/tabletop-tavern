@@ -11,6 +11,7 @@ import {
   type Game,
   type Side,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -25,15 +26,6 @@ const lastChoice: Rng = () => 0.999
  */
 const HARD_TIMEOUT_MS = 30_000
 const PLAYOUT_TIMEOUT_MS = 120_000
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /** Plays a whole game, checking every move is legal, and returns the end. */
 function playOut(
@@ -78,7 +70,7 @@ describe('every difficulty returns a legal move', () => {
       () => {
         for (const game of positions) {
           for (let seed = 1; seed <= 5; seed++) {
-            const column = chooseMove(game, game.turn, level, seeded(seed))
+            const column = chooseMove(game, game.turn, level, seededLcg(seed))
             expect(legalColumns(game)).toContain(column)
           }
         }
@@ -105,7 +97,7 @@ describe('every difficulty returns a legal move', () => {
 describe('very easy', () => {
   it('drops at random', () => {
     const game = replay('solid', [3])
-    const rng = seeded(7)
+    const rng = seededLcg(7)
     const seen = new Set<number>()
     for (let i = 0; i < 60; i++) {
       seen.add(chooseMove(game, 'ring', 'very-easy', rng))
@@ -149,14 +141,14 @@ describe('medium', () => {
   it("won't drop beneath your winning space", () => {
     const game = replay('solid', BENEATH_WIN)
     for (let seed = 1; seed <= 20; seed++) {
-      expect(chooseMove(game, 'ring', 'medium', seeded(seed))).toBe(3)
+      expect(chooseMove(game, 'ring', 'medium', seededLcg(seed))).toBe(3)
     }
   })
 
   it('opens in the centre column', () => {
     for (let seed = 1; seed <= 20; seed++) {
       expect(
-        chooseMove(emptyGame('ring'), 'ring', 'medium', seeded(seed)),
+        chooseMove(emptyGame('ring'), 'ring', 'medium', seededLcg(seed)),
       ).toBe(3)
     }
   })
@@ -247,9 +239,9 @@ describe('hard', () => {
     () => {
       for (const weaker of ['very-easy', 'easy'] as const) {
         for (let seed = 1; seed <= 2; seed++) {
-          const asSolid = playOut('hard', weaker, seeded(seed))
+          const asSolid = playOut('hard', weaker, seededLcg(seed))
           expect(status(asSolid)).toEqual({ kind: 'won', winner: 'solid' })
-          const asRing = playOut(weaker, 'hard', seeded(seed))
+          const asRing = playOut(weaker, 'hard', seededLcg(seed))
           expect(status(asRing)).toEqual({ kind: 'won', winner: 'ring' })
         }
       }
@@ -260,7 +252,7 @@ describe('hard', () => {
 
 /** A random position still in progress after `discs` drops, or `null`. */
 function randomPosition(discs: number, seed: number): Game | null {
-  const rng = seeded(seed)
+  const rng = seededLcg(seed)
   let game = emptyGame(seed % 2 ? 'solid' : 'ring')
   for (let i = 0; i < discs && !isOver(game); i++) {
     const columns = legalColumns(game)
@@ -294,7 +286,7 @@ describe('never misses a win in one or a single threat', () => {
         const column =
           level === 'hard'
             ? search(game, me, { nodeBudget: 4_000 }).column
-            : chooseMove(game, me, level, seeded(seed))
+            : chooseMove(game, me, level, seededLcg(seed))
         expect(wins.length > 0 ? wins : threats).toContain(column)
         checked++
       }
@@ -317,7 +309,9 @@ describe('never misses a win in one or a single threat', () => {
       if (unsafe.length === 0 || unsafe.length === legalColumns(game).length) {
         continue
       }
-      expect(unsafe).not.toContain(chooseMove(game, me, 'medium', seeded(seed)))
+      expect(unsafe).not.toContain(
+        chooseMove(game, me, 'medium', seededLcg(seed)),
+      )
       checked++
     }
     expect(checked).toBeGreaterThan(5)
@@ -333,7 +327,7 @@ describe('games between difficulties', () => {
           const seeds = solid === 'hard' || ring === 'hard' ? 1 : 4
           for (let seed = 1; seed <= seeds; seed++) {
             const start: Side = seed % 2 ? 'solid' : 'ring'
-            const end = playOut(solid, ring, seeded(seed), start)
+            const end = playOut(solid, ring, seededLcg(seed), start)
             expect(status(end).kind).not.toBe('in-progress')
           }
         },

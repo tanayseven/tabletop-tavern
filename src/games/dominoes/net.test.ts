@@ -1,17 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { dealOf, newMatch, tileKey, type Seat } from './game'
 import { dominoes, type OnlineState } from './net'
+import { seededLcg } from '../shared/testing'
 
 const rng0 = () => 0
-
-/** A seeded generator, so random deals stay reproducible. */
-function seeded(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 function fixed(
   first: string[],
@@ -54,11 +46,11 @@ function keysIn(value: unknown): Set<string> {
 
 describe('online Dominoes', () => {
   it('deals two hands of seven and offers Block or Draw', () => {
-    const state = dominoes.init(2, seeded(1), { variant: 'draw' })
+    const state = dominoes.init(2, seededLcg(1), { variant: 'draw' })
     expect(state.match.variant).toBe('draw')
     expect(state.match.round.hands.map((h) => h.length)).toEqual([7, 7])
     expect(state.match.round.boneyard).toHaveLength(14)
-    expect(dominoes.init(2, seeded(1), {}).match.variant).toBe('block')
+    expect(dominoes.init(2, seededLcg(1), {}).match.variant).toBe('block')
     expect(dominoes.options?.[0].choices.map((c) => c.id)).toEqual([
       'block',
       'draw',
@@ -148,7 +140,7 @@ describe('online Dominoes', () => {
   })
 
   it("never shows another player's tiles or the boneyard during a hand", () => {
-    const state = dominoes.init(2, seeded(7), {})
+    const state = dominoes.init(2, seededLcg(7), {})
     const { hands, boneyard } = state.match.round
     for (const viewer of [0, 1, null] as const) {
       const seen = keysIn(dominoes.view(state, viewer))
@@ -215,7 +207,7 @@ describe('online Dominoes', () => {
     state = must(state, 0, { type: 'play', tile: [6, 6], end: 'right' })
     expect(state.match.winner).toBe(0)
     expect(dominoes.apply(state, 0, { type: 'next' }, rng0)).toBeNull()
-    state = dominoes.apply(state, 1, { type: 'again' }, seeded(3))!
+    state = dominoes.apply(state, 1, { type: 'again' }, seededLcg(3))!
     expect(state.match.scores).toEqual([0, 0])
     expect(state.match.winner).toBeNull()
     expect(state.match.round.hands[0]).toHaveLength(7)
@@ -224,7 +216,7 @@ describe('online Dominoes', () => {
   it('has a computer that plays a whole hand legally at every level', () => {
     const brain = dominoes.computer!
     for (const level of brain.difficulties) {
-      const rng = seeded(11)
+      const rng = seededLcg(11)
       let state = dominoes.init(2, rng, { variant: 'draw' })
       let moves = 0
       while (!state.match.round.result && moves < 200) {
@@ -240,7 +232,7 @@ describe('online Dominoes', () => {
   })
 
   it('has JSON-safe views', () => {
-    const state = dominoes.init(2, seeded(5), {})
+    const state = dominoes.init(2, seededLcg(5), {})
     const view = dominoes.view(state, 0)
     expect(JSON.parse(JSON.stringify(view))).toEqual(view)
   })

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Minesweeper from './Minesweeper.svelte'
 import { levelOf, placeMines, type Level } from './game'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The rules have their own tests; this covers what only the screen can get
@@ -10,22 +11,13 @@ import { levelOf, placeMines, type Level } from './game'
  * the status line. jsdom has no layout, so sizing stays in the e2e spec.
  */
 
-/** A seeded generator, so the component and the test agree on the mines. */
-function seeded(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 2 ** 32
-  }
-}
-
 const SEED = 12345
 /** The first reveal every test makes: the middle of the Beginner board. */
 const FIRST = 40
 
 /** Where the component will put the mines once `FIRST` is revealed. */
 function minesAfterFirst(level: Level = 'beginner'): boolean[] {
-  return placeMines(levelOf(level), FIRST, seeded(SEED))
+  return placeMines(levelOf(level), FIRST, seededLcg(SEED))
 }
 
 async function startGame(
@@ -33,7 +25,7 @@ async function startGame(
   options: Parameters<typeof userEvent.setup>[0] = {},
 ) {
   const user = userEvent.setup(options)
-  render(Minesweeper, { props: { rng: seeded(SEED) } })
+  render(Minesweeper, { props: { rng: seededLcg(SEED) } })
   await user.click(screen.getByRole('button', { name: level }))
   return user
 }

@@ -27,6 +27,7 @@ import {
   type Game,
   type Side,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -54,15 +55,6 @@ const PLAYOUT_TIMEOUT_MS = 120_000
  */
 const TEST_HARD_BUDGET = 20_000
 
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
 function move(game: Game, level: Difficulty, rng: Rng): number {
   if (level === 'hard') {
     return search(game, { rng, nodeBudget: TEST_HARD_BUDGET }).move
@@ -74,7 +66,7 @@ describe('Very Easy', () => {
   it('only ever plays its own non-empty pits, and varies', () => {
     const g = newGame('top')
     const seen = new Set<number>()
-    const rng = seeded(3)
+    const rng = seededLcg(3)
     for (let i = 0; i < 50; i++) {
       const hole = chooseMove(g, 'very-easy', rng)
       expect(legalMoves(g)).toContain(hole)
@@ -89,7 +81,7 @@ describe('Easy', () => {
     // Opening as the top row: pit 3's four seeds end in the store.
     const g = newGame('top')
     for (const seed of [1, 2, 3]) {
-      const hole = chooseMove(g, 'easy', seeded(seed))
+      const hole = chooseMove(g, 'easy', seededLcg(seed))
       expect(pitNumber(hole)).toBe(3)
       expect(play(g, hole).turn).toBe('top')
     }
@@ -124,7 +116,7 @@ describe('Medium', () => {
     expect(g.turn).toBe('top')
 
     for (const seed of [1, 2, 3, 4, 5]) {
-      const hole = chooseMove(g, 'medium', seeded(seed))
+      const hole = chooseMove(g, 'medium', seededLcg(seed))
       expect(pitNumber(hole)).toBe(2)
     }
 
@@ -165,7 +157,7 @@ describe('Hard', () => {
     // Medium against itself down to a thin board, where the whole tree fits
     // in the budget: the score it reports is then a decided result rather
     // than an estimate.
-    const rng = seeded(11)
+    const rng = seededLcg(11)
     let g = newGame()
     while (!g.over && seedsInPlay(g) > 12) {
       g = play(g, chooseMove(g, 'medium', rng))
@@ -215,7 +207,7 @@ describe('evaluate', () => {
  */
 describe('play-outs always terminate', () => {
   function playOut(bottom: Difficulty, top: Difficulty, seed: number) {
-    const rng = seeded(seed)
+    const rng = seededLcg(seed)
     let g = newGame(seed % 2 ? 'bottom' : 'top')
     let moves = 0
 
@@ -256,7 +248,7 @@ describe('each level beats the one below it', () => {
   function wins(strong: Difficulty, weak: Difficulty, games: number) {
     let won = 0
     for (let seed = 1; seed <= games; seed++) {
-      const rng = seeded(seed * 97)
+      const rng = seededLcg(seed * 97)
       // Alternate both the row and who sows first, so neither the first-move
       // advantage nor one row's geometry decides the count.
       const strongSide: Side = seed % 2 ? 'bottom' : 'top'

@@ -24,15 +24,7 @@ import {
   type Seat,
   type Variant,
 } from './game'
-
-/** A small seeded generator, so deals vary but stay reproducible. */
-function seeded(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 /**
  * Moves written the way the design doc's test cases write them: `'6-5'` (a
@@ -94,7 +86,7 @@ describe('the set and the deal', () => {
   })
 
   it('deals seven each and fourteen to the boneyard, every tile once', () => {
-    const dealt = deal(seeded(3))
+    const dealt = deal(seededLcg(3))
     expect(dealt.hands[0]).toHaveLength(7)
     expect(dealt.hands[1]).toHaveLength(7)
     expect(dealt.boneyard).toHaveLength(14)
@@ -458,7 +450,7 @@ describe('the match', () => {
 
   it('plays whole random matches to a legal finish', () => {
     for (const variant of ['block', 'draw'] as const) {
-      const rng = seeded(variant === 'block' ? 11 : 12)
+      const rng = seededLcg(variant === 'block' ? 11 : 12)
       let match = newMatch(variant, 0, deal(rng))
       for (let guard = 0; match.winner === null && guard < 5000; guard++) {
         if (match.round.result) {
@@ -483,7 +475,7 @@ describe('the match', () => {
   })
 
   it('conserves every tile through a round', () => {
-    const rng = seeded(5)
+    const rng = seededLcg(5)
     let round = newRound('draw', 0, deal(rng))
     while (!round.result) {
       const plays = legalPlays(round)

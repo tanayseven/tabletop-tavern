@@ -21,18 +21,10 @@ import {
   type PlayerCount,
   type Seat,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const Y = YARD
 const LEVELS: LudoDifficulty[] = ['easy', 'medium', 'hard']
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /**
  * Plays a whole game of computer seats. Every choice is checked for legality
@@ -91,7 +83,7 @@ describe('describeMoves', () => {
 
 describe('every level', () => {
   it.each(LEVELS)('%s only ever picks a movable token', (level) => {
-    const rng = seeded(7)
+    const rng = seededLcg(7)
     for (let i = 0; i < 200; i++) {
       const tokens = [0, 1, 2, 3].map(() => Math.floor(rng() * 58) - 1)
       const value = rollDie(rng)
@@ -232,7 +224,7 @@ describe('hard', () => {
   })
 
   it('gives the same move for the same position and roll', () => {
-    const rng = seeded(11)
+    const rng = seededLcg(11)
     for (let i = 0; i < 100; i++) {
       const tokens = [0, 1, 2, 3].map(() => Math.floor(rng() * 52) - 1)
       const game = roll(
@@ -240,15 +232,15 @@ describe('hard', () => {
         rollDie(rng),
       )
       if (phaseOf(game) !== 'move') continue
-      const first = chooseToken(game, 'hard', seeded(1))
-      expect(chooseToken(game, 'hard', seeded(99))).toBe(first)
+      const first = chooseToken(game, 'hard', seededLcg(1))
+      expect(chooseToken(game, 'hard', seededLcg(99))).toBe(first)
     }
   })
 })
 
 describe('computer-only games', () => {
   it('always finish with a winner, at every mix of levels and seat counts', () => {
-    const rng = seeded(2024)
+    const rng = seededLcg(2024)
     for (let i = 0; i < 300; i++) {
       const players = ([2, 3, 4] as const)[i % 3]
       const levels: Partial<Record<Seat, LudoDifficulty>> = {}
@@ -262,7 +254,7 @@ describe('computer-only games', () => {
   })
 
   it('lets Hard beat Easy in a clear majority of two-player games', () => {
-    const rng = seeded(42)
+    const rng = seededLcg(42)
     const games = 300
     let hardWins = 0
     for (let i = 0; i < games; i++) {

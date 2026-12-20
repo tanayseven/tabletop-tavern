@@ -11,6 +11,7 @@ import {
   type Game,
   type Move,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const EMPTY = '.........'
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
@@ -25,15 +26,6 @@ const firstChoice: Rng = () => 0
  */
 const HARD_TIMEOUT_MS = 30_000
 const PLAYOUT_TIMEOUT_MS = 60_000
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 function game(
   specs: readonly string[],
@@ -69,10 +61,10 @@ describe('every difficulty returns a legal move', () => {
       () => {
         for (let seed = 1; seed <= 20; seed++) {
           expect(
-            isLegal(forced, chooseMove(forced, 'O', level, seeded(seed))),
+            isLegal(forced, chooseMove(forced, 'O', level, seededLcg(seed))),
           ).toBe(true)
           expect(
-            isLegal(free, chooseMove(free, 'O', level, seeded(seed))),
+            isLegal(free, chooseMove(free, 'O', level, seededLcg(seed))),
           ).toBe(true)
         }
       },
@@ -228,8 +220,8 @@ describe('hard', () => {
 
   it('is deterministic for the same position and rng', () => {
     const g = play(emptyGame(), { board: 4, cell: 4 })
-    const first = chooseMove(g, 'O', 'hard', seeded(7))
-    const again = chooseMove(g, 'O', 'hard', seeded(7))
+    const first = chooseMove(g, 'O', 'hard', seededLcg(7))
+    const again = chooseMove(g, 'O', 'hard', seededLcg(7))
     expect(again).toEqual(first)
   })
 
@@ -255,7 +247,7 @@ describe('hard', () => {
  */
 describe('play-outs always terminate', () => {
   function playOut(x: Difficulty, o: Difficulty, seed: number) {
-    const rng = seeded(seed)
+    const rng = seededLcg(seed)
     let g = emptyGame()
     let moves = 0
 
@@ -297,7 +289,7 @@ describe('play-outs always terminate', () => {
     () => {
       let good = 0
       for (let seed = 1; seed <= 10; seed++) {
-        const rng = seeded(seed * 31)
+        const rng = seededLcg(seed * 31)
         let g = emptyGame()
         while (matchStatus(g).kind === 'in-progress') {
           const level: Difficulty = g.turn === 'X' ? 'hard' : 'very-easy'

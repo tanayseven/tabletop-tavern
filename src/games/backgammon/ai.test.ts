@@ -20,6 +20,7 @@ import {
   type Position,
   type Side,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -28,15 +29,6 @@ const firstChoice: Rng = () => 0
 
 /** Hard plays many searches in a full game; give the play-outs room. */
 const PLAYOUT_TIMEOUT_MS = 60_000
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /** A play written as the doc writes it, in the mover's own numbering. */
 function notation(
@@ -116,7 +108,7 @@ describe('choosePlay', () => {
 
   it('Very Easy picks among legal plays at random', () => {
     const seen = new Set<string>()
-    const rng = seeded(1)
+    const rng = seededLcg(1)
     for (let i = 0; i < 20; i++) {
       seen.add(
         notation(startPosition(), 'dark', diceFor([6, 5]), 'very-easy', rng)!,
@@ -137,7 +129,7 @@ describe('choosePlay', () => {
         'dark',
         diceFor([6, 4]),
         'easy',
-        seeded(seed),
+        seededLcg(seed),
       )!
       expect(play.hits).toBe(2)
       expect(play.position.light[BAR]).toBe(2)
@@ -173,14 +165,14 @@ describe('choosePlay', () => {
         'light',
         diceFor([4, 2]),
         level,
-        seeded(7),
+        seededLcg(7),
       )
       const b = notation(
         startPosition(),
         'light',
         diceFor([4, 2]),
         level,
-        seeded(7),
+        seededLcg(7),
       )
       expect(a).toBe(b)
     }
@@ -223,7 +215,7 @@ describe('games between levels', () => {
     '%s against %s always ends legally with a winner',
     (light, dark) => {
       for (let seed = 1; seed <= 2; seed++) {
-        const game = playOut(light, dark, seeded(seed))
+        const game = playOut(light, dark, seededLcg(seed))
         expect(game.phase).toBe('over')
         expect(game.result).not.toBeNull()
         const { winner, points } = game.result!
@@ -240,7 +232,7 @@ describe('games between levels', () => {
       let medium = 0
       let veryEasy = 0
       for (let seed = 1; seed <= 10; seed++) {
-        const game = playOut('medium', 'very-easy', seeded(100 + seed))
+        const game = playOut('medium', 'very-easy', seededLcg(100 + seed))
         if (game.result!.winner === 'light') medium += game.result!.points
         else veryEasy += game.result!.points
       }

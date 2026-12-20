@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { Rng } from '../shared/difficulty'
 import { cardFromCode, cardId, shortName, type Card, type Suit } from './cards'
 import {
   allCards,
@@ -20,15 +19,7 @@ import {
   type Source,
   type Target,
 } from './game'
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 const cards = (codes: readonly string[]): Card[] => codes.map(cardFromCode)
 
@@ -80,7 +71,7 @@ const SPADES: Suit = 0
 
 describe('deal', () => {
   it('puts 1 to 7 cards in the columns, only the last face up, and 24 in the stock', () => {
-    const game = deal(1, seeded(1))
+    const game = deal(1, seededLcg(1))
     expect(game.tableau.map((column) => column.length)).toEqual([
       1, 2, 3, 4, 5, 6, 7,
     ])
@@ -97,20 +88,20 @@ describe('deal', () => {
 
   it('uses each of the 52 cards exactly once, in every deal', () => {
     for (let seed = 1; seed <= 25; seed++) {
-      const ids = allCards(deal(3, seeded(seed))).map(cardId)
+      const ids = allCards(deal(3, seededLcg(seed))).map(cardId)
       expect(ids).toHaveLength(52)
       expect(new Set(ids).size).toBe(52)
     }
   })
 
   it('is deterministic for the same rng, and varies between seeds', () => {
-    const a = deal(1, seeded(4))
-    expect(deal(1, seeded(4))).toEqual(a)
-    expect(deal(1, seeded(5))).not.toEqual(a)
+    const a = deal(1, seededLcg(4))
+    expect(deal(1, seededLcg(4))).toEqual(a)
+    expect(deal(1, seededLcg(5))).not.toEqual(a)
   })
 
   it('remembers the draw', () => {
-    expect(deal(3, seeded(1)).draw).toBe(3)
+    expect(deal(3, seededLcg(1)).draw).toBe(3)
   })
 })
 
@@ -453,7 +444,7 @@ describe('play-outs', () => {
    * fixed number of actions whether or not it is won.
    */
   function playOut(draw: Draw, seed: number) {
-    const rng = seeded(seed)
+    const rng = seededLcg(seed)
     let game = deal(draw, rng)
     for (let step = 0; step < 400 && !isWon(game); step++) {
       expectConsistent(game)

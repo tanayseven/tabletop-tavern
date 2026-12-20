@@ -15,6 +15,7 @@ import {
   type Game,
   type Player,
 } from './game'
+import { seededLcg } from '../shared/testing'
 
 const LEVELS: Difficulty[] = ['very-easy', 'easy', 'medium', 'hard']
 
@@ -23,15 +24,6 @@ const firstChoice: Rng = () => 0
 
 /** Hard searches, so anything that plays many whole games needs room. */
 const PLAYOUT_TIMEOUT_MS = 60_000
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
 
 /** Plays `game` to the end, each mark at its own level. */
 function playOut(
@@ -115,7 +107,7 @@ function oneAndEight(): Game {
 
 /** An early position: a few lines, no box with more than two sides. */
 function earlyGame(size: BoardSize, seed: number): Game {
-  const rng = seeded(seed)
+  const rng = seededLcg(seed)
   let g = emptyGame(size)
   for (let i = 0; i < size * 2; i++) {
     const safe = safeLines(g)
@@ -146,7 +138,7 @@ describe('every difficulty draws a legal line', () => {
       ]
       for (const g of positions) {
         for (let seed = 1; seed <= 10; seed++) {
-          const line = chooseLine(g, level, seeded(seed))
+          const line = chooseLine(g, level, seededLcg(seed))
           expect(openLines(g)).toContain(line)
         }
       }
@@ -161,7 +153,11 @@ describe('games between difficulties always end legally', () => {
       () => {
         for (const x of LEVELS) {
           for (const o of LEVELS) {
-            const end = playOut(emptyGame(size), { X: x, O: o }, seeded(size))
+            const end = playOut(
+              emptyGame(size),
+              { X: x, O: o },
+              seededLcg(size),
+            )
             expect(openLines(end)).toHaveLength(0)
             const { X, O } = scores(end)
             expect(X + O).toBe(size * size)
@@ -182,7 +178,7 @@ describe('games between difficulties always end legally', () => {
         const end = playOut(
           emptyGame(4, start),
           { X: 'hard', O: 'easy' },
-          seeded(seed),
+          seededLcg(seed),
         )
         const result = status(end)
         if (result.kind === 'won' && result.winner === 'X') wins += 1
@@ -209,7 +205,7 @@ describe('games between difficulties always end legally', () => {
           const end = playOut(
             emptyGame(4, start),
             { X: strong, O: weak },
-            seeded(seed * 31 + 7),
+            seededLcg(seed * 31 + 7),
           )
           const result = status(end)
           if (result.kind === 'won' && result.winner === 'X') wins += 1
@@ -226,7 +222,7 @@ describe('Very Easy', () => {
     const g = oneFreeBox()
     let ignored = 0
     for (let seed = 1; seed <= 30; seed++) {
-      const line = chooseLine(g, 'very-easy', seeded(seed))
+      const line = chooseLine(g, 'very-easy', seededLcg(seed))
       if (line !== vertical(4, 0, 1)) ignored += 1
     }
     expect(ignored).toBeGreaterThan(15)
@@ -236,7 +232,7 @@ describe('Very Easy', () => {
 describe('Easy', () => {
   it('always takes a free box', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      expect(chooseLine(oneFreeBox(), 'easy', seeded(seed))).toBe(
+      expect(chooseLine(oneFreeBox(), 'easy', seededLcg(seed))).toBe(
         vertical(4, 0, 1),
       )
     }
@@ -256,7 +252,7 @@ describe('Medium', () => {
       for (let seed = 1; seed <= 15; seed++) {
         const g = earlyGame(size, seed)
         if (safeLines(g).length === 0) continue
-        const line = chooseLine(g, 'medium', seeded(seed))
+        const line = chooseLine(g, 'medium', seededLcg(seed))
         expect(safeLines(g)).toContain(line)
       }
     }
@@ -267,7 +263,7 @@ describe('Medium', () => {
     expect(safeLines(g)).toEqual([])
     expect(freeBoxes(g)).toEqual([])
     for (let seed = 1; seed <= 10; seed++) {
-      const line = chooseLine(g, 'medium', seeded(seed))
+      const line = chooseLine(g, 'medium', seededLcg(seed))
       expect([horizontal(3, 0, 0), vertical(3, 0, 0)]).toContain(line)
       expect(giveaway(g, line)).toBe(1)
     }
@@ -315,7 +311,7 @@ describe('Hard', () => {
       for (let seed = 1; seed <= 15; seed++) {
         const g = earlyGame(size, seed)
         if (safeLines(g).length === 0) continue
-        const line = chooseLine(g, 'hard', seeded(seed))
+        const line = chooseLine(g, 'hard', seededLcg(seed))
         expect(safeLines(g)).toContain(line)
       }
     }
@@ -326,7 +322,7 @@ describe('Hard', () => {
     // Hard's look-ahead takes over.
     for (let seed = 1; seed <= 10; seed++) {
       let g = emptyGame(4)
-      const rng = seeded(seed)
+      const rng = seededLcg(seed)
       while (safeLines(g).length > 6 || freeBoxes(g).length > 0) {
         g = draw(g, chooseLine(g, 'medium', rng))
       }
@@ -341,7 +337,7 @@ describe('Hard', () => {
       let slowest = 0
       for (let seed = 1; seed <= 3; seed++) {
         let g = emptyGame(5)
-        const rng = seeded(seed)
+        const rng = seededLcg(seed)
         while (status(g).kind === 'in-progress') {
           const started = performance.now()
           const line = chooseLine(g, 'hard', rng)

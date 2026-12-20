@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { Rng } from '../shared/difficulty'
 import {
   boxName,
   draw,
@@ -17,15 +16,7 @@ import {
   type Game,
   type Player,
 } from './game'
-
-/** A small seeded generator, so play-outs vary but stay reproducible. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 /** Draws lines by name, in order, each by whoever's turn it is. */
 function playNames(game: Game, names: readonly string[]): Game {
@@ -38,7 +29,7 @@ function playNames(game: Game, names: readonly string[]): Game {
 
 /** Every line in a random order — always a complete, legal game. */
 function randomGame(size: BoardSize, seed: number): Game[] {
-  const rng = seeded(seed)
+  const rng = seededLcg(seed)
   let game = emptyGame(size)
   const history = [game]
   while (status(game).kind === 'in-progress') {

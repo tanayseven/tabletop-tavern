@@ -1,8 +1,9 @@
 import { render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { PRESETS, randomCode, type Code, type Rng } from './code'
+import { PRESETS, randomCode, type Code } from './code'
 import CodeBreaker from './CodeBreaker.svelte'
+import { seededLcg } from '../shared/testing'
 
 /**
  * The rules are covered in code.test.ts and game.test.ts. This covers what
@@ -14,24 +15,15 @@ import CodeBreaker from './CodeBreaker.svelte'
 
 const SEED = 2024
 
-/** A small seeded generator, so the test knows which code it was given. */
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
-/** The codes the component will deal from `seeded(SEED)`, in order. */
+/** The codes the component will deal from `seededLcg(SEED)`, in order. */
 function expectedCodes(level: keyof typeof PRESETS, n: number): Code[] {
-  const rng = seeded(SEED)
+  const rng = seededLcg(SEED)
   return Array.from({ length: n }, () => randomCode(PRESETS[level], rng))
 }
 
 async function start(level: 'Easy' | 'Medium' | 'Hard' = 'Medium') {
   const user = userEvent.setup()
-  render(CodeBreaker, { rng: seeded(SEED) })
+  render(CodeBreaker, { rng: seededLcg(SEED) })
   await user.click(screen.getByRole('button', { name: level }))
   return user
 }

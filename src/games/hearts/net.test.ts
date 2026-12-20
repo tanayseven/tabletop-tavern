@@ -4,14 +4,7 @@ import { cards, sortHand, type Card } from './cards'
 import { BASE_DEAL, LEAD_DEAL } from './fixtures'
 import { startHand, type Game } from './game'
 import { hearts, passesTo, type OnlineState } from './net'
-
-function seeded(seed: number): Rng {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
+import { seededLcg } from '../shared/testing'
 
 const rng0: Rng = () => 0
 
@@ -41,11 +34,13 @@ function cardsIn(value: unknown): Set<string> {
 describe('online Hearts', () => {
   it('seats exactly four and starts with passing to the target picked', () => {
     expect(hearts.seats).toEqual({ min: 4, max: 4 })
-    const state = hearts.init(4, seeded(1), { target: '50' })
+    const state = hearts.init(4, seededLcg(1), { target: '50' })
     expect(state.game.target).toBe(50)
     expect(state.game.phase).toBe('passing')
     expect(hearts.toAct(state)).toEqual([0, 1, 2, 3])
-    expect(hearts.init(4, seeded(1), { target: '100' }).game.target).toBe(100)
+    expect(hearts.init(4, seededLcg(1), { target: '100' }).game.target).toBe(
+      100,
+    )
   })
 
   it('keeps passes hidden until all four have chosen, then swaps them', () => {
@@ -164,7 +159,7 @@ describe('online Hearts', () => {
   })
 
   it('plays a whole game with computers, offering Next hand and Play Again', () => {
-    const rng = seeded(7)
+    const rng = seededLcg(7)
     let state = hearts.init(4, rng, { target: '50' })
     const brain = hearts.computer!
     let hands = 1
@@ -198,7 +193,7 @@ describe('online Hearts', () => {
   })
 
   it('has every computer seat choose a legal pass, so passing never stalls', () => {
-    const rng = seeded(3)
+    const rng = seededLcg(3)
     let state = hearts.init(4, rng, {})
     for (const seat of [1, 2, 3, 0]) {
       for (const level of ['very-easy', 'easy', 'medium', 'hard'] as const) {
@@ -212,7 +207,7 @@ describe('online Hearts', () => {
   })
 
   it('never shows anyone another seat’s hand, and a watcher no hand at all', () => {
-    const state = hearts.init(4, seeded(11), {})
+    const state = hearts.init(4, seededLcg(11), {})
     const hands = state.game.hands
     for (const viewer of [0, 1, 2, 3]) {
       const view = hearts.view(state, viewer)
