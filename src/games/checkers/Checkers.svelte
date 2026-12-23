@@ -19,6 +19,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import CheckersBoard from './CheckersBoard.svelte'
   import {
@@ -57,7 +60,7 @@
   // Raw, not deeply proxied: a game is immutable and replaced whole, so a deep
   // proxy only adds cost to every rules call that walks the board.
   let game = $state.raw<Game>(newGame())
-  let session = $state({ gamesPlayed: 0, firstWins: 0, secondWins: 0 })
+  const tally = createTally()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -104,11 +107,18 @@
     return capturing ? `${who} — a capture is compulsory` : who
   })
 
-  const scoreText = $derived(
-    `Games played: ${session.gamesPlayed} — ` +
-      `${roleLabel(setup.mode, 'first')}: ${session.firstWins}, ` +
-      `${roleLabel(setup.mode, 'second')}: ${session.secondWins}`,
-  )
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(!over && !midChain && !notice && !capturing)
+
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => (mark === MARK.dark ? SIDE_NAME.dark : SIDE_NAME.light),
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : MARK[turn],
+    ),
+    { label: 'Played', value: tally.played },
+  ])
 
   function cancel() {
     boardRef?.reset()
@@ -182,14 +192,9 @@
     if (!over || recordedFor === game) return
     recordedFor = game
 
-    session.gamesPlayed += 1
-    if (result.kind === 'won') {
-      if (roleOf(setup, MARK[result.winner]) === 'first') {
-        session.firstWins += 1
-      } else {
-        session.secondWins += 1
-      }
-    }
+    tally.record(
+      result.kind === 'won' ? roleOf(setup, MARK[result.winner]) : null,
+    )
   })
 
   // Drive the computer's turn. Its whole move, chain and all, lands at once.
@@ -284,27 +289,35 @@
       </button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+      {/snippet}
 
-    <CheckersBoard
-      bind:this={boardRef}
-      {game}
-      {bottom}
-      locked={awaitingComputer}
-      onmove={commit}
-      onnotice={(text) => (notice = text)}
-      onchaining={(chaining) => (midChain = chaining)}
-    />
+      {#snippet surface()}
+        <CheckersBoard
+          bind:this={boardRef}
+          {game}
+          {bottom}
+          locked={awaitingComputer}
+          onmove={commit}
+          onnotice={(text) => (notice = text)}
+          onchaining={(chaining) => (midChain = chaining)}
+        />
+      {/snippet}
 
-    <p class="score">{scoreText}</p>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          `inert` keeps the hidden buttons out of the focus order and the
          accessibility tree until the game ends. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -317,6 +330,7 @@
      pre-game screens stay on the shell tokens while the board takes the
      --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -414,13 +428,6 @@
     text-align: center;
   }
 
-  .score {
-    margin: 0;
-    font-size: 18px;
-    color: var(--text-muted);
-    text-align: center;
-  }
-
   .back {
     padding: 8px 16px;
     border: none;
@@ -433,6 +440,14 @@
 
   .back:hover {
     color: var(--text);
+  }
+
+  /* Short windows put the stats above the board too: every row gives up a
+     little, so the endgame buttons still fit. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 12px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

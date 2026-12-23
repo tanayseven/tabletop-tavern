@@ -19,6 +19,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import {
     boardsWon,
@@ -36,7 +39,7 @@
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   let game = $state<Game>(emptyGame())
-  let session = $state({ gamesPlayed: 0, firstWins: 0, secondWins: 0 })
+  const tally = createTally()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -59,15 +62,26 @@
           }`,
   )
 
-  const scoreText = $derived(
-    `Games played: ${session.gamesPlayed} — ` +
-      `${roleLabel(setup.mode, 'first')}: ${session.firstWins}, ` +
-      `${roleLabel(setup.mode, 'second')}: ${session.secondWins}`,
+  /** The first player's mark, then the other: the order of their tiles. */
+  const marks = $derived<[Player, Player]>(
+    roleOf(setup, 'X') === 'first' ? ['X', 'O'] : ['O', 'X'],
   )
 
-  // Shown because it is interesting, never because it decides anything: all
-  // boards decided with no line is a draw whatever these read.
-  const boardsText = $derived(`Boards won — X: ${won.X}, O: ${won.O}`)
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => mark,
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : turn,
+    ),
+    // Shown because it is interesting, never because it decides anything: all
+    // boards decided with no line is a draw whatever this reads.
+    {
+      label: `Boards ${marks.join('–')}`,
+      value: marks.map((mark) => won[mark]).join('–'),
+    },
+    { label: 'Played', value: tally.played },
+  ])
 
   const awaitingComputer = $derived(
     step === 'play' && !over && isComputer(setup, turn),
@@ -143,11 +157,7 @@
     if (!over || recordedFor === game) return
     recordedFor = game
 
-    session.gamesPlayed += 1
-    if (result.kind === 'won') {
-      if (roleOf(setup, result.winner) === 'first') session.firstWins += 1
-      else session.secondWins += 1
-    }
+    tally.record(result.kind === 'won' ? roleOf(setup, result.winner) : null)
   })
 
   // Drive the computer's turn. Note the search runs *after* the delay, so its
@@ -217,21 +227,26 @@
       <button class="mark" onclick={() => chooseMark('O')}>O</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{statusText}</p>
+      {/snippet}
 
-    <UltimateBoard {game} {canPlay} ontake={take} />
+      {#snippet surface()}
+        <UltimateBoard {game} {canPlay} ontake={take} />
+      {/snippet}
 
-    <p class="score">{scoreText}</p>
-    <p class="score boards">{boardsText}</p>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -243,6 +258,7 @@
   /* Same shape as Tic Tac Toe's screen; see that component for why the pre-game
      screens stay on the shell tokens while the board takes the --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -328,17 +344,6 @@
     font-size: var(--fs-button);
     min-height: 1.3em;
     text-align: center;
-  }
-
-  .score {
-    margin: 0;
-    font-size: 18px;
-    color: var(--text-muted);
-    text-align: center;
-  }
-
-  .score.boards {
-    font-size: 16px;
   }
 
   .back {

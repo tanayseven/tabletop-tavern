@@ -64,7 +64,7 @@ function count(button: HTMLElement): number {
 }
 
 function status(): string {
-  return document.querySelector('.status')?.textContent ?? ''
+  return document.querySelector('.status')?.textContent?.trim() ?? ''
 }
 
 describe('Mancala', () => {
@@ -88,9 +88,13 @@ describe('Mancala', () => {
     ).toBeInTheDocument()
   })
 
-  it('names the player to move', async () => {
+  it('names the player to move, and marks their tile', async () => {
     await start({})
     expect(status()).toBe("Player 1's turn.")
+    expect(
+      screen.getByLabelText('Player 1 (bottom): 0 seeds, to play'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 2 (top): 0 seeds')).toBeInTheDocument()
   })
 
   it('sows one seed into each following pit and describes the move', async () => {

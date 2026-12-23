@@ -165,6 +165,8 @@ describe('Chess', () => {
     const user = await startHotSeat()
     await moves(user, 'e2e4 f7f6 d1h5')
     expect(status()).toBe('Player 2 (Dark) to move — check!')
+    // Check is news, so the line stays in view.
+    expect(document.querySelector('.status .sr-only')).toBeNull()
     expect(sq('e8')).toHaveClass('check')
     expect(sq('e8').getAttribute('aria-label')).toContain('in check')
 
@@ -179,6 +181,9 @@ describe('Chess', () => {
     const user = await startHotSeat()
     await moves(user, 'f2f3 e7e5 g2g4 d8h4')
     expect(status()).toBe('Checkmate — Player 2 (Dark) wins!')
+    expect(screen.getByLabelText('Player 2 (Dark): 1 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 1 (Light): 0 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Played: 1')).toBeInTheDocument()
 
     const row = screen
       .getByRole('button', { name: 'Play Again' })

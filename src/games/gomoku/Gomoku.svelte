@@ -18,6 +18,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import {
     CENTRE,
@@ -41,6 +44,7 @@
   const COLOUR_NAME: Record<Stone, string> = { black: 'Black', white: 'White' }
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
+  const tally = createTally()
   // Raw, not deeply proxied: a game is immutable and replaced whole, and the
   // computer reads its cells many thousands of times per move.
   let game = $state.raw<Game>(emptyGame())
@@ -92,6 +96,19 @@
       ? `${last}Your move (${COLOUR_NAME[game.turn]}).`
       : `${last}${who} to move.`
   })
+
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(!over && game.lastMove === null)
+
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => (mark === MARK.black ? COLOUR_NAME.black : COLOUR_NAME.white),
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : MARK[game.turn],
+    ),
+    { label: 'Played', value: tally.played },
+  ])
 
   function choose(mode: Mode) {
     setup = { ...setup, mode }
@@ -154,6 +171,17 @@
     // Black moves first again.
     startGame()
   }
+
+  // Tally each game exactly once, the moment it ends. A plain variable, not
+  // state: it is only a guard.
+  let recordedFor: Game | null = null
+  $effect(() => {
+    if (!over || recordedFor === game) return
+    recordedFor = game
+    tally.record(
+      result.kind === 'won' ? roleOf(setup, MARK[result.winner]) : null,
+    )
+  })
 
   // Drive the computer's turn.
   $effect(() => {
@@ -235,23 +263,37 @@
       </button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout
+      {stats}
+      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 236px - var(--hud-row)))"
+    >
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+      {/snippet}
 
-    <GomokuBoard
-      {game}
-      locked={over || awaitingComputer}
-      onplace={place}
-      bind:cursor
-    />
+      {#snippet surface()}
+        <GomokuBoard
+          --gomoku-board-size="var(--hud-board)"
+          {game}
+          locked={over || awaitingComputer}
+          onplace={place}
+          bind:cursor
+        />
+      {/snippet}
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -263,6 +305,7 @@
   /* Same shape as Tic Tac Toe's screen: the pre-game screens stay on the shell
      tokens while the board takes the --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -418,6 +461,23 @@
 
   .back:hover {
     color: var(--text);
+  }
+
+  /* Short windows put the stats above the board too: every row gives up a
+     little, so the endgame buttons still fit. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 6px;
+    }
+
+    .status {
+      font-size: 0.9375rem;
+    }
+
+    .endgame button {
+      padding: 8px 12px;
+      font-size: 1rem;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

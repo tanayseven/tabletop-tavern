@@ -122,6 +122,8 @@ describe('Ludo', () => {
     it('starts with every token in its yard and the opening in the status', async () => {
       await startHotSeat()
       expect(within(board()).getAllByRole('button')).toHaveLength(8)
+      expect(screen.getByLabelText('Ruby: 0 home, to play')).toBeInTheDocument()
+      expect(screen.getByLabelText('Amber: 0 home')).toBeInTheDocument()
       expect(
         screen.getByText("Ruby's turn — roll the die."),
       ).toBeInTheDocument()

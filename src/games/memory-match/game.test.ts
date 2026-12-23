@@ -8,9 +8,9 @@ import {
   isOver,
   newGame,
   outcome,
+  pairCount,
   replay,
   resolve,
-  scoreText,
   statusText,
   turnCard,
 } from './game'
@@ -35,7 +35,9 @@ describe('dealing', () => {
     expect(game.layout).toHaveLength(cards)
     expect(faceDown(game)).toHaveLength(cards)
     expect(game.up).toEqual([])
-    expect(scoreText(game, 'solo')).toBe(`Pairs: 0 of ${pairs} · Turns: 0`)
+    expect(pairCount(game)).toBe(pairs)
+    expect(game.scores[0]).toBe(0)
+    expect(game.turns).toBe(0)
   })
 
   it('puts every symbol on exactly two cards', () => {
@@ -129,7 +131,7 @@ describe('matches and mismatches', () => {
     expect(game.owner[9]).toBe(0)
     expect(game.up).toEqual([])
     expect(game.turn).toBe(0)
-    expect(scoreText(game, 'pvp')).toBe('Player 1: 1 pair · Player 2: 0 pairs')
+    expect(game.scores).toEqual([1, 0])
     expect(statusText(game, 'pvp')).toBe(
       'Player 1 found a pair of Stars and goes again.',
     )
@@ -174,7 +176,8 @@ describe('matches and mismatches', () => {
     expect(resolve(missed).turn).toBe(0)
 
     const found = replay(solo(), [0, 1, 0, 9])
-    expect(scoreText(found, 'solo')).toBe('Pairs: 1 of 8 · Turns: 2')
+    expect(found.scores[0]).toBe(1)
+    expect(found.turns).toBe(2)
     expect(statusText(found, 'solo')).toBe(
       'You found a pair of Stars. Pick another card.',
     )

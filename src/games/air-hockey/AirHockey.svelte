@@ -48,6 +48,8 @@
     type Setup,
   } from '../shared/setup'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
 
   type Colour = 'rust' | 'teal'
 
@@ -58,6 +60,15 @@
   // bottom goal, side 0.
   const MARK: Record<Colour, Player> = { rust: 'X', teal: 'O' }
   const COLOUR_NAME: Record<Colour, string> = { rust: 'Rust', teal: 'Teal' }
+
+  /**
+   * The table is two-thirds as wide as it is long. Tiles beside it stand
+   * against its edge (`--hud-row` is 0px there); above it that would be too
+   * narrow for three of them, so the row takes the table's full length.
+   */
+  const TILES_ACROSS =
+    'min(90vw, 55vh, 420px, ' +
+    'calc(min(90vw, 55vh, 420px) * 2 / 3 + var(--hud-row) * 10))'
 
   /** Steps run at most this many times per animation frame, then time drops. */
   const MAX_CATCH_UP = 24
@@ -123,9 +134,9 @@
     return side === 0 ? 'Player 1' : 'Player 2'
   }
 
-  function shortName(side: Side): string {
-    if (setup.mode === 'pvc') return side === 0 ? 'You' : 'CPU'
-    return side === 0 ? 'P1' : 'P2'
+  /** As `nameOf`, but short enough for a tile and with no article. */
+  function tileName(side: Side): string {
+    return setup.mode === 'pvc' && side === 1 ? 'Computer' : nameOf(side)
   }
 
   /** The number on each mallet, so nothing depends on colour alone. */
@@ -143,18 +154,17 @@
     return `${nameOf(side)} ${verb(side, 'serve')} — get ready.`
   }
 
-  const scoreLong = $derived(
-    `${nameOf(0)} (${badge(0)}, ${COLOUR_NAME[colourOf(0)]}) ` +
-      `${game.score[0]} – ${game.score[1]} ` +
-      `${nameOf(1)} (${badge(1)}, ${COLOUR_NAME[colourOf(1)]}) · ` +
-      `first to ${game.target}`,
-  )
+  const SIDES: readonly Side[] = [0, 1]
 
-  const scoreShort = $derived(
-    `${shortName(0)} ${COLOUR_NAME[colourOf(0)]} ` +
-      `${game.score[0]} – ${game.score[1]} ` +
-      `${COLOUR_NAME[colourOf(1)]} ${shortName(1)} · to ${game.target}`,
-  )
+  // The number on each mallet is in "Player 1" and "Player 2" already.
+  const stats = $derived<Stat[]>([
+    ...SIDES.map((side) => ({
+      label: `${tileName(side)} (${COLOUR_NAME[colourOf(side)]})`,
+      value: game.score[side],
+      pulse: true,
+    })),
+    { label: 'First to', value: game.target },
+  ])
 
   const help = $derived(
     setup.mode === 'pvc'
@@ -465,7 +475,6 @@
       : '',
   )
 
-  const SIDES: readonly Side[] = [0, 1]
   const COLOURS: readonly Colour[] = ['rust', 'teal']
 </script>
 
@@ -525,114 +534,130 @@
       {/each}
     </div>
   {:else}
-    <p class="score">
-      <span class="long">{scoreLong}</span>
-      <span class="short">{scoreShort}</span>
-    </p>
-    <div class="bar">
-      <p class="status" aria-live="polite">{status}</p>
-      <button
-        class="pause"
-        aria-pressed={paused}
-        disabled={over}
-        onclick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button
-      >
-    </div>
+    <HudLayout {stats} boardWidth={TILES_ACROSS}>
+      {#snippet above()}
+        <div class="bar">
+          <p class="status" aria-live="polite">{status}</p>
+          <button
+            class="pause"
+            aria-pressed={paused}
+            disabled={over}
+            onclick={() => setPaused(!paused)}
+            >{paused ? 'Resume' : 'Pause'}</button
+          >
+        </div>
+      {/snippet}
 
-    <!-- The table is one live control surface, steered by pointer and held
+      {#snippet surface()}
+        <!-- The table is one live control surface, steered by pointer and held
          keys, so it is an `application` that takes focus itself rather than
          a set of buttons. Svelte counts that role as non-interactive. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <svg
-      bind:this={table}
-      class="table"
-      class:paused
-      viewBox={`0 0 ${WIDTH} ${LENGTH}`}
-      role="application"
-      aria-label="Air hockey table"
-      aria-describedby="air-hockey-help"
-      tabindex="0"
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerUp}
-      onkeydown={onKeyDown}
-      onkeyup={onKeyUp}
-      onblur={() => keys.clear()}
-    >
-      <rect class="surface" x="0" y="0" width={WIDTH} height={LENGTH} />
-      <line class="centre" x1="0" y1={CENTRE_Y} x2={WIDTH} y2={CENTRE_Y} />
-      <circle class="centre" cx={WIDTH / 2} cy={CENTRE_Y} r="24" />
-
-      {#each SIDES as side (side)}
-        {@const y = side === 0 ? LENGTH - 5 : 0}
-        {@const railY = side === 0 ? LENGTH - 1.5 : 1.5}
-        <rect
-          class="mouth"
-          class:lit={mouthLit(side)}
-          x={GOAL_LEFT}
-          {y}
-          width={GOAL_RIGHT - GOAL_LEFT}
-          height="5"
-        />
-        <line class="end-rail" x1="0" y1={railY} x2={GOAL_LEFT} y2={railY} />
-        <line
-          class="end-rail"
-          x1={GOAL_RIGHT}
-          y1={railY}
-          x2={WIDTH}
-          y2={railY}
-        />
-      {/each}
-
-      {#if clock}
-        <text
-          class="clock"
-          x="170"
-          y={clock.side === 0 ? CENTRE_Y + 16 : CENTRE_Y - 16}
-          >{clock.seconds} s</text
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+        <svg
+          bind:this={table}
+          class="table"
+          class:paused
+          viewBox={`0 0 ${WIDTH} ${LENGTH}`}
+          role="application"
+          aria-label="Air hockey table"
+          aria-describedby="air-hockey-help"
+          tabindex="0"
+          onpointerdown={onPointerDown}
+          onpointermove={onPointerMove}
+          onpointerup={onPointerUp}
+          onpointercancel={onPointerUp}
+          onkeydown={onKeyDown}
+          onkeyup={onKeyUp}
+          onblur={() => keys.clear()}
         >
-      {/if}
+          <rect class="surface" x="0" y="0" width={WIDTH} height={LENGTH} />
+          <line class="centre" x1="0" y1={CENTRE_Y} x2={WIDTH} y2={CENTRE_Y} />
+          <circle class="centre" cx={WIDTH / 2} cy={CENTRE_Y} r="24" />
 
-      {#each trail as t, i (i)}
-        <circle
-          class="trail"
-          cx={t.x}
-          cy={t.y}
-          r={PUCK_RADIUS * (0.3 + (0.5 * (i + 1)) / trail.length)}
-        />
-      {/each}
+          {#each SIDES as side (side)}
+            {@const y = side === 0 ? LENGTH - 5 : 0}
+            {@const railY = side === 0 ? LENGTH - 1.5 : 1.5}
+            <rect
+              class="mouth"
+              class:lit={mouthLit(side)}
+              x={GOAL_LEFT}
+              {y}
+              width={GOAL_RIGHT - GOAL_LEFT}
+              height="5"
+            />
+            <line
+              class="end-rail"
+              x1="0"
+              y1={railY}
+              x2={GOAL_LEFT}
+              y2={railY}
+            />
+            <line
+              class="end-rail"
+              x1={GOAL_RIGHT}
+              y1={railY}
+              x2={WIDTH}
+              y2={railY}
+            />
+          {/each}
 
-      {#each SIDES as side (side)}
-        {@const m = game.mallets[side]}
-        <g
-          class="mallet side-{side} {colourOf(side)}"
-          data-x={m.x}
-          data-y={m.y}
-        >
-          <circle cx={m.x} cy={m.y} r={MALLET_RADIUS} />
-          <text x={m.x} y={m.y + 1}>{badge(side)}</text>
-        </g>
-      {/each}
+          {#if clock}
+            <text
+              class="clock"
+              x="170"
+              y={clock.side === 0 ? CENTRE_Y + 16 : CENTRE_Y - 16}
+              >{clock.seconds} s</text
+            >
+          {/if}
 
-      <circle class="puck" cx={game.puck.x} cy={game.puck.y} r={PUCK_RADIUS} />
-      <circle
-        class="puck-ring"
-        cx={game.puck.x}
-        cy={game.puck.y}
-        r={PUCK_RADIUS * 0.5}
-      />
-    </svg>
+          {#each trail as t, i (i)}
+            <circle
+              class="trail"
+              cx={t.x}
+              cy={t.y}
+              r={PUCK_RADIUS * (0.3 + (0.5 * (i + 1)) / trail.length)}
+            />
+          {/each}
 
-    <p class="help" id="air-hockey-help">{help}</p>
+          {#each SIDES as side (side)}
+            {@const m = game.mallets[side]}
+            <g
+              class="mallet side-{side} {colourOf(side)}"
+              data-x={m.x}
+              data-y={m.y}
+            >
+              <circle cx={m.x} cy={m.y} r={MALLET_RADIUS} />
+              <text x={m.x} y={m.y + 1}>{badge(side)}</text>
+            </g>
+          {/each}
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column
+          <circle
+            class="puck"
+            cx={game.puck.x}
+            cy={game.puck.y}
+            r={PUCK_RADIUS}
+          />
+          <circle
+            class="puck-ring"
+            cx={game.puck.x}
+            cy={game.puck.y}
+            r={PUCK_RADIUS * 0.5}
+          />
+        </svg>
+      {/snippet}
+
+      {#snippet below()}
+        <p class="help" id="air-hockey-help">{help}</p>
+
+        <!-- Always rendered, only hidden, so the row keeps its space in the column
          and the table never moves when the result appears. `inert` keeps the
          hidden buttons out of the focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if setupStep !== 'play'}
@@ -642,6 +667,7 @@
 
 <style>
   .game {
+    --hud-gap: 12px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -754,29 +780,6 @@
 
   .swatch.teal {
     box-shadow: inset 0 0 0 4px var(--game-o);
-  }
-
-  .score {
-    margin: 0;
-    font-size: 18px;
-    color: var(--text-muted);
-    text-align: center;
-    white-space: nowrap;
-  }
-
-  .score .short {
-    display: none;
-  }
-
-  /* Below this the long names would wrap; the short ones fit at 400px. */
-  @media (max-width: 560px) {
-    .score .long {
-      display: none;
-    }
-
-    .score .short {
-      display: inline;
-    }
   }
 
   .bar {
@@ -916,6 +919,13 @@
     font-size: 0.8125rem;
     color: var(--text-muted);
     text-align: center;
+  }
+
+  /* At the smallest windows the rows close up, to make room for the tiles. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 8px;
+    }
   }
 
   .back {

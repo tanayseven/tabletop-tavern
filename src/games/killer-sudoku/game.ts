@@ -212,22 +212,30 @@ export function highlight(
   return null
 }
 
-/** The status line, in the same words at every difficulty. */
-export function statusText(game: Game): string {
-  if (isSolved(game)) return 'Solved!'
+/**
+ * The status line in two halves: the count, which a screen may draw as a tile
+ * instead, and what is worth saying besides. They join up as `statusText`.
+ */
+export function statusParts(game: Game): { count: string; note: string } {
+  if (isSolved(game)) return { count: '', note: 'Solved!' }
   const issues: string[] = []
   if (clashes(game).size > 0) issues.push('some numbers clash')
   const bad = badCages(game).size
   if (bad === 1) issues.push('a cage does not add up')
   if (bad > 1) issues.push('some cages do not add up')
+  const note = issues.join(' and ')
 
   const left = cellsLeft(game)
   // A full grid that is not solved always has at least one issue.
-  if (left === 0) return `The grid is full, but ${issues.join(' and ')}.`
-  return (
-    `${left} ${left === 1 ? 'cell' : 'cells'} left` +
-    (issues.length > 0 ? ` — ${issues.join(' and ')}` : '')
-  )
+  if (left === 0) return { count: '', note: `The grid is full, but ${note}.` }
+  const count = `${left} ${left === 1 ? 'cell' : 'cells'} left`
+  return { count: note ? `${count} — ` : count, note }
+}
+
+/** The status line, in the same words at every difficulty. */
+export function statusText(game: Game): string {
+  const { count, note } = statusParts(game)
+  return count + note
 }
 
 /**

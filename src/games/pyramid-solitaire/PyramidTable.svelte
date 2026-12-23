@@ -28,6 +28,7 @@
     game,
     selected,
     locked = false,
+    info = true,
     pyramidEl = $bindable(),
     stockEl = $bindable(),
     oncard,
@@ -37,6 +38,8 @@
     selected: Ref | null
     /** Every card refuses clicks, e.g. once an online board is finished. */
     locked?: boolean
+    /** Draw the deal, pass and cards left beside the piles. */
+    info?: boolean
     pyramidEl?: HTMLElement
     stockEl?: HTMLButtonElement
     oncard: (ref: Ref, event: Event) => void
@@ -162,11 +165,15 @@
       <div class="card slot" role="img" aria-label="Waste, empty"></div>
     {/if}
 
-    <p class="info">
-      <span>Deal {game.dealNumber === null ? '—' : `#${game.dealNumber}`}</span>
-      <span>{passText(game)}</span>
-      <span>Pyramid: {pyramidLeft(game)} left</span>
-    </p>
+    {#if info}
+      <p class="info">
+        <span
+          >Deal {game.dealNumber === null ? '—' : `#${game.dealNumber}`}</span
+        >
+        <span>{passText(game)}</span>
+        <span>Pyramid: {pyramidLeft(game)} left</span>
+      </p>
+    {/if}
   </div>
 </div>
 

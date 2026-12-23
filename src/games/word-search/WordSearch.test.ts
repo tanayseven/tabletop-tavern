@@ -152,6 +152,7 @@ describe('WordSearch play', () => {
     await findWord(user, p)
 
     expect(status()).toBe(`Found ${p.word}! 1 of 6 words.`)
+    expect(screen.getByLabelText('Words found: 1 of 6')).toBeInTheDocument()
     expect(screen.getByText('In the kitchen — 1 of 6 found')).toBeVisible()
     const item = screen.getAllByRole('listitem')[0]
     expect(item).toHaveClass('done')

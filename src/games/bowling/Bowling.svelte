@@ -13,8 +13,10 @@
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
   import { computerLine, DIFFICULTIES, type Difficulty } from './ai'
-  import { MAX_BOWLERS } from './game'
+  import { FRAMES, MAX_BOWLERS } from './game'
   import { ALL_PINS, boardX, DT, rackPins, standingAfter } from './lane'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import LaneView from './LaneView.svelte'
   import ScoreSheet from './ScoreSheet.svelte'
   import {
@@ -29,7 +31,7 @@
     type BowlingSetup,
     type SeatKind,
   } from './setup'
-  import { readout, releasedText, standingText, statusText } from './text'
+  import { readout, releasedText, standingList, statusText } from './text'
   import {
     AIM_STEP,
     aimBy,
@@ -93,6 +95,13 @@
       ? releasedText(lane.board)
       : readout(lane.board, lane.angle),
   )
+
+  // The totals are on the sheet right above, so they aren't repeated here.
+  const stats = $derived<Stat[]>([
+    { label: 'Frame', value: `${game.frame + 1}/${FRAMES}` },
+    { label: 'Ball', value: game.ball + 1 },
+    { label: 'Pins standing', value: shownStanding.length },
+  ])
 
   // --- Setup screens ---
 
@@ -342,75 +351,89 @@
       </button>
     </div>
   {:else}
-    <div class="topline">
-      <p class="status" aria-live="polite">{status}</p>
-      <button
-        class="pause"
-        aria-pressed={paused}
-        disabled={over}
-        onclick={() => (paused = !paused)}>{paused ? 'Resume' : 'Pause'}</button
-      >
-    </div>
-
-    <ScoreSheet bowlers={game.bowlers} current={over ? null : game.current} />
-
-    <LaneView
-      {pins}
-      ball={!ball.gone && !over ? ball : null}
-      aim={showAim ? { board: lane.board, angle: lane.angle } : null}
-      indicated={shownStanding}
-    >
-      {#if paused}
-        <!-- Over the lane, never beside it, so pausing moves nothing. -->
-        <div class="pause-screen" role="dialog" aria-label="Paused">
-          <p>Paused</p>
-          <button onclick={() => (paused = false)}>Resume</button>
-          <button aria-pressed={slow} onclick={() => (slow = !slow)}
-            >Slow motion: {slow ? 'on' : 'off'}</button
+    <HudLayout {stats}>
+      {#snippet above()}
+        <div class="topline">
+          <p class="status" aria-live="polite">{status}</p>
+          <button
+            class="pause"
+            aria-pressed={paused}
+            disabled={over}
+            onclick={() => (paused = !paused)}
+            >{paused ? 'Resume' : 'Pause'}</button
           >
-          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
         </div>
-      {/if}
-    </LaneView>
 
-    <p class="caption">
-      {standingText(ALL_PINS.filter((id) => shownStanding.includes(id)))}
-    </p>
-    <p class="caption">{readoutText}</p>
+        <ScoreSheet
+          bowlers={game.bowlers}
+          current={over ? null : game.current}
+        />
+      {/snippet}
 
-    <div class="controls">
-      <button
-        aria-label="Move left"
-        disabled={!control || lane.phase !== 'position'}
-        onclick={() => move(-1)}>◀ Move</button
-      >
-      <button
-        aria-label="Aim left"
-        disabled={!control || lane.phase !== 'position' || aim !== 'step'}
-        onclick={() => aimStep(-AIM_STEP)}>Aim ◀</button
-      >
-      <button class="roll" disabled={!control} onclick={roll}
-        >{lane.phase === 'aiming' ? 'Release' : 'Roll'}</button
-      >
-      <button
-        aria-label="Aim right"
-        disabled={!control || lane.phase !== 'position' || aim !== 'step'}
-        onclick={() => aimStep(AIM_STEP)}>Aim ▶</button
-      >
-      <button
-        aria-label="Move right"
-        disabled={!control || lane.phase !== 'position'}
-        onclick={() => move(1)}>Move ▶</button
-      >
-    </div>
+      {#snippet surface()}
+        <LaneView
+          {pins}
+          ball={!ball.gone && !over ? ball : null}
+          aim={showAim ? { board: lane.board, angle: lane.angle } : null}
+          indicated={shownStanding}
+        >
+          {#if paused}
+            <!-- Over the lane, never beside it, so pausing moves nothing. -->
+            <div class="pause-screen" role="dialog" aria-label="Paused">
+              <p>Paused</p>
+              <button onclick={() => (paused = false)}>Resume</button>
+              <button aria-pressed={slow} onclick={() => (slow = !slow)}
+                >Slow motion: {slow ? 'on' : 'off'}</button
+              >
+              <button onclick={() => router.navigate('/menu')}
+                >Back to Menu</button
+              >
+            </div>
+          {/if}
+        </LaneView>
+      {/snippet}
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <p class="caption">
+          {standingList(ALL_PINS.filter((id) => shownStanding.includes(id)))}
+        </p>
+        <p class="caption">{readoutText}</p>
+
+        <div class="controls">
+          <button
+            aria-label="Move left"
+            disabled={!control || lane.phase !== 'position'}
+            onclick={() => move(-1)}>◀ Move</button
+          >
+          <button
+            aria-label="Aim left"
+            disabled={!control || lane.phase !== 'position' || aim !== 'step'}
+            onclick={() => aimStep(-AIM_STEP)}>Aim ◀</button
+          >
+          <button class="roll" disabled={!control} onclick={roll}
+            >{lane.phase === 'aiming' ? 'Release' : 'Roll'}</button
+          >
+          <button
+            aria-label="Aim right"
+            disabled={!control || lane.phase !== 'position' || aim !== 'step'}
+            onclick={() => aimStep(AIM_STEP)}>Aim ▶</button
+          >
+          <button
+            aria-label="Move right"
+            disabled={!control || lane.phase !== 'position'}
+            onclick={() => move(1)}>Move ▶</button
+          >
+        </div>
+
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          `inert` keeps the hidden buttons out of the focus order and the
          accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -420,6 +443,7 @@
 
 <style>
   .game {
+    --hud-gap: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -606,6 +630,19 @@
 
   .controls .roll {
     font-weight: 700;
+  }
+
+  /* At the smallest windows the rows close up, to make room for the tiles. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 3px;
+    }
+
+    .choices.row button {
+      min-height: 34px;
+      padding: 4px 12px;
+      font-size: 1rem;
+    }
   }
 
   .endgame.hidden {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import Board from './Board.svelte'
   import {
     backspace,
@@ -8,7 +9,9 @@
     newGame,
     pickAnswer,
     RULES,
-    statusText,
+    statusParts,
+    guessNumber,
+    MAX_GUESSES,
     submit,
     typeLetter,
     type Game,
@@ -30,7 +33,19 @@
   let playAgainButton = $state<HTMLButtonElement>()
 
   const over = $derived(game !== null && isOver(game))
-  const status = $derived(game ? statusText(game) : '')
+  const parts = $derived(game && statusParts(game))
+  const stats = $derived<Stat[]>(
+    game
+      ? [
+          {
+            label: 'Guess',
+            // Once the puzzle is over, the guess that ended it.
+            value: over ? game.guesses.length : guessNumber(game),
+            unit: `of ${MAX_GUESSES}`,
+          },
+        ]
+      : [],
+  )
 
   function start(rules: Rules) {
     game = newGame(pickAnswer(rng), rules)
@@ -111,16 +126,25 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <Board {game} status={hush ? '' : status} onpress={press} bind:gridEl />
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the
+    <Board
+      {game}
+      status={hush ? '' : (parts ?? '')}
+      {stats}
+      onpress={press}
+      bind:gridEl
+    >
+      {#snippet endgame()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the
          column and nothing shifts when the puzzle ends. `inert` keeps the
          hidden buttons out of the focus order and the accessibility tree. -->
-    <div class="endgame" class:hidden={!over} inert={!over}>
-      <button bind:this={playAgainButton} onclick={playAgain}>Play Again</button
-      >
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="endgame" class:hidden={!over} inert={!over}>
+          <button bind:this={playAgainButton} onclick={playAgain}
+            >Play Again</button
+          >
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </Board>
   {/if}
 </div>
 
@@ -133,6 +157,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    --hud-gap: 8px;
     gap: 8px;
     width: 100%;
     color: var(--game-text);

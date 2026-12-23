@@ -594,8 +594,16 @@
             check, and a move limit.
           </li>
           <li>
-            A status line showing whose move it is (and check), or the result
-            and how it came about.
+            A status line showing check, the last move, or the result and how it
+            came about.
+          </li>
+          <li>
+            Stat tiles: one for each player, naming their side and counting the
+            games they have won since setup. The tile of the player to move
+            carries a ring and a pointer, never colour alone. They sit to the
+            right of the board when the window has room for both, and in a row
+            directly above it when it doesn't. Nothing is saved when the players
+            leave.
           </li>
           <li>
             "Play Again" (a fresh game with the same setup) and "Back to Menu"
@@ -894,7 +902,9 @@
             A status line: whose move it is and which side they play, with "in
             check" added when it applies; or the result and how it came about
             (checkmate, no legal move, repetition, perpetual check, or the move
-            limit).
+            limit). On an ordinary turn with nothing to add, the tiles show
+            whose move it is and the line is only read out; its space stays
+            reserved, so the board never moves.
           </li>
           <li>
             Both hands, every kind always present with its count, so the layout
@@ -1065,14 +1075,14 @@
           equal slots, as wide as the board, about 40 pixels tall; each slot
           shows the piece's character and its count side by side. At the 400×600
           minimum the budget is roughly: the game-host header, the status line,
-          two hand rows, a 330-pixel board, the end-of-game row and the gaps
-          between them — just under 600 pixels. It fits, but only if each hand's
-          name ("Gote's hand") sits inside its row as a small tag rather than on
-          a line of its own. The sketch above puts each name on its own line for
-          simplicity; the app must not copy that. In the default window there is
-          room to spare. The portrait shape remains right for this game; a
-          landscape window would let the hands sit either side of the board, but
-          that is not needed.
+          the stat tiles, two hand rows, a board of about 300 pixels, the
+          end-of-game row and the gaps between them — just under 600 pixels. It
+          fits, but only if each hand's name ("Gote's hand") sits inside its row
+          as a small tag rather than on a line of its own. The sketch above puts
+          each name on its own line for simplicity; the app must not copy that.
+          In the default window there is room to spare. The portrait shape
+          remains right for this game; a landscape window would let the hands
+          sit either side of the board, but that is not needed.
         </p>
         <p>
           All 81 squares must stay equally sized whatever stands on them, so the

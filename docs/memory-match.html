@@ -440,8 +440,9 @@
             player goes again; a mismatch is turned back and the turn passes.
           </li>
           <li>
-            A score line (pairs for each player, or pairs and turns in Solo), a
-            status line, and "Play Again" / "Back to Menu" once the game ends.
+            Tiles for the score (pairs for each player, or pairs and turns in
+            Solo), with the player whose turn it is marked, a status line, and
+            "Play Again" / "Back to Menu" once the game ends.
           </li>
           <li>
             Every card is a real button, playable by touch, mouse and keyboard,
@@ -712,10 +713,11 @@
           the same size.
         </p>
         <p>
-          Above the board sit the status line and one score line ("Player 1: 3
-          pairs · Player 2: 2 pairs", or "Pairs: 3 of 8 · Turns: 5" in Solo).
-          Both are always present and keep their height as the game goes on, and
-          the end-of-game buttons are always rendered below the board and only
+          The status line sits above the board. The score tiles, one for each
+          player, or pairs and turns in Solo, sit beside the board when the
+          window has room for both, and directly above it when it doesn't. Both
+          are always present and keep their height as the game goes on, and the
+          end-of-game buttons are always rendered below the board and only
           hidden, so nothing moves when the game ends. Each symbol is drawn
           inside its own card and the name badge on a claimed card is overlaid
           in a corner, so no card's content ever changes the size of the grid.
@@ -854,8 +856,9 @@
         <h3>Status line and round end</h3>
         <ul>
           <li>
-            The status line names whose turn it is and whether they are picking
-            a first or a second card.
+            In a two-player game the tile of the player whose turn it is is
+            marked. The status line speaks the turn, and whether a first or a
+            second card is being picked, to screen readers; in Solo it shows it.
           </li>
           <li>
             After a mismatch the status line names both symbols and who plays

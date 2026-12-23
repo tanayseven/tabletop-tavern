@@ -20,6 +20,7 @@
     type Game,
   } from './game'
   import { geometryOf, LAYOUTS, layoutOf, type LayoutId } from './layout'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import MahjongTable from './MahjongTable.svelte'
 
   /**
@@ -56,13 +57,33 @@
   const ended = $derived(result !== 'playing')
   const hintedPair = $derived(game ? hinted(game) : [])
 
-  const infoText = $derived(
+  // The shuffles left are on the Shuffle button.
+  const stats = $derived(
     game
-      ? `Tiles left: ${tilesLeft(game)} · ` +
-          `Free pairs: ${result === 'won' ? 0 : pairsAvailable(game).length} · ` +
-          `Shuffles left: ${game.shufflesLeft}`
-      : '',
+      ? [
+          { label: 'Tiles left', value: tilesLeft(game) },
+          {
+            label: 'Free pairs',
+            value: result === 'won' ? 0 : pairsAvailable(game).length,
+          },
+        ]
+      : [],
   )
+
+  /**
+   * The table's height: the usual 55vh, less in a short window when the tiles
+   * sit above it, since they are taller than the line of text they replaced.
+   */
+  const TABLE_HEIGHT = 'min(55vh, calc(100vh - 160px - 3 * var(--hud-row)))'
+
+  /** The frame's width: the height decides it, as in MahjongTable. */
+  const boardWidth = $derived.by(() => {
+    if (!game) return undefined
+    const g = geometryOf(game.layout)
+    const ratio = (g.width * 3) / (g.height * 4)
+    const edges = 3 * (g.layers - 1) + 12
+    return `min(90vw, 420px, calc(${TABLE_HEIGHT} * ${ratio} + ${edges}px))`
+  })
 
   function chooseLayout(id: LayoutId) {
     layout = id
@@ -149,36 +170,57 @@
     {/if}
     <button class="back" onclick={goBack}>Back</button>
   {:else}
-    <p class="status" role="status">{game.message}</p>
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout {stats} {boardWidth}>
+      {#snippet above()}
+        <p class="status" role="status">{current.message}</p>
+      {/snippet}
+      {#snippet surface()}
+        <MahjongTable
+          game={current}
+          hinted={hintedPair}
+          locked={ended}
+          ontake={take}
+          --mahjong-height={TABLE_HEIGHT}
+        />
+      {/snippet}
+      {#snippet below()}
+        <div class="choices row tools">
+          <button
+            disabled={!canHint(current)}
+            onclick={() => (game = hint(current))}
+          >
+            Hint
+          </button>
+          <button
+            disabled={!canUndo(current)}
+            onclick={() => (game = undo(current))}
+          >
+            Undo
+          </button>
+          <button
+            aria-label={`Shuffle, ${current.shufflesLeft} left`}
+            disabled={!canShuffle(current)}
+            onclick={() => (game = shuffle(current, rng))}
+          >
+            Shuffle ({current.shufflesLeft})
+          </button>
+        </div>
 
-    <MahjongTable {game} hinted={hintedPair} locked={ended} ontake={take} />
-
-    <p class="info">{infoText}</p>
-
-    <div class="choices row tools">
-      <button disabled={!canHint(game)} onclick={() => (game = hint(game!))}>
-        Hint
-      </button>
-      <button disabled={!canUndo(game)} onclick={() => (game = undo(game!))}>
-        Undo
-      </button>
-      <button
-        aria-label={`Shuffle, ${game.shufflesLeft} left`}
-        disabled={!canShuffle(game)}
-        onclick={() => (game = shuffle(game!, rng))}
-      >
-        Shuffle ({game.shufflesLeft})
-      </button>
-    </div>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at the end would grow the centred column and shunt the
          board upwards. `inert` keeps the hidden buttons out of the focus order
          and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!ended} inert={!ended}>
-      <button onclick={() => (game = dealAgain(game!, rng))}>Deal Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!ended} inert={!ended}>
+          <button onclick={() => (game = dealAgain(current, rng))}
+            >Deal Again</button
+          >
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -190,6 +232,7 @@
     flex-direction: column;
     align-items: center;
     gap: 10px;
+    --hud-gap: 10px;
     width: 100%;
     color: var(--game-text);
   }
@@ -251,6 +294,7 @@
   @media (max-height: 680px) {
     .game {
       gap: 4px;
+      --hud-gap: 4px;
     }
 
     .choices.row button {
@@ -322,13 +366,6 @@
     min-height: 2.6em;
     line-height: 1.3;
     max-width: 420px;
-    text-align: center;
-  }
-
-  .info {
-    margin: 0;
-    font-size: 0.875rem;
-    color: var(--text-muted);
     text-align: center;
   }
 

@@ -35,6 +35,9 @@
     type Game,
   } from './game'
   import Board from './Board.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { versusStats } from '../shared/hud/versus.svelte'
 
   /**
    * How long the computer "thinks" before each line, so a chain it takes
@@ -87,7 +90,7 @@
     if (game.lastClaimed > 0) {
       // Kept to one line at the 400px minimum: the status has no room to grow
       // there without pushing the board down, and the board must not move
-      // mid-chain. The score line already says how many boxes were taken.
+      // mid-chain. The tiles already say how many boxes were taken.
       const what = game.lastClaimed === 2 ? '2 boxes!' : 'Box!'
       const verb = who === 'You' ? 'draw' : 'draws'
       return `${what} ${who} ${verb} again (${mark})`
@@ -95,13 +98,25 @@
     return who === 'You' ? `Your turn (${mark})` : `${who}'s turn (${mark})`
   })
 
-  const scoreText = $derived.by(() => {
-    // Kept short enough to stay on one line at the 400px minimum window.
-    const boxes = `X ${score.X} · O ${score.O}`
-    return game.last === null
-      ? boxes
-      : `${boxes} · last line ${geometry.lines[game.last].name}`
-  })
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(!over && game.lastClaimed === 0)
+
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => mark,
+      (mark) => ({
+        value: score[mark],
+        unit: score[mark] === 1 ? 'box' : 'boxes',
+        pulse: true,
+      }),
+      over ? null : game.turn,
+    ),
+    {
+      label: 'Last line',
+      value: game.last === null ? '–' : geometry.lines[game.last].name,
+    },
+  ])
 
   function canDraw(index: number): boolean {
     return !over && !awaitingComputer && !game.drawn[index]
@@ -261,18 +276,25 @@
       <button class="mark" onclick={() => chooseMark('O')}>O</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
-    <p class="score">{scoreText}</p>
-
-    <Board {game} {canDraw} ontake={take} bind:focusLine />
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <Board {game} {canDraw} ontake={take} bind:focusLine />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          `inert` keeps the hidden buttons out of the focus order and the
          accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if stage !== 'play'}
@@ -284,6 +306,7 @@
   /* Same shape as the Tic Tac Toe games' screen: pre-game screens on the shell
      tokens, the board on the --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -397,15 +420,6 @@
     font-size: var(--fs-button);
     min-height: 1.3em;
     text-align: center;
-  }
-
-  .score {
-    margin: 0;
-    font-size: 16px;
-    color: var(--text-muted);
-    text-align: center;
-    /* One line at the 400px minimum, so it never wraps and nudges the board. */
-    white-space: nowrap;
   }
 
   .back {

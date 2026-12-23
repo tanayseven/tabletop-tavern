@@ -48,6 +48,9 @@ describe('EightBallPool', () => {
   it('lets the toss winner break', async () => {
     await startHotSeat('Break')
     expect(status()).toMatch(/^Player 1 to break/)
+    // No groups yet, so the tiles count nothing and only mark the turn.
+    expect(screen.getByLabelText('Player 1: – open, to play')).toBeTruthy()
+    expect(screen.getByLabelText('Player 2: – open')).toBeTruthy()
   })
 
   it('lets the toss winner hand the break to the other side', async () => {

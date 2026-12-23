@@ -15,7 +15,7 @@ test('takes off the hinted pair', async ({ page }) => {
 
   const status = page.locator('.status')
   await expect(status).toHaveText('Pick a free tile, then its match.')
-  await expect(page.getByText(/^Tiles left: 36 /)).toBeVisible()
+  await expect(page.getByLabel('Tiles left: 36')).toBeVisible()
 
   // The endgame row is reserved but out of reach until the deal ends.
   await expect(page.getByRole('button', { name: 'Deal Again' })).toBeHidden()
@@ -39,10 +39,10 @@ test('takes off the hinted pair', async ({ page }) => {
     .first()
     .click()
   await expect(status).toHaveText(/^Removed /)
-  await expect(page.getByText(/^Tiles left: 34 /)).toBeVisible()
+  await expect(page.getByLabel('Tiles left: 34')).toBeVisible()
 
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByText(/^Tiles left: 36 /)).toBeVisible()
+  await expect(page.getByLabel('Tiles left: 36')).toBeVisible()
 })
 
 for (const size of [

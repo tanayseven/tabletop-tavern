@@ -14,7 +14,7 @@
   let {
     stats,
     boardWidth = 'min(90vw, 55vh, 420px)',
-    wide = false,
+    column = 420,
     above,
     actions,
     surface,
@@ -22,22 +22,55 @@
   }: {
     stats: Stat[]
     boardWidth?: string
-    /** A card table up to 682px across, rather than a 420px board. */
-    wide?: boolean
+    /** The widest the board is ever drawn, in px: more for a card table. */
+    column?: number
     above?: Snippet
     actions?: Snippet
     /** The board itself. */
     surface: Snippet
     below?: Snippet
   } = $props()
+
+  const GAP = 16
+  const TILES = 116
+
+  // Measured rather than a container query: those can't read a custom
+  // property, so every column width would need its own copy of the rules. The
+  // effect runs before the first paint, so nothing jumps. Without
+  // ResizeObserver (jsdom, old webviews) the first measurement stands.
+  let frame = $state<HTMLElement | null>(null)
+  let width = $state(0)
+  $effect(() => {
+    const el = frame
+    if (!el) return
+    const measure = () => (width = el.clientWidth)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  })
+  const beside = $derived(width >= column + GAP + TILES)
+
+  // How far a board narrower than its column stands off its right edge. A
+  // percentage would resolve against the tiles here, not the board, and such a
+  // board fills its column anyway.
+  const inset = $derived(
+    boardWidth.includes('%')
+      ? '0px'
+      : `calc((min(var(--hud-board), ${column}px) - ${column}px) / 2)`,
+  )
 </script>
 
-<div class="frame">
+<div class="frame" bind:this={frame}>
   <div
     class="layout"
-    class:wide
+    class:beside
     class:bare={!actions}
     style:--hud-board={boardWidth}
+    style:--inset={inset}
+    style:--column={`${column}px`}
+    style:--tiles={`${TILES}px`}
   >
     <div class="above">{@render above?.()}</div>
     <div class="bar">
@@ -57,21 +90,15 @@
 
 <style>
   .frame {
-    container-type: inline-size;
     width: 100%;
   }
 
   .layout {
     --hud-row: 56px;
-    --column: 420px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--hud-gap, var(--pad-btn));
-  }
-
-  .wide {
-    --column: 682px;
   }
 
   .above,
@@ -148,59 +175,30 @@
 
   /* Beside the board. The column has a fixed width rather than the board's,
      so messages keep their room when a short window shrinks the board; the
-     negative margin then keeps the tiles next to the board itself. Container
-     queries can't read custom properties, so each width is the column plus a
-     16px gap and the 116px tiles, written out once per column width. */
-  @container (min-width: 552px) {
-    .layout:not(.wide) {
-      --hud-row: 0px;
-      display: grid;
-      grid-template-columns: var(--column) 116px;
-      column-gap: 16px;
-      justify-content: center;
-      justify-items: center;
-    }
-
-    .layout:not(.wide) .bar {
-      display: contents;
-    }
-
-    .layout:not(.wide) .hud {
-      flex-direction: column;
-      align-self: start;
-      width: 116px;
-      margin-left: calc(
-        (min(var(--hud-board), var(--column)) - var(--column)) / 2
-      );
-    }
-
-    .layout:not(.wide) .hud > :global(.tile) {
-      flex: none;
-    }
+     negative margin then keeps the tiles next to the board itself. */
+  .beside {
+    --hud-row: 0px;
+    display: grid;
+    grid-template-columns: var(--column) var(--tiles);
+    column-gap: 16px;
+    justify-content: center;
+    justify-items: center;
   }
 
-  @container (min-width: 814px) {
-    .layout.wide {
-      --hud-row: 0px;
-      display: grid;
-      grid-template-columns: var(--column) 116px;
-      column-gap: 16px;
-      justify-content: center;
-      justify-items: center;
-    }
+  .beside .bar {
+    display: contents;
+  }
 
-    .layout.wide .bar {
-      display: contents;
-    }
+  .beside .hud {
+    flex-direction: column;
+    align-self: start;
+    width: var(--tiles);
+    /* Not centred like the rest of the grid, or only half the inset counts. */
+    justify-self: start;
+    margin-left: var(--inset);
+  }
 
-    .layout.wide .hud {
-      flex-direction: column;
-      align-self: start;
-      width: 116px;
-    }
-
-    .layout.wide .hud > :global(.tile) {
-      flex: none;
-    }
+  .beside .hud > :global(.tile) {
+    flex: none;
   }
 </style>

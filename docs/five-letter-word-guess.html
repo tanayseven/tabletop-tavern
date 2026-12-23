@@ -535,9 +535,10 @@
             Two rule options chosen before play: Standard and Strict (see
             "Difficulty").
           </li>
+          <li>A tile showing which guess this is.</li>
           <li>
-            A status line that reads out whose guess this is, the last result in
-            words, any refusal, and the final result.
+            A status line that reads out the last result in words, any refusal,
+            and the final result.
           </li>
           <li>
             "Play Again" (a new answer with the same rules) and "Back to Menu"
@@ -858,11 +859,14 @@
         <p>
           <strong>The portrait window suits this game</strong> — it is a tall
           stack — but <strong>it strains the minimum height</strong>: at 400×600
-          there is about 70 pixels of slack, so any extra line (a tally, a hint)
-          would push the screen into scrolling. Keys of 32 pixels are narrower
-          than the 44 pixels usually wanted for a finger, which is tolerable
-          because they are full height and sit in a regular grid; the widest
-          keys, Enter and Back, are one and a half keys wide.
+          there is little slack, so any extra line (a tally, a hint) would push
+          the screen into scrolling. The tile showing the guess number therefore
+          sits beside the grid there, where the narrow grid leaves room, rather
+          than above it. In a wider window it is beside the grid too; in a tall,
+          narrow one it is directly above. Keys of 32 pixels are narrower than
+          the 44 pixels usually wanted for a finger, which is tolerable because
+          they are full height and sit in a regular grid; the widest keys, Enter
+          and Back, are one and a half keys wide.
         </p>
         <p>
           Both grids set both axes, so a row never grows when its letters
@@ -1014,7 +1018,8 @@
         <ul>
           <li>
             After each guess, the status line reads every letter's result in
-            words and says which guess comes next.
+            words, the tile moves on to the next guess, and screen readers hear
+            which guess that is.
           </li>
           <li>
             Every tile and key carries a symbol and a spoken label for its

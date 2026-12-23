@@ -117,7 +117,8 @@
      13 holes across against 17 rows at sqrt(3)/2 of a hole each -- so the
      height fills the square and the width is 13 / (17 * 0.866) of it. */
   .star {
-    --board-size: min(90vw, 55vh, 420px);
+    /* A screen with more rows around the star sets its own size. */
+    --board-size: var(--star-size, min(90vw, 55vh, 420px));
     --star-width: calc(var(--board-size) * 0.883);
     /* Centre-to-centre distance between neighbouring holes. */
     --hole: calc(var(--star-width) / 13);

@@ -18,16 +18,15 @@
     type Game,
     type Hand,
   } from './game'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import {
     dealerTotalText,
     handName,
     handTotalText,
     notesText,
     resultText,
-    shoeText,
+    statsOf,
     statusText,
-    tallyLabel,
-    tallyText,
   } from './status'
 
   /** Between the dealer's cards, so the player can follow each draw. */
@@ -171,100 +170,109 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-    <p class="note" aria-live="polite">{notes}</p>
-
-    <div
-      class="felt"
-      class:narrow
-      role="group"
-      aria-label="Cards in play"
-      style:--hands={Math.max(1, game.hands.length)}
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout
+      stats={statsOf(current)}
+      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 232px - var(--hud-row)))"
     >
-      <section
-        class="dealer"
-        aria-label={game.dealer.length > 0
-          ? `Dealer, ${dealerTotalText(game)}`
-          : 'Dealer'}
-      >
-        <p class="line">
-          {game.dealer.length > 0
-            ? `Dealer · ${dealerTotalText(game)}`
-            : 'Dealer'}
-        </p>
-        {@render fan(game.dealer, game.holeHidden)}
-      </section>
-
-      <div class="hands">
-        {#if game.hands.length === 0}
-          <!-- Before the first deal: an empty place for the hand, the same
-               height as a dealt one, so the first Deal moves nothing. -->
-          <section class="hand" aria-label="Your hand, no cards yet">
-            <p class="line">Your hand</p>
-            {@render fan([], false)}
-            <p class="line"></p>
-            <p class="line"></p>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
+        <p class="note" aria-live="polite">{notes}</p>
+      {/snippet}
+      {#snippet surface()}
+        <div
+          class="felt"
+          class:narrow
+          role="group"
+          aria-label="Cards in play"
+          style:--hands={Math.max(1, current.hands.length)}
+        >
+          <section
+            class="dealer"
+            aria-label={current.dealer.length > 0
+              ? `Dealer, ${dealerTotalText(current)}`
+              : 'Dealer'}
+          >
+            <p class="line">
+              {current.dealer.length > 0
+                ? `Dealer · ${dealerTotalText(current)}`
+                : 'Dealer'}
+            </p>
+            {@render fan(current.dealer, current.holeHidden)}
           </section>
-        {:else}
-          {#each game.hands as hand, index (index)}
-            {@const inPlay = game.phase === 'player' && game.active === index}
-            <section
-              class="hand"
-              class:in-play={inPlay}
-              aria-label={handLabel(game, hand, index)}
-            >
-              <p class="line">{handName(game, index)}</p>
-              {@render fan(hand.cards, false)}
-              <p class="line total">{handTotalText(hand)}</p>
-              <p class="line result">{handFooter(game, hand, index)}</p>
-            </section>
-          {/each}
-        {/if}
-      </div>
-    </div>
 
-    <p class="tally" aria-label={tallyLabel(game.tally)}>
-      {tallyText(game.tally)}
-    </p>
-    <p class="shoe">{shoeText(game)}</p>
-
-    <!-- Both rows of buttons share one grid cell, so the space is always that
+          <div class="hands">
+            {#if current.hands.length === 0}
+              <!-- Before the first deal: an empty place for the hand, the same
+               height as a dealt one, so the first Deal moves nothing. -->
+              <section class="hand" aria-label="Your hand, no cards yet">
+                <p class="line">Your hand</p>
+                {@render fan([], false)}
+                <p class="line"></p>
+                <p class="line"></p>
+              </section>
+            {:else}
+              {#each current.hands as hand, index (index)}
+                {@const inPlay =
+                  current.phase === 'player' && current.active === index}
+                <section
+                  class="hand"
+                  class:in-play={inPlay}
+                  aria-label={handLabel(current, hand, index)}
+                >
+                  <p class="line">{handName(current, index)}</p>
+                  {@render fan(hand.cards, false)}
+                  <p class="line total">{handTotalText(hand)}</p>
+                  <p class="line result">{handFooter(current, hand, index)}</p>
+                </section>
+              {/each}
+            {/if}
+          </div>
+        </div>
+      {/snippet}
+      {#snippet below()}
+        <!-- Both rows of buttons share one grid cell, so the space is always that
          of the taller and swapping between them never moves the cards. A
          hidden row is inert, out of the focus order and the accessibility
          tree. -->
-    <div class="controls">
-      <div
-        class="set ready"
-        class:hidden={!ready}
-        class:live={ready}
-        inert={!ready}
-      >
-        <button
-          class="primary"
-          disabled={!canDeal(game)}
-          onclick={() => act((g) => deal(g, rng))}>Deal</button
-        >
-      </div>
+        <div class="controls">
+          <div
+            class="set ready"
+            class:hidden={!ready}
+            class:live={ready}
+            inert={!ready}
+          >
+            <button
+              class="primary"
+              disabled={!canDeal(current)}
+              onclick={() => act((g) => deal(g, rng))}>Deal</button
+            >
+          </div>
 
-      <div
-        class="set play"
-        class:hidden={!playing}
-        class:live={playing}
-        inert={!playing}
-      >
-        <button disabled={!legal?.hit} onclick={() => act((g) => hit(g, rng))}
-          >Hit</button
-        >
-        <button
-          disabled={!legal?.stand}
-          onclick={() => act((g) => stand(g, rng))}>Stand</button
-        >
-        <button
-          disabled={!legal?.split}
-          onclick={() => act((g) => split(g, rng))}>Split</button
-        >
-      </div>
-    </div>
+          <div
+            class="set play"
+            class:hidden={!playing}
+            class:live={playing}
+            inert={!playing}
+          >
+            <button
+              disabled={!legal?.hit}
+              onclick={() => act((g) => hit(g, rng))}>Hit</button
+            >
+            <button
+              disabled={!legal?.stand}
+              onclick={() => act((g) => stand(g, rng))}>Stand</button
+            >
+            <button
+              disabled={!legal?.split}
+              onclick={() => act((g) => split(g, rng))}>Split</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -275,6 +283,7 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
+    --hud-gap: 8px;
     width: 100%;
     color: var(--game-text);
   }
@@ -393,11 +402,8 @@
    * DejaVu Sans) the status and note wrap and the shared rule alone overflowed
    * the 400x600 window by a few pixels.
    */
-  .game {
-    --board-size: min(90vw, 55vh, 420px, calc(100vh - 285px));
-  }
-
   .felt {
+    --board-size: var(--hud-board);
     --card-w: calc(var(--board-size) * 0.13);
     /* Rows are always sized for the larger card, so splitting into three
        hands shrinks the cards without changing the felt's height. */
@@ -536,22 +542,6 @@
       var(--game-x) 0 4px,
       color-mix(in srgb, var(--game-x) 55%, var(--game-bg)) 4px 8px
     );
-  }
-
-  .tally {
-    display: flex;
-    gap: 16px;
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .shoe {
-    margin: 0;
-    font-size: 0.8125rem;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
   }
 
   .controls {

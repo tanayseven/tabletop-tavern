@@ -56,9 +56,9 @@ describe('PyramidSolitaire', () => {
     expect(table.querySelectorAll('.pyramid button')).toHaveLength(28)
     expect(stock()).toHaveAccessibleName('Stock, 24 cards. Turn the top card')
     expect(screen.getByRole('img', { name: 'Waste, empty' })).toBeVisible()
-    expect(screen.getByText('Deal #500000')).toBeVisible()
-    expect(screen.getByText('Pass 1 of 1')).toBeVisible()
-    expect(screen.getByText('Pyramid: 28 left')).toBeVisible()
+    expect(screen.getByLabelText('Deal: 500000')).toBeVisible()
+    expect(screen.getByLabelText('Pass: 1 of 1')).toBeVisible()
+    expect(screen.getByLabelText('Cards left: 28')).toBeVisible()
     expect(status()).toBe(
       'Pick two cards that add up to 13, or a King on its own.',
     )
@@ -106,7 +106,7 @@ describe('PyramidSolitaire', () => {
     await user.click(at(7, 2))
     expect(status()).toBe('Removed the A♠ and the Q♠.')
     expect(screen.queryByRole('button', { name: /^Ace of spades/ })).toBeNull()
-    expect(screen.getByText('Pyramid: 26 left')).toBeVisible()
+    expect(screen.getByLabelText('Cards left: 26')).toBeVisible()
     // The 4♥ above them is free now, and keeps its place in the grid.
     expect(at(6, 1)).toHaveAccessibleName(/, available$/)
     expect(at(6, 1).style.gridColumn).toBe('2 / span 2')
@@ -131,7 +131,7 @@ describe('PyramidSolitaire', () => {
     await user.click(card(/^Waste/))
     await user.click(at(7, 5)) // 3♥
     expect(screen.getByRole('img', { name: 'Waste, empty' })).toBeVisible()
-    expect(screen.getByText('Pyramid: 27 left')).toBeVisible()
+    expect(screen.getByLabelText('Cards left: 27')).toBeVisible()
   })
 
   it('works from the keyboard alone', async () => {
@@ -157,7 +157,7 @@ describe('PyramidSolitaire', () => {
     expect(screen.getByRole('img', { name: 'Waste, empty' })).toBeVisible()
     await user.click(undoButton)
     expect(at(7, 1)).toHaveAccessibleName(/^Ace of spades/)
-    expect(screen.getByText('Pyramid: 28 left')).toBeVisible()
+    expect(screen.getByLabelText('Cards left: 28')).toBeVisible()
     expect(undoButton).toBeDisabled()
   })
 
@@ -214,7 +214,7 @@ describe('PyramidSolitaire', () => {
     await user.click(card(/^Waste/))
     await user.click(at(7, 5))
     await user.click(card('Replay This Deal'))
-    expect(screen.getByText('Pyramid: 28 left')).toBeVisible()
+    expect(screen.getByLabelText('Cards left: 28')).toBeVisible()
     expect(stock()).toHaveAccessibleName(/^Stock, 24 cards/)
     expect(endgame()).toHaveClass('hidden')
   })
@@ -224,9 +224,9 @@ describe('PyramidSolitaire', () => {
     let n = 0
     render(PyramidSolitaire, { rng: () => [0.1, 0.2][n++ % 2] })
     await user.click(card('Strict'))
-    expect(screen.getByText('Deal #100000')).toBeVisible()
+    expect(screen.getByLabelText('Deal: 100000')).toBeVisible()
     await user.click(card('New Deal'))
-    expect(screen.getByText('Deal #200000')).toBeVisible()
-    expect(screen.getByText('Pass 1 of 1')).toBeVisible()
+    expect(screen.getByLabelText('Deal: 200000')).toBeVisible()
+    expect(screen.getByLabelText('Pass: 1 of 1')).toBeVisible()
   })
 })

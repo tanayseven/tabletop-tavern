@@ -14,7 +14,8 @@
     type Outcome,
   } from './game'
   import { rememberedOptions, rememberOptions } from './session'
-  import { describeOutcome, scoreText, statusText } from './text'
+  import { describeOutcome, statsOf, statusText } from './text'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import TriPeaksTable from './TriPeaksTable.svelte'
 
   /**
@@ -155,24 +156,41 @@
     </form>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <div class="toolbar">
-      <!-- No confirmation: a game of patience can stall, and making the
-           player finish it would trap them. -->
-      <button onclick={redeal}>New Deal</button>
-      <span class="score">{scoreText(game)}</span>
-    </div>
-
-    <TriPeaksTable {game} locked={over} onplay={playCard} onturn={turn} />
-
-    <!-- Always rendered, only hidden, so the row keeps its space and the table
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout
+      stats={statsOf(current)}
+      column={540}
+      boardWidth="min(100%, 540px)"
+    >
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
+      {/snippet}
+      {#snippet actions()}
+        <span class="deal"><span>Deal</span> <span>{current.deal}</span></span>
+        <!-- No confirmation: a game of patience can stall, and making the player
+finish it would trap them. -->
+        <button class="tool" onclick={redeal}>New Deal</button>
+      {/snippet}
+      {#snippet surface()}
+        <TriPeaksTable
+          game={current}
+          locked={over}
+          onplay={playCard}
+          onturn={turn}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space and the table
          doesn't jump at the end. `inert` keeps the hidden buttons out of the
          focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={redeal}>Deal Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={redeal}>Deal Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -230,7 +248,7 @@
   }
 
   .choices button,
-  .toolbar button,
+  .tool,
   .option {
     padding: var(--pad-btn);
     border: 1px solid var(--border);
@@ -256,13 +274,13 @@
   }
 
   .choices button:hover:not(:disabled),
-  .toolbar button:hover,
+  .tool:hover,
   .option:hover {
     background: var(--btn-hover);
   }
 
   .choices button:active:not(:disabled),
-  .toolbar button:active,
+  .tool:active,
   .option.chosen {
     background: var(--btn-active);
     color: var(--btn-active-text);
@@ -366,27 +384,25 @@
     text-align: center;
   }
 
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-    gap: 8px 12px;
-  }
-
-  .toolbar button {
+  .tool {
     padding: 6px 14px;
     font-size: 1rem;
   }
 
-  .score {
+  /* Two short lines, so a six-digit number leaves the tiles their room. */
+  .deal {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 0.75rem;
+    line-height: 1.25;
     font-variant-numeric: tabular-nums;
     color: var(--text-muted);
   }
 
   @media (prefers-reduced-motion: reduce) {
     .choices button,
-    .toolbar button,
+    .tool,
     .option {
       transition: none;
     }

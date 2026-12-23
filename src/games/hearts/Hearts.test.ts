@@ -81,7 +81,8 @@ describe('Hearts', () => {
       expect(status()).toHaveTextContent(
         'Choose 3 cards to pass to West (0 of 3 chosen).',
       )
-      expect(screen.getByText(/Hand 1 · passing to the left/)).toBeVisible()
+      expect(screen.getByLabelText('Hand: 1')).toBeVisible()
+      expect(screen.getByLabelText('Passing: Left')).toBeVisible()
     })
   })
 
@@ -210,7 +211,7 @@ describe('Hearts', () => {
 
       await user.click(card('King of hearts'))
       expect(status()).toHaveTextContent(/Hearts are not broken yet/)
-      expect(screen.getByText(/hearts not broken/)).toBeInTheDocument()
+      expect(screen.getByLabelText('♥ broken: No')).toBeInTheDocument()
     })
   })
 

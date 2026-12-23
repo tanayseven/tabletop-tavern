@@ -469,9 +469,8 @@
             Highlighting of the selected cell, its row, column and box, and
             every other cell holding the same digit.
           </li>
-          <li>
-            A status line counting the cells left, and announcing the solve.
-          </li>
+          <li>A tile counting the cells left.</li>
+          <li>A status line mentioning clashes and announcing the solve.</li>
           <li>
             "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
             puzzle is solved.
@@ -613,9 +612,12 @@
             to spot.
           </li>
           <li>
-            A status line shows how many cells are still empty, mentions when
-            the board holds a clash, and announces "Solved!" at the end. When
-            the grid is full but something clashes, it says so rather than
+            A tile shows how many cells are still empty. It sits to the right of
+            the board when the window has room for both, and directly above it
+            when it doesn't. The status line mentions when the board holds a
+            clash, and announces "Solved!" at the end; otherwise it is blank,
+            keeping its space, and only reads the count out to screen readers.
+            When the grid is full but something clashes, it says so rather than
             counting zero cells left.
           </li>
           <li>
@@ -1259,8 +1261,9 @@
         <h3>Status line</h3>
         <ul>
           <li>
-            The count of cells left updates after every entry and erase, and
-            says “1 cell left”, not “1 cells left”.
+            The count of cells left, shown on a tile and read out in words,
+            updates after every entry and erase, and says “1 cell left”, not “1
+            cells left”.
           </li>
           <li>
             The status line mentions a clash while one exists, and stops once it

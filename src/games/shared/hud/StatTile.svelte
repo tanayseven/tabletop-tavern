@@ -8,10 +8,13 @@
 
   // A plain variable, not state: it only remembers what was last drawn, so
   // the tile doesn't pop when it first appears or when a new game resets it.
-  let previous: number | null = null
+  let previous: number | string | null = null
   $effect(() => {
     const value = stat.value
-    const rose = previous !== null && value > previous
+    const rose =
+      typeof value === 'number' &&
+      typeof previous === 'number' &&
+      value > previous
     previous = value
     if (!rose || !stat.pulse || reducedMotion()) return
     valueEl?.animate(
@@ -47,7 +50,7 @@
     flex: 1 1 0;
     min-width: 0;
     max-width: 180px;
-    padding: 4px 6px;
+    padding: 4px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -113,7 +116,7 @@
 
   @media (max-height: 700px) {
     .tile {
-      padding: 0 6px 1px;
+      padding: 0 4px 1px;
     }
 
     .value {

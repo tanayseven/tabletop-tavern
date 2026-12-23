@@ -506,8 +506,12 @@
           </li>
           <li>Resigning, with a confirming second press.</li>
           <li>
-            A status line (last move, whose turn, or the result), a line
-            counting captured stones, and a short legend of the board's marks.
+            A status line (last move, whose turn, or the result), a tile for
+            each player counting the stones they have captured, and a short
+            legend of the board's marks. The tile of the player to move carries
+            a ring and a pointer. The tiles sit to the right of the board when
+            the window has room for both, and in a row directly above it when it
+            doesn't.
           </li>
           <li>
             "Play Again" (same setup, fresh board) and "Back to Menu" once the
@@ -938,13 +942,14 @@
             >Go strains the portrait window's height more than its
             width.</strong
           >
-          Below the board it needs a capture line, an action row (Pass and
-          Resign, which become Accept score and Resume play while marking), a
-          one-line legend and the end-of-game row, on top of the status line
-          above it. At 400×600 that leaves about 270 pixels for the header and
-          five rows; it fits, but only just. If it does not fit in the real
-          screen, the legend is the first thing to shorten, and the capture line
-          can join the status line.
+          It needs the capture tiles above the board when there is no room
+          beside it, and below the board an action row (Pass and Resign, which
+          become Accept score and Resume play while marking), a one-line legend
+          and the end-of-game row, on top of the status line above it. At
+          400×600 that leaves about 270 pixels for the header and five rows; it
+          fits, but only just. If it does not fit in the real screen, the legend
+          is the first thing to shorten, and the capture line can join the
+          status line.
         </p>
         <p>
           Nothing may shift during play. All points stay equally sized whatever
@@ -991,8 +996,9 @@
           </li>
           <li>
             Everyone sees the same board, the right way up. The status line
-            names the last move and says whose turn it is, and the captures and
-            legend lines are the same as at one device.
+            names the last move and says whose turn it is, and the legend is the
+            same as at one device; the captures are counted on a line under the
+            board.
           </li>
           <li>
             Only the player to move can place a stone, pass or resign; on the
@@ -1467,10 +1473,11 @@
             defaulting to Area.
           </li>
           <li>
-            The capture line already shown under the board becomes part of the
-            score in Territory mode; the counting status line lists territory,
-            prisoners and komi separately, for example "Black 21 + 3 prisoners;
-            White 18 + 2 + 6.5 komi". It must still fit on two lines at 400×600.
+            The captures already counted on the players' tiles become part of
+            the score in Territory mode; the counting status line lists
+            territory, prisoners and komi separately, for example "Black 21 + 3
+            prisoners; White 18 + 2 + 6.5 komi". It must still fit on two lines
+            at 400×600.
           </li>
           <li>
             The board shows the same small squares for territory in both modes.

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import BoardGrid from './BoardGrid.svelte'
@@ -8,7 +10,8 @@
     erase,
     isSolved,
     newGame,
-    statusText,
+    squaresLeft,
+    statusParts,
     type Game,
   } from './game'
   import NumberPad from './NumberPad.svelte'
@@ -35,7 +38,10 @@
   let newPuzzleButton = $state<HTMLButtonElement>()
 
   const solved = $derived(game !== null && isSolved(game))
-  const status = $derived(game ? statusText(game) : '')
+  const parts = $derived(game ? statusParts(game) : { count: '', note: '' })
+  const stats = $derived<Stat[]>(
+    game ? [{ label: 'Squares left', value: squaresLeft(game) }] : [],
+  )
 
   function start(level: PuzzleDifficulty) {
     difficulty = level
@@ -112,23 +118,38 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <BoardGrid {game} bind:selected bind:boardEl />
-
-    <!-- The pad and the end-of-puzzle buttons share one space, reserved from
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class="sr-only">{parts.count}</span><span class="note"
+            >{parts.note}</span
+          >
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <BoardGrid game={current} bind:selected bind:boardEl />
+      {/snippet}
+      {#snippet below()}
+        <!-- The pad and the end-of-puzzle buttons share one space, reserved from
          the start, so the board never moves when one gives way to the other.
          Each is hidden with visibility and `inert` rather than removed. -->
-    <div class="controls">
-      <NumberPad onplace={place} onerase={clear} hidden={solved} />
+        <div class="controls">
+          <NumberPad onplace={place} onerase={clear} hidden={solved} />
 
-      <div class="endgame" class:hidden={!solved} inert={!solved}>
-        <button bind:this={newPuzzleButton} onclick={newPuzzle}
-          >New Puzzle</button
-        >
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+          <div class="endgame" class:hidden={!solved} inert={!solved}>
+            <button bind:this={newPuzzleButton} onclick={newPuzzle}
+              >New Puzzle</button
+            >
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -136,6 +157,7 @@
   /* Same shape as the Sudoku screen. The board takes the --game-* set; the
      buttons around it stay on the shell roles. */
   .game {
+    --hud-gap: var(--gap-grid);
     /* The one sizing rule every square board in the app shares, never grown
        for a bigger puzzle: squares come out at about 70, 52 and 42px in the
        default window for Easy, Medium and Hard, and 55, 41 and 33px at the
@@ -147,6 +169,13 @@
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Room for the tile above the board at the 400x600 minimum. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 12px;
+    }
   }
 
   h2 {
@@ -207,6 +236,15 @@
     font-size: 1rem;
     cursor: pointer;
     text-decoration: underline;
+  }
+
+  /* Written to follow the count, which only screen readers hear here. */
+  .note {
+    display: inline-block;
+  }
+
+  .note::first-letter {
+    text-transform: uppercase;
   }
 
   .status {

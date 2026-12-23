@@ -307,7 +307,8 @@ test('the Advanced Tic Tac Toe board plays out to a match win', async ({
   }
 
   await expect(page.getByText('X wins the match!')).toBeVisible()
-  await expect(page.getByText('Boards won — X: 3, O: 0')).toBeVisible()
+  await expect(page.getByLabel(/\(X\): 1 won$/)).toBeVisible()
+  await expect(page.getByLabel(/^Boards (X–O: 3–0|O–X: 0–3)$/)).toBeVisible()
   // One strike-through on each of the three boards X won, and one over the
   // three boards that won the match.
   await expect(

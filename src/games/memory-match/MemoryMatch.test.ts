@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/svelte'
+import { act, render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MemoryMatch from './MemoryMatch.svelte'
@@ -62,8 +62,19 @@ function status() {
   return document.querySelector('.status')?.textContent ?? ''
 }
 
-function score() {
-  return document.querySelector('.score')?.textContent ?? ''
+/** The stat tiles, as a screen reader hears them. */
+function tiles(): string[] {
+  const hud = screen.getByRole('group', { name: 'Game stats' })
+  return within(hud)
+    .getAllByRole('group')
+    .map((tile) => tile.getAttribute('aria-label')!)
+}
+
+/** The numbers alone, without whose turn it is. */
+function score(): string {
+  return tiles()
+    .map((label) => label.replace(', to play', ''))
+    .join(' · ')
 }
 
 function faceUp() {
@@ -109,6 +120,7 @@ describe('MemoryMatch', () => {
     const user = setupUser()
     await start(user, 'Player vs Player')
     expect(status()).toBe("Player 1's turn: pick a card.")
+    expect(tiles()).toEqual(['Player 1: 0 pairs, to play', 'Player 2: 0 pairs'])
     expect(score()).toBe('Player 1: 0 pairs · Player 2: 0 pairs')
   })
 
@@ -299,7 +311,7 @@ describe('MemoryMatch', () => {
     // It explores card 2, the partner of card 1, and claims them.
     await act(() => vi.advanceTimersByTime(600))
     await act(() => vi.advanceTimersByTime(600))
-    expect(score()).toBe('You: 0 pairs · The computer: 1 pair')
+    expect(score()).toBe('You: 0 pairs · Computer: 1 pair')
     expect(status()).toMatch(
       /^The computer found a pair of .+ and goes again\.$/,
     )

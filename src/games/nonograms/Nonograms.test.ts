@@ -137,6 +137,8 @@ describe('Nonograms', () => {
     expect(status()).toMatch(
       /^\d of 5 rows and \d of 5 columns match their clues\.$/,
     )
+    expect(screen.getByLabelText(/^Rows done: \d of 5$/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Columns done: \d of 5$/)).toBeInTheDocument()
   })
 
   it('shades with a tap, and a second tap makes the cell blank', async () => {

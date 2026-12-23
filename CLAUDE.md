@@ -59,8 +59,9 @@ pushing; CI fails on unformatted code.
   pre-game setup flow (`setup.ts`), and the difficulty vocabulary
   (`difficulty.ts`). The in-game stat tiles are there too: `hud/HudLayout.svelte`
   puts them beside the board when both fit and directly above it otherwise.
-  Five games use it so far (Tic Tac Toe, Merge Tiles, Minesweeper, Backgammon,
-  Solitaire), and online screens still draw their own readouts. It sits under `src/games/` rather
+  Every game's local screen uses it, a new game should too, and
+  `e2e/games/hud.spec.ts` fails without an entry for it; online screens still
+  draw their own readouts. It sits under `src/games/` rather
   than `src/lib/` because everything in `src/lib/` is shell infrastructure that
   knows nothing about game rules
 - `src-tauri/` — the Tauri shell

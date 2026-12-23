@@ -12,9 +12,9 @@ test('plays a hand of Twenty-One', async ({ page }) => {
   await page.getByRole('button', { name: 'Start' }).click()
 
   const status = page.locator('.status')
-  const tally = page.locator('.tally')
+  const counted = page.getByLabel(/^(Won|Lost|Tied): 1$/)
   await expect(status).toHaveText('Press Deal to start.')
-  await expect(tally).toHaveText('Won 0 · Lost 0 · Tied 0')
+  await expect(page.getByLabel(/^(Won|Lost|Tied): 0$/)).toHaveCount(3)
 
   await page.getByRole('button', { name: 'Deal' }).click()
   await expect(status).not.toHaveText('Press Deal to start.')
@@ -31,7 +31,7 @@ test('plays a hand of Twenty-One', async ({ page }) => {
     timeout: 10_000,
   })
   // One hand was played and counted, whichever way it went.
-  await expect(tally).not.toHaveText('Won 0 · Lost 0 · Tied 0')
+  await expect(counted).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Deal' })).toBeEnabled()
 })
 

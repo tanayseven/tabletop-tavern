@@ -167,6 +167,9 @@ describe('MiniSudoku', () => {
       await user.keyboard('5')
       expect(cell(r, c)).toHaveTextContent('5')
       expect(status()).toMatch(new RegExp(`^${left - 1} cells left`))
+      expect(
+        screen.getByLabelText(`Cells left: ${left - 1}`),
+      ).toBeInTheDocument()
     })
 
     it('places a digit with the number pad alone', async () => {

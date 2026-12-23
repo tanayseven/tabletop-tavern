@@ -104,7 +104,7 @@
     width: min(
       calc(90vw - var(--pad) - 8px),
       calc(420px - var(--pad) - 8px),
-      calc(55vh * var(--ratio))
+      calc(var(--mahjong-height, 55vh) * var(--ratio))
     );
   }
 

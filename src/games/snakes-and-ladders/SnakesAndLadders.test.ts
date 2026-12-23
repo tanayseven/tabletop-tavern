@@ -69,10 +69,12 @@ function squares() {
   return within(board).getAllByRole('listitem')
 }
 
-function players() {
-  return within(screen.getByRole('list', { name: 'Players' })).getAllByRole(
-    'listitem',
-  )
+/** The stat tiles, as a screen reader hears them. */
+function players(): string[] {
+  const hud = screen.getByRole('group', { name: 'Game stats' })
+  return within(hud)
+    .getAllByRole('group')
+    .map((tile) => tile.getAttribute('aria-label')!.replace(/\s+/g, ' '))
 }
 
 /**
@@ -208,7 +210,7 @@ describe('SnakesAndLadders', () => {
     await setUp([], { players: 3, people: [1, 2] })
     expect(squares()).toHaveLength(100)
     expect(players()).toHaveLength(3)
-    for (const row of players()) expect(row).toHaveTextContent('the start')
+    for (const tile of players()) expect(tile).toMatch(/: 0 sq., 0 won/)
     expect(document.querySelectorAll('.board .token')).toHaveLength(0)
   })
 
@@ -223,10 +225,10 @@ describe('SnakesAndLadders', () => {
       ),
     )
     expect(squares()[2]).toHaveTextContent('Square 3, Player 1 here')
-    expect(players()[0]).toHaveTextContent('square 3')
+    expect(players()[0]).toContain('Player 1: 3 sq.,')
   })
 
-  it('announces every square, its snake or ladder, and its tokens', async () => {
+  it('announces every sq., its snake or ladder, and its tokens', async () => {
     await setUp([])
     expect(squares()[27]).toHaveTextContent('Square 28, ladder up to 76')
     expect(squares()[97]).toHaveTextContent('Square 98, snake down to 79')
@@ -241,7 +243,7 @@ describe('SnakesAndLadders', () => {
       await user.click(rollButton())
       await waitFor(() => expect(status()).toContain(`${next}'s turn`))
     }
-    expect(players()[0]).toHaveTextContent('square 2')
+    expect(players()[0]).toContain('Player 1: 2 sq.,')
   })
 
   it('lets the computer roll by itself, with Roll unavailable meanwhile', async () => {
@@ -274,7 +276,7 @@ describe('SnakesAndLadders', () => {
       screen.getByRole('button', { name: 'Move by 5, the second die' }),
     )
     await waitFor(() => expect(status()).toContain('moved 5: the start to 5'))
-    expect(players()[0]).toHaveTextContent('square 5')
+    expect(players()[0]).toContain('Player 1: 5 sq.,')
   })
 
   it('wins, tallies the win, and keeps the tally through Play Again', async () => {
@@ -293,19 +295,19 @@ describe('SnakesAndLadders', () => {
     expect(rollButton()).toBeDisabled()
     expect(endgame.inert).toBe(false)
     expect(endgame).not.toHaveClass('hidden')
-    expect(players()[0]).toHaveTextContent('wins: 1')
+    expect(players()[0]).toContain('1 won')
     expect(squares()[FINISH - 1]).toHaveTextContent('Player 1 here')
 
     await user.click(screen.getByRole('button', { name: 'Play Again' }))
-    expect(players()[0]).toHaveTextContent('wins: 1')
-    expect(players()[0]).toHaveTextContent('the start')
+    expect(players()[0]).toContain('1 won')
+    expect(players()[0]).toBe('Player 1: 0 sq., 1 won, to play')
     expect(status()).toBe("Player 1's turn — press Roll.")
     expect(endgame.inert).toBe(true)
   })
 
   it('starts the tally from zero on a fresh visit', async () => {
     await setUp([])
-    for (const row of players()) expect(row).toHaveTextContent('wins: 0')
+    for (const tile of players()) expect(tile).toContain('0 won')
   })
 
   it('toggles sound with a speaker, named in words, and remembers it for the visit', async () => {

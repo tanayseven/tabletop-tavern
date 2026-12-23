@@ -60,6 +60,7 @@ describe('FiveLetterWordGuess', () => {
     ).getAllByRole('button')
     expect(keys).toHaveLength(28)
     expect(status()).toHaveTextContent('Guess 1 of 6. Type a five-letter word.')
+    expect(screen.getByLabelText('Guess: 1 of 6')).toBeInTheDocument()
   })
 
   it('types the same from the physical and on-screen keyboards', async () => {
@@ -88,6 +89,7 @@ describe('FiveLetterWordGuess', () => {
     await user.keyboard('{Enter}')
     expect(status()).toHaveTextContent(/^PLANT: P not in the word/)
     expect(status()).toHaveTextContent(/Guess 2 of 6\.$/)
+    expect(screen.getByLabelText('Guess: 2 of 6')).toBeInTheDocument()
   })
 
   it('refuses a short row and an unknown word without using a guess', async () => {

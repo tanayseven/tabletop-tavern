@@ -541,9 +541,9 @@
             Highlighting of the selected square, the two runs it belongs to, and
             their two clues.
           </li>
+          <li>A tile counting the squares left.</li>
           <li>
-            A status line counting the squares left, mentioning any problem, and
-            announcing the solve.
+            A status line mentioning any problem and announcing the solve.
           </li>
           <li>
             "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
@@ -726,11 +726,13 @@
             over the board legitimately, so highlighting it says nothing useful.
           </li>
           <li>
-            A status line shows how many white squares are still empty, mentions
-            when the board holds a repeat or a total that does not add up, and
-            announces "Solved!" at the end. When every square is filled but
-            something is wrong, it says so rather than counting zero squares
-            left.
+            A tile shows how many white squares are still empty. It sits to the
+            right of the board when the window has room for both, and directly
+            above it when it doesn't, and the count is also read out to screen
+            readers. The status line mentions when the board holds a repeat or a
+            total that does not add up, and announces "Solved!" at the end. When
+            every square is filled but something is wrong, it says so rather
+            than counting zero squares left.
           </li>
           <li>
             The puzzle is solved the moment every white square is filled, no run

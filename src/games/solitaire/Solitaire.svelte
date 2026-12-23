@@ -121,7 +121,7 @@
     <HudLayout
       stats={[{ label: 'Moves', value: game.moves }]}
       boardWidth="100%"
-      wide
+      column={682}
     >
       {#snippet above()}
         <p class="status" aria-live="polite">{status}</p>

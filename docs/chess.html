@@ -591,7 +591,15 @@
             on the board itself rather than on hover.
           </li>
           <li>Highlighting of the last move played and of a king in check.</li>
-          <li>A status line showing whose move it is, check, or the result.</li>
+          <li>A status line showing check or the result.</li>
+          <li>
+            Stat tiles: one for each player, naming their side and counting the
+            games they have won since setup, and one for games played. The tile
+            of the player to move carries a ring and a pointer, never colour
+            alone. They sit to the right of the board when the window has room
+            for both, and in a row directly above it when it doesn't. Nothing is
+            saved when the players leave.
+          </li>
           <li>
             "Play Again" (a fresh game, keeping the same setup) and "Back to
             Menu" buttons once the game ends.
@@ -822,7 +830,10 @@
           <li>
             A status line: whose move it is and which side they play, with
             "check" added when it applies; or the result and how it came about
-            once the game ends (checkmate, stalemate, or which draw).
+            once the game ends (checkmate, stalemate, or which draw). On an
+            ordinary turn with nothing to add, the tiles show whose move it is
+            and the line is only read out; its space stays reserved, so the
+            board never moves.
           </li>
           <li>
             The selected piece, and every legal destination for it: a dot on an

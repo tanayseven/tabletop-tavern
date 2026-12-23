@@ -469,8 +469,10 @@
             deciding board if level.
           </li>
           <li>
-            A status line, a score panel, "Next board" between boards, and "Play
-            Again" and "Back to Menu" once the match ends.
+            A status line, a tile for each player with their points large and
+            their coins left on the board small, a tile for the board number, a
+            line saying where the queen is, "Next board" between boards, and
+            "Play Again" and "Back to Menu" once the match ends.
           </li>
           <li>
             An "Instant result" setting that skips the sliding, on by default
@@ -997,13 +999,16 @@
             where each arrow press turns the aim by a tenth of a degree.
           </li>
           <li>
-            <strong>Under the board.</strong> Status line, a one-line score
-            panel, then the shot controls in two rows: Position and Aim side by
-            side, then Power and Strike. At the minimum window that adds up to
-            about 550 pixels with the header, so it fits without scrolling, but
-            only just. The end-of-board row (Next board, Play Again, Back to
-            Menu) is always rendered and reserves its space, hidden and out of
-            the focus order until a board ends, so the board never moves.
+            <strong>Around the board.</strong> The status line goes above the
+            board. The tiles sit to the right of the board when the window has
+            room for both, and in a row directly above it when it doesn't. Under
+            the board come the line about the queen and any penalty coins owed,
+            then the shot controls in two rows: Position and Aim side by side,
+            then Power and Strike. At the minimum window that adds up to about
+            550 pixels with the header, so it fits without scrolling, but only
+            just. The end-of-board row (Next board, Play Again, Back to Menu) is
+            always rendered and reserves its space, hidden and out of the focus
+            order until a board ends, so the board never moves.
           </li>
           <li>
             <strong
@@ -1040,8 +1045,8 @@
             queen with a "Q" on it and the striker with a hole in its centre, so
             no piece relies on colour alone. The coins follow the board's
             palette, so in the dark theme the shades swap along with the rest of
-            the board; the shapes, the score panel and the status line carry the
-            meaning. The score panel also counts every set in words.
+            the board; the shapes, the tiles and the status line carry the
+            meaning. The tiles also count each player's coins.
           </li>
           <li>
             <strong>Touch and keyboard.</strong> Nothing depends on hover.

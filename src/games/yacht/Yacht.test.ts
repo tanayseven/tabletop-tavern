@@ -105,6 +105,7 @@ describe('Yacht', () => {
       ).toEqual(['Die 1: 3', 'Die 2: 1', 'Die 3: 5', 'Die 4: 2', 'Die 5: 6'])
       expect(rollButton()).toHaveTextContent('Roll (2 left)')
       expect(prompt()).toMatch(/roll 1 of 3/)
+      expect(screen.getByLabelText('Player 1: 0')).toBeInTheDocument()
     })
 
     it('holds nothing and fills nothing before the first roll', async () => {
@@ -179,6 +180,8 @@ describe('Yacht', () => {
         screen.getByText('Player 1 scored 18 in Sixes after 1 roll.'),
       ).toBeInTheDocument()
       expect(prompt()).toBe("Player 2's turn — roll the dice.")
+      expect(screen.getByLabelText('Player 1: 18')).toBeInTheDocument()
+      expect(screen.getByLabelText('Player 2: 0, to play')).toBeInTheDocument()
       expect(
         within(sheet()).getByRole('columnheader', {
           name: 'Player 2, playing now',

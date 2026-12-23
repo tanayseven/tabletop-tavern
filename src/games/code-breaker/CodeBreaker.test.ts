@@ -87,6 +87,7 @@ describe('CodeBreaker', () => {
   it('starts a game with the code hidden and every row empty', async () => {
     await start()
     expect(status()).toBe('Guess 1 of 10 — 4 slots to fill')
+    expect(screen.getByLabelText('Guess: 1 of 10')).toBeInTheDocument()
     expect(
       screen.getByRole('group', { name: 'The code, hidden' }).textContent,
     ).not.toMatch(/\d/)
@@ -151,6 +152,7 @@ describe('CodeBreaker', () => {
     expect(submitButton()).toHaveAttribute('aria-disabled', 'false')
     await user.click(submitButton())
     expect(status()).toMatch(/^Guess 2 of 10/)
+    expect(screen.getByLabelText('Guess: 2 of 10')).toBeInTheDocument()
   })
 
   it('fixes a submitted guess with its feedback, read as text', async () => {
@@ -193,6 +195,7 @@ describe('CodeBreaker', () => {
     await user.click(submitButton())
 
     expect(status()).toBe('Code cracked in 1 guess!')
+    expect(screen.getByLabelText('Guess: 1 of 10')).toBeInTheDocument()
     expect(
       screen.getByRole('group', { name: `The code: ${code.join(' ')}` }),
     ).toBeInTheDocument()

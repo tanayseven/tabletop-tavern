@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte'
+import { render, screen, waitFor, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NineMensMorris from './NineMensMorris.svelte'
@@ -49,8 +49,17 @@ function status(): string {
   return document.querySelector('.status')?.textContent ?? ''
 }
 
-function counts(): string {
-  return document.querySelector('.counts')?.textContent ?? ''
+/** The stat tiles, as a screen reader hears them. */
+function tiles(): string[] {
+  const hud = screen.getByRole('group', { name: 'Game stats' })
+  return within(hud)
+    .getAllByRole('group')
+    .map((tile) => tile.getAttribute('aria-label')!)
+}
+
+/** One side's tile, whichever player holds it. */
+function counts(side: 'Light' | 'Dark'): string {
+  return tiles().find((label) => label.includes(`(${side}): `)) ?? ''
 }
 
 async function play(user: User, steps: readonly Step[]) {
@@ -89,8 +98,11 @@ describe('NineMensMorris', () => {
       points().every((b) => b.getAttribute('aria-label')?.includes('empty')),
     ).toBe(true)
     expect(status()).toMatch(/\(Light\) to place a piece/)
-    expect(counts()).toContain('Light: 9 in hand, 0 on board')
-    expect(counts()).toContain('Dark: 9 in hand, 0 on board')
+    expect(tiles()[2]).toBe('No removal: 0 of 100, moves')
+    expect(counts('Light')).toMatch(/to play$/)
+    expect(counts('Dark')).not.toMatch(/to play/)
+    expect(counts('Light')).toContain(': 0 on board, 9 in hand')
+    expect(counts('Dark')).toContain(': 0 on board, 9 in hand')
   })
 
   it('has Light place first even when Player 1 chose Dark', async () => {
@@ -103,7 +115,7 @@ describe('NineMensMorris', () => {
     await user.click(point('d7'))
 
     expect(label('d7')).toBe('d7, Light piece, last move')
-    expect(counts()).toContain('Light: 8 in hand, 1 on board')
+    expect(counts('Light')).toContain(': 1 on board, 8 in hand')
     expect(status()).toMatch(/\(Dark\) to place a piece/)
   })
 
@@ -113,7 +125,7 @@ describe('NineMensMorris', () => {
     await user.click(point('d7'))
 
     expect(label('d7')).toContain('Light piece')
-    expect(counts()).toContain('Dark: 9 in hand')
+    expect(counts('Dark')).toContain(', 9 in hand')
     expect(status()).toMatch(/\(Dark\) to place a piece/)
   })
 
@@ -126,7 +138,7 @@ describe('NineMensMorris', () => {
     await user.click(point('d6'))
     expect(label('d6')).toContain('Light piece')
     expect(label('d7')).toContain('Light piece')
-    expect(counts()).toContain('Light: 7 in hand')
+    expect(counts('Light')).toContain(', 7 in hand')
   })
 
   it('asks for a removal after a mill, and only accepts a marked piece', async () => {
@@ -138,7 +150,7 @@ describe('NineMensMorris', () => {
     expect(status()).toMatch(/\(Light\) closed a mill: remove a Dark piece/)
     expect(label('b6')).toContain('can be removed')
     expect(label('d6')).toContain('can be removed')
-    expect(counts()).toContain('Light: 6 in hand, 3 on board')
+    expect(counts('Light')).toContain(': 3 on board, 6 in hand')
 
     // Own pieces and empty points do nothing while a removal is pending.
     await user.click(point('a7'))
@@ -148,7 +160,7 @@ describe('NineMensMorris', () => {
 
     await user.click(point('d6'))
     expect(label('d6')).toBe('d6, empty')
-    expect(counts()).toContain('Dark: 7 in hand, 1 on board')
+    expect(counts('Dark')).toContain(': 1 on board, 7 in hand')
     expect(status()).toMatch(/\(Dark\) to place a piece/)
   })
 
@@ -259,7 +271,7 @@ describe('NineMensMorris', () => {
     expect(label('d1')).toBe('d1, empty')
 
     await waitFor(() => expect(status()).toMatch(/Player \(Dark\) to place/))
-    expect(counts()).toContain('Light: 8 in hand, 1 on board')
+    expect(counts('Light')).toContain(': 1 on board, 8 in hand')
 
     await user.click(point('d1'))
     expect(label('d1')).toContain('Dark piece')

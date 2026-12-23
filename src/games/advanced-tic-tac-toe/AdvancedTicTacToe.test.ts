@@ -101,6 +101,10 @@ describe('AdvancedTicTacToe', () => {
     expect(
       screen.getByRole('group', { name: /top-left board, won by X/ }),
     ).toBeInTheDocument()
+    expect(screen.getByLabelText(/\(X\): 0 won, to play$/)).toBeInTheDocument()
+    expect(
+      screen.getByLabelText(/^Boards (X–O: 1–0|O–X: 0–1)$/),
+    ).toBeInTheDocument()
 
     // Cell 0 points back at board 0, which is now decided -- so O is freed
     // rather than trapped, and every board except board 0 opens up.

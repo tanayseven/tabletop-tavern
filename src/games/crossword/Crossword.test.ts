@@ -192,6 +192,9 @@ describe('Crossword', () => {
     squareAt(puzzle, a).focus()
     await user.keyboard('xy')
     expect(status()).toBe(`${total - 2} squares left to fill.`)
+    expect(
+      screen.getByLabelText(`Squares left: ${total - 2}`),
+    ).toBeInTheDocument()
 
     await user.click(squareAt(puzzle, b))
     await user.keyboard('{Delete}')

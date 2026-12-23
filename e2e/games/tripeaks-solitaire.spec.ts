@@ -21,9 +21,9 @@ async function deal(page: import('@playwright/test').Page, number: string) {
 
 test('deals and plays a turn of TriPeaks', async ({ page }) => {
   const table = await deal(page, '42')
-  await expect(
-    page.getByText('Score 0 · Run 0 · Peaks 0 of 3 · Deal 42'),
-  ).toBeVisible()
+  for (const tile of ['Score: 0', 'Run: 0', 'Peaks: 0 of 3'])
+    await expect(page.getByLabel(tile, { exact: true })).toBeVisible()
+  await expect(page.getByText('Deal 42')).toBeVisible()
 
   const status = page.locator('.status')
   await expect(status).toHaveText(/^Pile: /)
@@ -40,7 +40,7 @@ test('deals and plays a turn of TriPeaks', async ({ page }) => {
 
   // New Deal abandons the game for the next number.
   await page.getByRole('button', { name: 'New Deal' }).click()
-  await expect(page.getByText(/Deal 43$/)).toBeVisible()
+  await expect(page.getByText(/^Deal 43$/)).toBeVisible()
 })
 
 test('the TriPeaks table fits the smallest supported window', async ({

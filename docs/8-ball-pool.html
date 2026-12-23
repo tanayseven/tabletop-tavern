@@ -491,8 +491,9 @@
           </li>
           <li>
             A status line that says what the last shot did and who shoots next,
-            a line showing each side's group and how many balls it has left, and
-            the called pocket marked on the table.
+            a tile for each side showing how many balls it has left and which
+            group they are, marked when it is that side's turn, and the called
+            pocket marked on the table.
           </li>
           <li>
             "Play Again" (a new rack, with the break passing to the other side)
@@ -1121,26 +1122,25 @@
             <strong>Default window (600×900):</strong> the table is about 337 by
             633 pixels, cushions included; a ball is about 13 pixels across and
             a corner pocket mouth about 30. That leaves about 265 pixels for the
-            header, status line, groups line and the controls — enough for one
-            row of shot controls, one row for ball in hand, one row of pocket
-            buttons and the end-of-game row.
+            header, status line and the controls — enough for one row of shot
+            controls, one row for ball in hand, one row of pocket buttons and
+            the end-of-game row.
           </li>
           <li>
-            <strong>Minimum window (400×600):</strong> the table shrinks to
-            about 225 by 422 pixels, a ball to about 9 pixels and a corner
-            pocket mouth to about 20. Nothing ever has to be tapped on a single
-            ball: aiming works by dragging anywhere on the table (the cue ball
-            turns to face the finger) and fine-tuning with the turn buttons, and
-            placing the cue ball accepts a tap anywhere legal, so 9-pixel balls
-            stay playable, if fiddly.
+            <strong>Minimum window (400×600):</strong> the tiles sit above the
+            table, which shrinks to about 180 by 340 pixels, a ball to about 7
+            pixels and a corner pocket mouth to about 16. Nothing ever has to be
+            tapped on a single ball: aiming works by dragging anywhere on the
+            table (the cue ball turns to face the finger) and fine-tuning with
+            the turn buttons, and placing the cue ball accepts a tap anywhere
+            legal, so balls that small stay playable, if fiddly.
             <strong>This is where the portrait window strains:</strong> only
             about 175 pixels remain for everything else, so at this size the
             shot row and the ball-in-hand row merge into one, the pocket-call
             row and the end-of-game row share one slot (the pocket buttons are
-            never needed once the rack is over), and the groups line shortens to
-            "P1 solids 3 · P2 stripes 5". The screen must not scroll at the
-            minimum, and the app should carry an end-to-end test at exactly that
-            size to keep it so.
+            never needed once the rack is over). The screen must not scroll at
+            the minimum, and the app should carry an end-to-end test at exactly
+            that size to keep it so.
           </li>
           <li>
             Wider windows only add empty margin either side of the table, as

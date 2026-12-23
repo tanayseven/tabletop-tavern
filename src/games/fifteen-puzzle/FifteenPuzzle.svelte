@@ -13,6 +13,7 @@
   } from './game'
   import type { Rng } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import Board from './Board.svelte'
 
   /**
@@ -29,13 +30,11 @@
 
   const solved = $derived(game !== null && isSolved(game.tiles))
 
-  const statusText = $derived.by(() => {
-    if (game === null) return ''
-    if (solved) {
-      return `Solved in ${game.moves} ${game.moves === 1 ? 'move' : 'moves'}!`
-    }
-    return `${levelLabel(game.level)} · Moves: ${game.moves}`
-  })
+  const solvedText = $derived(
+    game === null
+      ? ''
+      : `Solved in ${game.moves} ${game.moves === 1 ? 'move' : 'moves'}!`,
+  )
 
   let endgameEl = $state<HTMLElement | null>(null)
 
@@ -119,28 +118,42 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
-
-    <Board
-      tiles={game.tiles}
-      {solved}
-      bind:boardEl
-      ontap={slide}
-      onarrow={arrowKey}
-    />
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout stats={[{ label: 'Moves', value: game.moves }]}>
+      {#snippet above()}
+        <!-- The tile shows the moves; here they are only read out. -->
+        <p class="status" aria-live="polite">
+          {#if solved}{solvedText}{:else}{levelLabel(current.level)}<span
+              class="sr-only">{` · Moves: ${current.moves}`}</span
+            >{/if}
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <Board
+          tiles={current.tiles}
+          {solved}
+          bind:boardEl
+          ontap={slide}
+          onarrow={arrowKey}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column
          and the board doesn't move at the moment of solving. `inert` keeps the
          hidden buttons out of the focus order and the accessibility tree. -->
-    <div
-      class="choices row endgame"
-      class:hidden={!solved}
-      inert={!solved}
-      bind:this={endgameEl}
-    >
-      <button onclick={deal}>New Puzzle</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div
+          class="choices row endgame"
+          class:hidden={!solved}
+          inert={!solved}
+          bind:this={endgameEl}
+        >
+          <button onclick={deal}>New Puzzle</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -149,6 +162,7 @@
      pre-game screen stays on the shell tokens while the board takes the
      --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;

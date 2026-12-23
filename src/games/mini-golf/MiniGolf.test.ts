@@ -29,7 +29,11 @@ async function startSolo(rng: () => number = () => 0.5) {
 }
 
 const status = () => document.querySelector('.status')!
-const readout = () => document.querySelector('.readout')!
+/** The stat tiles as they read out, in order. */
+const tiles = () =>
+  [...document.querySelectorAll('.tile')].map((el) =>
+    el.getAttribute('aria-label'),
+  )
 const ball = () => document.querySelector('circle.ball')!
 const course = () => screen.getByRole('application')
 
@@ -116,16 +120,29 @@ describe('MiniGolf', () => {
   describe('aiming and putting', () => {
     it('turns the aim and changes the power without striking', async () => {
       const user = await startSolo()
-      expect(readout().textContent).toMatch(/stroke 1 · aim 0° · power 40%/)
+      expect(tiles()).toEqual([
+        'Hole: 1/3',
+        'Stroke: 1, par 2',
+        'Aim: 0°',
+        'Power: 40%',
+      ])
 
       course().focus()
       await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}')
       await user.keyboard('{ArrowUp}{ArrowUp}')
-      expect(readout().textContent).toMatch(/stroke 1 · aim 345° · power 50%/)
+      expect(tiles().slice(1)).toEqual([
+        'Stroke: 1, par 2',
+        'Aim: 345°',
+        'Power: 50%',
+      ])
 
       await user.click(screen.getByRole('button', { name: 'Aim right' }))
       await user.click(screen.getByRole('button', { name: 'Power down' }))
-      expect(readout().textContent).toMatch(/stroke 1 · aim 350° · power 45%/)
+      expect(tiles().slice(1)).toEqual([
+        'Stroke: 1, par 2',
+        'Aim: 350°',
+        'Power: 45%',
+      ])
     })
 
     it('putts, ignores input while rolling, then offers the next stroke', async () => {
@@ -151,7 +168,12 @@ describe('MiniGolf', () => {
       await fireEvent.pointerDown(course(), { clientX: 0, clientY: 0 })
       await fireEvent.pointerUp(course(), { clientX: 0, clientY: 0 })
       expect(status().textContent).toMatch(/^Putt cancelled\./)
-      expect(readout().textContent).toMatch(/stroke 1 · aim 0° · power 40%/)
+      expect(tiles()).toEqual([
+        'Hole: 1/3',
+        'Stroke: 1, par 2',
+        'Aim: 0°',
+        'Power: 40%',
+      ])
     })
 
     it('plays a whole hole from the keyboard, announcing a hole in one', async () => {
@@ -181,10 +203,10 @@ describe('MiniGolf', () => {
       await user.click(screen.getByRole('button', { name: 'Tee off' }))
 
       expect(screen.getByRole('button', { name: 'Putt' })).toBeDisabled()
-      const before = readout().textContent
+      const before = tiles()
       course().focus()
       await user.keyboard('{ArrowLeft}{ArrowUp} ')
-      expect(readout().textContent).toBe(before)
+      expect(tiles()).toEqual(before)
       expect(status().textContent).not.toMatch(/putts/)
 
       // After its pause, the computer putts on its own.

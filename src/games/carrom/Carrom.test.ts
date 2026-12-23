@@ -52,7 +52,14 @@ describe('Carrom', () => {
     await startHotSeat()
     expect(screen.getByRole('img', { name: /^Carrom board/ })).toBeVisible()
     expect(status()).toBe('Player 1 (White) to break. Break attempt 1 of 3.')
-    expect(screen.getByText(/On the board: White 9/)).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Player 1 (White): 0 pts, 9 left, to play'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Player 2 (Black): 0 pts, 9 left'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Board: 1/8')).toBeInTheDocument()
+    expect(screen.getByText('Queen on the board')).toBeInTheDocument()
   })
 
   it('gives the break to Player 2 when Player 1 chooses Black', async () => {

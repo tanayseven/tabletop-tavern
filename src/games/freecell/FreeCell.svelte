@@ -25,6 +25,7 @@
     MAX_DEAL,
     MIN_DEAL,
   } from './game'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import FreeCellTable from './FreeCellTable.svelte'
   import {
     canUndo,
@@ -63,6 +64,13 @@
   const game = $derived(table?.game)
   const won = $derived(game ? isWon(game) : false)
   const status = $derived(table ? statusText(table) : '')
+
+  const stats = $derived([
+    { label: 'Moves', value: game?.moves ?? 0 },
+    ...(typeof table?.deal === 'number'
+      ? [{ label: 'Deal', value: table.deal }]
+      : []),
+  ])
 
   function randomDeal(): number {
     return MIN_DEAL + Math.floor(rng() * MAX_DEAL)
@@ -174,47 +182,53 @@
 
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = table}
+    <HudLayout {stats} column={644} boardWidth="100%">
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
 
-    <div class="toolbar">
-      <!-- Leaving mid-game is allowed: a deal can run into a dead end, and
+        <div class="toolbar">
+          <!-- Leaving mid-game is allowed: a deal can run into a dead end, and
            making the player finish it first would trap them. -->
-      <button onclick={newDeal}>New Deal</button>
-      <button onclick={(event) => act(restart, event)}>Restart Deal</button>
-      <button disabled={!canUndo(table)} onclick={(event) => act(undo, event)}
-        >Undo</button
-      >
-    </div>
-
-    <div class="toolbar info">
-      {#if table.deal !== null}
-        <span class="deal">Deal {table.deal}</span>
-      {/if}
-      <span class="moves">Moves: {game.moves}</span>
-      <button
-        class="switch"
-        role="switch"
-        aria-checked={table.auto}
-        aria-label="Auto-move"
-        onclick={toggleAuto}>Auto-move: {table.auto ? 'On' : 'Off'}</button
-      >
-    </div>
-
-    <FreeCellTable
-      {table}
-      oncell={(cell, event) => act((t) => clickCell(t, cell), event)}
-      onfoundation={(suit, event) =>
-        act((t) => clickFoundation(t, suit), event)}
-      oncolumn={(c, i, event) => act((t) => clickColumn(t, c, i), event)}
-    />
-
-    <!-- Always rendered, only hidden, so the row keeps its space and the table
+          <button onclick={newDeal}>New Deal</button>
+          <button onclick={(event) => act(restart, event)}>Restart Deal</button>
+          <button
+            disabled={!canUndo(current)}
+            onclick={(event) => act(undo, event)}>Undo</button
+          >
+        </div>
+      {/snippet}
+      {#snippet actions()}
+        <button
+          class="tool switch"
+          role="switch"
+          aria-checked={current.auto}
+          aria-label="Auto-move"
+          onclick={toggleAuto}>Auto-move: {current.auto ? 'On' : 'Off'}</button
+        >
+      {/snippet}
+      {#snippet surface()}
+        <FreeCellTable
+          table={current}
+          chrome="calc(272px + max(36px, var(--hud-row)))"
+          oncell={(cell, event) => act((t) => clickCell(t, cell), event)}
+          onfoundation={(suit, event) =>
+            act((t) => clickFoundation(t, suit), event)}
+          oncolumn={(c, i, event) => act((t) => clickColumn(t, c, i), event)}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space and the table
          doesn't jump at the win. `inert` keeps the hidden buttons out of the
          focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!won} inert={!won}>
-      <button onclick={() => begin(randomDeal())}>Deal Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!won} inert={!won}>
+          <button onclick={() => begin(randomDeal())}>Deal Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -226,6 +240,7 @@
     /* Tighter than the other games: every pixel of height goes to the
        columns, which squeeze at 400 by 600. */
     gap: 8px;
+    --hud-gap: 8px;
     width: 100%;
     color: var(--game-text);
   }
@@ -254,6 +269,7 @@
 
   .choices button,
   .toolbar button,
+  .tool,
   .deal-form button {
     padding: var(--pad-btn);
     border: 1px solid var(--border);
@@ -282,12 +298,14 @@
 
   .choices button:hover,
   .deal-form button:hover,
+  .tool:hover,
   .toolbar button:hover:not(:disabled) {
     background: var(--btn-hover);
   }
 
   .choices button:active,
   .deal-form button:active,
+  .tool:active,
   .toolbar button:active:not(:disabled) {
     background: var(--btn-active);
     color: var(--btn-active-text);
@@ -389,24 +407,15 @@
     font-size: 1rem;
   }
 
-  .toolbar.info {
-    font-size: 0.9rem;
-  }
-
-  .toolbar.info button {
+  .tool {
     padding: 4px 10px;
     font-size: 0.9rem;
-  }
-
-  .deal,
-  .moves {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-muted);
   }
 
   @media (prefers-reduced-motion: reduce) {
     .choices button,
     .deal-form button,
+    .tool,
     .toolbar button {
       transition: none;
     }

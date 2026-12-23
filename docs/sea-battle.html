@@ -564,9 +564,13 @@
           </li>
           <li>
             A status line announcing every shot (miss, hit or sunk, and which
-            kind of ship) and whose shot it is.
+            kind of ship) and the result; whose shot it is is marked on the
+            tiles and read out to screen readers.
           </li>
-          <li>A count of the ships each side still has afloat.</li>
+          <li>
+            A tile for each fleet with the ships it still has afloat, marked
+            when it is that player's shot.
+          </li>
           <li>
             "Play Again" (new fleets, same setup) and "Back to Menu" once the
             game ends, with both fleets revealed.
@@ -920,15 +924,17 @@
             (about 13-pixel cells, enough to read the marks but nothing more).
           </li>
           <li>
-            Stacked with the header, status line, ships-afloat count and the
+            Stacked with the header, status line, ships-afloat tiles and the
             end-of-game buttons, both grids fit the default window with room to
             spare but overflow the 400×600 minimum by roughly 60 pixels. Below
             about 890 pixels of window height (measured in the app; an earlier
             estimate here said 700, which left the screen scrolling between the
             two) the own-fleet grid therefore folds away behind a "Show my
-            fleet" button beside the ships-afloat count, which swaps the two
+            fleet" button beside the ships-afloat tiles, which swaps the two
             grids in place (the big board shows your fleet, read-only, until
-            pressed again). The fold is decided by window height alone, never by
+            pressed again). In a window too narrow for the tiles to sit beside
+            the board they take a row above it, so there the fold starts at
+            about 905 pixels. The fold is decided by the window alone, never by
             game events, so nothing jumps mid-game. Nothing else about the
             portrait window needs to change.
           </li>

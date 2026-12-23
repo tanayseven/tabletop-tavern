@@ -229,7 +229,8 @@ describe('Checkers', () => {
     await user.click(square('c3'))
 
     expect(statusText()).toBe('Player 1 (Dark) wins — Light has no pieces left')
-    expect(screen.getByText(/Games played: 1/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Played: 1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 1 (Dark): 1 won')).toBeInTheDocument()
     const row = screen
       .getByRole('button', { name: 'Play Again' })
       .closest('.endgame') as HTMLElement

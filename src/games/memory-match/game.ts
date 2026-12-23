@@ -258,10 +258,6 @@ export function faceOf(game: Game, index: number): Face {
   return FACES[game.layout[index]]
 }
 
-function pairs(n: number): string {
-  return `${n} ${n === 1 ? 'pair' : 'pairs'}`
-}
-
 export function statusText(game: Game, mode: Mode): string {
   const result = outcome(game)
   switch (result.kind) {
@@ -297,16 +293,6 @@ export function statusText(game: Game, mode: Mode): string {
   return game.up.length === 0
     ? `${lead}: pick a card.`
     : `${lead}: pick a second card.`
-}
-
-export function scoreText(game: Game, mode: Mode): string {
-  if (game.players === 1) {
-    return `Pairs: ${game.scores[0]} of ${pairCount(game)} · Turns: ${game.turns}`
-  }
-  return (
-    `${seatName(mode, 0)}: ${pairs(game.scores[0])} · ` +
-    `${seatName(mode, 1)}: ${pairs(game.scores[1])}`
-  )
 }
 
 /** The card's spoken label: position, state, symbol if visible, claimer. */

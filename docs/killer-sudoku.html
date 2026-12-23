@@ -562,9 +562,10 @@
             Highlighting of the selected cell, its row, column, box and cage,
             and every other cell holding the same digit.
           </li>
+          <li>A tile counting the cells left.</li>
           <li>
-            A status line counting the cells left, mentioning clashes and cages
-            that do not add up, and announcing the solve.
+            A status line mentioning clashes and cages that do not add up, and
+            announcing the solve.
           </li>
           <li>
             "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
@@ -748,11 +749,14 @@
             whole of one at a glance matters.
           </li>
           <li>
-            A status line shows how many cells are still empty ("1 cell left",
-            "2 cells left"), and adds "some numbers clash" and "a cage does not
-            add up" (or "some cages do not add up") while those are true. When
-            the grid is full but something is wrong, it says so instead of
-            counting zero cells left. It announces "Solved!" at the end.
+            A tile shows how many cells are still empty. It sits to the right of
+            the board when the window has room for both, and directly above it
+            when it doesn't, and the count is also read out to screen readers
+            ("1 cell left", "2 cells left"). The status line says "Some numbers
+            clash" and "a cage does not add up" (or "some cages do not add up")
+            while those are true. When the grid is full but something is wrong,
+            it says so instead of counting zero cells left. It announces
+            "Solved!" at the end.
           </li>
           <li>
             The puzzle is solved the moment every cell is filled, nothing

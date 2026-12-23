@@ -26,11 +26,13 @@ function square(board: ReturnType<Page['getByRole']>, name: string) {
 test('plays a hot-seat move of Reversi', async ({ page }) => {
   const board = await startHotSeat(page)
   const status = page.locator('.status')
-  const count = page.locator('.count')
+  const count = page.getByRole('group', { name: 'Game stats' })
 
   await expect(board.getByRole('button')).toHaveCount(64)
   await expect(status).toHaveText(/\(Dark\) to move$/)
-  await expect(count).toHaveText('Dark 2 · Light 2 · Empty 60')
+  await expect(count.getByLabel(/\(Dark\): 2 discs/)).toBeVisible()
+  await expect(count.getByLabel(/\(Light\): 2 discs/)).toBeVisible()
+  await expect(count.getByLabel('Empty: 60')).toBeVisible()
 
   // The legal squares are marked on the board, not on hover.
   await expect(square(board, 'd3')).toHaveAccessibleName(/legal move/)
@@ -38,7 +40,9 @@ test('plays a hot-seat move of Reversi', async ({ page }) => {
 
   await expect(status).toHaveText(/\(Light\) to move$/)
   await expect(square(board, 'd4')).toHaveAccessibleName('d4, Dark disc')
-  await expect(count).toHaveText('Dark 4 · Light 1 · Empty 59')
+  await expect(count.getByLabel(/\(Dark\): 4 discs/)).toBeVisible()
+  await expect(count.getByLabel(/\(Light\): 1 disc,/)).toBeVisible()
+  await expect(count.getByLabel('Empty: 59')).toBeVisible()
 })
 
 test('the squares keep their size as discs land and marks move', async ({

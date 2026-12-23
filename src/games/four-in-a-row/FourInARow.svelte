@@ -19,6 +19,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import Board from './Board.svelte'
   import { drop, emptyGame, ROWS, status, type Game, type Side } from './game'
@@ -44,6 +47,7 @@
   const SIDES: readonly Side[] = ['solid', 'ring']
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
+  const tally = createTally()
   // Raw, not deeply proxied: a game is immutable and replaced whole, and the
   // computer reads its cells many thousands of times per move.
   let game = $state.raw<Game>(emptyGame())
@@ -85,6 +89,19 @@
   function canDrop(column: number): boolean {
     return !over && !awaitingComputer && game.heights[column] < ROWS
   }
+
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(!over)
+
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => SIDE_NAME[SIDE_OF[mark]],
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : MARK_OF[turn],
+    ),
+    { label: 'Played', value: tally.played },
+  ])
 
   function choose(mode: Mode) {
     setup = { ...setup, mode }
@@ -141,6 +158,17 @@
     // and there is no new toss.
     game = emptyGame(SIDE_OF[setup.startingMark ?? 'X'])
   }
+
+  // Tally each game exactly once, the moment it ends. A plain variable, not
+  // state: it is only a guard.
+  let recordedFor: Game | null = null
+  $effect(() => {
+    if (!over || recordedFor === game) return
+    recordedFor = game
+    tally.record(
+      result.kind === 'won' ? roleOf(setup, MARK_OF[result.winner]) : null,
+    )
+  })
 
   // Drive the computer's turn. The search runs early in the pause and the
   // drop lands at the end of it, so a slow search eats into the pause rather
@@ -231,18 +259,28 @@
       {/each}
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+      {/snippet}
 
-    <Board {game} {canDrop} ontake={take} />
+      {#snippet surface()}
+        <Board {game} {canDrop} ontake={take} />
+      {/snippet}
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -254,6 +292,7 @@
   /* Same shape as Tic Tac Toe's screen: the pre-game screens stay on the shell
      tokens, and only the board takes the --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;

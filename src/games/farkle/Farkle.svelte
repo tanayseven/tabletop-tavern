@@ -32,9 +32,16 @@
     type Game,
     type Seat,
   } from './game'
-  import { statusLine, turnLine, type Names } from './text'
+  import {
+    choiceLine,
+    points,
+    statusLine,
+    turnPoints,
+    type Names,
+  } from './text'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import DiceTray from './DiceTray.svelte'
-  import Panels from './Panels.svelte'
 
   /** How long the computer "thinks" between its actions. */
   const COMPUTER_DELAY_MS = 650
@@ -100,7 +107,19 @@
   )
 
   const statusText = $derived(statusLine(game, names))
-  const turnText = $derived(turnLine(game))
+  const choiceText = $derived(choiceLine(game))
+  /** Before the first roll the line would only say whose turn it is. */
+  const plainTurn = $derived(game.last.kind === 'start')
+
+  // Grouped digits, as everywhere else on this screen: scores reach 10,000.
+  const stats = $derived<Stat[]>([
+    ...([0, 1] as const).map((seat) => ({
+      label: names[seat],
+      value: points(game.scores[seat]),
+      active: !over && game.turn === seat,
+    })),
+    { label: 'This turn', value: points(turnPoints(game)) },
+  ])
 
   function canTap(die: Die): boolean {
     return humanCanAct && game.phase === 'choose' && die.state !== 'aside'
@@ -259,38 +278,47 @@
       <button onclick={() => chooseOrder(1)}>Roll second</button>
     </div>
   {:else}
-    <div class="play">
-      <Panels {game} {names} />
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+        <p class="turn-line">{choiceText}</p>
+      {/snippet}
 
-      <p class="status" aria-live="polite">{statusText}</p>
-      <p class="turn-line">{turnText}</p>
+      {#snippet surface()}
+        <div class="play">
+          <DiceTray
+            dice={game.dice}
+            canTap={(die) => canTap(die)}
+            ontap={tap}
+            {inAir}
+          />
 
-      <DiceTray
-        dice={game.dice}
-        canTap={(die) => canTap(die)}
-        ontap={tap}
-        {inAir}
-      />
+          <div class="actions">
+            <button
+              disabled={!humanCanAct || diceToRoll(game) === 0}
+              onclick={rollOn}>Roll</button
+            >
+            <button
+              disabled={!humanCanAct || !canContinue(game)}
+              onclick={bankTurn}>Bank</button
+            >
+          </div>
+        </div>
+      {/snippet}
 
-      <div class="actions">
-        <button
-          disabled={!humanCanAct || diceToRoll(game) === 0}
-          onclick={rollOn}>Roll</button
-        >
-        <button disabled={!humanCanAct || !canContinue(game)} onclick={bankTurn}
-          >Bank</button
-        >
-      </div>
-    </div>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over would grow the centred column and shunt the
          dice upwards just as the player looks at the result. `inert` keeps the
          hidden buttons out of the focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={startGame}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={startGame}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -398,6 +426,7 @@
      never pushes the dice down mid-turn. */
   .status {
     margin: 0;
+    max-width: 420px;
     font-size: 1rem;
     line-height: 1.3;
     min-height: calc(3 * 1.3em);
@@ -410,7 +439,7 @@
     margin: 0;
     font-size: 0.875rem;
     line-height: 1.3;
-    min-height: calc(2 * 1.3em);
+    min-height: 1.3em;
     color: var(--text-muted);
     text-align: center;
   }

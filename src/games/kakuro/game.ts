@@ -262,20 +262,31 @@ export function highlight(
   return null
 }
 
-/** The status line, in the same words at every difficulty. */
-export function statusText(game: Game): string {
-  if (isSolved(game)) return 'Solved!'
+/**
+ * The status line in two halves: the count, which a screen may draw as a tile
+ * instead, and what is worth saying besides. They join up as `statusText`.
+ */
+export function statusParts(game: Game): { count: string; note: string } {
+  if (isSolved(game)) return { count: '', note: 'Solved!' }
   const problems: string[] = []
   if (repeats(game).size > 0) problems.push('a digit repeats in a run')
   if (runStates(game).includes('wrong'))
     problems.push('a total does not add up')
-  const problem = problems.join(' and ')
+  const note = problems.join(' and ')
 
   const left = squaresLeft(game)
   // A full board that isn't solved says why, rather than counting zero.
-  if (left === 0) return `Every square is filled, but ${problem}.`
+  if (left === 0) {
+    return { count: '', note: `Every square is filled, but ${note}.` }
+  }
   const count = `${left} ${left === 1 ? 'square' : 'squares'} left`
-  return problem ? `${count} — ${problem}` : count
+  return { count: note ? `${count} — ` : count, note }
+}
+
+/** The status line, in the same words at every difficulty. */
+export function statusText(game: Game): string {
+  const { count, note } = statusParts(game)
+  return count + note
 }
 
 /**

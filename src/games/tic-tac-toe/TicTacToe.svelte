@@ -29,6 +29,7 @@
   import BoardGrid from './BoardGrid.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { router } from '../../lib/router.svelte'
 
   /** How long the computer "thinks", so its move doesn't appear instantly. */
@@ -36,7 +37,7 @@
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   let board = $state<Board>(emptyBoard())
-  let session = $state({ gamesPlayed: 0, firstWins: 0, secondWins: 0 })
+  const tally = createTally()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -55,26 +56,14 @@
         : `${turn}'s turn`,
   )
 
-  /** Each player keeps their mark for the whole session. */
-  const firstMark = $derived<Player>(roleOf(setup, 'X') === 'first' ? 'X' : 'O')
-  const secondMark = $derived<Player>(firstMark === 'X' ? 'O' : 'X')
-
   const stats = $derived<Stat[]>([
-    {
-      label: `${roleLabel(setup.mode, 'first')} (${firstMark})`,
-      value: session.firstWins,
-      unit: 'won',
-      active: !over && turn === firstMark,
-      pulse: true,
-    },
-    {
-      label: `${roleLabel(setup.mode, 'second')} (${secondMark})`,
-      value: session.secondWins,
-      unit: 'won',
-      active: !over && turn === secondMark,
-      pulse: true,
-    },
-    { label: 'Played', value: session.gamesPlayed },
+    ...versusStats(
+      setup,
+      (mark) => mark,
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : turn,
+    ),
+    { label: 'Played', value: tally.played },
   ])
 
   const awaitingComputer = $derived(
@@ -142,11 +131,7 @@
     if (!over || recordedFor === board) return
     recordedFor = board
 
-    session.gamesPlayed += 1
-    if (result.kind === 'won') {
-      if (roleOf(setup, result.winner) === 'first') session.firstWins += 1
-      else session.secondWins += 1
-    }
+    tally.record(result.kind === 'won' ? roleOf(setup, result.winner) : null)
   })
 
   // Drive the computer's turn.

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { bank, gameOf, newGame, rollFaces, toggle, type Game } from './game'
-import { points, statusLine, turnLine, type Names } from './text'
+import {
+  choiceLine,
+  points,
+  statusLine,
+  turnLine,
+  turnPoints,
+  type Names,
+} from './text'
 
 const NAMES: Names = ['Player 1', 'Player 2']
 
@@ -100,6 +107,18 @@ describe('turnLine', () => {
   it('flags hot dice', () => {
     const game = tap(gameOf({ aside: [1, 5, 5], faces: [3, 3, 3] }), 3, 4, 5)
     expect(turnLine(game)).toMatch(/Hot dice, next roll: 6 dice$/)
+  })
+})
+
+describe('the turn total and the choice apart', () => {
+  it('says the same as the one line', () => {
+    const start = newGame()
+    expect(turnPoints(start)).toBe(0)
+    expect(turnLine(start)).toBe('Turn total: 0 · Next roll: 6 dice')
+    const game = tap(gameOf({ aside: [1, 5, 5], faces: [3, 3, 3] }), 3)
+    expect(turnLine(game)).toBe(
+      `Turn total: ${points(turnPoints(game))} · ${choiceLine(game)}`,
+    )
   })
 })
 

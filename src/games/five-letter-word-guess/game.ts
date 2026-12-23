@@ -259,18 +259,40 @@ export function describeGuess(guess: Guess): string {
   return `${guess.word.toUpperCase()}: ${letters}.`
 }
 
-export function statusText(game: Game): string {
+/**
+ * The status line, with the guess count kept apart from the news it sits
+ * before or after, so a screen may draw the count as a tile instead. Joined
+ * up they are `statusText`.
+ */
+export interface StatusParts {
+  before: string
+  note: string
+  after: string
+}
+
+export function statusParts(game: Game): StatusParts {
+  const only = (note: string) => ({ before: '', note, after: '' })
   const state = status(game)
   const n = game.guesses.length
   const answer = game.answer.toUpperCase()
   if (state === 'won') {
-    return `Solved in ${n} of ${MAX_GUESSES}! The word was ${answer}.`
+    return only(`Solved in ${n} of ${MAX_GUESSES}! The word was ${answer}.`)
   }
-  if (state === 'lost') return `Out of guesses. The word was ${answer}.`
-  if (game.refusal) return game.refusal
+  if (state === 'lost') return only(`Out of guesses. The word was ${answer}.`)
+  if (game.refusal) return only(game.refusal)
   const next = `Guess ${guessNumber(game)} of ${MAX_GUESSES}.`
-  if (n === 0) return `${next} Type a five-letter word.`
-  return `${describeGuess(game.guesses[n - 1])} ${next}`
+  return n === 0
+    ? { before: `${next} `, note: 'Type a five-letter word.', after: '' }
+    : {
+        before: '',
+        note: describeGuess(game.guesses[n - 1]),
+        after: ` ${next}`,
+      }
+}
+
+export function statusText(game: Game): string {
+  const { before, note, after } = statusParts(game)
+  return before + note + after
 }
 
 /** One tile's letter and mark, for drawing and for its spoken label. */

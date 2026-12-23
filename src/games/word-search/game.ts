@@ -112,26 +112,51 @@ export function where(game: Game, cell: number): string {
   return `row ${row}, column ${column} (${letters[cell]})`
 }
 
-export function statusText(game: Game): string {
+/**
+ * The status line in two halves: the running count, which a screen may draw as a tile
+ * instead, and what is worth saying besides. The note comes first in `statusText`.
+ */
+export function statusParts(game: Game): { count: string; note: string } {
   const total = game.puzzle.placements.length
-  if (isSolved(game)) return `All ${total} words found. Puzzle solved!`
+  if (isSolved(game))
+    return { note: `All ${total} words found. Puzzle solved!`, count: '' }
   const last = game.last
   switch (last.kind) {
     case 'new':
-      return `Find ${total} words. Tap a word's first letter, then its last.`
+      return {
+        note: `Find ${total} words. Tap a word's first letter, then its last.`,
+        count: '',
+      }
     case 'started':
-      return `Started at ${where(game, last.cell)}. Tap the word's last letter, or this one again to cancel.`
+      return {
+        note: `Started at ${where(game, last.cell)}. Tap the word's last letter, or this one again to cancel.`,
+        count: '',
+      }
     case 'cancelled':
-      return 'Selection cancelled.'
+      return { note: 'Selection cancelled.', count: '' }
     case 'found':
-      return `Found ${last.word}! ${game.found.length} of ${total} words.`
+      return {
+        note: `Found ${last.word}!`,
+        count: ` ${game.found.length} of ${total} words.`,
+      }
     case 'already':
-      return `You have already found ${last.word}.`
+      return { note: `You have already found ${last.word}.`, count: '' }
     case 'none':
-      return `No word from the list runs from ${where(game, last.from)} to ${where(game, last.to)}.`
+      return {
+        note: `No word from the list runs from ${where(game, last.from)} to ${where(game, last.to)}.`,
+        count: '',
+      }
     case 'crooked':
-      return 'Words run in straight lines only: across, down or diagonally. Try again.'
+      return {
+        note: 'Words run in straight lines only: across, down or diagonally. Try again.',
+        count: '',
+      }
   }
+}
+
+export function statusText(game: Game): string {
+  const { note, count } = statusParts(game)
+  return note + count
 }
 
 /** The heading over the word list: the theme and the running count. */

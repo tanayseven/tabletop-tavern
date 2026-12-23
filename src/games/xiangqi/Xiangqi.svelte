@@ -29,6 +29,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import XiangqiBoard from './XiangqiBoard.svelte'
   import { DRAW_TEXT } from './text'
@@ -43,6 +46,7 @@
   const SIDE_LABEL: Record<Side, string> = { red: 'Red', black: 'Black' }
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
+  const tally = createTally()
   // Raw, not deeply proxied: a game is immutable and replaced whole.
   let game = $state.raw<Game>(newGame())
 
@@ -92,6 +96,21 @@
     const mover = `${sideLabelOf(turn)} to move`
     return result.check ? `${mover} — in check!` : mover
   })
+
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(
+    result.kind === 'in-progress' && !result.check && !notice,
+  )
+
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => (mark === MARK_OF.red ? SIDE_LABEL.red : SIDE_LABEL.black),
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : MARK_OF[turn],
+    ),
+    { label: 'Played', value: tally.played },
+  ])
 
   function choose(mode: Mode) {
     setup = { ...setup, mode }
@@ -156,6 +175,17 @@
     // Same mode, difficulty and sides — only the board is reset.
     resetBoard()
   }
+
+  // Tally each game exactly once, the moment it ends. A plain variable, not
+  // state: it is only a guard.
+  let recordedFor: Game | null = null
+  $effect(() => {
+    if (!over || recordedFor === game) return
+    recordedFor = game
+    tally.record(
+      result.kind === 'won' ? roleOf(setup, MARK_OF[result.winner]) : null,
+    )
+  })
 
   // Drive the computer's turn. The search runs *after* the delay, so its cost
   // is on top of it -- which is why Hard is bounded by a node budget.
@@ -245,36 +275,46 @@
       </button>
     </div>
   {:else}
-    <div class="status-row">
-      <p class="status" aria-live="polite">{statusText}</p>
-      <!-- On the Play screen rather than in setup: a player may want to flip
+    <HudLayout {stats} boardWidth="calc(min(90vw, 55vh, 420px) * 0.9 + 14px)">
+      {#snippet above()}
+        <div class="status-row">
+          <p class="status" aria-live="polite">
+            <span class:sr-only={plainTurn}>{statusText}</span>
+          </p>
+          <!-- On the Play screen rather than in setup: a player may want to flip
            it mid-game to check which piece is which. -->
-      <button
-        class="labels-switch"
-        role="switch"
-        aria-checked={labels === 'letters'}
-        onclick={toggleLabels}>Letters</button
-      >
-    </div>
+          <button
+            class="labels-switch"
+            role="switch"
+            aria-checked={labels === 'letters'}
+            onclick={toggleLabels}>Letters</button
+          >
+        </div>
+      {/snippet}
 
-    <XiangqiBoard
-      bind:this={boardRef}
-      {game}
-      {bottom}
-      {labels}
-      locked={over || awaitingComputer}
-      onmove={commit}
-      onnotice={(text) => (notice = text)}
-    />
+      {#snippet surface()}
+        <XiangqiBoard
+          bind:this={boardRef}
+          {game}
+          {bottom}
+          {labels}
+          locked={over || awaitingComputer}
+          onmove={commit}
+          onnotice={(text) => (notice = text)}
+        />
+      {/snippet}
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -287,6 +327,7 @@
      pre-game screens stay on the shell tokens while the board takes the
      --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -420,6 +461,14 @@
 
   .back:hover {
     color: var(--text);
+  }
+
+  /* Short windows put the stats above the board too: every row gives up a
+     little, so the endgame buttons still fit. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 8px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

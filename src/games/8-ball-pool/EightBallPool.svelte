@@ -15,17 +15,19 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { applyPlan, chooseShot, DIFFICULTIES } from './ai'
   import PoolTable, { RAIL } from './PoolTable.svelte'
   import {
     callPocket,
     canShoot,
-    groupsText,
     mustCall,
     newRack,
     other,
     placeCue,
     placeProblem,
+    remaining,
     resolve,
     statusText,
     type Game,
@@ -56,6 +58,16 @@
   const MAX_TICKS_PER_FRAME = 12
   /** How far one press of a move button or arrow key nudges the cue ball. */
   const NUDGE = 0.5
+
+  /**
+   * The table departs from the shared board rule (see the design doc): its
+   * width is the smallest of 90vw, 37.5vh and 420px, sized for a 1-by-2 shape.
+   * The fourth term keeps the screen from scrolling once the header, status,
+   * tiles and controls are counted -- it only bites below about 880px tall.
+   */
+  const TABLE_WIDTH =
+    'min(90vw, 37.5vh, 420px, ' +
+    'calc((100vh - 218px - var(--hud-row)) * 57 / 107))'
 
   /** Short visible labels for the pocket buttons, in POCKETS order. */
   const POCKET_GLYPHS = ['↖', '↗', '←', '→', '↙', '↘']
@@ -117,8 +129,18 @@
           statusText(game, names) +
             (awaitingComputer ? ' The computer is thinking…' : ''),
   )
-  const groupsLong = $derived(groupsText(game, names))
-  const groupsShort = $derived(groupsText(game, names, true))
+  const stats = $derived<Stat[]>(
+    ([0, 1] as const).map((seat) => {
+      const group = game.groups?.[seat]
+      return {
+        label: names[seat],
+        value: group ? remaining(game, group) : '–',
+        // Until a ball decides the groups the table is open to both.
+        unit: group ?? 'open',
+        active: !over && game.turn === seat,
+      }
+    }),
+  )
 
   const cue = $derived(balls[0])
   const showAim = $derived(!rolling && !over && !cue.down)
@@ -490,110 +512,119 @@
       >
     </div>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-    <p class="groups">
-      <span class="long">{groupsLong}</span>
-      <span class="short">{groupsShort}</span>
-    </p>
+    <HudLayout {stats} boardWidth={TABLE_WIDTH}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
+      {/snippet}
 
-    <PoolTable
-      bind:svg
-      {balls}
-      {drops}
-      {aim}
-      {showAim}
-      {called}
-      placing={placing && inHand}
-      label={tableLabel}
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={() => (dragging = false)}
-      onpointercancel={() => (dragging = false)}
-      onkeydown={onKeyDown}
-    />
-
-    <div class="controls">
-      <div class="row shot-row">
-        <button
-          aria-label="Turn aim left"
-          disabled={!humanCanAct}
-          onclick={() => turn(-1)}>↺</button
-        >
-        <button
-          aria-label="Turn aim right"
-          disabled={!humanCanAct}
-          onclick={() => turn(1)}>↻</button
-        >
-        <label class="power">
-          <span>Power</span>
-          <input
-            type="range"
-            aria-label="Power"
-            min="1"
-            max="100"
-            value={Math.round(power)}
-            disabled={!humanCanAct}
-            oninput={(e) => setPower(Number(e.currentTarget.value))}
+      {#snippet surface()}
+        <div class="table-size">
+          <PoolTable
+            bind:svg
+            {balls}
+            {drops}
+            {aim}
+            {showAim}
+            {called}
+            placing={placing && inHand}
+            label={tableLabel}
+            onpointerdown={onPointerDown}
+            onpointermove={onPointerMove}
+            onpointerup={() => (dragging = false)}
+            onpointercancel={() => (dragging = false)}
+            onkeydown={onKeyDown}
           />
-          <span class="power-value" aria-hidden="true">{Math.round(power)}</span
-          >
-        </label>
-        <button class="shoot" disabled={!shootable} onclick={shoot}
-          >Shoot</button
-        >
-      </div>
+        </div>
+      {/snippet}
 
-      <div class="row hand-row">
-        <button
-          class="place"
-          aria-label="Place cue ball"
-          aria-pressed={placing && inHand}
-          disabled={!inHand}
-          onclick={() => (placing = !placing)}>Place</button
-        >
-        <button
-          aria-label="Move cue ball up"
-          disabled={!(inHand && placing)}
-          onclick={() => nudge(0, -NUDGE)}>↑</button
-        >
-        <button
-          aria-label="Move cue ball down"
-          disabled={!(inHand && placing)}
-          onclick={() => nudge(0, NUDGE)}>↓</button
-        >
-        <button
-          aria-label="Move cue ball left"
-          disabled={!(inHand && placing)}
-          onclick={() => nudge(-NUDGE, 0)}>←</button
-        >
-        <button
-          aria-label="Move cue ball right"
-          disabled={!(inHand && placing)}
-          onclick={() => nudge(NUDGE, 0)}>→</button
-        >
-      </div>
-    </div>
+      {#snippet below()}
+        <div class="controls">
+          <div class="row shot-row">
+            <button
+              aria-label="Turn aim left"
+              disabled={!humanCanAct}
+              onclick={() => turn(-1)}>↺</button
+            >
+            <button
+              aria-label="Turn aim right"
+              disabled={!humanCanAct}
+              onclick={() => turn(1)}>↻</button
+            >
+            <label class="power">
+              <span>Power</span>
+              <input
+                type="range"
+                aria-label="Power"
+                min="1"
+                max="100"
+                value={Math.round(power)}
+                disabled={!humanCanAct}
+                oninput={(e) => setPower(Number(e.currentTarget.value))}
+              />
+              <span class="power-value" aria-hidden="true"
+                >{Math.round(power)}</span
+              >
+            </label>
+            <button class="shoot" disabled={!shootable} onclick={shoot}
+              >Shoot</button
+            >
+          </div>
 
-    <!-- The pocket buttons and the end-of-game row share one slot: the pockets
+          <div class="row hand-row">
+            <button
+              class="place"
+              aria-label="Place cue ball"
+              aria-pressed={placing && inHand}
+              disabled={!inHand}
+              onclick={() => (placing = !placing)}>Place</button
+            >
+            <button
+              aria-label="Move cue ball up"
+              disabled={!(inHand && placing)}
+              onclick={() => nudge(0, -NUDGE)}>↑</button
+            >
+            <button
+              aria-label="Move cue ball down"
+              disabled={!(inHand && placing)}
+              onclick={() => nudge(0, NUDGE)}>↓</button
+            >
+            <button
+              aria-label="Move cue ball left"
+              disabled={!(inHand && placing)}
+              onclick={() => nudge(-NUDGE, 0)}>←</button
+            >
+            <button
+              aria-label="Move cue ball right"
+              disabled={!(inHand && placing)}
+              onclick={() => nudge(NUDGE, 0)}>→</button
+            >
+          </div>
+        </div>
+
+        <!-- The pocket buttons and the end-of-game row share one slot: the pockets
          are never needed once the rack is over. Both are always rendered and
          only hidden, so the column never grows or shrinks under the table. -->
-    <div class="slot">
-      <div class="row pockets" class:hidden={over} inert={over}>
-        <span class="call-label" aria-hidden="true">Call the 8:</span>
-        {#each POCKETS as pocket, i (i)}
-          <button
-            aria-label={`Call the ${pocket.name} pocket for the 8`}
-            aria-pressed={called === i}
-            disabled={!calling}
-            onclick={() => choosePocket(i)}>{POCKET_GLYPHS[i]}</button
-          >
-        {/each}
-      </div>
-      <div class="row endgame" class:hidden={!over} inert={!over}>
-        <button onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+        <div class="slot">
+          <div class="row pockets" class:hidden={over} inert={over}>
+            <span class="call-label" aria-hidden="true">Call the 8:</span>
+            {#each POCKETS as pocket, i (i)}
+              <button
+                aria-label={`Call the ${pocket.name} pocket for the 8`}
+                aria-pressed={called === i}
+                disabled={!calling}
+                onclick={() => choosePocket(i)}>{POCKET_GLYPHS[i]}</button
+              >
+            {/each}
+          </div>
+          <div class="row endgame" class:hidden={!over} inert={!over}>
+            <button onclick={playAgain}>Play Again</button>
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if setupStep !== 'play'}
@@ -607,6 +638,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    --hud-gap: 3px;
     gap: 3px;
     width: 100%;
     color: var(--game-text);
@@ -676,27 +708,9 @@
     text-align: center;
   }
 
-  .groups {
-    margin: 0;
-    font-size: 0.8125rem;
-    line-height: 1.25;
-    color: var(--text-muted);
-    text-align: center;
-    white-space: nowrap;
-  }
-
-  .groups .short {
-    display: none;
-  }
-
-  /*
-   * The table departs from the shared board rule (see the design doc): its
-   * width is the smallest of 90vw, 37.5vh and 420px, sized for a 1-by-2 shape.
-   * The fourth term keeps the screen from scrolling once the header, status
-   * and controls are counted -- it only bites below about 880px tall.
-   */
-  .game {
-    --table-width: min(90vw, 37.5vh, 420px, calc((100vh - 240px) * 57 / 107));
+  .table-size {
+    --table-width: var(--hud-board);
+    display: contents;
   }
 
   .controls {
@@ -806,7 +820,7 @@
   }
 
   /* Short of the default window's height, the shot row and the ball-in-hand
-     row merge into one, and the groups line shortens. */
+     row merge into one. */
   @media (max-height: 879px) {
     .controls {
       flex-direction: row;
@@ -828,26 +842,6 @@
 
     .power input {
       width: 56px;
-    }
-
-    .groups .long {
-      display: none;
-    }
-
-    .groups .short {
-      display: inline;
-    }
-  }
-
-  /* The long groups line needs about 400px; a narrower window takes the
-     short form rather than scrolling sideways. */
-  @media (max-width: 479px) {
-    .groups .long {
-      display: none;
-    }
-
-    .groups .short {
-      display: inline;
     }
   }
 

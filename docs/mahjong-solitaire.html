@@ -482,8 +482,10 @@
           </li>
           <li>
             A status line describing the selection, refused moves, hints and the
-            result, and an info line with tiles left, free pairs and shuffles
-            left.
+            result, and tiles showing how many tiles and free pairs are left,
+            beside the table when the window has room for both, and directly
+            above it when it doesn't. The Shuffle button shows how many shuffles
+            are left.
           </li>
           <li>"Deal Again" and "Back to Menu" once the game ends.</li>
           <li>
@@ -1055,9 +1057,9 @@
         <h4>Interface and layout</h4>
         <ul>
           <li>
-            When on, the clock and score join the info line, which already holds
-            tiles left and shuffles; at 400 by 600 it may shorten its labels but
-            stays one line so the board does not move.
+            When on, the clock and score join the tiles for tiles left and free
+            pairs; at 400 by 600 they may shorten their labels but stay in one
+            row so the board does not move.
           </li>
           <li>
             A "Statistics" button on the layout-choice screen opens a simple
@@ -1080,7 +1082,7 @@
             be tested on each.
           </li>
           <li>
-            Changes the result message and info line of the first version.
+            Changes the result message and stat tiles of the first version.
           </li>
         </ul>
         <h4>Testing</h4>
@@ -1101,7 +1103,7 @@
             Statistics survive a reload and an app restart; reset clears them
             after confirming.
           </li>
-          <li>The info line stays on one line at 400 by 600.</li>
+          <li>The stat tiles stay in one row at 400 by 600.</li>
         </ul>
         <h4>Open questions</h4>
         <ol>
@@ -1384,8 +1386,8 @@
           <li>
             Should blocked tiles look different from free ones? Assumed: no.
             Seeing which tiles are free is part of the game; screen-reader users
-            hear it in each tile's name, and the info line shows how many free
-            pairs exist.
+            hear it in each tile's name, and a tile shows how many free pairs
+            exist.
           </li>
           <li>
             Should Undo be limited? Assumed: no, unlimited back to the start of

@@ -26,10 +26,13 @@
     type PlayerCount,
     type Seat,
   } from './game'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import BidControls from './BidControls.svelte'
   import SeatRow from './SeatRow.svelte'
   import { back, EMPTY_SETUP, stepFor, type LiarsSetup } from './setup'
   import {
+    bidText,
     openingLead,
     openingText,
     seatLabel,
@@ -88,6 +91,11 @@
       firstRound && setup.opening ? openingLead(setup.opening) : '',
     ),
   )
+
+  const stats = $derived<Stat[]>([
+    { label: 'Dice in play', value: diceInPlay },
+    { label: 'Current bid', value: game.bid ? bidText(game.bid) : 'None' },
+  ])
 
   const hint = $derived.by(() => {
     if (game.phase === 'reveal') return 'Press Next round to go on.'
@@ -267,57 +275,65 @@
       </div>
     {/if}
   {:else}
-    <div class="column">
-      <p class="status" aria-live="polite">
-        {status}
-      </p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          {status}
+        </p>
+      {/snippet}
 
-      <div class="table" role="group" aria-label="Liar's Dice table">
-        {#each seats as seat (seat)}
-          <SeatRow
-            name={seatName(seat)}
-            note={seatNote(game, seat)}
-            label={seatLabel(game, seat)}
-            diceLabel={seat === PERSON
-              ? 'Your dice'
-              : `${seatName(seat)}'s dice`}
-            turn={game.phase === 'bidding' && game.turn === seat}
-            out={game.counts[seat] === 0}
-            slots={slots(seat).map((value) => ({
-              value,
-              shown: shown(seat),
-              counts: countsNow(value),
-            }))}
-            rolling={roller.rolling}
-          />
-        {/each}
-      </div>
+      {#snippet surface()}
+        <div class="table" role="group" aria-label="Liar's Dice table">
+          {#each seats as seat (seat)}
+            <SeatRow
+              name={seatName(seat)}
+              note={seatNote(game, seat)}
+              label={seatLabel(game, seat)}
+              diceLabel={seat === PERSON
+                ? 'Your dice'
+                : `${seatName(seat)}'s dice`}
+              turn={game.phase === 'bidding' && game.turn === seat}
+              out={game.counts[seat] === 0}
+              slots={slots(seat).map((value) => ({
+                value,
+                shown: shown(seat),
+                counts: countsNow(value),
+              }))}
+              rolling={roller.rolling}
+            />
+          {/each}
+        </div>
+      {/snippet}
 
-      <BidControls
-        bind:selection
-        {diceInPlay}
-        enabled={yourTurn}
-        {problem}
-        canLiar={canCallLiar(game)}
-        {hint}
-        onbid={bid}
-        onliar={liar}
-      >
-        {#snippet extra()}
-          <button disabled={game.phase !== 'reveal'} onclick={next}
-            >Next round</button
+      {#snippet below()}
+        <div class="column">
+          <BidControls
+            bind:selection
+            {diceInPlay}
+            enabled={yourTurn}
+            {problem}
+            canLiar={canCallLiar(game)}
+            {hint}
+            onbid={bid}
+            onliar={liar}
           >
-        {/snippet}
-      </BidControls>
+            {#snippet extra()}
+              <button disabled={game.phase !== 'reveal'} onclick={next}
+                >Next round</button
+              >
+            {/snippet}
+          </BidControls>
+        </div>
 
-      <!-- Always rendered, only hidden, so the row keeps its space in the
+        <!-- Always rendered, only hidden, so the row keeps its space in the
            column. `inert` keeps the hidden buttons out of the focus order and
            the accessibility tree until the game ends. -->
-      <div class="choices row endgame" class:hidden={!over} inert={!over}>
-        <button onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -329,6 +345,7 @@
   /* Same shape as the Tic Tac Toe screens: pre-game screens on the shell
      tokens, the table on the --game-* set. */
   .game {
+    --hud-gap: 10px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -428,14 +445,11 @@
     max-width: 420px;
   }
 
-  /* No board here, so the app's one board sizing rule sets the width of a
-     single centred column instead: status, seats, bid controls, end row. */
+  /* No board here, so the app's one board sizing rule sets the width of the
+     seats and the bid controls instead. */
+  .table,
   .column {
-    --column: min(90vw, 55vh, 420px);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    width: var(--column);
+    width: min(90vw, 55vh, 420px);
   }
 
   /* Up to three lines after a challenge; the height is reserved so the
@@ -444,6 +458,7 @@
      column at the 400x600 minimum. */
   .status {
     margin: 0;
+    width: min(90vw, 55vh, 420px);
     font-size: 0.9rem;
     line-height: 1.35;
     min-height: calc(3 * 1.35em);
@@ -454,6 +469,22 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+
+  /* At the smallest windows the rows close up, to make room for the tiles. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 6px;
+    }
+
+    .table {
+      gap: 2px;
+    }
+
+    .choices.row button {
+      padding: 6px 12px;
+      font-size: 1rem;
+    }
   }
 
   .back {

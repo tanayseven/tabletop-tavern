@@ -778,8 +778,11 @@
             <em>not</em> break hearts.
           </li>
           <li>
-            A line under the table always says whether hearts are broken, so
-            nobody has to remember.
+            A tile always says whether hearts are broken, so nobody has to
+            remember. It sits with the hand number and the passing direction,
+            beside the table when the window has room for both, and directly
+            above it when it doesn't. Each player's scores stay in their own box
+            on the table.
           </li>
         </ul>
         <h3>Scoring</h3>
@@ -954,13 +957,13 @@
           bigger than 90% of the width, 55% of the height or 420 pixels. A
           Hearts table at that size leaves no room for the hand under it at the
           minimum window: at 400 by 600 the table would be 330 pixels and the
-          hand another 125, and with the status line, the info line and the
-          buttons the screen would need about 700 pixels. So Hearts keeps the
-          same 420-pixel cap and the same 90% width limit, but sizes the table
-          so that <em>the table and the hand together</em> fit the height. This
-          is a deliberate difference from the Tic Tac Toe rule, made for the
-          same reason Solitaire's doc gives for its own: a hand of cards is not
-          a board.
+          hand another 125, and with the status line, the tiles and the buttons
+          the screen would need about 700 pixels. So Hearts keeps the same
+          420-pixel cap and the same 90% width limit, but sizes the table so
+          that <em>the table and the hand together</em> fit the height. This is
+          a deliberate difference from the Tic Tac Toe rule, made for the same
+          reason Solitaire's doc gives for its own: a hand of cards is not a
+          board.
         </p>
         <ul>
           <li>
@@ -1466,8 +1469,8 @@
         <ul>
           <li>
             Setup gains a "Rules" step with two on/off switches and a one-line
-            description of each. The info line under the table lists the options
-            in force.
+            description of each. A line under the table lists the options in
+            force.
           </li>
           <li>
             The moon choice is two buttons in the reserved action row, so the

@@ -18,6 +18,8 @@
     type Aim,
   } from './aim'
   import { accumulate } from './clock'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import CourseView from './CourseView.svelte'
   import Scorecard from './Scorecard.svelte'
   import {
@@ -130,12 +132,17 @@
       .join(' '),
   )
 
-  const readoutText = $derived(
-    over
-      ? 'Round over'
-      : `Hole ${game.hole + 1} · par ${hole.par} · stroke ${game.strokes + 1}` +
-          ` · aim ${bearing(aim)}° · power ${percent(aim)}%`,
-  )
+  // The stroke about to be played; once the round is over there is none.
+  const stats = $derived<Stat[]>([
+    { label: 'Hole', value: `${game.hole + 1}/${game.holes.length}` },
+    {
+      label: 'Stroke',
+      value: over ? '–' : game.strokes + 1,
+      detail: `par ${hole.par}`,
+    },
+    { label: 'Aim', value: `${bearing(aim)}°` },
+    { label: 'Power', value: `${percent(aim)}%` },
+  ])
 
   const courseLabel = $derived(
     `Course, hole ${game.hole + 1}, ${hole.name}. ` +
@@ -517,105 +524,113 @@
       <button onclick={teeOff}>Tee off</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{statusText}</p>
+      {/snippet}
 
-    <div class="course-wrap">
-      <CourseView
-        bind:svg={course}
-        {hole}
-        {gates}
-        ball={over ? null : game.ball}
-        aim={game.phase === 'aim' && !over
-          ? { x1: game.ball.x, y1: game.ball.y, x2: aimEnd.x, y2: aimEnd.y }
-          : null}
-        {trail}
-        {ripple}
-        drawKey={`${game.hole}/${game.order.join()}`}
-        label={courseLabel}
-        onkeydown={onKey}
-        onpointerdown={onPointerDown}
-        onpointermove={onPointerMove}
-        onpointerup={(e) => onPointerUp(e)}
-        onpointercancel={(e) => onPointerUp(e, true)}
-      />
+      {#snippet surface()}
+        <div class="course-wrap">
+          <CourseView
+            bind:svg={course}
+            {hole}
+            {gates}
+            ball={over ? null : game.ball}
+            aim={game.phase === 'aim' && !over
+              ? { x1: game.ball.x, y1: game.ball.y, x2: aimEnd.x, y2: aimEnd.y }
+              : null}
+            {trail}
+            {ripple}
+            drawKey={`${game.hole}/${game.order.join()}`}
+            label={courseLabel}
+            onkeydown={onKey}
+            onpointerdown={onPointerDown}
+            onpointermove={onPointerMove}
+            onpointerup={(e) => onPointerUp(e)}
+            onpointercancel={(e) => onPointerUp(e, true)}
+          />
 
-      <div class="card" class:open={scorecardOpen}>
-        <Scorecard {game} {player} {over} {name} />
-      </div>
-    </div>
+          <div class="card" class:open={scorecardOpen}>
+            <Scorecard {game} {player} {over} {name} />
+          </div>
+        </div>
+      {/snippet}
 
-    <p class="readout">{readoutText}</p>
-
-    <!-- The aim buttons and the end-of-round row share one grid cell: the
+      {#snippet below()}
+        <!-- The aim buttons and the end-of-round row share one grid cell: the
          buttons are no use once the round is over. Both are always rendered
          and only hidden, so the cell keeps its size and the column never
          jumps -- inserting the row at the end of the round would grow the
          centred column and shunt the course upwards. `inert` keeps whichever
          is hidden out of the focus order and the accessibility tree. -->
-    <div class="dock">
-      <div class="controls" class:hidden={over} inert={over}>
-        <button
-          aria-label="Aim left"
-          disabled={!canAct}
-          onclick={() => turn(-AIM_STEP)}
-        >
-          <span aria-hidden="true">◀</span><span
-            class="label"
-            aria-hidden="true">Aim</span
-          >
-        </button>
-        <button
-          aria-label="Aim right"
-          disabled={!canAct}
-          onclick={() => turn(AIM_STEP)}
-        >
-          <span class="label" aria-hidden="true">Aim</span><span
-            aria-hidden="true">▶</span
-          >
-        </button>
-        <button
-          aria-label="Power down"
-          disabled={!canAct}
-          onclick={() => power(-POWER_STEP)}
-        >
-          <span class="label" aria-hidden="true">Power</span><span
-            aria-hidden="true">−</span
-          >
-        </button>
-        <button
-          aria-label="Power up"
-          disabled={!canAct}
-          onclick={() => power(POWER_STEP)}
-        >
-          <span class="label" aria-hidden="true">Power</span><span
-            aria-hidden="true">+</span
-          >
-        </button>
-        <button class="putt" disabled={!canAct} onclick={putt}>Putt</button>
-      </div>
-      <div class="choices row endgame" class:hidden={!over} inert={!over}>
-        <button onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+        <div class="dock">
+          <div class="controls" class:hidden={over} inert={over}>
+            <button
+              aria-label="Aim left"
+              disabled={!canAct}
+              onclick={() => turn(-AIM_STEP)}
+            >
+              <span aria-hidden="true">◀</span><span
+                class="label"
+                aria-hidden="true">Aim</span
+              >
+            </button>
+            <button
+              aria-label="Aim right"
+              disabled={!canAct}
+              onclick={() => turn(AIM_STEP)}
+            >
+              <span class="label" aria-hidden="true">Aim</span><span
+                aria-hidden="true">▶</span
+              >
+            </button>
+            <button
+              aria-label="Power down"
+              disabled={!canAct}
+              onclick={() => power(-POWER_STEP)}
+            >
+              <span class="label" aria-hidden="true">Power</span><span
+                aria-hidden="true">−</span
+              >
+            </button>
+            <button
+              aria-label="Power up"
+              disabled={!canAct}
+              onclick={() => power(POWER_STEP)}
+            >
+              <span class="label" aria-hidden="true">Power</span><span
+                aria-hidden="true">+</span
+              >
+            </button>
+            <button class="putt" disabled={!canAct} onclick={putt}>Putt</button>
+          </div>
+          <div class="choices row endgame" class:hidden={!over} inert={!over}>
+            <button onclick={playAgain}>Play Again</button>
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
 
-    <div class="clock-row">
-      <button
-        class="pause"
-        aria-pressed={paused}
-        disabled={over}
-        onclick={() => (paused = !paused)}
-      >
-        {paused ? 'Resume' : 'Pause'}
-      </button>
-      <button
-        class="card-toggle"
-        aria-expanded={scorecardOpen}
-        onclick={() => (scorecardOpen = !scorecardOpen)}
-      >
-        Scorecard
-      </button>
-    </div>
+        <div class="clock-row">
+          <button
+            class="pause"
+            aria-pressed={paused}
+            disabled={over}
+            onclick={() => (paused = !paused)}
+          >
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+          <button
+            class="card-toggle"
+            aria-expanded={scorecardOpen}
+            onclick={() => (scorecardOpen = !scorecardOpen)}
+          >
+            Scorecard
+          </button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -628,6 +643,7 @@
      course on the --game-* set (its surfaces are drawn by CourseView). */
   .game {
     --course-size: min(90vw, 55vh, 420px);
+    --hud-gap: 6px;
 
     display: flex;
     flex-direction: column;
@@ -791,14 +807,6 @@
     gap: 6px;
   }
 
-  .readout {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-muted);
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-  }
-
   /* An explicit column, not auto: the end-of-round row sizes itself as a
      percentage of it. */
   .dock {
@@ -879,6 +887,19 @@
 
     .controls .label {
       display: none;
+    }
+  }
+
+  /* At the smallest windows the rows close up, to make room for the tiles. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 3px;
+    }
+
+    .status {
+      height: calc(3 * 1.2em);
+      font-size: 0.8125rem;
+      line-height: 1.2;
     }
   }
 

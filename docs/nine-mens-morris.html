@@ -490,8 +490,8 @@
           </li>
           <li>
             A status line saying whose turn it is and what they must do, and a
-            line of counts showing each player's pieces in hand and on the
-            board.
+            tile for each player with their pieces on the board and in hand,
+            marked when it is their turn.
           </li>
           <li>
             "Play Again" (a fresh game, keeping the same setup) and "Back to
@@ -726,7 +726,7 @@
             <strong>Draw by inactivity</strong> — once placing has finished, if
             one hundred moves in a row (fifty by each player) pass without any
             piece being removed, the game is drawn. The count restarts at zero
-            after every removal and is shown in the counts line.
+            after every removal and is shown on a tile of its own.
           </li>
           <li>
             Tournament rule sets differ in their draw rules. These two are the
@@ -868,11 +868,12 @@
             window.
           </li>
           <li>
-            The status line and the counts line sit above and below the board.
-            The counts can need two lines at the minimum width, so they always
-            reserve two lines' height; the board never moves when they change.
-            The end-of-game buttons keep their space reserved throughout, as in
-            the other games.
+            The status line sits above the board. The tiles for the two players
+            and for moves without a removal sit beside the board when the window
+            has room for both, and directly above it when it doesn't. They keep
+            their size as the counts change, so the board never moves. The
+            end-of-game buttons keep their space reserved throughout, as in the
+            other games.
           </li>
           <li>
             The grid sets both its columns and its rows, and every point sets

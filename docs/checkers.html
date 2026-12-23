@@ -541,8 +541,15 @@
           </li>
           <li>Highlighting of the last move played.</li>
           <li>
-            A status line showing whose move it is, whether a capture is
-            compulsory, or the result.
+            A status line saying when a capture is compulsory, and the result.
+          </li>
+          <li>
+            Stat tiles: one for each player, naming their side and counting the
+            games they have won since setup, and one for games played. The tile
+            of the player to move carries a ring and a pointer, never colour
+            alone. They sit to the right of the board when the window has room
+            for both, and in a row directly above it when it doesn't. Nothing is
+            saved when the players leave.
           </li>
           <li>
             "Play Again" (a fresh game, keeping the same setup) and "Back to
@@ -736,7 +743,9 @@
             A status line: whose move it is and which side they play, a reminder
             when a capture is compulsory, a reminder to keep going partway
             through a multi-jump, or the result and its reason once the game
-            ends.
+            ends. On an ordinary turn with nothing to add, the tiles show whose
+            move it is and the line is only read out; its space stays reserved,
+            so the board never moves.
           </li>
           <li>
             The selected piece and every square it may legally move or jump to.

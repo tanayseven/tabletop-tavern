@@ -519,7 +519,11 @@
             setting to turn this off.
           </li>
           <li>Undo, back to the start of the deal, and Restart Deal.</li>
-          <li>A move counter.</li>
+          <li>
+            A move counter and the deal number, shown as tiles beside the table
+            when the window has room for both, and directly above it when it
+            doesn't.
+          </li>
           <li>
             The game finishing itself once it can no longer be lost (a
             consequence of auto-move, below).
@@ -575,9 +579,9 @@
         </p>
         <p>
           The "Auto-move" setting can also be changed during play, from a switch
-          beside the move counter; it takes effect at once. The number of free
-          cells cannot be changed mid-game — changing it on the options screen
-          always starts the deal again from the beginning.
+          above the table; it takes effect at once. The number of free cells
+          cannot be changed mid-game — changing it on the options screen always
+          starts the deal again from the beginning.
         </p>
 
         <h2>Difficulty</h2>
@@ -1000,9 +1004,9 @@
             card shows a strip about a third of a card's width — about 23 pixels
             at the default size, 14 at the minimum. That column is about 500
             pixels tall at the default size and about 305 at the minimum. With
-            the top row, status line and buttons, the screen fits in 900 pixels
-            and, just, in 600. If a column would run off the bottom, its cards
-            squeeze closer together rather than the screen scrolling.
+            the top row, status line, buttons and tiles, the screen fits in 900
+            pixels and, just, in 600. If a column would run off the bottom, its
+            cards squeeze closer together rather than the screen scrolling.
           </li>
           <li>
             <strong>Width beyond 600.</strong> Cards stop growing at about 75

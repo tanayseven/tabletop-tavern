@@ -1,11 +1,14 @@
 <script lang="ts">
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import {
     isSolved,
     mark,
     newGame,
-    statusText,
+    matchedLines,
+    statusParts,
     type Action,
     type Game,
     type Tool,
@@ -35,7 +38,16 @@
   let newPuzzleButton = $state<HTMLButtonElement>()
 
   const solved = $derived(game !== null && isSolved(game))
-  const status = $derived(game ? statusText(game) : '')
+  const parts = $derived(game ? statusParts(game) : { count: '', note: '' })
+  const stats = $derived.by<Stat[]>(() => {
+    if (!game) return []
+    const unit = `of ${game.puzzle.size}`
+    const matched = matchedLines(game)
+    return [
+      { label: 'Rows done', value: matched.rows, unit },
+      { label: 'Columns done', value: matched.columns, unit },
+    ]
+  })
 
   function start(level: PuzzleDifficulty) {
     difficulty = level
@@ -89,30 +101,45 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <PuzzleGrid
-      bind:this={grid}
-      {game}
-      {tool}
-      bind:selected
-      locked={solved}
-      onmark={apply}
-    />
-
-    <!-- The tool switch and the end-of-puzzle buttons share one space,
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class="sr-only">{parts.count}</span><span class="note"
+            >{parts.note}</span
+          >
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <PuzzleGrid
+          bind:this={grid}
+          game={current}
+          {tool}
+          bind:selected
+          locked={solved}
+          onmark={apply}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- The tool switch and the end-of-puzzle buttons share one space,
          reserved from the start, so the grid never moves when one gives way
          to the other. Each is hidden with visibility and `inert`. -->
-    <div class="controls">
-      <ToolSwitch bind:tool hidden={solved} />
+        <div class="controls">
+          <ToolSwitch bind:tool hidden={solved} />
 
-      <div class="endgame" class:hidden={!solved} inert={!solved}>
-        <button bind:this={newPuzzleButton} onclick={newPuzzle}
-          >New Puzzle</button
-        >
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+          <div class="endgame" class:hidden={!solved} inert={!solved}>
+            <button bind:this={newPuzzleButton} onclick={newPuzzle}
+              >New Puzzle</button
+            >
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -120,6 +147,7 @@
   /* Same shape as the Sudoku screens. The puzzle takes the --game-* set; the
      buttons around it stay on the shell roles. */
   .game {
+    --hud-gap: var(--gap-grid);
     /* The one sizing rule every square board in the app shares -- here it
        holds the clues as well as the cells. */
     --board-size: min(90vw, 55vh, 420px);
@@ -191,14 +219,22 @@
     text-decoration: underline;
   }
 
+  /* Written to follow the count, which only screen readers hear here. */
+  .note {
+    display: inline-block;
+  }
+
+  .note::first-letter {
+    text-transform: uppercase;
+  }
+
   .status {
     margin: 0;
     font-size: 1rem;
     line-height: 1.3;
-    /* Three lines reserved: the over-full warning lengthens the text to that
-       at the minimum window, and the grid below must not move when it
-       appears. */
-    min-height: 3.9em;
+    /* Always one line tall, so the grid below never moves when the over-full
+       warning appears. */
+    min-height: 1.3em;
     max-width: var(--board-size);
     text-align: center;
   }

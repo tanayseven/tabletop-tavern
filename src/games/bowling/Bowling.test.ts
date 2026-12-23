@@ -138,9 +138,12 @@ describe('Bowling', () => {
     expect(
       screen.getByText('Start: centre · Aim: straight'),
     ).toBeInTheDocument()
+    expect(screen.getByLabelText('Ball: 2')).toBeInTheDocument()
     expect(
-      screen.getByText('Standing: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 (10 of 10)'),
+      screen.getByText('Standing: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10'),
     ).toBeInTheDocument()
+    expect(screen.getByLabelText('Pins standing: 10')).toBeInTheDocument()
+    expect(screen.getByLabelText('Frame: 1/10')).toBeInTheDocument()
   })
 
   it('sweeps the aim on Roll and releases on the second press', async () => {
@@ -209,8 +212,10 @@ describe('Bowling', () => {
       screen.getByRole('img', { name: 'Bowling lane' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Standing: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 (10 of 10)'),
+      screen.getByText('Standing: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10'),
     ).toBeInTheDocument()
+    expect(screen.getByLabelText('Pins standing: 10')).toBeInTheDocument()
+    expect(screen.getByLabelText('Frame: 1/10')).toBeInTheDocument()
     expect(
       screen.getByRole('group', { name: 'Frame 1: not bowled' }),
     ).toBeInTheDocument()

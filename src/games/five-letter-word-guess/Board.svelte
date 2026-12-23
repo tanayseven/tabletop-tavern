@@ -4,6 +4,7 @@
   in where the game comes from and what a key press does.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import {
     describeTile,
     keyMarks,
@@ -13,7 +14,10 @@
     tileAt,
     WORD_LENGTH,
     type Game,
+    type StatusParts,
   } from './game'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
 
   let {
     game,
@@ -21,14 +25,20 @@
     onpress,
     locked = false,
     gridEl = $bindable(),
+    stats,
+    endgame,
   }: {
     game: Game
     /** The status line's text; the screen decides when to blank it. */
-    status: string
+    status: string | StatusParts
     onpress: (key: string) => void
     /** Keys can't be pressed, as when watching someone else's board. */
     locked?: boolean
     gridEl?: HTMLElement
+    /** Drawn as tiles by the grid, where the screen has a HUD. */
+    stats?: Stat[]
+    /** Sits under the keyboard. */
+    endgame?: Snippet
   } = $props()
 
   const ROWS = Array.from({ length: MAX_GUESSES }, (_, i) => i)
@@ -44,6 +54,34 @@
     [null, ...'asdfghjkl', null],
     ['enter', ...'zxcvbnm', 'back'],
   ]
+
+  /** The guess grid's height; the tiles above it take their share. */
+  const GRID_HEIGHT =
+    'min(40vh, 100vh - 400px - var(--hud-row, 0px), 504px, 108vw)'
+  /** Five tiles of the six-tile height, and their four gaps. */
+  const boardWidth = `calc((${GRID_HEIGHT} - 25px) * 5 / 6 + 20px)`
+
+  /**
+   * In a short, narrow window a tile above the grid would cost the guesses a
+   * fifth of their height, while the grid is narrow enough to leave room
+   * beside it. So the tile goes there, and the status and keyboard keep the
+   * full width outside that pairing.
+   */
+  let innerWidth = $state(0)
+  let innerHeight = $state(0)
+  const short = $derived(
+    innerHeight > 0 && innerHeight <= 700 && innerWidth < 584,
+  )
+  /** `boardWidth` as a number, for a tile beside the grid. */
+  const gridWidth = $derived(
+    Math.ceil(
+      ((Math.min(innerHeight * 0.4, innerHeight - 400, 504, innerWidth * 1.08) -
+        25) *
+        5) /
+        6 +
+        20,
+    ),
+  )
 
   const marks = $derived(keyMarks(game))
 
@@ -66,70 +104,97 @@
   }
 </script>
 
+<svelte:window bind:innerWidth bind:innerHeight />
+
 <!-- `display: contents`, so the parts sit straight in the screen's column. -->
 <div class="board">
-  <!-- The only live region: each result is heard here once, and the tiles
+  {#snippet above()}
+    <!-- The only live region: each result is heard here once, and the tiles
        and keys carry their own labels for anyone exploring them. -->
-  <p class="status" aria-live="polite">{status}</p>
+    <p class="status" aria-live="polite">
+      {#if typeof status === 'string'}{status}{:else}<span class="sr-only"
+          >{status.before}</span
+        >{status.note}<span class="sr-only">{status.after}</span>{/if}
+    </p>
+  {/snippet}
 
-  <!-- tabindex -1 lets Play Again park focus here. -->
-  <div
-    class="grid"
-    role="group"
-    aria-label="Guesses"
-    tabindex="-1"
-    bind:this={gridEl}
-  >
-    {#each ROWS as row (row)}
-      {#each COLUMNS as column (column)}
-        {@const tile = tileAt(game, row, column)}
-        <div
-          class="tile {tile.mark ?? ''}"
-          class:typed={tile.letter !== '' && tile.mark === null}
-          role="img"
-          aria-label={describeTile(game, row, column)}
-        >
-          <span aria-hidden="true">{tile.letter.toUpperCase()}</span>
-          {#if tile.mark}
-            <!-- In the corner and absolutely positioned, so the symbol
-                 never takes part in sizing the tile. -->
-            <span class="symbol" aria-hidden="true"
-              >{MARK_SYMBOLS[tile.mark]}</span
-            >
-          {/if}
-        </div>
-      {/each}
-    {/each}
-  </div>
-
-  <div class="keyboard" role="group" aria-label="Keyboard">
-    {#each KEY_ROWS as keys, r (r)}
-      {#each keys as key, k (k)}
-        {#if key === null}
-          <span class="spacer" aria-hidden="true"></span>
-        {:else}
-          {@const mark = marks.get(key)}
-          <!-- Every key stays pressable whatever its mark. -->
-          <button
-            class="key {mark ?? ''}"
-            class:wide-key={key.length > 1}
-            aria-label={keyLabel(key)}
-            disabled={locked}
-            onmousedown={keepFocus}
-            onclick={() => onpress(key)}
+  {#snippet surface()}
+    <!-- tabindex -1 lets Play Again park focus here. -->
+    <div
+      class="grid"
+      role="group"
+      aria-label="Guesses"
+      style:--grid-height={GRID_HEIGHT}
+      tabindex="-1"
+      bind:this={gridEl}
+    >
+      {#each ROWS as row (row)}
+        {#each COLUMNS as column (column)}
+          {@const tile = tileAt(game, row, column)}
+          <div
+            class="tile {tile.mark ?? ''}"
+            class:typed={tile.letter !== '' && tile.mark === null}
+            role="img"
+            aria-label={describeTile(game, row, column)}
           >
-            <span aria-hidden="true"
-              >{key.length > 1 ? keyLabel(key) : key.toUpperCase()}</span
-            >
-            {#if mark}
-              <span class="symbol" aria-hidden="true">{MARK_SYMBOLS[mark]}</span
+            <span aria-hidden="true">{tile.letter.toUpperCase()}</span>
+            {#if tile.mark}
+              <!-- In the corner and absolutely positioned, so the symbol
+                 never takes part in sizing the tile. -->
+              <span class="symbol" aria-hidden="true"
+                >{MARK_SYMBOLS[tile.mark]}</span
               >
             {/if}
-          </button>
-        {/if}
+          </div>
+        {/each}
       {/each}
-    {/each}
-  </div>
+    </div>
+  {/snippet}
+
+  {#snippet below()}
+    <div class="keyboard" role="group" aria-label="Keyboard">
+      {#each KEY_ROWS as keys, r (r)}
+        {#each keys as key, k (k)}
+          {#if key === null}
+            <span class="spacer" aria-hidden="true"></span>
+          {:else}
+            {@const mark = marks.get(key)}
+            <!-- Every key stays pressable whatever its mark. -->
+            <button
+              class="key {mark ?? ''}"
+              class:wide-key={key.length > 1}
+              aria-label={keyLabel(key)}
+              disabled={locked}
+              onmousedown={keepFocus}
+              onclick={() => onpress(key)}
+            >
+              <span aria-hidden="true"
+                >{key.length > 1 ? keyLabel(key) : key.toUpperCase()}</span
+              >
+              {#if mark}
+                <span class="symbol" aria-hidden="true"
+                  >{MARK_SYMBOLS[mark]}</span
+                >
+              {/if}
+            </button>
+          {/if}
+        {/each}
+      {/each}
+    </div>
+    {@render endgame?.()}
+  {/snippet}
+
+  {#if stats && short}
+    {@render above()}
+    <HudLayout {stats} {boardWidth} column={gridWidth} {surface} />
+    {@render below()}
+  {:else if stats}
+    <HudLayout {stats} {boardWidth} {above} {surface} {below} />
+  {:else}
+    {@render above()}
+    {@render surface()}
+    {@render below()}
+  {/if}
 </div>
 
 <style>
@@ -141,8 +206,6 @@
        only bites near the 400x600 minimum, where it keeps the header, status,
        grid, keyboard and end-game row on one screen without scrolling. */
     --tile-gap: 5px;
-    --grid-height: min(40vh, 100vh - 400px, 504px, 108vw);
-    --tile: calc((var(--grid-height) - 5 * var(--tile-gap)) / 6);
     /* The keyboard takes the full shared board width. */
     --keyboard-width: min(90vw, 420px);
     display: contents;
@@ -161,6 +224,9 @@
   }
 
   .grid {
+    /* Here rather than on `.board`: it needs the HUD's `--hud-row`, which
+       is only known inside the layout. */
+    --tile: calc((var(--grid-height) - 5 * var(--tile-gap)) / 6);
     display: grid;
     /* Both axes, so a row never grows when its letters arrive. */
     grid-template-columns: repeat(5, 1fr);

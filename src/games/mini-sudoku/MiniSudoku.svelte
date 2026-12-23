@@ -1,4 +1,6 @@
 <script lang="ts">
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
@@ -8,7 +10,8 @@
     erase,
     isSolved,
     newGame,
-    statusText,
+    cellsLeft,
+    statusParts,
     type Game,
   } from './game'
   import { SHAPE } from './grid'
@@ -32,7 +35,10 @@
   let selected = $state<number | null>(null)
 
   const solved = $derived(isSolved(game))
-  const status = $derived(statusText(game))
+  const parts = $derived(game ? statusParts(game) : { count: '', note: '' })
+  const stats = $derived<Stat[]>(
+    game ? [{ label: 'Cells left', value: cellsLeft(game) }] : [],
+  )
 
   let boardEl = $state<HTMLElement>()
   let newPuzzleEl = $state<HTMLButtonElement>()
@@ -111,22 +117,36 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <BoardGrid {game} bind:selected bind:boardEl />
-
-    <!-- The pad and the end-of-puzzle buttons share one grid cell, so the
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class="sr-only">{parts.count}</span><span class="note"
+            >{parts.note}</span
+          >
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <BoardGrid {game} bind:selected bind:boardEl />
+      {/snippet}
+      {#snippet below()}
+        <!-- The pad and the end-of-puzzle buttons share one grid cell, so the
          space is the same before and after the solve and the board never
          moves. Both are always rendered; whichever is hidden is also inert, so
          it is out of the focus order and the accessibility tree. -->
-    <div class="controls">
-      <NumberPad onplace={place} onerase={clear} hidden={solved} />
+        <div class="controls">
+          <NumberPad onplace={place} onerase={clear} hidden={solved} />
 
-      <div class="endgame" class:hidden={!solved} inert={!solved}>
-        <button bind:this={newPuzzleEl} onclick={newPuzzle}>New Puzzle</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+          <div class="endgame" class:hidden={!solved} inert={!solved}>
+            <button bind:this={newPuzzleEl} onclick={newPuzzle}
+              >New Puzzle</button
+            >
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -134,6 +154,7 @@
   /* Same shape as the Tic Tac Toe screens: the difficulty screen stays on the
      shell tokens, the board takes the --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     /* The shared rule across every square board -- see CLAUDE.md. Thirty-six
        cells in it come out around 68px each in the default window and 54px at
        the 400x600 minimum. Set here rather than on the board so the pad below
@@ -192,6 +213,15 @@
   .blurb {
     font-size: 0.875rem;
     color: var(--text-muted);
+  }
+
+  /* Written to follow the count, which only screen readers hear here. */
+  .note {
+    display: inline-block;
+  }
+
+  .note::first-letter {
+    text-transform: uppercase;
   }
 
   .status {

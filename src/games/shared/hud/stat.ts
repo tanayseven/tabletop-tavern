@@ -1,7 +1,8 @@
 /** One tile of the in-game HUD. */
 export type Stat = {
   label: string
-  value: number
+  /** A string when a number alone won't do: "3/10", "X". */
+  value: number | string
   /** Small word beside the number: "wins", "pips". */
   unit?: string
   /** A second, smaller figure on the same tile: "3 pts". */

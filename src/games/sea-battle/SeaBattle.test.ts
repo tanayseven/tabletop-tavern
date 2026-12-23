@@ -23,7 +23,7 @@ const OPEN = 'J10'
 type User = ReturnType<typeof userEvent.setup>
 
 function status(): string {
-  return document.querySelector('.status')?.textContent ?? ''
+  return document.querySelector('.status')?.textContent?.trim() ?? ''
 }
 
 function board(name: string | RegExp) {
@@ -338,14 +338,15 @@ describe('SeaBattle', () => {
       const user = await startPvc()
       await randomAndReady(user)
       expect(
-        screen.getByText(
-          /Enemy afloat: 10 of 10 · Your fleet afloat: 10 of 10/,
-        ),
+        screen.getByLabelText('Your fleet: 10 afloat, to play'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText('Enemy fleet: 10 afloat'),
       ).toBeInTheDocument()
       const sloop = PACKED.find((ship) => ship.kind === 'sloop')!
       await user.click(enemy(cellName(sloop.cells[0])))
       expect(status()).toMatch(/sank a Sloop/)
-      expect(screen.getByText(/Enemy afloat: 9 of 10/)).toBeInTheDocument()
+      expect(screen.getByLabelText('Enemy fleet: 9 afloat')).toBeInTheDocument()
     })
   })
 

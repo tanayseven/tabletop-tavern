@@ -172,6 +172,9 @@ describe('ChineseCheckers', () => {
       'Player 1 wins (Ruby) — all ten target holes are filled.',
     )
     expect(status()).not.toMatch(/turn/)
+    expect(screen.getByLabelText('Player 1 (Ruby): 1 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 2 (Jade): 0 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Played: 1')).toBeInTheDocument()
     expect(row).not.toHaveClass('hidden')
     expect(row.inert).toBe(false)
 

@@ -18,6 +18,7 @@
     rollFaces,
     toggleHold,
     type Box,
+    total,
     type Game,
     type PlayerCount,
   } from './game'
@@ -33,6 +34,8 @@
     type YachtSetup,
   } from './setup'
   import { promptText, scoredText } from './text'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import DiceRow from './DiceRow.svelte'
   import ScoreSheet from './ScoreSheet.svelte'
 
@@ -79,6 +82,17 @@
 
   const prompt = $derived(promptText(game, over, computerTurn, nameOf))
   const event = $derived(game.last ? scoredText(game.last, nameOf) : '')
+
+  // Three or four full names don't fit beside Roll in a narrow window, so
+  // those games use the same short names as the sheet's columns.
+  const stats = $derived<Stat[]>(
+    game.sheets.map((sheet, seat) => ({
+      label: game.sheets.length > 2 ? shortName(seat) : nameOf(seat),
+      value: total(sheet),
+      active: !over && game.sheets.length > 1 && game.turn === seat,
+      pulse: true,
+    })),
+  )
 
   // --- Setup ---
 
@@ -219,45 +233,59 @@
     </div>
   {:else}
     <div class="play" style="--players: {game.sheets.length}">
-      <div class="status" aria-live="polite">
-        <p class="event">{event}</p>
-        <p class="prompt">{prompt}</p>
-      </div>
+      <HudLayout {stats}>
+        {#snippet above()}
+          <div class="status" aria-live="polite">
+            <p class="event">{event}</p>
+            <p class="prompt">{prompt}</p>
+          </div>
+        {/snippet}
 
-      <DiceRow
-        dice={game.dice}
-        held={game.held}
-        disabled={!personTurn || !canHold(game)}
-        onhold={hold}
-        rolling={roller.rolling}
-      />
+        {#snippet actions()}
+          <button
+            class="roll"
+            bind:this={rollButton}
+            disabled={!personTurn || !canRoll(game)}
+            onclick={doRoll}
+          >
+            Roll ({MAX_ROLLS - game.rolls} left)
+          </button>
+        {/snippet}
 
-      <button
-        class="roll"
-        bind:this={rollButton}
-        disabled={!personTurn || !canRoll(game)}
-        onclick={doRoll}
-      >
-        Roll ({MAX_ROLLS - game.rolls} left)
-      </button>
+        {#snippet surface()}
+          <div class="table">
+            <DiceRow
+              dice={game.dice}
+              held={game.held}
+              disabled={!personTurn || !canHold(game)}
+              onhold={hold}
+              rolling={roller.rolling}
+            />
 
-      <ScoreSheet
-        {game}
-        {over}
-        {nameOf}
-        {shortName}
-        canTake={personTurn && canScore(game)}
-        ontake={take}
-      />
+            <ScoreSheet
+              {game}
+              {over}
+              {nameOf}
+              {shortName}
+              canTake={personTurn && canScore(game)}
+              ontake={take}
+            />
+          </div>
+        {/snippet}
 
-      <!-- Always rendered, only hidden, so the row keeps its space below the
+        {#snippet below()}
+          <!-- Always rendered, only hidden, so the row keeps its space below the
            sheet. Inserting it at game over would grow the centred column and
            shunt everything upwards. `inert` keeps the hidden buttons out of
            the focus order and the accessibility tree. -->
-      <div class="choices row endgame" class:hidden={!over} inert={!over}>
-        <button onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
+          <div class="choices row endgame" class:hidden={!over} inert={!over}>
+            <button onclick={playAgain}>Play Again</button>
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        {/snippet}
+      </HudLayout>
     </div>
   {/if}
 
@@ -328,8 +356,7 @@
     min-width: 160px;
   }
 
-  /* The play column is only 330px wide at the 400x600 minimum, too narrow
-     for two 160px buttons side by side, so here they share the row. */
+  /* The two share the row, whatever its width. */
   .choices.row.endgame button {
     flex: 1;
     min-width: 0;
@@ -416,6 +443,11 @@
        scrolls rather than squeezing further. */
     --row: clamp(24px, 3.6vh, 32px);
 
+    --hud-gap: 10px;
+    width: 100%;
+  }
+
+  .table {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -446,9 +478,9 @@
   }
 
   .roll {
-    min-width: 160px;
-    padding: 8px 16px;
-    font-size: 1.125rem;
+    padding: 6px 10px;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .roll:disabled {

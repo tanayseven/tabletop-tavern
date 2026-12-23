@@ -176,6 +176,10 @@ describe('Xiangqi', () => {
     const user = await startHotSeat()
     await moves(user, REPEAT)
     expect(status()).toBe('Draw — the same position arose three times.')
+    // A draw counts as a game but as nobody's win.
+    expect(screen.getByLabelText('Player 1 (Red): 0 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 2 (Black): 0 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Played: 1')).toBeInTheDocument()
 
     const row = screen
       .getByRole('button', { name: 'Play Again' })

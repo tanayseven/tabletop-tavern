@@ -20,6 +20,9 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import { chooseTurn, DIFFICULTIES } from './ai'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { versusStats } from '../shared/hud/versus.svelte'
   import MorrisBoard from './MorrisBoard.svelte'
   import {
     act,
@@ -113,17 +116,26 @@
     }
   })
 
-  function countsOf(side: Side): string {
-    return (
-      `${SIDE_LABEL[side]}: ${game.hand[side]} in hand, ` +
-      `${onBoard(game, side)} on board`
-    )
-  }
+  const SIDE_OF: Record<Player, Side> = { X: 'light', O: 'dark' }
 
-  const countsText = $derived(
-    `${countsOf('light')} · ${countsOf('dark')} · ` +
-      `Moves without a removal: ${game.quietMoves} of ${INACTIVITY_LIMIT}`,
-  )
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => SIDE_LABEL[SIDE_OF[mark]],
+      (mark) => ({
+        value: onBoard(game, SIDE_OF[mark]),
+        unit: 'on board',
+        detail: `${game.hand[SIDE_OF[mark]]} in hand`,
+      }),
+      over ? null : MARK_OF[turn],
+    ),
+    {
+      label: 'No removal',
+      value: game.quietMoves,
+      unit: `of ${INACTIVITY_LIMIT}`,
+      detail: 'moves',
+    },
+  ])
 
   function isLast(point: number): boolean {
     return game.lastMove?.to === point
@@ -319,28 +331,32 @@
       </button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
-
-    <MorrisBoard
-      board={game.board}
-      {selected}
-      targets={[...targets]}
-      removals={[...removals]}
-      last={game.lastMove?.to ?? null}
-      label={pointLabel}
-      onpoint={clickPoint}
-    />
-
-    <p class="counts">{countsText}</p>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{statusText}</p>
+      {/snippet}
+      {#snippet surface()}
+        <MorrisBoard
+          board={game.board}
+          {selected}
+          targets={[...targets]}
+          removals={[...removals]}
+          last={game.lastMove?.to ?? null}
+          label={pointLabel}
+          onpoint={clickPoint}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={resetBoard}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={resetBoard}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -352,6 +368,7 @@
   /* Same shape as Tic Tac Toe's screen; see that component for why the pre-game
      screens stay on the shell tokens while the board takes the --game-* set. */
   .game {
+    --hud-gap: 14px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -444,19 +461,6 @@
     font-size: var(--fs-button);
     line-height: 1.3;
     min-height: 2.6em;
-    text-align: center;
-  }
-
-  /* Muted caption text, so it takes the shell's secondary rather than a game
-     token. Two lines' height always, per the doc: the counts wrap at the
-     minimum width, and the board never moves when they change. */
-  .counts {
-    margin: 0;
-    max-width: 420px;
-    font-size: 16px;
-    line-height: 1.4;
-    min-height: 2.8em;
-    color: var(--text-muted);
     text-align: center;
   }
 

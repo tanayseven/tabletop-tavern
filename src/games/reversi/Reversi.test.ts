@@ -73,7 +73,12 @@ function status() {
 }
 
 function count() {
-  return document.querySelector('.count')?.textContent?.trim() ?? ''
+  const read = (label: RegExp) =>
+    screen
+      .getByLabelText(label)
+      .getAttribute('aria-label')!
+      .match(/: (\d+)/)![1]
+  return `Dark ${read(/\(Dark\): /)} · Light ${read(/\(Light\): /)} · Empty ${read(/^Empty: /)}`
 }
 
 async function playAll(user: User, moves: string) {

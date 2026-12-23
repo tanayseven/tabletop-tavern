@@ -23,8 +23,10 @@ function startWith(game: Game) {
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const status = () => document.querySelector('.status')!.textContent!.trim()
-const moves = () => screen.getByText(/^Moves: \d+$/).textContent
-const runs = () => screen.getByText(/^Runs: \d+ of 8$/).textContent
+const moves = () =>
+  screen.getByLabelText(/^Moves: \d+$/).getAttribute('aria-label')
+const runs = () =>
+  screen.getByLabelText(/^Runs: \d+ of 8$/).getAttribute('aria-label')
 
 function column(n: number) {
   return screen.getByRole('group', { name: `Column ${n}` })

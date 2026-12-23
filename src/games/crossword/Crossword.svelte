@@ -23,6 +23,7 @@
   import {
     apply,
     clickSquare,
+    emptyCount,
     isSolved,
     newGame,
     selectAnswer,
@@ -99,6 +100,7 @@
       {game}
       {status}
       {solved}
+      stats={[{ label: 'Squares left', value: emptyCount(game) }]}
       onaction={(action) => game && (game = apply(game, action))}
       onclick={(cell) => game && (game = clickSquare(game, cell))}
       onclue={(index) => game && (game = selectAnswer(game, index))}
@@ -122,6 +124,7 @@
     /* The one sizing rule every square board in the app shares: 420px in the
        default window, about 330px at the 400x600 minimum. Squares come out at
        84, 60 and 46px there (66, 47 and 36px at the minimum). */
+    --hud-gap: 4px;
     --board-size: min(90vw, 55vh, 420px);
     /* A little wider than the grid, as the doc asks: keys about 33px wide at
        the minimum window and about 40px in the default one. */
