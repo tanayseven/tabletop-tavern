@@ -26,7 +26,7 @@ const PLURAL = [
   'fives',
   'sixes',
 ] as const
-const ORDINALS = ['', '1st', '2nd', '3rd', '4th'] as const
+export const ORDINALS = ['', '1st', '2nd', '3rd', '4th'] as const
 
 export function seatName(seat: Seat): string {
   return NAMES[seat]

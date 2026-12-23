@@ -23,10 +23,13 @@
     type Bid,
     type Face,
     type Game,
+    type OpeningRoll,
     type PlayerCount,
     type Seat,
   } from './game'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changesBetween } from './history'
   import type { Stat } from '../shared/hud/stat'
   import BidControls from './BidControls.svelte'
   import SeatRow from './SeatRow.svelte'
@@ -54,6 +57,7 @@
   // Raw, not deeply reactive: every rule returns a fresh game rather than
   // mutating one, so reassignment is the only change there is to track.
   let game = $state.raw<Game>(withHands(2, PERSON, []))
+  const history = createHistory()
   /** What the bid controls currently say; only ever sent if it is legal. */
   let selection = $state<Bid>({ quantity: 1, face: 2 })
 
@@ -123,6 +127,7 @@
     if (!setup.opening || setup.players === null) return
     firstRound = true
     setGame(newGame(setup.players, setup.opening.first, rng))
+    logStart(setup.opening)
     setup = { ...setup, started: true }
     shake()
   }
@@ -143,7 +148,17 @@
    * legal bid whenever the turn reaches the person.
    */
   function setGame(next: Game) {
+    const changes = changesBetween(game, next)
     game = next
+    for (const { seat, kind, text } of changes) {
+      history.add(
+        kind,
+        text,
+        seat === null
+          ? undefined
+          : { name: seatName(seat), side: seat === PERSON ? 'left' : 'right' },
+      )
+    }
     if (next.phase !== 'bidding' || next.turn !== PERSON) return
     if (!bidProblem(next.bid, selection, totalDice(next))) return
     const prefer = next.bid?.face ?? selection.face
@@ -154,6 +169,11 @@
         return
       }
     }
+  }
+
+  function logStart(opening: OpeningRoll) {
+    history.start()
+    history.add('note', openingLead(opening).replace(/\.$/, ''))
   }
 
   function bid() {
@@ -183,6 +203,7 @@
     firstRound = true
     roller.cancel()
     setGame(newGame(players, opening.first, rng))
+    logStart(opening)
     shake()
   }
 
@@ -275,7 +296,7 @@
       </div>
     {/if}
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history} shortBoard>
       {#snippet above()}
         <p class="status" aria-live="polite">
           {status}

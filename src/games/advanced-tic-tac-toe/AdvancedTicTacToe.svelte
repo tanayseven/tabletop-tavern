@@ -20,9 +20,11 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
+  import { changesBetween } from './history'
   import {
     boardsWon,
     emptyGame,
@@ -40,6 +42,8 @@
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   let game = $state<Game>(emptyGame())
   const tally = createTally()
+
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -96,6 +100,21 @@
     )
   }
 
+  /** Every change within a game goes through here, so the log follows it. */
+  function advance(next: Game) {
+    const changes = changesBetween(game, next)
+    game = next
+    for (const { side, kind, text } of changes) {
+      if (side === null) history.add(kind, text)
+      else {
+        const role = roleOf(setup, side)
+        const name = `${roleLabel(setup.mode, role)} (${side})`
+        const at = role === 'first' ? 'left' : 'right'
+        history.add(kind, text, { name, side: at })
+      }
+    }
+  }
+
   function choose(mode: Mode) {
     setup = { ...setup, mode }
   }
@@ -108,6 +127,11 @@
     pendingToss = { call: coin, flip: flipCoin() }
   }
 
+  function startMatch(mark: Player) {
+    game = emptyGame(mark)
+    history.start()
+  }
+
   function acknowledgeToss() {
     if (!pendingToss) return
     const { call: c, flip } = pendingToss
@@ -116,12 +140,12 @@
 
     setup = next
     pendingToss = null
-    game = emptyGame(next.startingMark ?? 'X')
+    startMatch(next.startingMark ?? 'X')
   }
 
   function chooseMark(mark: Player) {
     setup = { ...setup, startingMark: mark }
-    game = emptyGame(mark)
+    startMatch(mark)
   }
 
   function goBack() {
@@ -143,12 +167,12 @@
     if (over || isComputer(setup, turn)) return
     const next = play(game, move)
     if (next === game) return // illegal move
-    game = next
+    advance(next)
   }
 
   function playAgain() {
     // Same mode, difficulty and starting mark — only the board is cleared.
-    game = emptyGame(setup.startingMark ?? 'X')
+    startMatch(setup.startingMark ?? 'X')
   }
 
   // Tally each match exactly once, the moment it ends.
@@ -173,7 +197,7 @@
       // Guard against the game having moved on (reset, navigation) while the
       // timer was pending.
       if (game !== snapshot) return
-      game = play(snapshot, chooseMove(snapshot, mark, difficulty))
+      advance(play(snapshot, chooseMove(snapshot, mark, difficulty)))
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -227,7 +251,7 @@
       <button class="mark" onclick={() => chooseMark('O')}>O</button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">{statusText}</p>
       {/snippet}
@@ -265,6 +289,13 @@
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Above the board, four tiles share their row with the History button: each
+     takes the width its own label needs, or the players' names are cut off. */
+  .game :global(.layout:not(.beside) .tile) {
+    flex: 1 1 auto;
+    padding-inline: 2px;
   }
 
   h2 {

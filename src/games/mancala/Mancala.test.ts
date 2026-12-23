@@ -67,6 +67,15 @@ function status(): string {
   return document.querySelector('.status')?.textContent?.trim() ?? ''
 }
 
+/** Opens the History section and reads its entries. */
+async function entries(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<string[]> {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  const items = screen.getByRole('log').querySelectorAll('li')
+  return [...items].map((li) => li.textContent.replace(/\s+/g, ' ').trim())
+}
+
 describe('Mancala', () => {
   beforeEach(() => {
     location.hash = '#/game/mancala'
@@ -278,5 +287,18 @@ describe('Mancala', () => {
     await user.tab()
     await user.keyboard(' ')
     expect(count(pit("Player 1's", 4))).toBe(0)
+  })
+
+  it('logs the last sowing, the sweep and the result once, then a new game', async () => {
+    const user = await start({ startPosition: replay(END_IN_STORE) })
+    await user.click(pit("Player 1's", 6))
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    const log = await entries(user)
+    expect(log).toHaveLength(5)
+    expect(log[0]).toBe('New game')
+    expect(log[1]).toMatch(/^Player 1 \(bottom\): Pit 6, 1 seed$/)
+    expect(log[2]).toMatch(/^Bottom row is empty/)
+    expect(log[3]).toMatch(/wins, \d+ to \d+$|^A draw/)
+    expect(log[4]).toBe('New game')
   })
 })

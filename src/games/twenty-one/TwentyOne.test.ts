@@ -96,7 +96,7 @@ describe('Twenty-One', () => {
     const names = screen
       .getAllByRole('button', { hidden: true })
       .map((b) => b.textContent?.trim())
-    expect(names).toEqual(['Deal', 'Hit', 'Stand', 'Split'])
+    expect(names).toEqual(['History', 'Deal', 'Hit', 'Stand', 'Split'])
   })
 
   it('deals a hand and hides the dealer’s second card', async () => {

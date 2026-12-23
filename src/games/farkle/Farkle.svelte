@@ -40,6 +40,8 @@
     type Names,
   } from './text'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory, type Speaker } from '../shared/hud/history.svelte'
+  import { changesBetween } from './history'
   import type { Stat } from '../shared/hud/stat'
   import DiceTray from './DiceTray.svelte'
 
@@ -55,6 +57,7 @@
   // Raw, not deeply reactive: the rules never mutate a game, and the computer
   // driver compares games by reference, which a proxy would break.
   let game = $state.raw<Game>(newGame())
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -74,11 +77,26 @@
   const roller = createRoller()
   let landing = $state.raw<Game | null>(null)
 
+  /** Every roll and every bank lands here, whoever made it. */
+  function commit(next: Game) {
+    const changes = changesBetween(game, next, names)
+    game = next
+    for (const { seat, kind, text } of changes) {
+      history.add(kind, text, seat === null ? undefined : speaker(seat))
+    }
+  }
+
+  /** Player 1 stays on the left, whoever rolls first. */
+  function speaker(seat: Seat): Speaker {
+    const first = roleOf(setup, SEAT_MARK[seat]) === 'first'
+    return { name: names[seat], side: first ? 'left' : 'right' }
+  }
+
   function throwDice(next: Game) {
     landing = next
     roller.roll(() => {
       landing = null
-      game = next
+      commit(next)
     })
   }
 
@@ -158,6 +176,7 @@
     roller.cancel()
     landing = null
     game = newGame()
+    history.start()
   }
 
   function goBack() {
@@ -187,7 +206,7 @@
 
   function bankTurn() {
     if (!humanCanAct) return
-    game = bank(game)
+    commit(bank(game))
   }
 
   // Drive the computer's turn, one visible action per tick: roll, show the
@@ -210,7 +229,7 @@
       if (plan?.for === snapshot) {
         const action = plan.action
         plan = null
-        if (action === 'bank') game = bank(snapshot)
+        if (action === 'bank') commit(bank(snapshot))
         else throwDice(roll(snapshot, Math.random))
         return
       }
@@ -278,7 +297,7 @@
       <button onclick={() => chooseOrder(1)}>Roll second</button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history} shortBoard>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={plainTurn}>{statusText}</span>
@@ -337,6 +356,13 @@
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Three tiles and the smallest log are a little taller than the dice and
+     the row under them. Let the log hang into the empty space below rather
+     than lengthen the column, which would move the dice. */
+  .game :global(.side) {
+    margin-bottom: -48px;
   }
 
   h2 {

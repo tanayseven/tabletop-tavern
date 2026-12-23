@@ -16,6 +16,7 @@
     type Game,
   } from './game'
   import type { Direction } from './grid'
+  import type { History } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
 
@@ -29,6 +30,7 @@
     onclue,
     endgame,
     stats,
+    history,
   }: {
     game: Game
     status: string
@@ -42,6 +44,8 @@
     endgame?: Snippet
     /** Drawn as tiles by the grid, where the screen has a HUD. */
     stats?: Stat[]
+    /** Listed beside or over the grid, along with the tiles. */
+    history?: History
   } = $props()
 
   /** Typewriter order, as on a phone: players already know where keys are. */
@@ -252,6 +256,7 @@
 {#if stats}
   <HudLayout
     {stats}
+    {history}
     boardWidth="min(90vw, 55vh, 420px, calc(100vh - 268px - var(--hud-row)))"
     {above}
     {surface}

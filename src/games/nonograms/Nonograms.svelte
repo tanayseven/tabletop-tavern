@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
@@ -13,6 +14,7 @@
     type Game,
     type Tool,
   } from './game'
+  import { markText } from './history'
   import {
     DIFFICULTIES,
     generate,
@@ -25,6 +27,8 @@
   // Injectable so the component test can know the puzzle it is given. The
   // game host renders this with no props, which is the real game.
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   // No mode, toss or mark: a solo puzzle has nobody to toss against, so this
   // game does not use the shared setup flow. Difficulty is the whole setup.
@@ -53,6 +57,7 @@
     difficulty = level
     // Pass the last puzzle along so New Puzzle never deals the same one.
     game = newGame(generate(level, rng, game?.puzzle))
+    history.start()
     tool = 'shade'
     selected = 0
   }
@@ -68,7 +73,11 @@
 
   function apply(cell: number, action: Action) {
     if (!game) return
-    game = mark(game, cell, action)
+    const next = mark(game, cell, action)
+    if (next === game) return
+    game = next
+    history.add('move', markText(next, cell))
+    if (isSolved(next)) history.add('result', 'Solved!')
   }
 
   // Hand focus to New Puzzle the moment the puzzle is solved: the tool switch
@@ -104,7 +113,7 @@
     <!-- Snippets are closures, so the null check above has to be kept in a
          constant to reach inside them. -->
     {@const current = game}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class="sr-only">{parts.count}</span><span class="note"

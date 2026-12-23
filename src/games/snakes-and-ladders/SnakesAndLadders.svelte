@@ -21,6 +21,8 @@
   import { chooseDie, LEVELS } from './ai'
   import Board from './Board.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describeResult, describeRoll } from './history'
   import type { Stat } from '../shared/hud/stat'
   import {
     choose,
@@ -66,6 +68,9 @@
 
   let setup = $state<Setup>(emptySetup(newSeed()))
   let game = $state<Game>(newGame(2))
+  const history = createHistory()
+  /** A roll whose token is still on its way, not yet in the log. */
+  let unlogged: Report | null = null
   /** Wins per seat, for as long as this screen stays open. */
   let tally = $state([0, 0, 0, 0])
   /** Where tokens are drawn while one is still stepping along the board. */
@@ -191,7 +196,10 @@
     cancelTimers()
     roller.cancel()
     shown = null
+    // Play Again may be pressed while the winning token is still walking.
+    writeDown()
     game = newGame(setup.kinds.length)
+    history.start()
   }
 
   // --- Play ---
@@ -230,6 +238,7 @@
   function animate(before: Game, after: Game) {
     const report = after.last
     if (!report) return
+    unlogged = report
     const o = report.outcome
 
     if (o === null || o.stayed || prefersReducedMotion()) {
@@ -264,8 +273,21 @@
     stepTo(0)
   }
 
+  /** Logs the roll just played, once, so the log never outruns the token. */
+  function writeDown() {
+    if (!unlogged) return
+    const { seat } = unlogged
+    history.add('move', describeRoll(unlogged), {
+      name: tileLabel(seat),
+      side: seat === 0 ? 'left' : 'right',
+    })
+    if (game.over) history.add('result', describeResult(game, tileLabel))
+    unlogged = null
+  }
+
   function settle(report: Report) {
     shown = null
+    writeDown()
     if (report.place === 1) {
       tally[report.seat] += 1
       sound.play('win')
@@ -305,9 +327,13 @@
     return String(square).padEnd(2, '\u2007').padStart(3, '\u2007')
   }
 
+  function tileLabel(seat: number): string {
+    return kinds[seat] === 'computer' ? `Computer ${seat + 1}` : seatLabel(seat)
+  }
+
   const stats = $derived<Stat[]>(
-    kinds.map((kind, seat) => ({
-      label: kind === 'computer' ? `Computer ${seat + 1}` : seatLabel(seat),
+    kinds.map((_, seat) => ({
+      label: tileLabel(seat),
       value: padded(positions[seat]),
       unit: 'sq.',
       detail: `${tally[seat]} won`,
@@ -496,7 +522,7 @@
       </div>
     </form>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={!game.last}>{status}</span>
@@ -603,6 +629,17 @@
     gap: 8px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Above the board the tiles share their row with the History button. The row
+     may run wider than the board, so no name is cut short in a 400px window. */
+  .game :global(.layout:not(.beside) .bar) {
+    width: 100%;
+  }
+
+  .game :global(.layout:not(.beside) .bar),
+  .game :global(.layout:not(.beside) .hud) {
+    gap: 3px;
   }
 
   h2 {

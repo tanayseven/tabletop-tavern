@@ -15,6 +15,8 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describePair } from './history'
   import type { Stat } from '../shared/hud/stat'
   import CardGrid, { type GridCard } from './CardGrid.svelte'
   import { chooseCard, DIFFICULTIES, type Rng } from './ai'
@@ -57,6 +59,7 @@
   let solo = $state(false)
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   let game = $state<Game | null>(null)
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -85,6 +88,12 @@
       !(game.up.length === 0 && game.last?.match),
   )
 
+  function tileLabel(seat: Seat): string {
+    return mode === 'pvc' && seat === 0
+      ? 'You'
+      : roleLabel(setup.mode, seat === 0 ? 'first' : 'second')
+  }
+
   const stats = $derived.by<Stat[]>(() => {
     const g = game
     if (g === null) return []
@@ -100,10 +109,7 @@
       ]
     }
     return ([0, 1] as const).map((seat) => ({
-      label:
-        mode === 'pvc' && seat === 0
-          ? 'You'
-          : roleLabel(setup.mode, seat === 0 ? 'first' : 'second'),
+      label: tileLabel(seat),
       value: g.scores[seat],
       unit: g.scores[seat] === 1 ? 'pair' : 'pairs',
       active: !over && g.turn === seat,
@@ -157,6 +163,7 @@
   function dealFresh() {
     if (size === null) return
     game = newGame(deal(size, rng), solo ? 1 : 2, solo ? 0 : starter)
+    history.start()
   }
 
   function goBack() {
@@ -186,7 +193,27 @@
       return
     }
     if (computerTurn) return
-    game = turnCard(game, index)
+    turn(index)
+  }
+
+  /** Turns a card for either player; the second of a pair goes in the log. */
+  function turn(index: number) {
+    if (!game) return
+    const { turns } = game
+    const next = turnCard(game, index)
+    game = next
+    if (next.turns === turns || !next.last) return
+    const { by } = next.last
+    history.add(
+      'move',
+      describePair(next),
+      solo
+        ? undefined
+        : { name: tileLabel(by), side: by === 0 ? 'left' : 'right' },
+    )
+    if (isOver(next)) {
+      history.add('result', statusText(next, mode).replace(/\.$/, ''))
+    }
   }
 
   /** A click on the board itself, between the cards. */
@@ -228,7 +255,7 @@
       // Guard against the game having moved on (Play Again, navigation) while
       // the timer was pending.
       if (game !== snapshot) return
-      game = turnCard(snapshot, chooseCard(snapshot, difficulty, rng))
+      turn(chooseCard(snapshot, difficulty, rng))
     }, COMPUTER_DELAY_MS)
     return () => clearTimeout(timer)
   })
@@ -289,7 +316,7 @@
     />
   {:else if game}
     {@const current = game}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={plainTurn}>{statusText(current, mode)}</span>

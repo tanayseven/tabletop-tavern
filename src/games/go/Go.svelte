@@ -21,9 +21,11 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { versusStats } from '../shared/hud/versus.svelte'
   import { acceptsMarking, chooseMove, DIFFICULTIES } from './ai'
+  import { changesBetween } from './history'
   import { coordinate, KOMI, STONE_NAME, type Size, type Stone } from './board'
   import GoBoard from './GoBoard.svelte'
   import {
@@ -64,6 +66,8 @@
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   /** Go's own setup step, between difficulty and the toss. */
   let size = $state<Size | null>(null)
+  const history = createHistory()
+
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
 
@@ -163,6 +167,21 @@
     ),
   )
 
+  /** Every change within a game goes through here, so the log follows it. */
+  function advance(next: Game) {
+    const changes = changesBetween(game, next)
+    game = next
+    for (const { side, kind, text } of changes) {
+      if (side === null) history.add(kind, text)
+      else {
+        const role = roleOf(setup, MARK[side])
+        const name = `${roleLabel(setup.mode, role)} (${STONE_NAME[side]})`
+        const at = role === 'first' ? 'left' : 'right'
+        history.add(kind, text, { name, side: at })
+      }
+    }
+  }
+
   function choose(mode: Mode) {
     setup = { ...setup, mode }
   }
@@ -198,6 +217,7 @@
   function startGame() {
     const n = size ?? 9
     game = newGame(n)
+    history.start()
     notice = ''
     resignArmed = false
     boardRef?.reset(n)
@@ -238,7 +258,7 @@
       return
     }
     notice = ''
-    game = next
+    advance(next)
   }
 
   function passOrAccept() {
@@ -252,22 +272,23 @@
       if (computer && !acceptsMarking(game, computer)) {
         notice =
           'The computer disagrees about the dead stones, so play resumes.'
-        game = resume(game)
+        history.add('note', 'The computer disagrees about the dead stones')
+        advance(resume(game))
         return
       }
-      game = acceptScore(game)
+      advance(acceptScore(game))
       return
     }
     if (idle) return
     resignArmed = false
     notice = ''
-    game = pass(game, Math.random)
+    advance(pass(game, Math.random))
   }
 
   function resumeOrResign() {
     if (marking) {
       notice = ''
-      game = resume(game)
+      advance(resume(game))
       return
     }
     if (idle) return
@@ -277,7 +298,7 @@
     }
     resignArmed = false
     notice = ''
-    game = resign(game)
+    advance(resign(game))
   }
 
   function playAgain() {
@@ -304,7 +325,7 @@
       // chooseMove only offers legal points; the guard is for the type.
       if (isRefusal(next)) return
       notice = ''
-      game = next
+      advance(next)
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -397,7 +418,7 @@
       </button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={plainTurn}>{statusText}</span>

@@ -73,6 +73,15 @@ async function startRound(
   await user.click(screen.getByRole('button', { name: 'Ready' }))
 }
 
+/** Opens the History section and reads its entries. */
+async function entries(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<string[]> {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  const items = screen.getByRole('log').querySelectorAll('li')
+  return [...items].map((li) => li.textContent.replace(/\s+/g, ' ').trim())
+}
+
 describe('Hangman', () => {
   beforeEach(() => {
     location.hash = '#/game/hangman'
@@ -333,5 +342,23 @@ describe('Hangman', () => {
       expect(key('A')).toHaveAccessibleName('A')
       expect(screen.getByLabelText('Solved: 1 of 1')).toBeInTheDocument()
     })
+  })
+
+  it('logs guesses, and the word only once the round is over', async () => {
+    const user = await startHotSeat()
+    await startRound(user, 'cat')
+    await user.keyboard('zzca')
+    const log = await entries(user)
+    expect(log).toEqual([
+      'New game',
+      'Player 1 set the word',
+      'Player 2: Z: not in the word',
+      'Player 2: C: 1 letter filled in',
+      'Player 2: A: 1 letter filled in',
+    ])
+    await user.keyboard('t')
+    const results = screen.getByRole('log').querySelectorAll('.result')
+    expect(results).toHaveLength(1)
+    expect(results[0]).toHaveTextContent('The word was CAT')
   })
 })

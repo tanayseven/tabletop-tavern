@@ -72,7 +72,7 @@ function choicesText(game: Game): string {
 }
 
 /** `You won this hand.` for one hand; `This round: 1 won, 1 lost.` for more. */
-function roundText(game: Game): string {
+export function roundText(game: Game): string {
   const round = roundTally(game)
   if (game.hands.length === 1) {
     if (round.won) return 'You won this hand.'

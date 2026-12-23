@@ -15,7 +15,9 @@
   } from './game'
   import { rememberedOptions, rememberOptions } from './session'
   import { describeOutcome, statsOf, statusText } from './text'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { endText, moveText } from './history'
   import TriPeaksTable from './TriPeaksTable.svelte'
 
   /**
@@ -38,6 +40,9 @@
   /** What the last action did, shown ahead of the pile hint. */
   let note = $state('')
 
+  const history = createHistory()
+  history.start()
+
   const dealNumber = $derived(Number(dealInput.trim()))
   const dealOk = $derived(dealInput.trim() !== '' && isValidDeal(dealNumber))
   const over = $derived(game !== null && game.result !== 'playing')
@@ -46,6 +51,7 @@
   function begin(deal: number, withConnect: boolean) {
     game = dealGame(deal, withConnect)
     note = ''
+    history.start()
     connect = withConnect
     dealInput = String(nextDeal(deal))
     rememberOptions({ connect: withConnect, deal: nextDeal(deal) })
@@ -75,6 +81,12 @@
       button instanceof HTMLElement && button === document.activeElement
     game = outcome.game
     note = describeOutcome(outcome)
+    const move = moveText(outcome)
+    if (move) {
+      history.add('move', move)
+      const end = endText(outcome.game)
+      if (end) history.add('result', end)
+    }
     if (hadFocus) void keepFocus(button)
   }
 
@@ -161,6 +173,7 @@
     {@const current = game}
     <HudLayout
       stats={statsOf(current)}
+      {history}
       column={540}
       boardWidth="min(100%, 540px)"
     >
@@ -387,6 +400,16 @@ finish it would trap them. -->
   .tool {
     padding: 6px 14px;
     font-size: 1rem;
+  }
+
+  /* Six things share this row: leave the tiles room for "0 of 3". */
+  @media (max-width: 480px) {
+    .tool {
+      padding: 6px;
+      font-size: 0.8125rem;
+      /* As tall as at the full size, so the row and the table stay put. */
+      min-height: 34.8px;
+    }
   }
 
   /* Two short lines, so a six-digit number leaves the tiles their room. */

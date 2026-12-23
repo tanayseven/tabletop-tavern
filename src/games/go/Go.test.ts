@@ -354,3 +354,54 @@ describe('Go', () => {
     )
   })
 })
+
+describe('Go history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/go'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    await playMoves(user, 'E5 pass pass')
+    await user.click(screen.getByRole('button', { name: 'Accept score' }))
+    const text = lines()
+    expect(text.slice(1, 5)).toEqual([
+      'Player 1 (Black): E5',
+      'Player 2 (White): Passed',
+      'Player 1 (Black): Passed',
+      'Both passed. Marking dead stones',
+    ])
+    expect(text).toHaveLength(6)
+    expect(text[5]).toMatch(/^(Black|White) wins by /)
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(Go)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: '9×9' }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Black' }))
+    await user.click(point('E5'))
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (Black): E5')
+    expect(lines()[2]).toMatch(/^Computer \(White\): /)
+  })
+})

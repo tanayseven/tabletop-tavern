@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { GAMES as REGISTRY } from '../../src/lib/games'
 
 import { action } from './history/action'
 import { boards } from './history/boards'
@@ -24,6 +25,8 @@ const SIZES = [
 ]
 /** One with the log beside the board, one with it opened over the screen. */
 const BOTH_WAYS = [SIZES[0], SIZES[2]]
+/** A short window too for boards that shrink in one, away from the log. */
+const SHRINKS = ['mahjong-solitaire', 'hearts', 'twenty-one']
 
 /** Where the board is, and how far the screen scrolls. */
 function layout(page: Page) {
@@ -39,8 +42,12 @@ function layout(page: Page) {
   })
 }
 
+test('every game keeps a history', () => {
+  expect(Object.keys(GAMES).sort()).toEqual(REGISTRY.map((g) => g.id).sort())
+})
+
 for (const [id, { clicks, settle, play, says }] of Object.entries(GAMES)) {
-  for (const size of id in pilots ? SIZES : BOTH_WAYS) {
+  for (const size of id in pilots || SHRINKS.includes(id) ? SIZES : BOTH_WAYS) {
     test(`${id} keeps a history at ${size.width}x${size.height}`, async ({
       page,
     }) => {
@@ -89,6 +96,16 @@ for (const [id, { clicks, settle, play, says }] of Object.entries(GAMES)) {
         await open.click()
         await expect(hide).toBeFocused()
       }
+      // Nothing transparent lies over it: clicks along its left edge land.
+      const reachable = await page
+        .getByRole('region', { name: 'History' })
+        .evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          return [8, box.height / 2, box.height - 8].every((y) =>
+            el.contains(document.elementFromPoint(box.x + 4, box.y + y)),
+          )
+        })
+      expect(reachable).toBe(true)
       if (process.env.HISTORY_SHOTS) {
         await page.waitForTimeout(300)
         await page.screenshot({

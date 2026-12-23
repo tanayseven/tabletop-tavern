@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Checkers from './Checkers.svelte'
@@ -309,5 +309,50 @@ describe('Checkers', () => {
     expect(
       await screen.findByText('Player (Light) to move', {}, { timeout: 2000 }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('Checkers history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/checkers'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat(LAST_PIECE)
+    expect(lines()).toEqual(['New game'])
+    await user.click(square('e5'))
+    await user.click(square('c3'))
+    expect(lines()).toEqual([
+      'New game',
+      'Player 1 (Dark): e5–c3, takes 1',
+      'Dark wins. Light has no pieces left',
+    ])
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(Checkers)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Light' }))
+    // The computer plays Dark, so it opens.
+    await waitFor(() => expect(lines()).toHaveLength(2), { timeout: 4000 })
+    expect(lines()[1]).toMatch(/^Computer \(Dark\): [a-h]\d–[a-h]\d$/)
   })
 })

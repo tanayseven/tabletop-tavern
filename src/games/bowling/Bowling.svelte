@@ -16,6 +16,8 @@
   import { FRAMES, MAX_BOWLERS } from './game'
   import { ALL_PINS, boardX, DT, rackPins, standingAfter } from './lane'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changesBetween } from './history'
   import type { Stat } from '../shared/hud/stat'
   import LaneView from './LaneView.svelte'
   import ScoreSheet from './ScoreSheet.svelte'
@@ -75,6 +77,7 @@
   // Raw, not deeply reactive: every rule returns a fresh lane rather than
   // mutating one, so reassignment is the only change there is to track.
   let lane = $state.raw<Lane>(newLane(['Bowler 1'], [false]))
+  const history = createHistory()
   let paused = $state(false)
   let slow = $state(false)
 
@@ -146,6 +149,7 @@
       kinds.map((k) => k === 'computer'),
     )
     paused = false
+    history.start()
   }
 
   const suggestedAim = $derived(rememberedAim ?? defaultAim(reducedMotion))
@@ -171,6 +175,8 @@
     if (step !== 'play' || paused) return
     const target = e.target as HTMLElement | null
     const tag = target?.tagName
+    // The log scrolls with some of the same keys, and plays none of them.
+    if (target?.closest?.('[role="log"]')) return
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
     const k = e.key
     if (k === 'ArrowLeft') move(-1)
@@ -192,6 +198,20 @@
 
   function onVisibility() {
     if (document.hidden) pauseIfMoving()
+  }
+
+  function log(before: Lane, after: Lane) {
+    for (const { bowler, kind, text } of changesBetween(before, after)) {
+      // Bowling alone there is only one voice, so it needs no name.
+      const speaker =
+        bowler === null || names.length === 1
+          ? undefined
+          : ({
+              name: names[bowler],
+              side: bowler === 0 ? 'left' : 'right',
+            } as const)
+      history.add(kind, text, speaker)
+    }
   }
 
   function playAgain() {
@@ -224,7 +244,9 @@
           Math.min(MAX_FRAME_S, (now - last) / 1000) * (slow ? SLOW_FACTOR : 1)
         let next = lane
         for (let n = 0; acc >= DT && n < MAX_TICKS_PER_FRAME; n++) {
-          next = tick(next, rng)
+          const before = next
+          next = tick(before, rng)
+          log(before, next)
           acc -= DT
         }
         if (next !== lane) lane = next
@@ -351,7 +373,7 @@
       </button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <div class="topline">
           <p class="status" aria-live="polite">{status}</p>

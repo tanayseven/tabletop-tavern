@@ -20,9 +20,11 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
+  import { changesFor } from './history'
   import CheckersBoard from './CheckersBoard.svelte'
   import {
     legalMoves,
@@ -61,6 +63,8 @@
   // proxy only adds cost to every rules call that walks the board.
   let game = $state.raw<Game>(newGame())
   const tally = createTally()
+
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -126,8 +130,24 @@
 
   function startGame() {
     game = startPosition ?? newGame()
+    history.start()
     cancel()
     notice = null
+  }
+
+  /** Every change within a game goes through here, so the log follows it. */
+  function advance(move: Move, next: Game) {
+    const changes = changesFor(game, move, next)
+    game = next
+    for (const { side, kind, text } of changes) {
+      if (side === null) history.add(kind, text)
+      else {
+        const role = roleOf(setup, MARK[side])
+        const name = `${roleLabel(setup.mode, role)} (${SIDE_NAME[side]})`
+        const at = role === 'first' ? 'left' : 'right'
+        history.add(kind, text, { name, side: at })
+      }
+    }
   }
 
   function choose(mode: Mode) {
@@ -176,7 +196,7 @@
   }
 
   function commit(move: Move) {
-    game = play(game, move)
+    advance(move, play(game, move))
   }
 
   function playAgain() {
@@ -209,7 +229,7 @@
       // Guard against the game having moved on (reset, navigation) while the
       // timer was pending.
       if (game !== snapshot) return
-      game = play(snapshot, chooseMove(snapshot, difficulty))
+      commit(chooseMove(snapshot, difficulty))
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -289,7 +309,7 @@
       </button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={plainTurn}>{statusText}</span>
@@ -337,6 +357,12 @@
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Above the board, the tiles share their row with the History button. The
+     last one needs little width, and the players' names need the rest. */
+  .game :global(.layout:not(.beside) .hud > :last-child) {
+    flex: 0 0 50px;
   }
 
   h2 {

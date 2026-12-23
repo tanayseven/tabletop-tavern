@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import type { History } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { marks, type Colour } from './code'
@@ -20,6 +21,7 @@
     onsend,
     endgame,
     stats,
+    history,
     above,
   }: {
     game: Game
@@ -34,6 +36,8 @@
     endgame?: Snippet
     /** Drawn as tiles by the board, with `above` over both. */
     stats?: Stat[]
+    /** Listed with the tiles, where the screen keeps one. */
+    history?: History
     above?: Snippet
   } = $props()
 
@@ -202,6 +206,7 @@
   {#if stats}
     <HudLayout
       {stats}
+      {history}
       boardWidth="min(90vw, 55vh, 420px, calc(100vh - 238px - var(--hud-row)))"
       {above}
       {surface}

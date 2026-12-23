@@ -21,6 +21,8 @@
   import { router } from '../../lib/router.svelte'
   import { chooseTurn, DIFFICULTIES } from './ai'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describeAction } from './history'
   import type { Stat } from '../shared/hud/stat'
   import { versusStats } from '../shared/hud/versus.svelte'
   import MorrisBoard from './MorrisBoard.svelte'
@@ -34,6 +36,7 @@
     other,
     removable,
     task,
+    type Action,
     type Game,
     type Side,
   } from './game'
@@ -56,6 +59,7 @@
   // rules return the same reference for an illegal action, which a proxy
   // would hide.
   let game = $state.raw<Game>(newGame())
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -151,22 +155,38 @@
     return label
   }
 
+  /** Plays an action for either side and writes it in the log. */
+  function commit(action: Action) {
+    const before = game
+    const next = act(before, action)
+    if (next === before) return // illegal
+    game = next
+    const mark = MARK_OF[before.turn]
+    history.add('move', describeAction(before, next), {
+      name: sideLabelOf(before.turn),
+      side: roleOf(setup, mark) === 'first' ? 'left' : 'right',
+    })
+    if (next.result.kind !== 'in-progress') {
+      history.add('result', statusText.replace(/\.$/, ''))
+    }
+  }
+
   function clickPoint(point: number) {
     if (over || awaitingComputer) return
 
     if (doing === 'remove') {
-      if (removals.has(point)) game = act(game, { kind: 'remove', at: point })
+      if (removals.has(point)) commit({ kind: 'remove', at: point })
       return
     }
 
     if (doing === 'place') {
-      game = act(game, { kind: 'place', to: point })
+      commit({ kind: 'place', to: point })
       return
     }
 
     // Moving or flying.
     if (selected !== null && targets.has(point)) {
-      game = act(game, { kind: 'move', from: selected, to: point })
+      commit({ kind: 'move', from: selected, to: point })
       selected = null
       return
     }
@@ -199,6 +219,7 @@
     game = newGame()
     selected = null
     plannedRemoval = null
+    history.start()
   }
 
   function acknowledgeToss() {
@@ -247,14 +268,13 @@
       if (game !== snapshot) return
       if (planned && planned.after === snapshot) {
         plannedRemoval = null
-        game = act(snapshot, { kind: 'remove', at: planned.at })
+        commit({ kind: 'remove', at: planned.at })
         return
       }
       const chosen = chooseTurn(snapshot, difficulty)
-      const after = act(snapshot, chosen.action)
+      commit(chosen.action)
       plannedRemoval =
-        chosen.removal === null ? null : { after, at: chosen.removal }
-      game = after
+        chosen.removal === null ? null : { after: game, at: chosen.removal }
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -331,7 +351,7 @@
       </button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">{statusText}</p>
       {/snippet}
@@ -375,6 +395,17 @@
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Above the board the tiles share their row with the History button. The row
+     may run wider than the board, so no name is cut short in a 400px window. */
+  .game :global(.layout:not(.beside) .bar) {
+    width: 100%;
+  }
+
+  /* The last tile's label is short, so the two players' tiles get the rest. */
+  .game :global(.layout:not(.beside) .tile:last-child) {
+    flex: 0 0 76px;
   }
 
   h2 {

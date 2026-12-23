@@ -305,6 +305,11 @@
     gap: 6px;
     width: var(--side);
     margin-left: var(--inset);
+    /* Beside a narrow board this overlaps the board's column, which comes later
+       and would otherwise take the clicks meant for the log. Above every
+       layer the boards use themselves (3 at most), below the sheet. */
+    position: relative;
+    z-index: 4;
   }
 
   .short .side {

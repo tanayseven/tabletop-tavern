@@ -36,6 +36,8 @@
   } from './game'
   import Board from './Board.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describeLine } from './history'
   import type { Stat } from '../shared/hud/stat'
   import { versusStats } from '../shared/hud/versus.svelte'
 
@@ -48,6 +50,7 @@
   let flow = $state<Flow>({ setup: { ...EMPTY_SETUP }, size: null })
   let sizeChoice = $state<BoardSize>(DEFAULT_SIZE)
   let game = $state<Game>(emptyGame())
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -141,6 +144,7 @@
   function startGame(mark: Player) {
     game = emptyGame(flow.size ?? DEFAULT_SIZE, mark)
     focusLine = 0
+    history.start()
   }
 
   function acknowledgeToss() {
@@ -177,7 +181,23 @@
 
   function take(index: number) {
     if (over || isComputer(setup, game.turn)) return
-    game = draw(game, index)
+    commit(index)
+  }
+
+  /** Draws a line for either player and writes it in the log. */
+  function commit(index: number) {
+    const mark = game.turn
+    const next = draw(game, index)
+    if (next === game) return // already drawn
+    game = next
+    const role = roleOf(setup, mark)
+    history.add('move', describeLine(next), {
+      name: `${roleLabel(setup.mode, role)} (${mark})`,
+      side: role === 'first' ? 'left' : 'right',
+    })
+    if (status(next).kind !== 'in-progress') {
+      history.add('result', statusText.replace(/[.!]$/, ''))
+    }
   }
 
   function playAgain() {
@@ -196,7 +216,7 @@
       // Guard against the game having moved on (reset, navigation) while the
       // timer was pending.
       if (game !== snapshot) return
-      game = draw(snapshot, chooseLine(snapshot, difficulty))
+      commit(chooseLine(snapshot, difficulty))
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -276,7 +296,7 @@
       <button class="mark" onclick={() => chooseMark('O')}>O</button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={plainTurn}>{statusText}</span>

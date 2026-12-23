@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
@@ -15,6 +16,7 @@
     type Game,
   } from './game'
   import { SHAPE } from './grid'
+  import { changeText } from './history'
   import NumberPad from './NumberPad.svelte'
   import { DIFFICULTIES, generatePuzzle, type PuzzleDifficulty } from './puzzle'
 
@@ -23,6 +25,8 @@
    * a test can ask for a known puzzle. The host passes nothing.
    */
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   /**
    * The only setup this game has. A solo puzzle has one side, so the shared
@@ -46,6 +50,7 @@
   function start(level: PuzzleDifficulty) {
     difficulty = level
     game = newGame(generatePuzzle(level, rng).givens)
+    history.start()
     selected = null
   }
 
@@ -57,10 +62,12 @@
     boardEl?.focus()
   }
 
-  async function apply(next: Game) {
+  async function apply(next: Game, cell: number) {
     if (next === game) return // a given, a solved board, or no change
+    history.add('move', changeText(game, next, cell))
     game = next
     if (isSolved(next)) {
+      history.add('result', 'Solved!')
       // The pad goes inert under whatever had focus; hand it to New Puzzle,
       // which has just taken the pad's place.
       await tick()
@@ -70,12 +77,12 @@
 
   function place(digit: number) {
     if (selected === null) return
-    void apply(enter(game, selected, digit))
+    void apply(enter(game, selected, digit), selected)
   }
 
   function clear() {
     if (selected === null) return
-    void apply(erase(game, selected))
+    void apply(erase(game, selected), selected)
   }
 
   /**
@@ -117,7 +124,7 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class="sr-only">{parts.count}</span><span class="note"

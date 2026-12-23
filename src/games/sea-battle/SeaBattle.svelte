@@ -1,5 +1,7 @@
 <script lang="ts">
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { shotEntry } from './history'
   import type { Stat } from '../shared/hud/stat'
   import type { Snippet } from 'svelte'
   import ModeIcon from '../shared/ModeIcon.svelte'
@@ -110,6 +112,8 @@
   let orientation = $state<Orientation>('across')
   let fleets = $state.raw<[Fleet | null, Fleet | null]>([null, null])
   let game = $state.raw<Game | null>(null)
+  /** Shots only, which both sides were told: never where a ship lies. */
+  const history = createHistory()
   /** Hot-seat only: hides both grids while the device changes hands. */
   let cover = $state<Cover | null>(null)
   /** Why the last placement click did what it did. */
@@ -165,6 +169,10 @@
     return `Player ${seat + 1}'s`
   }
 
+  function wins(seat: Seat): string {
+    return `${who(seat)} ${who(seat) === 'You' ? 'win' : 'wins'}`
+  }
+
   function shipName(kind: ShipKind): string {
     return SHIP_TYPES[kind].name
   }
@@ -181,11 +189,7 @@
         return `${shooter} fired at ${at}: sank a ${shipName(shot.sunk!)} — another shot.`
       case 'won': {
         const end =
-          setup.mode === 'pvc'
-            ? shot.shooter === 0
-              ? 'You win!'
-              : 'The computer wins.'
-            : `${shooter} wins!`
+          wins(shot.shooter) + (computerSeat === shot.shooter ? '.' : '!')
         return `${shooter} fired at ${at} and sank the last ship, a ${shipName(shot.sunk!)}. ${end}`
       }
     }
@@ -406,6 +410,7 @@
     const [one, two] = fleets
     if (!one || !two) return
     game = newGame([one, two], firstSeat)
+    history.start()
     phase = 'battle'
     notice = ''
     focusIndex = 0
@@ -426,6 +431,12 @@
   function commit(next: Game) {
     if (game === null || next === game) return
     game = next
+    const shot = next.lastShot!
+    history.add('move', shotEntry(shot), {
+      name: who(shot.shooter),
+      side: shot.shooter === 0 ? 'left' : 'right',
+    })
+    if (next.winner !== null) history.add('result', wins(next.winner))
     // Hot-seat: a miss hands the device over, so the boards go behind a cover.
     if (setup.mode === 'pvp' && next.lastShot?.kind === 'miss') {
       // The next player starts on the enemy sea, like the first player did.
@@ -680,6 +691,7 @@
     {:else}
       <HudLayout
         {stats}
+        {history}
         boardWidth="min(90vw, 55vh, 420px, calc(100vh - 285px))"
         actions={folded ? fleetSwitch : undefined}
       >
@@ -731,6 +743,12 @@
     gap: 6px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Above the board the tiles share their row with the History button. The row
+     may run wider than the board, so no name is cut short in a 400px window. */
+  .game :global(.layout:not(.beside) .bar) {
+    width: 100%;
   }
 
   h2 {

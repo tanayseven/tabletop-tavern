@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import Board from './Board.svelte'
   import {
@@ -18,11 +19,14 @@
     type Rng,
     type Rules,
   } from './game'
+  import { guessText } from './history'
   import { keyForEvent } from './keys'
 
   // Injectable so the component test can know the answer it is given. The
   // game host renders this with no props, which is the real game.
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   // No mode, toss or mark: a solo puzzle has nobody to toss against, so this
   // game does not use the shared setup flow. The rules choice is the whole
@@ -49,12 +53,14 @@
 
   function start(rules: Rules) {
     game = newGame(pickAnswer(rng), rules)
+    history.start()
   }
 
   function playAgain() {
     if (!game) return
     // Same rules; a new answer, never the one just played.
     game = newGame(pickAnswer(rng, game.answer), game.rules)
+    history.start()
     // Play Again is about to go inert under the focus, which would drop it on
     // the page. Park it on the grid instead.
     gridEl?.focus()
@@ -82,7 +88,13 @@
     if (!game) return
     if (key === 'enter') {
       const before = game.refusal
-      game = submit(game)
+      const next = submit(game)
+      if (next.guesses.length > game.guesses.length) {
+        history.add('move', guessText(next.guesses[next.guesses.length - 1]))
+        // The answer is in this line, so not before the puzzle is over.
+        if (isOver(next)) history.add('result', statusParts(next).note)
+      }
+      game = next
       if (game.refusal !== null && game.refusal === before) reannounce()
     } else if (key === 'back') game = backspace(game)
     else game = typeLetter(game, key)
@@ -130,6 +142,7 @@
       {game}
       status={hush ? '' : (parts ?? '')}
       {stats}
+      {history}
       onpress={press}
       bind:gridEl
     >

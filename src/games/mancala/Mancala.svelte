@@ -19,6 +19,8 @@
   import { router } from '../../lib/router.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describeSowing, describeSweep } from './history'
   import type { Stat } from '../shared/hud/stat'
   import MancalaBoard from './MancalaBoard.svelte'
   import {
@@ -62,6 +64,7 @@
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   // Raw, not deeply proxied: a game is immutable and replaced whole.
   let game = $state.raw<Game>(newGame())
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -168,10 +171,14 @@
     return `${capital(name(game.turn))}'s turn.`
   })
 
+  function tileLabel(side: Side): string {
+    return `${roleLabel(setup.mode, ROLE[side])} (${side})`
+  }
+
   /** The bottom row's tile first: it belongs to Player 1 throughout. */
   const stats = $derived<Stat[]>(
     (['bottom', 'top'] as const).map((side) => ({
-      label: `${roleLabel(setup.mode, ROLE[side])} (${side})`,
+      label: tileLabel(side),
       value: store(game, side),
       unit: store(game, side) === 1 ? 'seed' : 'seeds',
       active: !over && game.turn === side,
@@ -218,6 +225,7 @@
 
   function startGame() {
     game = startPosition ?? newGame(firstSide(setup))
+    history.start()
   }
 
   function choose(mode: Mode) {
@@ -268,16 +276,29 @@
   }
 
   function sow(hole: number) {
-    if (!canPlay(hole)) return
+    if (canPlay(hole)) commit(hole)
+  }
+
+  /** Sows for either side and writes it in the log. */
+  function commit(hole: number) {
     const next = play(game, hole)
     if (next === game) return // illegal move
     game = next
+    const move = next.lastMove!
+    history.add('move', describeSowing(move), {
+      name: tileLabel(move.side),
+      side: move.side === 'bottom' ? 'left' : 'right',
+    })
+    const sweep = describeSweep(move)
+    if (sweep) history.add('note', sweep)
+    if (next.over) history.add('result', outcomeText.replace(/\.$/, ''))
   }
 
   function playAgain() {
     // Same mode, difficulty and first player, on a fresh board -- even after
     // a test's start position.
     game = newGame(firstSide(setup))
+    history.start()
   }
 
   // Drive the computer's turn. It re-runs after every computer move, so a
@@ -293,7 +314,7 @@
       // Guard against the game having moved on (reset, navigation) while the
       // timer was pending.
       if (game !== snapshot) return
-      game = play(snapshot, chooseMove(snapshot, difficulty))
+      commit(chooseMove(snapshot, difficulty))
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -362,7 +383,7 @@
       <button onclick={() => chooseOrder(false)}>Go second</button>
     </div>
   {:else}
-    <HudLayout {stats} boardWidth="var(--board-size)">
+    <HudLayout {stats} {history} shortBoard boardWidth="var(--board-size)">
       {#snippet above()}
         <p class="status" aria-live="polite">
           {last ? `${summary(last)} ` : ''}<span class:sr-only={!over}

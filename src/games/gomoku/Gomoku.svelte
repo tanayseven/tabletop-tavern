@@ -19,9 +19,11 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
+  import { changesBetween } from './history'
   import {
     CENTRE,
     emptyGame,
@@ -48,6 +50,8 @@
   // Raw, not deeply proxied: a game is immutable and replaced whole, and the
   // computer reads its cells many thousands of times per move.
   let game = $state.raw<Game>(emptyGame())
+
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -110,6 +114,21 @@
     { label: 'Played', value: tally.played },
   ])
 
+  /** Every change within a game goes through here, so the log follows it. */
+  function advance(next: Game) {
+    const changes = changesBetween(game, next)
+    game = next
+    for (const { side, kind, text } of changes) {
+      if (side === null) history.add(kind, text)
+      else {
+        const role = roleOf(setup, MARK[side])
+        const name = `${roleLabel(setup.mode, role)} (${COLOUR_NAME[side]})`
+        const at = role === 'first' ? 'left' : 'right'
+        history.add(kind, text, { name, side: at })
+      }
+    }
+  }
+
   function choose(mode: Mode) {
     setup = { ...setup, mode }
   }
@@ -124,6 +143,7 @@
 
   function startGame() {
     game = emptyGame()
+    history.start()
     cursor = CENTRE
   }
 
@@ -163,7 +183,7 @@
     cursor = index
     // Clicks while the computer is thinking are ignored, not queued.
     if (over || awaitingComputer) return
-    game = play(game, index) // the same game back on an occupied point
+    advance(play(game, index)) // the same game back on an occupied point
   }
 
   function playAgain() {
@@ -193,7 +213,7 @@
       // Guard against the game having moved on (reset, navigation) while the
       // timer was pending.
       if (game !== snapshot) return
-      game = play(snapshot, chooseMove(snapshot, snapshot.turn, difficulty))
+      advance(play(snapshot, chooseMove(snapshot, snapshot.turn, difficulty)))
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -265,6 +285,7 @@
   {:else}
     <HudLayout
       {stats}
+      {history}
       boardWidth="min(90vw, 55vh, 420px, calc(100vh - 236px - var(--hud-row)))"
     >
       {#snippet above()}
@@ -327,6 +348,12 @@
       var(--game-win-highlight) 35%,
       var(--game-bg)
     );
+  }
+
+  /* Above the board, the tiles share their row with the History button. The
+     last one needs little width, and the players' names need the rest. */
+  .game :global(.layout:not(.beside) .hud > :last-child) {
+    flex: 0 0 50px;
   }
 
   @media (prefers-color-scheme: dark) {

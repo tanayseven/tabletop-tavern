@@ -71,6 +71,14 @@ function status() {
   return document.querySelector('.status')!.textContent
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('MiniSudoku', () => {
   beforeEach(() => {
     location.hash = '#/game/mini-sudoku'
@@ -436,6 +444,10 @@ describe('MiniSudoku', () => {
           .getAllByRole('button')
           .some((b) => b.getAttribute('aria-label')!.endsWith(', empty')),
       ).toBe(true)
+
+      const lines = await history(user)
+      expect(lines).toHaveLength(emptyCells(expected().givens).length + 3)
+      expect(lines.slice(-2)).toEqual(['Solved!', 'New game'])
     })
   })
 })

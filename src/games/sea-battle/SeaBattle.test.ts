@@ -91,6 +91,13 @@ async function startPvpBattle(): Promise<User> {
   return user
 }
 
+/** Opens the History section and reads its entries. */
+async function entries(user: User): Promise<string[]> {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  const items = screen.getByRole('log').querySelectorAll('li')
+  return [...items].map((li) => li.textContent.replace(/\s+/g, ' ').trim())
+}
+
 describe('SeaBattle', () => {
   beforeEach(() => {
     location.hash = '#/game/sea-battle'
@@ -552,5 +559,17 @@ describe('SeaBattle', () => {
       await user.click(screen.getByRole('button', { name: 'Show enemy sea' }))
       expect(board('Enemy sea')).toBeInTheDocument()
     })
+  })
+
+  it('logs shots but nothing of either fleet', async () => {
+    const user = await startPvc()
+    await randomAndReady(user)
+    await user.click(enemy('A1'))
+    await user.click(enemy(OPEN))
+    expect(await entries(user)).toEqual([
+      'New game',
+      'You: A1: hit',
+      `You: ${OPEN}: miss`,
+    ])
   })
 })

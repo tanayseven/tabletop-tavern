@@ -61,6 +61,14 @@ async function solve(user: ReturnType<typeof userEvent.setup>) {
   }
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('Nonograms', () => {
   beforeEach(() => {
     location.hash = '#/game/nonograms'
@@ -320,6 +328,10 @@ describe('Nonograms', () => {
       'aria-pressed',
       'true',
     )
+
+    const lines = await history(user)
+    expect(lines).toHaveLength(first.solution.filter(Boolean).length + 3)
+    expect(lines.slice(-2)).toEqual(['Solved!', 'New game'])
   })
 
   it('leaves for the menu from Back to Menu once solved', async () => {

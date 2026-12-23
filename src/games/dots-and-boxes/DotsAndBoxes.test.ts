@@ -208,6 +208,8 @@ describe('DotsAndBoxes play', () => {
     // The board is a single Tab stop: only one line is tabbable.
     expect(lines().filter((l) => l.tabIndex === 0)).toHaveLength(1)
 
+    // Past the History button above the board.
+    await user.tab()
     await user.tab()
     expect(document.activeElement).toBe(line('A1–B1'))
     await user.keyboard('{ArrowRight}')

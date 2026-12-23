@@ -20,9 +20,11 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
+  import { changesFor } from './history'
   import { newGame, play, type Game, type Move, type Side } from './game'
   import ShogiTable from './ShogiTable.svelte'
   import { describeMove, endDetail, resultText, SIDE_LABEL } from './text'
@@ -39,6 +41,8 @@
   // Raw, not deeply proxied: a game is immutable and replaced whole, and the
   // rules compare pieces by reference, which a proxy would silently break.
   let game = $state.raw<Game>(newGame())
+
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -103,6 +107,21 @@
     ),
   )
 
+  /** Every change within a game goes through here, so the log follows it. */
+  function advance(move: Move, next: Game) {
+    const changes = changesFor(game, move, next)
+    game = next
+    for (const { side, kind, text } of changes) {
+      if (side === null) history.add(kind, text)
+      else {
+        const role = roleOf(setup, MARK_OF[side])
+        const name = `${roleLabel(setup.mode, role)} (${SIDE_LABEL[side]})`
+        const at = role === 'first' ? 'left' : 'right'
+        history.add(kind, text, { name, side: at })
+      }
+    }
+  }
+
   function choose(mode: Mode) {
     setup = { ...setup, mode }
   }
@@ -117,6 +136,7 @@
 
   function resetBoard() {
     game = newGame()
+    history.start()
     notice = null
     lastText = ''
     tableRef?.reset()
@@ -160,7 +180,7 @@
     notice = null
     if (next === game) return
     lastText = text
-    game = next
+    advance(move, next)
   }
 
   function playAgain() {
@@ -269,6 +289,7 @@
   {:else}
     <HudLayout
       {stats}
+      {history}
       boardWidth="min(90vw, 55vh, 420px, calc((100vh - 196px - var(--hud-row)) * 0.818))"
     >
       {#snippet above()}

@@ -19,6 +19,8 @@
   } from './aim'
   import { accumulate } from './clock'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changesFrom, holeText } from './history'
   import type { Stat } from '../shared/hud/stat'
   import CourseView from './CourseView.svelte'
   import Scorecard from './Scorecard.svelte'
@@ -79,6 +81,7 @@
   let aim = $state<Aim>({ angle: -Math.PI / 2, power: 0.4 })
   /** The latest event, in words; the status line adds whose turn it is. */
   let message = $state('')
+  const history = createHistory()
   let paused = $state(false)
   let scorecardOpen = $state(false)
   let trail = $state.raw<Point[]>([])
@@ -214,6 +217,8 @@
     ripple = null
     paused = false
     scorecardOpen = false
+    history.start()
+    history.add('note', holeText(game))
   }
 
   function goBack() {
@@ -307,13 +312,29 @@
 
   // --- The clock ---
 
-  /** Turns a frame's events into words, and resets the aim for a new ball. */
+  /** Words and logs a frame's events, and resets the aim for a new ball. */
   function describe(before: Game, after: Game, events: GameEvent[]) {
     const parts = events
       .map((e) => eventText(before, e, name))
       .filter((t): t is string => t !== null)
     if (parts.length) message = parts.join(' ')
     else if (events.some((e) => e.kind === 'stopped')) message = ''
+    for (const { player, kind, text } of changesFrom(
+      before,
+      after,
+      events,
+      name,
+    )) {
+      // Playing alone there is only one voice, so it needs no name.
+      const speaker =
+        player === null || after.players === 1
+          ? undefined
+          : ({
+              name: name(player),
+              side: player === 0 ? 'left' : 'right',
+            } as const)
+      history.add(kind, text, speaker)
+    }
     if (after.turn !== before.turn || after.hole !== before.hole) {
       aim = aimAt(after.ball, holeOf(after).cup)
     }
@@ -524,7 +545,7 @@
       <button onclick={teeOff}>Tee off</button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history} shortBoard>
       {#snippet above()}
         <p class="status" aria-live="polite">{statusText}</p>
       {/snippet}

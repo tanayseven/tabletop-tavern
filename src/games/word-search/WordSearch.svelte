@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
@@ -12,6 +13,7 @@
     tap,
     type Game,
   } from './game'
+  import { foundText } from './history'
   import LetterGrid from './LetterGrid.svelte'
   import {
     DIFFICULTIES,
@@ -26,6 +28,8 @@
   // Injectable so the component test can know the puzzle it is given. The
   // game host renders this with no props, which is the real game.
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   // No mode, toss or mark: a solo puzzle has nobody to toss against, so this
   // game does not use the shared setup flow. Difficulty, then theme, then play.
@@ -65,6 +69,17 @@
     if (!difficulty || !choice) return
     // "Surprise me" picks again each time, since `generate` does the picking.
     game = newGame(generate(difficulty, choice, rng))
+    history.start()
+  }
+
+  /** Takes a tap, a drag or a cancel, and records any word it found. */
+  function commit(before: Game, next: Game) {
+    const found = foundText(before, next)
+    if (found) history.add('move', found)
+    if (found && isSolved(next)) {
+      history.add('result', `All ${next.found.length} words found`)
+    }
+    game = next
   }
 
   function goBack() {
@@ -126,6 +141,7 @@
     {@const current = game}
     <HudLayout
       {stats}
+      {history}
       boardWidth="min(90vw, 55vh, 420px, calc(100vh - 246px - var(--hud-row)))"
     >
       {#snippet above()}
@@ -152,9 +168,10 @@
               bind:this={grid}
               game={current}
               disabled={solved}
-              ontap={(cell) => game && (game = tap(game, cell))}
-              onselect={(from, to) => game && (game = select(game, from, to))}
-              oncancel={() => game && (game = cancel(game))}
+              ontap={(cell) => game && commit(game, tap(game, cell))}
+              onselect={(from, to) =>
+                game && commit(game, select(game, from, to))}
+              oncancel={() => game && commit(game, cancel(game))}
             />
           {/key}
         </div>

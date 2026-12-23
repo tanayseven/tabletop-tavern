@@ -20,7 +20,9 @@
     type Game,
   } from './game'
   import { geometryOf, LAYOUTS, layoutOf, type LayoutId } from './layout'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { changeOf, endText } from './history'
   import MahjongTable from './MahjongTable.svelte'
 
   /**
@@ -52,6 +54,9 @@
   // `null` until a deal type is chosen. Raw state: every game is a fresh
   // immutable value.
   let game = $state.raw<Game | null>(untrack(() => start ?? null))
+
+  const history = createHistory()
+  history.start()
 
   const result = $derived(game ? phase(game) : 'playing')
   const ended = $derived(result !== 'playing')
@@ -91,7 +96,22 @@
 
   function chooseDealType(type: DealType) {
     if (!layout) return
-    game = newGame(layout, type, rng)
+    begin(newGame(layout, type, rng))
+  }
+
+  function begin(dealt: Game) {
+    game = dealt
+    history.start()
+  }
+
+  /** Every change to a deal goes through here, so the log misses none. */
+  function commit(from: Game, to: Game) {
+    game = to
+    const change = changeOf(from, to)
+    if (change === null) return
+    history.add(change.kind, change.text)
+    const end = endText(to)
+    if (end) history.add('result', end)
   }
 
   function goBack() {
@@ -103,7 +123,7 @@
   }
 
   function take(i: number) {
-    if (game) game = clickTile(game, i)
+    if (game) commit(game, clickTile(game, i))
   }
 
   /** A small outline of a layout for its setup button: one rect per place. */
@@ -173,7 +193,7 @@
     <!-- Snippets are closures, so the null check above has to be kept in a
          constant to reach inside them. -->
     {@const current = game}
-    <HudLayout {stats} {boardWidth}>
+    <HudLayout {stats} {boardWidth} {history}>
       {#snippet above()}
         <p class="status" role="status">{current.message}</p>
       {/snippet}
@@ -190,20 +210,20 @@
         <div class="choices row tools">
           <button
             disabled={!canHint(current)}
-            onclick={() => (game = hint(current))}
+            onclick={() => commit(current, hint(current))}
           >
             Hint
           </button>
           <button
             disabled={!canUndo(current)}
-            onclick={() => (game = undo(current))}
+            onclick={() => commit(current, undo(current))}
           >
             Undo
           </button>
           <button
             aria-label={`Shuffle, ${current.shufflesLeft} left`}
             disabled={!canShuffle(current)}
-            onclick={() => (game = shuffle(current, rng))}
+            onclick={() => commit(current, shuffle(current, rng))}
           >
             Shuffle ({current.shufflesLeft})
           </button>
@@ -214,7 +234,7 @@
          board upwards. `inert` keeps the hidden buttons out of the focus order
          and the accessibility tree. -->
         <div class="choices row endgame" class:hidden={!ended} inert={!ended}>
-          <button onclick={() => (game = dealAgain(current, rng))}
+          <button onclick={() => begin(dealAgain(current, rng))}
             >Deal Again</button
           >
           <button onclick={() => router.navigate('/menu')}>Back to Menu</button>

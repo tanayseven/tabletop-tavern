@@ -6,7 +6,9 @@
   import { cardName, type Card } from './cards'
   import HeartsHand from './HeartsHand.svelte'
   import HeartsTable from './HeartsTable.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { linesFor } from './history'
   import {
     collectTrick,
     legalCards,
@@ -75,7 +77,22 @@
     notice ?? (game ? statusText(game, selected.length) : ''),
   )
 
+  const history = createHistory()
+
+  /** A new game, from the first hand. */
+  function begin(first: Game) {
+    game = first
+    notice = null
+    history.start()
+  }
+
+  /** Every later step goes through here, so the log misses none. */
   function update(next: Game) {
+    if (game) {
+      for (const { kind, text, speaker } of linesFor(game, next)) {
+        history.add(kind, text, speaker)
+      }
+    }
     game = next
     notice = null
   }
@@ -128,7 +145,7 @@
   function chooseLength(target: Target) {
     setup = { ...setup, target }
     selected = []
-    update(deal ? startHand({ hands: deal, target }) : newGame(target, rng))
+    begin(deal ? startHand({ hands: deal, target }) : newGame(target, rng))
   }
 
   function goBack() {
@@ -191,7 +208,7 @@
     if (!setup.target) return
     selected = []
     // Same difficulty and length, every total back to zero.
-    update(newGame(setup.target, rng))
+    begin(newGame(setup.target, rng))
     void focusHand()
   }
 
@@ -263,6 +280,7 @@
     {@const current = game}
     <HudLayout
       stats={statsOf(current)}
+      {history}
       boardWidth="min(90vw, 420px, calc((100vh - 226px - var(--hud-row)) / 1.37))"
     >
       {#snippet above()}
@@ -348,6 +366,11 @@
     gap: 8px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* In a narrow row the hearts tile needs the widest share for its label. */
+  .game :global(.hud > :last-child) {
+    flex-grow: 1.4;
   }
 
   /*
