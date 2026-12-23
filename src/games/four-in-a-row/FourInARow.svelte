@@ -422,10 +422,15 @@
     border: 0.3em solid var(--game-o);
   }
 
+  /* Two lines reserved: the winning and drawn messages wrap in a wide system
+     font, and would push the board down. A single line sits next to the board,
+     where it would be without the spare one. */
   .status {
+    display: grid;
+    align-content: end;
     margin: 0;
     font-size: var(--fs-button);
-    min-height: 1.3em;
+    min-height: 2.6em;
     text-align: center;
   }
 
