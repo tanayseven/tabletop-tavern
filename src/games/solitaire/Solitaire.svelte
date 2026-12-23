@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { plural } from '../shared/text'
   import type { Rng } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import {
@@ -23,6 +24,8 @@
     type Table,
   } from './table'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changeOf } from './history'
   import KlondikeTable from './KlondikeTable.svelte'
 
   /**
@@ -42,6 +45,8 @@
   // `null` while the draw is being chosen. Raw state: every table is a fresh
   // immutable value, and identity is how the finish effect spots a change.
   let table = $state.raw<Table | null>(initialTable())
+  const history = createHistory()
+  history.start()
 
   const game = $derived(table?.game)
   const won = $derived(game ? isWon(game) : false)
@@ -50,6 +55,18 @@
 
   function begin(draw: Draw) {
     table = newTable(deal(draw, rng))
+    history.start()
+  }
+
+  /** Every change to the table goes through here, so the log follows it. */
+  function commit(from: Table, to: Table) {
+    table = to
+    const change = changeOf(from, to)
+    if (change === null) return
+    history.add(change.kind, change.text)
+    if (isWon(to.game)) {
+      history.add('result', `Won in ${plural(to.game.moves, 'move')}`)
+    }
   }
 
   function newDeal() {
@@ -61,7 +78,7 @@
     const button = event?.currentTarget
     const hadFocus =
       button instanceof HTMLElement && button === document.activeElement
-    table = next(table)
+    commit(table, next(table))
     if (hadFocus) void keepFocus(button)
   }
 
@@ -88,7 +105,7 @@
     if (!finishing || !table) return
     const snapshot = table
     const timer = setTimeout(() => {
-      if (table === snapshot) table = finishOne(snapshot)
+      if (table === snapshot) commit(snapshot, finishOne(snapshot))
     }, FINISH_STEP_MS)
     return () => clearTimeout(timer)
   })
@@ -122,6 +139,7 @@
       stats={[{ label: 'Moves', value: game.moves }]}
       boardWidth="100%"
       column={682}
+      {history}
     >
       {#snippet above()}
         <p class="status" aria-live="polite">{status}</p>

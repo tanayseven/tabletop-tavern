@@ -1,5 +1,8 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
+  import { historyChoice } from './history-choice.svelte'
+  import type { History } from './history.svelte'
+  import HistoryPanel from './HistoryPanel.svelte'
   import StatTile from './StatTile.svelte'
   import type { Stat } from './stat'
 
@@ -15,6 +18,7 @@
     stats,
     boardWidth = 'min(90vw, 55vh, 420px)',
     column = 420,
+    history,
     above,
     actions,
     surface,
@@ -24,6 +28,11 @@
     boardWidth?: string
     /** The widest the board is ever drawn, in px: more for a card table. */
     column?: number
+    /**
+     * The log of the game so far. It fills the space under the tiles when they
+     * sit beside the board, and otherwise opens over the screen from a button.
+     */
+    history?: History
     above?: Snippet
     actions?: Snippet
     /** The board itself. */
@@ -52,6 +61,35 @@
   })
   const beside = $derived(width >= column + GAP + TILES)
 
+  // Room beyond the tiles' own column widens the log. The column itself stays
+  // the same, so the board stands where it does in a game without one.
+  const side = $derived(
+    TILES +
+      Math.max(
+        0,
+        Math.min(104, Math.floor((width - column - GAP - TILES) / 2)),
+      ),
+  )
+
+  /** The log opened over the screen, when there is no room beside the board. */
+  let sheet = $state(false)
+  let bar = $state<HTMLElement | null>(null)
+
+  /** The button just pressed goes away, so focus moves to its opposite. */
+  async function swap(change: () => void, next: string) {
+    change()
+    await tick()
+    bar?.querySelector<HTMLElement>(next)?.focus()
+  }
+
+  const closeSheet = () => swap(() => (sheet = false), '.open-history')
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !sheet || beside) return
+    event.preventDefault()
+    void closeSheet()
+  }
+
   // How far a board narrower than its column stands off its right edge. A
   // percentage would resolve against the tiles here, not the board, and such a
   // board fills its column anyway.
@@ -62,25 +100,66 @@
   )
 </script>
 
+<svelte:window {onkeydown} />
+
+{#snippet tiles()}
+  <div class="hud" role="group" aria-label="Game stats">
+    {#each stats as stat, index (index)}
+      <StatTile {stat} />
+    {/each}
+  </div>
+{/snippet}
+
 <div class="frame" bind:this={frame}>
   <div
     class="layout"
     class:beside
+    class:logged={history !== undefined}
     class:bare={!actions}
     style:--hud-board={boardWidth}
     style:--inset={inset}
     style:--column={`${column}px`}
     style:--tiles={`${TILES}px`}
+    style:--side={`${side}px`}
   >
     <div class="above">{@render above?.()}</div>
-    <div class="bar">
-      <div class="hud" role="group" aria-label="Game stats">
-        {#each stats as stat, index (index)}
-          <StatTile {stat} />
-        {/each}
-      </div>
+    <div class="bar" bind:this={bar}>
+      {#if history && beside}
+        <div class="side">
+          {@render tiles()}
+          {#if historyChoice.hidden}
+            <button
+              class="show-history"
+              onclick={() => swap(() => historyChoice.set(false), '.hide')}
+              >Show history</button
+            >
+          {:else}
+            <HistoryPanel
+              {history}
+              onhide={() =>
+                swap(() => historyChoice.set(true), '.show-history')}
+            />
+          {/if}
+        </div>
+      {:else}
+        {@render tiles()}
+      {/if}
       {#if actions}
         <div class="actions toolbar">{@render actions()}</div>
+      {/if}
+      {#if history && !beside}
+        <button
+          class="open-history"
+          aria-expanded={sheet}
+          onclick={() =>
+            sheet ? closeSheet() : swap(() => (sheet = true), '.hide')}
+          >History</button
+        >
+        {#if sheet}
+          <div class="sheet">
+            <HistoryPanel {history} onhide={closeSheet} />
+          </div>
+        {/if}
       {/if}
     </div>
     <div class="board-slot">{@render surface()}</div>
@@ -146,6 +225,13 @@
     }
   }
 
+  /* The History button takes some of the tiles' width above the board, so the
+     turn pointer slims down to stay clear of a full tile's numbers. */
+  .logged {
+    --pointer-left: 2px;
+    --pointer-width: 5px;
+  }
+
   /* Where each part goes once the layout below becomes a grid; ignored while
      it is a flex column. */
   .above {
@@ -200,5 +286,81 @@
 
   .beside .hud > :global(.tile) {
     flex: none;
+  }
+
+  /* Tiles with the log under them, down to the bottom of the board. */
+  .side {
+    grid-area: 3 / 2;
+    align-self: stretch;
+    justify-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: var(--side);
+    margin-left: var(--inset);
+  }
+
+  .side .hud {
+    flex: none;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .side .hud > :global(.tile) {
+    max-width: none;
+  }
+
+  /* `contain` keeps the entries out of the row's height: the board alone sets
+     it, however long the log grows. */
+  .side > :global(.history) {
+    flex: 1 1 0;
+    min-height: 96px;
+    contain: size;
+  }
+
+  .show-history,
+  .open-history {
+    flex: none;
+    padding: 6px;
+    border: 1px solid var(--border);
+    background: var(--btn);
+    color: var(--text);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+
+  .show-history:hover,
+  .open-history:hover {
+    background: var(--btn-hover);
+  }
+
+  /* Over the lower part of the window and out of the flow, so opening it
+     never resizes or moves the board. */
+  .sheet {
+    position: fixed;
+    z-index: 10;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    justify-content: center;
+    height: 45%;
+    padding: 0 8px calc(8px + env(safe-area-inset-bottom));
+    pointer-events: none;
+  }
+
+  .sheet > :global(.history) {
+    width: 100%;
+    max-width: 480px;
+    box-shadow: 0 0 0 1px var(--border);
+    pointer-events: auto;
+  }
+
+  .sheet :global(ol) {
+    font-size: 0.875rem;
+  }
+
+  .sheet :global(.name) {
+    font-size: 0.75rem;
   }
 </style>
