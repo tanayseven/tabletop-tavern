@@ -19,6 +19,7 @@
     boardWidth = 'min(90vw, 55vh, 420px)',
     column = 420,
     history,
+    shortBoard = false,
     above,
     actions,
     surface,
@@ -33,6 +34,11 @@
      * sit beside the board, and otherwise opens over the screen from a button.
      */
     history?: History
+    /**
+     * The board is too short to stand level with the tiles and a readable log:
+     * let the log run on down beside the rows under it.
+     */
+    shortBoard?: boolean
     above?: Snippet
     actions?: Snippet
     /** The board itself. */
@@ -115,6 +121,7 @@
     class="layout"
     class:beside
     class:logged={history !== undefined}
+    class:short={shortBoard}
     class:bare={!actions}
     style:--hud-board={boardWidth}
     style:--inset={inset}
@@ -298,6 +305,10 @@
     gap: 6px;
     width: var(--side);
     margin-left: var(--inset);
+  }
+
+  .short .side {
+    grid-row: 3 / 5;
   }
 
   .side .hud {

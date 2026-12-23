@@ -1,85 +1,19 @@
 import { expect, test, type Page } from '@playwright/test'
 
-type Scenario = {
-  /** The buttons between opening the game and its play screen. */
-  clicks: string[]
-  /** Gets past an opening message that is taller than any later one. */
-  settle?: (page: Page) => Promise<void>
-  /** Changes the game a few times, so the log fills up. */
-  play: (page: Page) => Promise<void>
-  /** Something the log must then say. */
-  says: RegExp
-}
+import { action } from './history/action'
+import { boards } from './history/boards'
+import { cards } from './history/cards'
+import { casual } from './history/casual'
+import { pilots } from './history/pilots'
+import { puzzles } from './history/puzzles'
 
-const HOT_SEAT = ['Player vs Player', 'Heads', 'Continue']
-
-const GAMES: Record<string, Scenario> = {
-  'tic-tac-toe': {
-    clicks: [...HOT_SEAT, 'X'],
-    play: async (page) => {
-      const cells = page.getByRole('grid').getByRole('button')
-      for (const cell of [0, 3, 1, 4, 2]) await cells.nth(cell).click()
-    },
-    says: /X wins/,
-  },
-  'merge-tiles': {
-    clicks: [],
-    // In a wide system font the instructions take a third line, which the
-    // first slide gives back.
-    settle: async (page) => {
-      for (const key of ['ArrowLeft', 'ArrowDown', 'ArrowRight']) {
-        await page.keyboard.press(key)
-      }
-      await expect(page.locator('.status')).toHaveText(/slid|slide/i)
-    },
-    play: async (page) => {
-      for (let i = 0; i < 8; i++) {
-        for (const key of ['ArrowLeft', 'ArrowDown', 'ArrowRight']) {
-          await page.keyboard.press(key)
-        }
-      }
-    },
-    says: /Slid (left|down|right)/,
-  },
-  minesweeper: {
-    clicks: ['Beginner'],
-    play: async (page) => {
-      const cells = page
-        .getByRole('group', { name: 'Minesweeper board' })
-        .getByRole('button')
-      for (let i = 0; i < 9; i++) await cells.nth(i).click({ button: 'right' })
-      await cells.nth(0).click({ button: 'right' })
-    },
-    says: /Unflagged row 1, column 1/,
-  },
-  backgammon: {
-    clicks: [...HOT_SEAT, 'Light'],
-    play: async (page) => {
-      const opening = page.getByRole('button', { name: 'Opening roll' })
-      while (await opening.isVisible()) {
-        await opening.click()
-        await expect(page.getByRole('img', { name: 'rolling' })).toHaveCount(0)
-      }
-      const board = page.getByRole('group', { name: 'Backgammon board' })
-      const target = board.getByRole('button', { name: /move here with/ })
-      const points = board.getByRole('button', { name: /^Point / })
-      for (let i = 0; i < 24 && (await target.count()) === 0; i++) {
-        await points.nth(i).click()
-      }
-      await target.first().click()
-      await page.getByRole('button', { name: 'Undo' }).click()
-    },
-    says: /Took back \d+\/\d+/,
-  },
-  solitaire: {
-    clicks: ['Draw One'],
-    play: async (page) => {
-      const stock = page.locator('.table .pile').first().getByRole('button')
-      for (let i = 0; i < 8; i++) await stock.click()
-      await page.getByRole('button', { name: 'Undo' }).click()
-    },
-    says: /Took back: Drew /,
-  },
+const GAMES = {
+  ...pilots,
+  ...boards,
+  ...casual,
+  ...puzzles,
+  ...cards,
+  ...action,
 }
 
 const SIZES = [
@@ -88,6 +22,8 @@ const SIZES = [
   { width: 600, height: 900 },
   { width: 1280, height: 900 },
 ]
+/** One with the log beside the board, one with it opened over the screen. */
+const BOTH_WAYS = [SIZES[0], SIZES[2]]
 
 /** Where the board is, and how far the screen scrolls. */
 function layout(page: Page) {
@@ -104,7 +40,7 @@ function layout(page: Page) {
 }
 
 for (const [id, { clicks, settle, play, says }] of Object.entries(GAMES)) {
-  for (const size of SIZES) {
+  for (const size of id in pilots ? SIZES : BOTH_WAYS) {
     test(`${id} keeps a history at ${size.width}x${size.height}`, async ({
       page,
     }) => {
@@ -132,7 +68,11 @@ for (const [id, { clicks, settle, play, says }] of Object.entries(GAMES)) {
         const tiles = (await page.locator('.hud').boundingBox())!
         const { board } = before
         expect(panel.y).toBeGreaterThanOrEqual(tiles.y + tiles.height)
-        expect(panel.y + panel.height).toBeCloseTo(board.y + board.height, 0)
+        // Level with the board, or further down past a short one.
+        const bottom = panel.y + panel.height
+        expect(bottom).toBeGreaterThan(board.y + board.height - 1)
+        if (id in pilots) expect(bottom).toBeCloseTo(board.y + board.height, 0)
+        expect(panel.height).toBeGreaterThanOrEqual(96)
         expect(panel.width).toBeGreaterThanOrEqual(116)
         expect(panel.x + panel.width).toBeLessThanOrEqual(size.width)
         // Clear of every part of the board.
@@ -202,7 +142,7 @@ test('the log scrolls with the arrow keys, without playing them', async ({
 }) => {
   await page.setViewportSize({ width: 600, height: 600 })
   await page.goto('/#/game/merge-tiles')
-  await GAMES['merge-tiles'].play(page)
+  await pilots['merge-tiles'].play(page)
   const moves = page.locator('.hud').getByLabel(/^Moves: /)
   const count = await moves.getAttribute('aria-label')
   const log = page.getByRole('log')
