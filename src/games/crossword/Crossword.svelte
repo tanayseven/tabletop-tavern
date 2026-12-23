@@ -19,6 +19,7 @@
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
+  import { createHistory } from '../shared/hud/history.svelte'
   import CrosswordPlay from './CrosswordPlay.svelte'
   import {
     apply,
@@ -28,14 +29,18 @@
     newGame,
     selectAnswer,
     statusText,
+    type Action,
     type Game,
   } from './game'
   import { analyse, DIFFICULTIES, type Level } from './grid'
+  import { filledIn } from './history'
   import { deal } from './library'
 
   // Injectable so the component test can know the puzzle it is given. The
   // game host renders this with no props, which is the real game.
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   // No mode, toss or mark: a solo puzzle has nobody to toss against, so this
   // game does not use the shared setup flow. Difficulty is the whole setup.
@@ -53,6 +58,15 @@
     const dealt = deal(decks, chosen, rng)
     decks = dealt.decks
     game = newGame(analyse(dealt.spec))
+    history.start()
+  }
+
+  function act(action: Action) {
+    if (!game) return
+    const next = apply(game, action)
+    for (const text of filledIn(game, next)) history.add('move', text)
+    if (isSolved(next) && !solved) history.add('result', statusText(next))
+    game = next
   }
 
   async function newPuzzle() {
@@ -101,7 +115,8 @@
       {status}
       {solved}
       stats={[{ label: 'Squares left', value: emptyCount(game) }]}
-      onaction={(action) => game && (game = apply(game, action))}
+      {history}
+      onaction={act}
       onclick={(cell) => game && (game = clickSquare(game, cell))}
       onclue={(index) => game && (game = selectAnswer(game, index))}
     >

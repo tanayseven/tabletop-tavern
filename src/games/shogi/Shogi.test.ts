@@ -78,6 +78,9 @@ function detail() {
   return document.querySelector('.status .detail')?.textContent ?? ''
 }
 
+// The rooks shuffle until the start comes round a fourth time.
+const SHUFFLE = '2h3h 8b7b 3h2h 7b8b'
+
 describe('Shogi', () => {
   beforeEach(() => {
     location.hash = '#/game/shogi'
@@ -307,9 +310,6 @@ describe('Shogi', () => {
   })
 
   describe('the end of the game', () => {
-    // The rooks shuffle until the start comes round a fourth time.
-    const SHUFFLE = '2h3h 8b7b 3h2h 7b8b'
-
     it('ends on repetition, shows the buttons and freezes the board', async () => {
       const user = await startHotSeat()
       // The start has now occurred three times: not yet a draw.
@@ -346,6 +346,8 @@ describe('Shogi', () => {
     it('moves with the arrows, acts on Enter and cancels on Escape', async () => {
       const user = await startHotSeat()
       // The cursor starts on 7g.
+      // The History button comes before the board.
+      await user.tab()
       await user.tab()
       expect(document.activeElement).toBe(sq('7g'))
 
@@ -365,6 +367,8 @@ describe('Shogi', () => {
 
     it('follows the orientation of the board', async () => {
       const user = await startHotSeat('Gote')
+      // The History button comes before the board.
+      await user.tab()
       await user.tab()
       expect(document.activeElement).toBe(sq('3c'))
       // From Gote's side, screen-left is towards file 1.
@@ -419,5 +423,51 @@ describe('Shogi', () => {
       expect(squares().some((b) => b.classList.contains('last'))).toBe(true)
       expect(detail()).toMatch(/^Last move: Sente /)
     })
+  })
+})
+
+describe('Shogi history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/shogi'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    await moves(user, `${SHUFFLE} ${SHUFFLE} ${SHUFFLE}`)
+    const text = lines()
+    expect(text[1]).toMatch(/^Player 1 \(Sente\): /)
+    expect(text[2]).toMatch(/^Player 2 \(Gote\): /)
+    expect(text.filter((line) => line?.startsWith('Draw'))).toEqual([
+      text.at(-1),
+    ])
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(Shogi)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Sente' }))
+    await moves(user, '7g7f')
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (Sente): Pawn 7g–7f')
+    expect(lines()[2]).toMatch(/^Computer \(Gote\): /)
   })
 })

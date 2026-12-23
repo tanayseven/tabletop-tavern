@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/svelte'
+import { render, screen, waitFor } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AdvancedTicTacToe from './AdvancedTicTacToe.svelte'
 
 /**
@@ -153,5 +153,57 @@ describe('AdvancedTicTacToe', () => {
     // asserts the property; `toHaveAttribute('inert')` would fail even though
     // the row really is inert.
     expect(row.inert).toBe(true)
+  })
+})
+
+describe('Advanced Tic Tac Toe history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/advanced-tic-tac-toe'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    // Always the first open cell, which ends a match without a plan.
+    let played = 0
+    for (;;) {
+      const open = cells().find((cell) => !cell.disabled)
+      if (!open) break
+      await user.click(open)
+      played++
+    }
+    const text = lines()
+    expect(text).toHaveLength(played + 2)
+    expect(text[1]).toMatch(/^Player \d \(X\): Top-left board: top-left$/)
+    expect(text[2]).toMatch(/^Player \d \(O\): Top-left board: /)
+    expect(text.at(-1)).toMatch(/^([XO] wins the match|It's a draw)$/)
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(AdvancedTicTacToe)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'X' }))
+    await user.click(cellAt(4, 0))
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (X): Centre board: top-left')
+    expect(lines()[2]).toMatch(/^Computer \(O\): /)
   })
 })

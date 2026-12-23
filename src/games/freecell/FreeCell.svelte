@@ -13,8 +13,9 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import type { Rng } from '../shared/difficulty'
+  import { plural } from '../shared/text'
   import { router } from '../../lib/router.svelte'
   import type { Card } from './cards'
   import {
@@ -25,7 +26,9 @@
     MAX_DEAL,
     MIN_DEAL,
   } from './game'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { changeOf, dealText } from './history'
   import FreeCellTable from './FreeCellTable.svelte'
   import {
     canUndo,
@@ -61,6 +64,10 @@
     start ? newTable(start, { cellCount, auto }) : null,
   )
 
+  const history = createHistory()
+  history.start()
+  untrack(() => table && logDeal(table))
+
   const game = $derived(table?.game)
   const won = $derived(game ? isWon(game) : false)
   const status = $derived(table ? statusText(table) : '')
@@ -80,6 +87,25 @@
     remembered.cellCount = cellCount
     remembered.auto = auto
     table = newTable(dealColumns(deal), { cellCount, auto, deal })
+    logDeal(table)
+  }
+
+  /** The fresh deal, and any cards auto-move sent up as part of it. */
+  function logDeal(dealt: Table) {
+    history.start()
+    const text = dealText(dealt)
+    if (text) history.add('note', text)
+  }
+
+  /** Every change to the game goes through here, so the log misses none. */
+  function commit(from: Table, to: Table) {
+    table = to
+    const change = changeOf(from, to)
+    if (change === null) return
+    history.add(change.kind, change.text)
+    if (isWon(to.game)) {
+      history.add('result', `Won in ${plural(to.game.moves, 'move')}`)
+    }
   }
 
   function dealTyped(event: SubmitEvent) {
@@ -99,11 +125,19 @@
     optionsMessage = ''
   }
 
+  function restartDeal() {
+    if (!table) return
+    // Pressed on an untouched deal, there is nothing to log.
+    const played = table.past.length > 0
+    table = restart(table)
+    if (played) logDeal(table)
+  }
+
   function toggleAuto() {
     if (!table) return
     auto = !table.auto
     remembered.auto = auto
-    table = setAuto(table, auto)
+    commit(table, setAuto(table, auto))
   }
 
   function act(next: (t: Table) => Table, event?: Event) {
@@ -111,7 +145,7 @@
     const button = event?.currentTarget
     const hadFocus =
       button instanceof HTMLElement && button === document.activeElement
-    table = next(table)
+    commit(table, next(table))
     if (hadFocus) void keepFocus(button)
   }
 
@@ -185,7 +219,7 @@
     <!-- Snippets are closures, so the null check above has to be kept in a
          constant to reach inside them. -->
     {@const current = table}
-    <HudLayout {stats} column={644} boardWidth="100%">
+    <HudLayout {stats} {history} column={644} boardWidth="100%">
       {#snippet above()}
         <p class="status" aria-live="polite">{status}</p>
 
@@ -193,7 +227,7 @@
           <!-- Leaving mid-game is allowed: a deal can run into a dead end, and
            making the player finish it first would trap them. -->
           <button onclick={newDeal}>New Deal</button>
-          <button onclick={(event) => act(restart, event)}>Restart Deal</button>
+          <button onclick={restartDeal}>Restart Deal</button>
           <button
             disabled={!canUndo(current)}
             onclick={(event) => act(undo, event)}>Undo</button

@@ -39,7 +39,9 @@
     type Tile,
     type Variant,
   } from './game'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { linesFor } from './history'
   import type { Stat } from '../shared/hud/stat'
   import DominoTable from './DominoTable.svelte'
   import TileFace from './TileFace.svelte'
@@ -328,6 +330,8 @@
 
   // --- Play -------------------------------------------------------------------
 
+  const history = createHistory()
+
   function freshRound() {
     covered = setup.mode === 'pvp'
     selected = null
@@ -338,6 +342,7 @@
   function startMatch() {
     const firstLeader: Seat = roleOf(setup, 'X') === 'first' ? 0 : 1
     match = newMatch(variant ?? 'block', firstLeader, dealer())
+    history.start()
     freshRound()
   }
 
@@ -347,6 +352,13 @@
     const next = play(match, action)
     if (next === match) return
     match = next
+    const names = [
+      roleLabel(setup.mode, 'first'),
+      roleLabel(setup.mode, 'second'),
+    ] as const
+    for (const { kind, text, speaker } of linesFor(next, names)) {
+      history.add(kind, text, speaker)
+    }
     selected = null
     notice = null
     // The turn has passed to the other player: hide both hands until they ask.
@@ -407,6 +419,7 @@
   async function nextHand() {
     if (!match || !roundOver) return
     match = nextRound(match, dealer())
+    history.add('note', `Hand ${match.roundNumber}`)
     freshRound()
     await tick()
     if (covered) uncoverButton?.focus()
@@ -530,7 +543,7 @@
          constant to reach inside them. -->
     {@const current = round}
     {@const target = match.target}
-    <HudLayout {stats} boardWidth="min(90vw, 55vh, 420px)">
+    <HudLayout {stats} {history} shortBoard boardWidth="min(90vw, 55vh, 420px)">
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={plainTurn}>{statusText}</span>

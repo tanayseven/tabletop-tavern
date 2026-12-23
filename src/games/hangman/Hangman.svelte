@@ -3,6 +3,8 @@
   import CoinToss from '../shared/coin/CoinToss.svelte'
   import { tick } from 'svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describeGuess } from './history'
   import type { Stat } from '../shared/hud/stat'
   import Gallows from './Gallows.svelte'
   import LetterKeys from './LetterKeys.svelte'
@@ -58,6 +60,7 @@
   let bags: Partial<Record<Difficulty, string[]>> = {}
 
   let round = $state<Round | null>(null)
+  const history = createHistory()
 
   /** Two players only: who set the current word. `null` in a solo round. */
   let setter = $state<Seat | null>(null)
@@ -131,6 +134,7 @@
     setter = null
     phase = 'play'
     round = newRound(entry.word, entry.category)
+    history.start()
   }
 
   function call(coin: Coin) {
@@ -174,6 +178,8 @@
 
   async function ready() {
     phase = 'play'
+    history.start()
+    if (setter) history.add('note', `${SEAT_NAMES[setter]} set the word`)
     await tick()
     keyboard?.querySelector('button')?.focus()
   }
@@ -209,10 +215,23 @@
     const next = guess(round, key)
     if (next === round) return // not a fresh letter, or the round is over
     round = next
+    history.add(
+      'move',
+      describeGuess(next, key),
+      guesser
+        ? {
+            name: SEAT_NAMES[guesser],
+            side: guesser === 'p1' ? 'left' : 'right',
+          }
+        : undefined,
+    )
     // Count the round the moment it ends, exactly once: `guess` refuses every
     // key after that.
     const ended = outcome(next)
-    if (ended) tally = score(tally, ended, setter)
+    if (!ended) return
+    tally = score(tally, ended, setter)
+    // The status line gives the word away at this point, and not before.
+    history.add('result', statusText(next, setter).replace(/\.$/, ''))
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -324,7 +343,7 @@
     </div>
   {:else if round}
     {@const current = round}
-    <HudLayout {stats} boardWidth="min(90vw, 420px)">
+    <HudLayout {stats} {history} boardWidth="min(90vw, 420px)">
       {#snippet above()}
         <p class="status" aria-live="polite">{statusText(current, setter)}</p>
         <p class="category">

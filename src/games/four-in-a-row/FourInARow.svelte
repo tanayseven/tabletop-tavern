@@ -20,9 +20,11 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
+  import { changesBetween } from './history'
   import Board from './Board.svelte'
   import { drop, emptyGame, ROWS, status, type Game, type Side } from './game'
 
@@ -51,6 +53,8 @@
   // Raw, not deeply proxied: a game is immutable and replaced whole, and the
   // computer reads its cells many thousands of times per move.
   let game = $state.raw<Game>(emptyGame())
+
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -103,6 +107,21 @@
     { label: 'Played', value: tally.played },
   ])
 
+  /** Every change within a game goes through here, so the log follows it. */
+  function advance(next: Game) {
+    const changes = changesBetween(game, next)
+    game = next
+    for (const { side, kind, text } of changes) {
+      if (side === null) history.add(kind, text)
+      else {
+        const role = roleOf(setup, MARK_OF[side])
+        const name = `${roleLabel(setup.mode, role)} (${SIDE_NAME[side]})`
+        const at = role === 'first' ? 'left' : 'right'
+        history.add(kind, text, { name, side: at })
+      }
+    }
+  }
+
   function choose(mode: Mode) {
     setup = { ...setup, mode }
   }
@@ -115,6 +134,11 @@
     pendingToss = { call: coin, flip: flipCoin() }
   }
 
+  function startGame(side: Side) {
+    game = emptyGame(side)
+    history.start()
+  }
+
   function acknowledgeToss() {
     if (!pendingToss) return
     const { call: c, flip } = pendingToss
@@ -123,12 +147,12 @@
 
     setup = next
     pendingToss = null
-    game = emptyGame(SIDE_OF[next.startingMark ?? 'X'])
+    startGame(SIDE_OF[next.startingMark ?? 'X'])
   }
 
   function chooseSide(side: Side) {
     setup = { ...setup, startingMark: MARK_OF[side] }
-    game = emptyGame(side)
+    startGame(side)
   }
 
   function goBack() {
@@ -150,13 +174,13 @@
     // Clicks on the computer's turn, on a full column or after the end do
     // nothing, and the turn does not pass.
     if (!canDrop(column)) return
-    game = drop(game, column)
+    advance(drop(game, column))
   }
 
   function playAgain() {
     // Same mode, difficulty and starting side — only the board is cleared,
     // and there is no new toss.
-    game = emptyGame(SIDE_OF[setup.startingMark ?? 'X'])
+    startGame(SIDE_OF[setup.startingMark ?? 'X'])
   }
 
   // Tally each game exactly once, the moment it ends. A plain variable, not
@@ -190,7 +214,7 @@
       landTimer = setTimeout(
         () => {
           if (game !== snapshot) return
-          game = drop(snapshot, column)
+          advance(drop(snapshot, column))
         },
         Math.max(0, COMPUTER_DELAY_MS - PAINT_MS - spent),
       )
@@ -259,7 +283,7 @@
       {/each}
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class:sr-only={plainTurn}>{statusText}</span>
@@ -299,6 +323,12 @@
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Above the board, the tiles share their row with the History button. The
+     last one needs little width, and the players' names need the rest. */
+  .game :global(.layout:not(.beside) .hud > :last-child) {
+    flex: 0 0 50px;
   }
 
   h2 {
@@ -392,10 +422,15 @@
     border: 0.3em solid var(--game-o);
   }
 
+  /* Two lines reserved: the winning and drawn messages wrap in a wide system
+     font, and would push the board down. A single line sits next to the board,
+     where it would be without the spare one. */
   .status {
+    display: grid;
+    align-content: end;
     margin: 0;
     font-size: var(--fs-button);
-    min-height: 1.3em;
+    min-height: 2.6em;
     text-align: center;
   }
 

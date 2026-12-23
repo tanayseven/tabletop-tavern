@@ -100,6 +100,15 @@ function raceToWin(): number[] {
   return faces
 }
 
+/** Opens the History section and reads its entries. */
+async function entries(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<string[]> {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  const items = screen.getByRole('log').querySelectorAll('li')
+  return [...items].map((li) => li.textContent.replace(/\s+/g, ' ').trim())
+}
+
 describe('SnakesAndLadders', () => {
   beforeEach(() => {
     location.hash = '#/game/snakes-and-ladders'
@@ -334,5 +343,22 @@ describe('SnakesAndLadders', () => {
     })
     expect(picks).toHaveClass('hidden')
     expect(picks.inert).toBe(true)
+  })
+
+  it('logs every roll once, the win, and a new game', async () => {
+    const faces = raceToWin()
+    const user = await setUp(faces, { people: [1] })
+    for (let k = 0; k < faces.length; k++) {
+      await waitFor(() => expect(rollButton()).toBeEnabled())
+      await user.click(rollButton())
+    }
+    // At once, while the winning token may still be on its way.
+    await user.click(await screen.findByRole('button', { name: 'Play Again' }))
+    const log = await entries(user)
+    expect(log).toHaveLength(faces.length + 3)
+    expect(log.at(1)).toMatch(/^Player 1: Rolled \d: the start to \d/)
+    expect(log.at(-3)).toMatch(/to 100, finishing 1st$/)
+    expect(log.at(-2)).toBe('Player 1 wins')
+    expect(log.at(-1)).toBe('New game')
   })
 })

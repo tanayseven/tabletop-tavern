@@ -3,6 +3,8 @@
   import { tick } from 'svelte'
   import Board from './Board.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describeEvent } from './history'
   import type { Stat } from '../shared/hud/stat'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
@@ -18,6 +20,7 @@
     roll,
     rollDie,
     type Game,
+    type OpeningRoll,
     type PlayerCount,
     type Seat,
   } from './game'
@@ -58,6 +61,7 @@
   // Raw, not deeply reactive: every rule returns a fresh game rather than
   // mutating one, so reassignment is the only change there is to track.
   let game = $state.raw<Game>(newGame([0, 2]))
+  const history = createHistory()
 
   let rollButton = $state<HTMLButtonElement | null>(null)
   let handingOver = $state(false)
@@ -152,8 +156,14 @@
 
   function start() {
     if (!setup.opening) return
-    game = newGame(active, setup.opening.first)
+    begin(setup.opening)
     setup = { ...setup, started: true }
+  }
+
+  function begin(opening: OpeningRoll) {
+    game = newGame(active, opening.first)
+    history.start()
+    history.add('note', openingText(opening).replace(/\.$/, ''))
   }
 
   function goBack() {
@@ -167,12 +177,27 @@
 
   // --- Play ---
 
+  /** Takes a roll or a move by any seat and writes down what it did. */
+  function commit(next: Game) {
+    game = next
+    const text = next.last && describeEvent(next.last)
+    if (!next.last || !text) return
+    const { seat } = next.last
+    history.add('move', text, {
+      name: seatName(seat),
+      side: seat === active[0] ? 'left' : 'right',
+    })
+    if (next.winner !== null) {
+      history.add('result', `${seatName(next.winner)} wins`)
+    }
+  }
+
   function doRoll() {
     if (!canRoll) return
     const before = game.turn
     const next = roll(game, rollDie(rng))
     roller.roll(() => {
-      game = next
+      commit(next)
       if (game.turn !== before) {
         handingOver = true
         clearTimeout(handoverTimer)
@@ -187,7 +212,7 @@
     if (computerTurn || seat !== game.turn) return
     const next = move(game, token)
     if (next === game) return // not a legal choice
-    game = next
+    commit(next)
     // The chosen token has just been re-rendered on another square, taking
     // keyboard focus with it. Hand it to Roll, which is what comes next.
     await tick()
@@ -199,7 +224,7 @@
     const opening = openingRoll(active, rng)
     setup = { ...setup, opening }
     roller.cancel()
-    game = newGame(active, opening.first)
+    begin(opening)
   }
 
   $effect(() => () => clearTimeout(handoverTimer))
@@ -220,9 +245,9 @@
         if (game !== snapshot) return
         if (rolling) {
           const next = roll(snapshot, rollDie(rng))
-          roller.roll(() => (game = next))
+          roller.roll(() => commit(next))
         } else {
-          game = move(snapshot, chooseToken(snapshot, difficulty, rng))
+          commit(move(snapshot, chooseToken(snapshot, difficulty, rng)))
         }
       },
       rolling ? COMPUTER_ROLL_DELAY_MS : COMPUTER_MOVE_DELAY_MS,
@@ -313,7 +338,7 @@
       </div>
     {/if}
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <div class="status" aria-live="polite">
           <p class="prompt">
@@ -404,6 +429,12 @@
 
   .s3 {
     --seat: var(--seat-3);
+  }
+
+  /* Above the board the tiles share their row with the History button. The row
+     may run wider than the board, so no name is cut short in a 400px window. */
+  .game :global(.layout:not(.beside) .bar) {
+    width: 100%;
   }
 
   h2 {
@@ -584,6 +615,12 @@
   .roll {
     min-width: 64px;
     padding: 8px 10px;
+  }
+
+  /* Four players' tiles share this row with it and the History button. */
+  .game :global(.layout:not(.beside) .roll) {
+    min-width: 0;
+    padding-inline: 6px;
   }
 
   .roll:disabled {

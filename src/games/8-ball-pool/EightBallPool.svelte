@@ -16,6 +16,8 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { shotChanges } from './history'
   import type { Stat } from '../shared/hud/stat'
   import { applyPlan, chooseShot, DIFFICULTIES } from './ai'
   import PoolTable, { RAIL } from './PoolTable.svelte'
@@ -69,6 +71,12 @@
     'min(90vw, 37.5vh, 420px, ' +
     'calc((100vh - 218px - var(--hud-row)) * 57 / 107))'
 
+  /**
+   * Above the table, the tiles and the History button need more than its
+   * width. Beside it `--hud-row` is 0px, and they stand against the table.
+   */
+  const TILES_ACROSS = `min(90vw, 420px, calc(${TABLE_WIDTH} + var(--hud-row) * 2))`
+
   /** Short visible labels for the pocket buttons, in POCKETS order. */
   const POCKET_GLYPHS = ['↖', '↗', '←', '→', '↙', '↘']
 
@@ -83,6 +91,7 @@
   // Replaced by the real rack once setup ends; this one is never shown.
   const placeholder = newRack(0)
   let game = $state.raw<Game>(placeholder)
+  const history = createHistory()
   /** The balls as drawn: the game's, or a shot's in flight. */
   let balls = $state.raw<readonly Ball[]>(placeholder.balls)
   /** The computer's called pocket, shown before it shoots. */
@@ -233,6 +242,7 @@
     aim = { x: 0, y: -1 }
     power = 50
     setGame(newRack(breaker))
+    history.start()
   }
 
   function playAgain() {
@@ -287,6 +297,15 @@
     rolling = false
     drops = []
     setGame(resolve(game, done))
+    for (const { seat, kind, text } of shotChanges(game, names)) {
+      history.add(
+        kind,
+        text,
+        seat === null
+          ? undefined
+          : { name: names[seat], side: seat === 0 ? 'left' : 'right' },
+      )
+    }
   }
 
   function stopShot() {
@@ -512,13 +531,13 @@
       >
     </div>
   {:else}
-    <HudLayout {stats} boardWidth={TABLE_WIDTH}>
+    <HudLayout {stats} {history} boardWidth={TILES_ACROSS}>
       {#snippet above()}
         <p class="status" aria-live="polite">{status}</p>
       {/snippet}
 
       {#snippet surface()}
-        <div class="table-size">
+        <div class="table-size" style:--table-width={TABLE_WIDTH}>
           <PoolTable
             bind:svg
             {balls}
@@ -709,7 +728,6 @@
   }
 
   .table-size {
-    --table-width: var(--hud-board);
     display: contents;
   }
 

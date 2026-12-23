@@ -18,7 +18,9 @@
     type Game,
     type Hand,
   } from './game'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { linesFor } from './history'
   import {
     dealerTotalText,
     handName,
@@ -48,6 +50,9 @@
   let game = $state.raw<Game | null>(initialGame())
   let decks = $state<Decks>(DEFAULT_DECKS)
 
+  const history = createHistory()
+  history.start()
+
   function initialGame(): Game | null {
     return start ?? null
   }
@@ -66,11 +71,20 @@
 
   function begin() {
     game = newGame(decks, rng)
+    history.start()
+  }
+
+  /** Every change to a session goes through here, so the log misses none. */
+  function commit(from: Game, to: Game) {
+    game = to
+    for (const { kind, text, speaker } of linesFor(from, to)) {
+      history.add(kind, text, speaker)
+    }
   }
 
   function act(next: (g: Game) => Game) {
     if (!game) return
-    game = next(game)
+    commit(game, next(game))
     void refocus()
   }
 
@@ -106,7 +120,7 @@
     const snapshot = game
     const timer = setTimeout(() => {
       if (game !== snapshot) return
-      game = dealerStep(snapshot, rng)
+      commit(snapshot, dealerStep(snapshot, rng))
       if (game.phase !== 'dealer') void refocus()
     }, dealerDelay)
     return () => clearTimeout(timer)
@@ -175,6 +189,8 @@
     {@const current = game}
     <HudLayout
       stats={statsOf(current)}
+      {history}
+      shortBoard
       boardWidth="min(90vw, 55vh, 420px, calc(100vh - 232px - var(--hud-row)))"
     >
       {#snippet above()}
@@ -286,6 +302,11 @@
     --hud-gap: 8px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* In a narrow row the shoe tile needs the widest share for its label. */
+  .game :global(.hud > :last-child) {
+    flex-grow: 1.4;
   }
 
   h2 {
@@ -549,7 +570,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
     width: 100%;
-    max-width: 420px;
+    /* No wider than the table: the history runs down beside these buttons. */
+    max-width: min(420px, var(--hud-board));
   }
 
   .set {

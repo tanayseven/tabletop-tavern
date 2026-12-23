@@ -107,8 +107,8 @@
     content: '';
     position: absolute;
     top: 5px;
-    left: 5px;
-    width: 7px;
+    left: var(--pointer-left, 5px);
+    width: var(--pointer-width, 7px);
     height: 10px;
     background: var(--text);
     clip-path: polygon(0 0, 100% 50%, 0 100%);

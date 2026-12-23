@@ -236,3 +236,47 @@ describe('Gomoku', () => {
     })
   })
 })
+
+describe('Gomoku history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/gomoku'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    await playAll(user, `${ACROSS} J8`)
+    const text = lines()
+    expect(text).toHaveLength(11)
+    expect(text[2]).toBe('Player 2 (White): F10')
+    expect(text.at(-1)).toBe('Black wins, five in a row')
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(Gomoku)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Black' }))
+    await user.click(point('H8'))
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (Black): H8')
+    expect(lines()[2]).toMatch(/^Computer \(White\): /)
+  })
+})

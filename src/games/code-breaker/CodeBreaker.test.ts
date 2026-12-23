@@ -71,6 +71,14 @@ function wrongGuess(code: Code, colours: number): Code {
   return code.map((c) => (c % colours) + 1)
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('CodeBreaker', () => {
   beforeEach(() => {
     location.hash = '#/game/code-breaker'
@@ -259,5 +267,16 @@ describe('CodeBreaker', () => {
     await enter(user, second)
     await user.click(submitButton())
     expect(status()).toBe('Code cracked in 1 guess!')
+
+    const line = (code: Code) =>
+      `${code.join(' ')}: 5 right place, 0 wrong place`
+    expect(await history(user)).toEqual([
+      'New game',
+      line(first),
+      'Code cracked in 1 guess!',
+      'New game',
+      line(second),
+      'Code cracked in 1 guess!',
+    ])
   })
 })

@@ -11,6 +11,8 @@
   } from './game'
   import Board from './Board.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { outcomeText, slideText } from './history'
   import Directions from './Directions.svelte'
   import { tick } from 'svelte'
   import type { Rng } from '../shared/difficulty'
@@ -26,6 +28,8 @@
   // setup flow entirely: opening it goes straight to a board.
   // svelte-ignore state_referenced_locally
   let game = $state<Game>(initial ?? newGame(rng))
+  const history = createHistory()
+  history.start()
   /** Set by a move that changed nothing; cleared by the next real one. */
   let blocked = $state<Direction | null>(null)
   /** Set by Keep Going; cleared by the next move, real or not. */
@@ -58,6 +62,9 @@
     }
     blocked = null
     game = next
+    history.add('move', slideText(next))
+    const outcome = outcomeText(next)
+    if (outcome !== null) history.add('result', outcome)
     if (next.phase !== 'playing') void handOff(directionsEl, endgameEl)
   }
 
@@ -79,11 +86,13 @@
     resumed = false
     const from = ended ? endgameEl : null
     game = newGame(rng)
+    history.start()
     void handOff(from, directionsEl)
   }
 
   function resume() {
     game = keepGoing(game)
+    history.add('note', 'Kept going')
     resumed = true
     void handOff(endgameEl, directionsEl)
   }
@@ -103,7 +112,7 @@
 <svelte:window {onkeydown} />
 
 <div class="game">
-  <HudLayout {stats}>
+  <HudLayout {stats} {history}>
     {#snippet above()}
       <p class="status" aria-live="polite">{statusText}</p>
     {/snippet}

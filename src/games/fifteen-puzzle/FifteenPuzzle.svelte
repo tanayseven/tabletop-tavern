@@ -13,7 +13,9 @@
   } from './game'
   import type { Rng } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { slideText } from './history'
   import Board from './Board.svelte'
 
   /**
@@ -21,6 +23,8 @@
    * it.
    */
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   // Played alone, so none of the shared setup flow (mode, toss, mark)
   // applies: the only pre-game screen is the difficulty.
@@ -60,13 +64,21 @@
 
   function start(level: Level) {
     game = newGame(level, rng)
+    history.start()
     void focusBoard()
   }
 
   /** "New Puzzle": a fresh shuffle at the same difficulty, counter at zero. */
   function deal() {
     if (game) game = newGame(game.level, rng)
+    history.start()
     void focusBoard()
+  }
+
+  function commit(before: Game, next: Game) {
+    history.add('move', slideText(before, next))
+    game = next
+    if (isSolved(next.tiles)) history.add('result', solvedText)
   }
 
   /**
@@ -78,7 +90,7 @@
     const tile = game.tiles[index]
     const next = tap(game, index)
     if (next === game) return
-    game = next
+    commit(game, next)
     if (isSolved(next.tiles)) return focusEndgame()
     if (document.activeElement !== tileButton(index)) return
     await tick()
@@ -93,7 +105,7 @@
     if (game === null) return
     const next = arrow(game, direction)
     if (next === game) return
-    game = next
+    commit(game, next)
     if (isSolved(next.tiles)) void focusEndgame()
   }
 </script>
@@ -121,7 +133,7 @@
     <!-- Snippets are closures, so the null check above has to be kept in a
          constant to reach inside them. -->
     {@const current = game}
-    <HudLayout stats={[{ label: 'Moves', value: game.moves }]}>
+    <HudLayout stats={[{ label: 'Moves', value: game.moves }]} {history}>
       {#snippet above()}
         <!-- The tile shows the moves; here they are only read out. -->
         <p class="status" aria-live="polite">

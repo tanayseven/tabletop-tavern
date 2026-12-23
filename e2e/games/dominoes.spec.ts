@@ -58,8 +58,16 @@ test('the table keeps its size as tiles are played', async ({ page }) => {
   const playable = page
     .getByRole('group', { name: 'Your tiles' })
     .getByRole('button', { name: /, playable$/ })
-  await expect(playable.first()).toBeVisible({ timeout: 5_000 })
+  // Dealt at random, so it can take a few draws before anything fits.
+  const draw = page.getByRole('button', { name: 'Draw', exact: true })
+  await expect(async () => {
+    if ((await playable.count()) === 0) await draw.click({ timeout: 200 })
+    await expect(playable.first()).toBeVisible({ timeout: 200 })
+  }).toPass({ timeout: 10_000 })
   await playable.first().click()
+  // After a double lead every tile that fits goes on both ends, and asks.
+  const end = page.getByRole('button', { name: /play the selected/ })
+  if ((await end.count()) > 0) await end.first().click()
   await expect(page.locator('.log')).toHaveText(/^You (led|played) /)
 
   const after = (await table.boundingBox())!

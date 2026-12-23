@@ -49,6 +49,8 @@
   } from '../shared/setup'
   import { router } from '../../lib/router.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changesFrom } from './history'
   import type { Stat } from '../shared/hud/stat'
 
   type Colour = 'rust' | 'teal'
@@ -64,10 +66,10 @@
   /**
    * The table is two-thirds as wide as it is long. Tiles beside it stand
    * against its edge (`--hud-row` is 0px there); above it that would be too
-   * narrow for three of them, so the row takes the table's full length.
+   * narrow for three of them and the History button, so the row runs wider.
    */
   const TILES_ACROSS =
-    'min(90vw, 55vh, 420px, ' +
+    'min(90vw, 420px, ' +
     'calc(min(90vw, 55vh, 420px) * 2 / 3 + var(--hud-row) * 10))'
 
   /** Steps run at most this many times per animation frame, then time drops. */
@@ -84,6 +86,7 @@
 
   // Raw, not deeply proxied: the game is immutable and replaced every tick.
   let game = $state.raw<Game>(newGame())
+  const history = createHistory()
   let paused = $state(false)
   let status = $state('')
   let trail = $state.raw<Vec[]>([])
@@ -242,6 +245,9 @@
     paused = false
     clearInput()
     status = serveText(firstServer)
+    history.start()
+    const serve = `${nameOf(firstServer)} ${verb(firstServer, 'serve')} first`
+    history.add('note', serve)
   }
 
   function playAgain() {
@@ -324,10 +330,29 @@
     }
   }
 
+  function log(events: readonly GameEvent[]) {
+    const wins = (side: Side) => `${nameOf(side)} ${verb(side, 'win')}`
+    for (const { side, kind, text } of changesFrom(game, events, wins)) {
+      history.add(
+        kind,
+        text,
+        side === null
+          ? undefined
+          : {
+              name: `${tileName(side)} (${COLOUR_NAME[colourOf(side)]})`,
+              side: side === 0 ? 'left' : 'right',
+            },
+      )
+    }
+  }
+
   function tick() {
     const result = stepGame(game, [controlFor(0), controlFor(1)])
     game = result.game
-    if (result.events.length > 0) announce(result.events)
+    if (result.events.length > 0) {
+      announce(result.events)
+      log(result.events)
+    }
     if (reduceMotion || game.wait > 0) {
       if (trail.length > 0) trail = []
     } else {
@@ -534,7 +559,7 @@
       {/each}
     </div>
   {:else}
-    <HudLayout {stats} boardWidth={TILES_ACROSS}>
+    <HudLayout {stats} {history} boardWidth={TILES_ACROSS}>
       {#snippet above()}
         <div class="bar">
           <p class="status" aria-live="polite">{status}</p>
@@ -674,6 +699,12 @@
     gap: 12px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* "First to 7" needs less of a narrow row than two names with colours. */
+  .game :global(.bar > .hud > :last-child) {
+    flex-grow: 0;
+    flex-basis: 56px;
   }
 
   h2 {

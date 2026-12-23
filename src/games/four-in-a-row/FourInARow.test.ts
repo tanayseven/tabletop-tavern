@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte'
+import { render, screen, waitFor } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FourInARow from './FourInARow.svelte'
@@ -301,5 +301,49 @@ describe('FourInARow', () => {
       expect(board().querySelectorAll('.disc')).toHaveLength(2)
       expect(statusLine()).toHaveTextContent('Your turn (Solid)')
     })
+  })
+})
+
+describe('Four in a Row history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/four-in-a-row'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    await playColumns(user, [0, 0, 1, 1, 2, 2, 3])
+    const text = lines()
+    expect(text).toHaveLength(9)
+    expect(text[2]).toBe('Player 2 (Ring): Column 1')
+    expect(text.at(-1)).toBe('Solid wins, four in a row')
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(FourInARow)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Solid' }))
+    await user.click(column(1))
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (Solid): Column 1')
+    expect(lines()[2]).toMatch(/^Computer \(Ring\): /)
   })
 })

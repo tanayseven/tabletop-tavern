@@ -228,6 +228,8 @@ describe('Xiangqi', () => {
     it('moves with the arrows, acts on Enter and cancels on Escape', async () => {
       const user = await startHotSeat()
       // The cursor starts on Player 1's general.
+      // The History button comes before the board.
+      await user.tab()
       await user.tab()
       await user.tab()
       expect(document.activeElement).toBe(pt('e1'))
@@ -252,6 +254,8 @@ describe('Xiangqi', () => {
 
     it('follows the orientation of the board', async () => {
       const user = await startHotSeat('Black')
+      // The History button comes before the board.
+      await user.tab()
       await user.tab()
       await user.tab()
       expect(document.activeElement).toBe(pt('e10'))
@@ -307,5 +311,51 @@ describe('Xiangqi', () => {
       })
       expect(points().some((b) => b.querySelector('.last'))).toBe(true)
     })
+  })
+})
+
+describe('Xiangqi history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/xiangqi'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    await moves(user, REPEAT)
+    const text = lines()
+    expect(text[1]).toMatch(/^Player 1 \(Red\): /)
+    expect(text[2]).toMatch(/^Player 2 \(Black\): /)
+    expect(text.filter((line) => line?.startsWith('Draw'))).toEqual([
+      text.at(-1),
+    ])
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(Xiangqi)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Red' }))
+    await moves(user, 'h3-e3')
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (Red): Cannon h3–e3')
+    expect(lines()[2]).toMatch(/^Computer \(Black\): /)
   })
 })

@@ -28,6 +28,8 @@
   } from '../shared/setup'
   import BoardGrid from './BoardGrid.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { CELL_NAMES } from './history'
   import type { Stat } from '../shared/hud/stat'
   import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { router } from '../../lib/router.svelte'
@@ -38,6 +40,7 @@
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   let board = $state<Board>(emptyBoard())
   const tally = createTally()
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -90,12 +93,12 @@
 
     setup = next
     pendingToss = null
-    board = emptyBoard(next.startingMark ?? 'X')
+    startRound(next.startingMark ?? 'X')
   }
 
   function chooseMark(mark: Player) {
     setup = { ...setup, startingMark: mark }
-    board = emptyBoard(mark)
+    startRound(mark)
   }
 
   function goBack() {
@@ -113,16 +116,31 @@
     setup = previous
   }
 
-  function take(index: number) {
-    if (over || isComputer(setup, turn)) return
-    const next = place(board, index, turn)
+  function startRound(mark: Player) {
+    board = emptyBoard(mark)
+    history.start()
+  }
+
+  /** Puts a mark down for either player and writes it in the log. */
+  function put(index: number, mark: Player) {
+    const next = place(board, index, mark)
     if (next === board) return // illegal move
     board = next
+    const role = roleOf(setup, mark)
+    history.add('move', CELL_NAMES[index], {
+      name: `${roleLabel(setup.mode, role)} (${mark})`,
+      side: role === 'first' ? 'left' : 'right',
+    })
+  }
+
+  function take(index: number) {
+    if (over || isComputer(setup, turn)) return
+    put(index, turn)
   }
 
   function playAgain() {
     // Same mode, difficulty and starting mark — only the board is cleared.
-    board = emptyBoard(setup.startingMark ?? 'X')
+    startRound(setup.startingMark ?? 'X')
   }
 
   // Tally each round exactly once, the moment it ends.
@@ -132,6 +150,7 @@
     recordedFor = board
 
     tally.record(result.kind === 'won' ? roleOf(setup, result.winner) : null)
+    history.add('result', statusText.replace('!', ''))
   })
 
   // Drive the computer's turn.
@@ -145,7 +164,7 @@
       // Guard against the board having moved on (reset, navigation) while the
       // timer was pending.
       if (board !== snapshot) return
-      board = place(snapshot, chooseMove(snapshot, mark, difficulty), mark)
+      put(chooseMove(snapshot, mark, difficulty), mark)
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -199,7 +218,7 @@
       <button class="mark" onclick={() => chooseMark('O')}>O</button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <!-- The tiles show whose turn it is, so that sentence is only read
              out. The line stays, empty, so a result never moves the board. -->

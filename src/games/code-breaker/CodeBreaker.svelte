@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import type { Stat } from '../shared/hud/stat'
   import CodeBoard from './CodeBoard.svelte'
   import {
@@ -21,10 +22,13 @@
     submit,
     type Game,
   } from './game'
+  import { guessText } from './history'
 
   // Injectable so the component test can know the code it is given. The game
   // host renders this with no props, which is the real game.
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   // No mode, toss or mark: a solo puzzle has nobody to toss against, so this
   // game does not use the shared setup flow. Difficulty is the whole setup.
@@ -56,6 +60,7 @@
 
   function start(level: PuzzleDifficulty) {
     game = newGame(level, rng)
+    history.start()
     // The difficulty button just unmounted under the focus; give it to the
     // board, where the number keys are meant to be pressed.
     tick().then(() => boardEl?.focus())
@@ -79,7 +84,13 @@
   }
 
   function send() {
-    if (game) game = submit(game)
+    if (!game) return
+    const next = submit(game)
+    if (next === game) return
+    history.add('move', guessText(next.rows[next.rows.length - 1]))
+    // The code is in a lost game's line, so not before the game is over.
+    if (isOver(next)) history.add('result', statusParts(next).note)
+    game = next
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -142,6 +153,7 @@
     <CodeBoard
       {game}
       {stats}
+      {history}
       bind:boardEl
       onpick={pick}
       onremove={remove}

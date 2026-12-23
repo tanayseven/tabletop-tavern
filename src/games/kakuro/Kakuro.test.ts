@@ -69,6 +69,14 @@ async function solveAll(user: ReturnType<typeof userEvent.setup>) {
   }
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('Kakuro', () => {
   beforeEach(() => {
     location.hash = '#/game/kakuro'
@@ -343,6 +351,10 @@ describe('Kakuro', () => {
     // Focus is not dropped on the page as New Puzzle goes inert.
     expect(board()).toHaveFocus()
     expect(screen.getByRole('group', { name: 'Number pad' }).inert).toBe(false)
+
+    const lines = await history(user)
+    expect(lines).toHaveLength(WHITES.length + 3)
+    expect(lines.slice(-2)).toEqual(['Solved!', 'New game'])
   })
 
   it('leaves for the menu from Back to Menu once solved', async () => {

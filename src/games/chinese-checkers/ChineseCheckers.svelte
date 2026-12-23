@@ -19,6 +19,8 @@
   import { chooseMove, DIFFICULTIES } from './ai'
   import { COLOUR_NAME, SHAPE, type Colour } from './colours'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { describeMove } from './history'
   import type { Stat } from '../shared/hud/stat'
   import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import Star from './Star.svelte'
@@ -51,6 +53,7 @@
   // Raw, not deeply proxied: a game is immutable and replaced whole, so a deep
   // proxy would only add cost to every rules call that walks the 121 holes.
   let game = $state.raw<Game>(newGame())
+  const history = createHistory()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -204,6 +207,7 @@
     focused = null
     const startingSide = sideOf(next.startingMark ?? 'X')
     game = startPosition ?? newGame(startingSide)
+    history.start()
   }
 
   function acknowledgeToss() {
@@ -247,16 +251,34 @@
       return
     }
     if (selected === null || !offered.has(index)) return
-    const next = play(game, { from: selected, to: index })
+    commit({ from: selected, to: index })
+    selected = null
+  }
+
+  /** Moves a peg for either side and writes it in the log. */
+  function commit(move: { from: number; to: number }) {
+    const mover = turn
+    const next = play(game, move)
     if (next === game) return
     game = next
-    selected = null
+    const role = mover === 'bottom' ? 'first' : 'second'
+    history.add('move', describeMove(next.lastMove!), {
+      name: `${roleLabel(setup.mode, role)} (${COLOUR_NAME[colourOf(mover)]})`,
+      side: mover === 'bottom' ? 'left' : 'right',
+    })
+    if (next.status.kind !== 'in-progress') {
+      history.add('result', statusText.replace(/\.$/, ''))
+    } else if (next.passed) {
+      const passer = COLOUR_NAME[colourOf(next.passed)]
+      history.add('note', `${passer} has no legal move and passes`)
+    }
   }
 
   function playAgain() {
     // Same mode, difficulty and colours, and the same side moving first.
     game = newGame(game.startingSide)
     selected = null
+    history.start()
   }
 
   // Drive the computer's turn. Its move is chosen after the delay, so the cost
@@ -270,7 +292,7 @@
       // Guard against the game having moved on (reset, navigation) while the
       // timer was pending.
       if (game !== snapshot) return
-      game = play(snapshot, chooseMove(snapshot, difficulty))
+      commit(chooseMove(snapshot, difficulty))
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -350,6 +372,7 @@
   {:else}
     <HudLayout
       {stats}
+      {history}
       boardWidth="min(90vw, 55vh, 420px, calc(100vh - 249px - var(--hud-row)))"
     >
       {#snippet above()}
@@ -400,6 +423,17 @@
     gap: 8px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Above the board the tiles share their row with the History button. The row
+     may run wider than the board, so no name is cut short in a 400px window. */
+  .game :global(.layout:not(.beside) .bar) {
+    width: 100%;
+  }
+
+  /* The last tile's label is short, so the two players' tiles get the rest. */
+  .game :global(.layout:not(.beside) .tile:last-child) {
+    flex: 0 0 60px;
   }
 
   h2 {

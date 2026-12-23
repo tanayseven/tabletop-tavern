@@ -16,6 +16,7 @@
     type Game,
     type StatusParts,
   } from './game'
+  import type { History } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
 
@@ -26,6 +27,7 @@
     locked = false,
     gridEl = $bindable(),
     stats,
+    history,
     endgame,
   }: {
     game: Game
@@ -37,6 +39,8 @@
     gridEl?: HTMLElement
     /** Drawn as tiles by the grid, where the screen has a HUD. */
     stats?: Stat[]
+    /** Listed with the tile, where the screen keeps one. */
+    history?: History
     /** Sits under the keyboard. */
     endgame?: Snippet
   } = $props()
@@ -186,10 +190,10 @@
 
   {#if stats && short}
     {@render above()}
-    <HudLayout {stats} {boardWidth} column={gridWidth} {surface} />
+    <HudLayout {stats} {history} {boardWidth} column={gridWidth} {surface} />
     {@render below()}
   {:else if stats}
-    <HudLayout {stats} {boardWidth} {above} {surface} {below} />
+    <HudLayout {stats} {history} {boardWidth} {above} {surface} {below} />
   {:else}
     {@render above()}
     {@render surface()}

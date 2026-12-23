@@ -39,6 +39,14 @@ function key(name: string | RegExp) {
   )
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('FiveLetterWordGuess', () => {
   beforeEach(() => {
     location.hash = '#/game/five-letter-word-guess'
@@ -192,5 +200,10 @@ describe('FiveLetterWordGuess', () => {
     expect(status()).toHaveTextContent(
       `Out of guesses. The word was ${FIRST.toUpperCase()}.`,
     )
+
+    const lines = await history(user)
+    expect(lines).toHaveLength(8)
+    expect(lines[6]).toMatch(/^CHOIR: /)
+    expect(lines[7]).toBe(status().textContent?.trim())
   })
 })

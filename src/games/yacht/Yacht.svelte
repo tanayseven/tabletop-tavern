@@ -35,6 +35,8 @@
   } from './setup'
   import { promptText, scoredText } from './text'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changesBetween } from './history'
   import type { Stat } from '../shared/hud/stat'
   import DiceRow from './DiceRow.svelte'
   import ScoreSheet from './ScoreSheet.svelte'
@@ -51,12 +53,21 @@
    */
   const COMPUTER_DELAY_MS = 600
 
+  /**
+   * Above the dice, up to four tiles share a row with Roll and the History
+   * button, so it takes a little more than the sheet's width. Beside them
+   * `--hud-row` is 0px, and the tiles stand against the sheet.
+   */
+  const TILES_ACROSS =
+    'min(90vw, 420px, calc(min(90vw, 55vh, 420px) + var(--hud-row)))'
+
   let setup = $state<YachtSetup>({ ...EMPTY_SETUP })
   /** The seat screen's choices, committed only on Continue. */
   let draftKinds = $state<SeatKind[]>([...DEFAULT_KINDS])
   // Raw, not deeply reactive: every rule returns a fresh game rather than
   // mutating one, so reassignment is the only change there is to track.
   let game = $state.raw<Game>(newGame(1))
+  const history = createHistory()
 
   let rollButton = $state<HTMLButtonElement | null>(null)
   /** Holds each roll back until the dice have tumbled. */
@@ -85,9 +96,12 @@
 
   // Three or four full names don't fit beside Roll in a narrow window, so
   // those games use the same short names as the sheet's columns.
+  const tileName = (seat: number) =>
+    game.sheets.length > 2 ? shortName(seat) : nameOf(seat)
+
   const stats = $derived<Stat[]>(
     game.sheets.map((sheet, seat) => ({
-      label: game.sheets.length > 2 ? shortName(seat) : nameOf(seat),
+      label: tileName(seat),
       value: total(sheet),
       active: !over && game.sheets.length > 1 && game.turn === seat,
       pulse: true,
@@ -109,6 +123,7 @@
     // No toss and no opening roll: seat 1 starts the first game.
     roller.cancel()
     game = newGame(setup.players ?? 1)
+    history.start()
   }
 
   function chooseDifficulty(difficulty: Difficulty) {
@@ -126,22 +141,39 @@
 
   // --- Play ---
 
+  /** Every roll, hold and score lands here, whoever made it. */
+  function commit(next: Game) {
+    const changes = changesBetween(game, next, nameOf)
+    game = next
+    for (const { seat, kind, text } of changes) {
+      // Playing alone there is only one voice, so it needs no name.
+      const speaker =
+        seat === null || next.sheets.length === 1
+          ? undefined
+          : ({
+              name: tileName(seat),
+              side: seat === 0 ? 'left' : 'right',
+            } as const)
+      history.add(kind, text, speaker)
+    }
+  }
+
   function doRoll() {
     if (!personTurn) return
     const next = roll(game, rollFaces(rng))
-    roller.roll(() => (game = next))
+    roller.roll(() => commit(next))
   }
 
   function hold(die: number) {
     if (!personTurn) return
-    game = toggleHold(game, die)
+    commit(toggleHold(game, die))
   }
 
   async function take(box: Box) {
     if (!personTurn) return
     const next = choose(game, box)
     if (next === game) return // a filled box, or nothing rolled yet
-    game = next
+    commit(next)
     // The clicked box has just turned into plain text, taking keyboard focus
     // with it. Hand it to Roll, which is what the next person needs.
     await tick()
@@ -151,6 +183,7 @@
   function playAgain() {
     // Same seats and difficulty; the first turn moves on to the next seat.
     game = freshGame(game)
+    history.start()
   }
 
   // Drive the computer seats, one step per pause: roll, change holds, roll
@@ -167,8 +200,8 @@
       if (game !== snapshot) return
       const next = computerStep(snapshot, level, rng)
       // A step that rolls tumbles the dice like a person's roll does.
-      if (next.rolls > snapshot.rolls) roller.roll(() => (game = next))
-      else game = next
+      if (next.rolls > snapshot.rolls) roller.roll(() => commit(next))
+      else commit(next)
     }, COMPUTER_DELAY_MS)
 
     return () => clearTimeout(timer)
@@ -233,7 +266,7 @@
     </div>
   {:else}
     <div class="play" style="--players: {game.sheets.length}">
-      <HudLayout {stats}>
+      <HudLayout {stats} {history} boardWidth={TILES_ACROSS}>
         {#snippet above()}
           <div class="status" aria-live="polite">
             <p class="event">{event}</p>

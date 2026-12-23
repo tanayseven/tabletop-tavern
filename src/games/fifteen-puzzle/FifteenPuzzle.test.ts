@@ -103,6 +103,14 @@ function endgame(): HTMLElement {
     .closest('.endgame') as HTMLElement
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('FifteenPuzzle', () => {
   beforeEach(() => {
     location.hash = '#/game/fifteen-puzzle'
@@ -317,6 +325,13 @@ describe('FifteenPuzzle', () => {
       expect(board()).not.toHaveClass('solved')
       // New Puzzle went inert under the focus; the board takes it.
       expect(document.activeElement).toBe(board())
+
+      const lines = await history(user)
+      expect(lines).toHaveLength(easySolution().length + 3)
+      expect(lines.slice(-2)).toEqual([
+        `Solved in ${easySolution().length} moves!`,
+        'New game',
+      ])
     })
 
     it('Back to Menu returns to the menu', async () => {

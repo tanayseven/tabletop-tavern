@@ -60,3 +60,22 @@ test('the lane stays square at the smallest window', async ({ page }) => {
   )
   expect(scrollsSideways).toBe(false)
 })
+
+test('keys pressed in the History log never play', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 900 })
+  await startSolo(page)
+  const resting = page.getByText('Start: centre · Aim: straight')
+  await expect(resting).toBeVisible()
+
+  await page.getByRole('log').focus()
+  for (const key of ['ArrowRight', 'x', ' ', 'Enter']) {
+    await page.keyboard.press(key)
+  }
+  await expect(resting).toBeVisible()
+  await expect(page.locator('.status')).toHaveText(/Line up, aim, then Roll/)
+
+  // The same keys do play from outside it.
+  await page.getByRole('log').blur()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByText(/^Start: 1 board right/)).toBeVisible()
+})

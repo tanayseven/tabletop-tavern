@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
@@ -15,6 +16,7 @@
     type Game,
   } from './game'
   import type { Digit } from './grid'
+  import { changeText } from './history'
   import NumberPad from './NumberPad.svelte'
   import {
     DIFFICULTIES,
@@ -26,6 +28,8 @@
   // Injectable so the component test can know the puzzle it is given. The
   // game host renders this with no props, which is the real game.
   let { rng = Math.random }: { rng?: Rng } = $props()
+
+  const history = createHistory()
 
   // No mode, toss or mark: a solo puzzle has nobody to toss against, so this
   // game does not use the shared setup flow. Difficulty is the whole setup.
@@ -68,6 +72,7 @@
     const run = () => {
       if (ticket !== build) return
       game = newGame(generate(level, rng))
+      history.start()
       building = false
     }
     if (typeof requestAnimationFrame === 'function') {
@@ -90,14 +95,22 @@
     boardEl?.focus()
   }
 
+  /** Takes a change at `cell`; `next` is the same game when it was refused. */
+  function commit(before: Game, next: Game, cell: number) {
+    if (next === before) return
+    history.add('move', changeText(before, next, cell))
+    game = next
+    if (isSolved(next)) history.add('result', 'Solved!')
+  }
+
   function place(digit: Digit) {
     if (!game || selected === null) return
-    game = enter(game, selected, digit)
+    commit(game, enter(game, selected, digit), selected)
   }
 
   function clear() {
     if (!game || selected === null) return
-    game = erase(game, selected)
+    commit(game, erase(game, selected), selected)
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -149,7 +162,7 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">
           <span class="sr-only">{parts.count}</span><span class="note"

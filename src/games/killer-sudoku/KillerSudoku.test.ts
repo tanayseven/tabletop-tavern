@@ -76,6 +76,14 @@ function cagePairApart(): [number, number] | null {
 // jsdom work and runs well past the 5s default while the full suite is busy.
 const SOLVE_TIMEOUT = 20_000
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('KillerSudoku', () => {
   beforeEach(() => {
     location.hash = '#/game/killer-sudoku'
@@ -392,6 +400,10 @@ describe('KillerSudoku', () => {
       )
       // A fresh puzzle, not the same one again.
       expect(labels()).not.toBe(first)
+
+      const lines = await history(user)
+      expect(lines).toHaveLength(81 + 3)
+      expect(lines.slice(-2)).toEqual(['Solved!', 'New game'])
     },
     SOLVE_TIMEOUT,
   )

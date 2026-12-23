@@ -1,6 +1,8 @@
 <script lang="ts">
   import BoardGrid from './BoardGrid.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changeText } from './history'
   import {
     isOver,
     LEVELS,
@@ -15,6 +17,7 @@
     type Level,
     type TapMode,
   } from './game'
+  import { plural } from '../shared/text'
   import type { Rng } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
 
@@ -29,6 +32,7 @@
   let level = $state<Level | null>(null)
   let game = $state<Game>(newGame(LEVELS[0]))
   let mode = $state<TapMode>('reveal')
+  const history = createHistory()
 
   let startedAt = $state<number | null>(null)
   let endedAt = $state<number | null>(null)
@@ -75,10 +79,11 @@
     startedAt = null
     endedAt = null
     focusIndex = 0
+    history.start()
   }
 
   /** Every change to the board goes through here, so the timer follows it. */
-  function commit(next: Game) {
+  function commit(next: Game, index: number) {
     if (next === game) return
     const stamp = Date.now()
     if (game.status === 'ready' && next.status !== 'ready') {
@@ -86,7 +91,13 @@
       now = stamp
     }
     if (isOver(next)) endedAt = stamp
+    history.add('move', changeText(game, next, index))
     game = next
+    if (next.status === 'won') {
+      history.add('result', `Cleared in ${plural(seconds, 'second')}`)
+    } else if (next.status === 'lost') {
+      history.add('result', 'Game over')
+    }
   }
 
   // Tick while a game is running. Only the displayed second matters, so a
@@ -98,11 +109,11 @@
   })
 
   function act(index: number) {
-    commit(tap(game, index, mode, rng))
+    commit(tap(game, index, mode, rng), index)
   }
 
   function flag(index: number) {
-    commit(toggleFlag(game, index))
+    commit(toggleFlag(game, index), index)
   }
 </script>
 
@@ -126,7 +137,7 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">{statusText}</p>
       {/snippet}

@@ -19,6 +19,8 @@
     type TargetId,
   } from './board'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changesBetween } from './history'
   import type { Stat } from '../shared/hud/stat'
   import DartboardFace from './DartboardFace.svelte'
   import { HALF } from './drawing'
@@ -58,6 +60,14 @@
   const NUDGE = 2
   const NUDGE_SHIFT = 10
 
+  /**
+   * Above the board, the tiles and the History button take more than its
+   * width, which a short window leaves too narrow for them. Beside it
+   * `--hud-row` is 0px, and they stand against the board itself.
+   */
+  const BOARD = 'min(90vw, 55vh, 420px, calc(100vh - 326px - var(--hud-row)))'
+  const TILES_ACROSS = `min(90vw, 420px, calc(${BOARD} + var(--hud-row) * 3))`
+
   const STARTS: readonly StartScore[] = [501, 301]
   const LENGTHS: readonly LegsToWin[] = [1, 2, 3]
   const SEATS: readonly Seat[] = [0, 1]
@@ -71,6 +81,7 @@
   // Raw, not deeply reactive: the rules never mutate state, and the loop
   // replaces it wholesale up to sixty times a second.
   let game = $state.raw<Throwing | null>(null)
+  const history = createHistory()
   let paused = $state(false)
   let reduced = $state(false)
   /** The target last picked from the list; cleared when the aim moves. */
@@ -139,6 +150,7 @@
   }
 
   function startMatch() {
+    history.start()
     game = startThrowing(
       newMatch(setup.options ?? DEFAULT_OPTIONS, firstThrower(setup)),
       throwers,
@@ -191,7 +203,21 @@
 
   function throwNow() {
     if (!game || paused) return
-    game = release(game, env())
+    const next = release(game, env())
+    log(game, next)
+    game = next
+  }
+
+  function log(before: Throwing, after: Throwing) {
+    for (const { seat, kind, text } of changesBetween(before, after, names)) {
+      history.add(
+        kind,
+        text,
+        seat === null
+          ? undefined
+          : { name: names[seat], side: seat === 0 ? 'left' : 'right' },
+      )
+    }
   }
 
   function moveAim(next: Throwing) {
@@ -275,7 +301,11 @@
       if (game && result.steps > 0 && game.phase !== 'over') {
         let next = game
         const e = env()
-        for (let i = 0; i < result.steps; i++) next = update(next, e)
+        for (let i = 0; i < result.steps; i++) {
+          const before = next
+          next = update(before, e)
+          log(before, next)
+        }
         game = next
       }
       frame = requestAnimationFrame(tick)
@@ -383,10 +413,7 @@
          lines, the aim row), so 55vh alone overflows the stage below ~900px
          tall. 326px is the game header plus everything else in this column;
          the tiles add their own height when they sit above the board. -->
-    <HudLayout
-      {stats}
-      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 326px - var(--hud-row)))"
-    >
+    <HudLayout {stats} {history} boardWidth={TILES_ACROSS}>
       {#snippet above()}
         <p class="status" aria-live="polite">{statusText}</p>
       {/snippet}
@@ -394,6 +421,7 @@
       {#snippet surface()}
         <button
           bind:this={boardEl}
+          style:--board={BOARD}
           class="board"
           aria-label={`Dartboard. ${aimText} Tap or click to move the aim, arrow keys to nudge it, Enter or Space to throw.`}
           onclick={aimAt}
@@ -586,7 +614,7 @@
     padding: 0;
     border: none;
     background: none;
-    width: var(--hud-board);
+    width: var(--board);
     aspect-ratio: 1;
     flex: none;
     cursor: crosshair;

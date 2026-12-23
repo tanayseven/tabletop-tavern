@@ -53,6 +53,14 @@ async function findWord(
   await user.click(last)
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('WordSearch setup', () => {
   beforeEach(() => {
     location.hash = '#/game/word-search'
@@ -279,6 +287,13 @@ describe('WordSearch play', () => {
     expect(cells().map((c) => c.textContent)).not.toEqual(before.letters)
     expect(screen.getByText('In the kitchen — 0 of 6 found')).toBeVisible()
     expect(status()).toMatch(/^Find 6 words/)
+
+    expect(await history(user)).toEqual([
+      'New game',
+      ...before.placements.map((p) => `Found ${p.word}`),
+      'All 6 words found',
+      'New game',
+    ])
   })
 
   it('Back to Menu leaves for the menu', async () => {

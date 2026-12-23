@@ -325,3 +325,47 @@ describe('Reversi', () => {
     }, 15_000)
   })
 })
+
+describe('Reversi history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/reversi'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    await playAll(user, 'd3 c3 b3 d2 e1 d6 d7 e3 f4')
+    const text = lines()
+    expect(text).toHaveLength(11)
+    expect(text[2]).toBe('Player 2 (Light): c3, flips 1')
+    expect(text.at(-1)).toBe('Dark wins, 13 to 0')
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(Reversi)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Dark' }))
+    await user.click(sq('d3'))
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (Dark): d3, flips 1')
+    expect(lines()[2]).toMatch(/^Computer \(Light\): /)
+  })
+})

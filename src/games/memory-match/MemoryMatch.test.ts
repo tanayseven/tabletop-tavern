@@ -83,6 +83,13 @@ function faceUp() {
   )
 }
 
+/** Opens the History section and reads its entries. */
+async function entries(user: User): Promise<string[]> {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  const items = screen.getByRole('log').querySelectorAll('li')
+  return [...items].map((li) => li.textContent.replace(/\s+/g, ' ').trim())
+}
+
 describe('MemoryMatch', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -341,5 +348,18 @@ describe('MemoryMatch', () => {
     expect(cards()[5].getAttribute('aria-label')).toBe(
       'Row 2, card 2, face down',
     )
+  })
+
+  it('logs a pair once both cards are up, without saying where they lie', async () => {
+    const user = setupUser()
+    await start(user, 'Player vs Player')
+    await user.click(cards()[0])
+    await user.click(cards()[MISMATCH])
+    await act(() => vi.advanceTimersByTime(1500))
+    await user.click(cards()[0])
+    const log = await entries(user)
+    expect(log).toHaveLength(2)
+    expect(log[0]).toBe('New game')
+    expect(log[1]).toMatch(/^Player [12]: \w+ and \w+: no match$/)
   })
 })

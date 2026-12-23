@@ -24,6 +24,8 @@
   import Board from './Board.svelte'
   import Dice from './Dice.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { changesBetween } from './history'
   import type { Stat } from '../shared/hud/stat'
   import {
     BAR,
@@ -66,6 +68,7 @@
   // Raw, not deep state: the rules treat the game as immutable, and a proxied
   // position would slow every search the computer runs over it.
   let game = $state.raw<Game>(newGame())
+  const history = createHistory()
   let points = $state<Record<Side, number>>({ light: 0, dark: 0 })
 
   /** Set between calling the coin and acknowledging the result. */
@@ -206,6 +209,21 @@
     ),
   )
 
+  /** Every change within a game goes through here, so the log follows it. */
+  function commit(next: Game) {
+    const changes = changesBetween(game, next, stepsText)
+    game = next
+    for (const { side, kind, text } of changes) {
+      history.add(
+        kind,
+        text,
+        side === null
+          ? undefined
+          : { name: named(side), side: side === bottom ? 'left' : 'right' },
+      )
+    }
+  }
+
   const canRoll = $derived(
     !roller.rolling &&
       (game.phase === 'opening' || (game.phase === 'roll' && !computerTurn)),
@@ -218,7 +236,7 @@
     if (selected !== null) {
       const next = move(game, selected, index)
       if (next !== game) {
-        game = next
+        commit(next)
         selected = null
         return
       }
@@ -237,12 +255,12 @@
       game.phase === 'opening'
         ? openingRoll(game, rollDie(rng), rollDie(rng))
         : rollDice(game, [rollDie(rng), rollDie(rng)])
-    roller.roll(() => (game = next))
+    roller.roll(() => commit(next))
   }
 
   function pressUndo() {
     if (!canUndo) return
-    game = undo(game)
+    commit(undo(game))
     selected = null
   }
 
@@ -261,6 +279,7 @@
   function startGame() {
     roller.cancel()
     game = newGame()
+    history.start()
     selected = null
   }
 
@@ -324,7 +343,7 @@
       if (game !== snapshot || snapshot.turn === null) return
       if (snapshot.phase === 'roll') {
         const next = rollDice(snapshot, [rollDie(rng), rollDie(rng)])
-        roller.roll(() => (game = next))
+        roller.roll(() => commit(next))
         return
       }
       const play = choosePlay(
@@ -334,7 +353,7 @@
         difficulty,
         rng,
       )
-      if (play) game = playSteps(snapshot, play.steps)
+      if (play) commit(playSteps(snapshot, play.steps))
     }, delayMs)
 
     return () => clearTimeout(timer)
@@ -398,6 +417,7 @@
   {:else}
     <HudLayout
       {stats}
+      {history}
       boardWidth="min(90vw, 55vh, 420px, calc(100vh - 276px - var(--hud-row)))"
     >
       {#snippet above()}

@@ -13,8 +13,10 @@
   import { tick } from 'svelte'
   import type { Rng } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
   import HudLayout from '../shared/hud/HudLayout.svelte'
   import type { Stat } from '../shared/hud/stat'
+  import { changeOf, endText } from './history'
   import PyramidTable from './PyramidTable.svelte'
   import {
     deal,
@@ -53,6 +55,9 @@
   let table = $state.raw<Table | null>(initialTable())
   let remembered = $state(lastPasses)
 
+  const history = createHistory()
+  history.start()
+
   const game = $derived(table?.game)
   const result = $derived(game ? outcome(game) : 'playing')
   const over = $derived(result !== 'playing')
@@ -77,7 +82,28 @@
   function begin(passes: Passes) {
     lastPasses = passes
     remembered = passes
-    table = newTable(deal(randomDealNumber(rng), passes))
+    lay(newTable(deal(randomDealNumber(rng), passes)))
+  }
+
+  /** A deal can have no moves in it at all, so it can end as it begins. */
+  function lay(dealt: Table) {
+    table = dealt
+    history.start()
+    logEnd(dealt)
+  }
+
+  function logEnd({ game }: Table) {
+    const end = endText(game)
+    if (end) history.add('result', end)
+  }
+
+  /** Every change to the game goes through here, so the log misses none. */
+  function commit(from: Table, to: Table) {
+    table = to
+    const change = changeOf(from, to)
+    if (change === null) return
+    history.add(change.kind, change.text)
+    logEnd(to)
   }
 
   function newDeal() {
@@ -85,7 +111,7 @@
   }
 
   function replayDeal() {
-    if (table) table = replay(table)
+    if (table) lay(replay(table))
   }
 
   let pyramidEl = $state<HTMLElement>()
@@ -96,7 +122,7 @@
     const button = event?.currentTarget
     const hadFocus =
       button instanceof HTMLElement && button === document.activeElement
-    table = next(table)
+    commit(table, next(table))
     if (hadFocus) void keepFocus(button)
   }
 
@@ -149,7 +175,7 @@
     <!-- Snippets are closures, so the null check above has to be kept in a
          constant to reach inside them. -->
     {@const current = table}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history}>
       {#snippet above()}
         <p class="status" aria-live="polite">{status}</p>
       {/snippet}

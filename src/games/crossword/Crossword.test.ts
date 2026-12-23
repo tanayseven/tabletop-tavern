@@ -94,6 +94,14 @@ async function solveWithKeys(
   }
 }
 
+/** The history so far; every line once, whatever was pressed after the end. */
+async function history(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  return [...screen.getByRole('log').querySelectorAll('li')].map((li) =>
+    li.textContent?.trim(),
+  )
+}
+
 describe('Crossword', () => {
   beforeEach(() => {
     location.hash = '#/game/crossword'
@@ -401,6 +409,16 @@ describe('Crossword', () => {
     expect(firstNow).not.toBe(
       `${puzzle.answers[0].number} Across: ${puzzle.answers[0].clue}`,
     )
+
+    const lines = await history(user)
+    expect(lines).toHaveLength(puzzle.answers.length + 3)
+    expect(lines[1]).toBe(
+      `${puzzle.answers[0].number} Across: ${puzzle.answers[0].word}`,
+    )
+    expect(lines.slice(-2)).toEqual([
+      'Solved! Every answer is right.',
+      'New game',
+    ])
   })
 
   it('leaves for the menu from Back to Menu', async () => {

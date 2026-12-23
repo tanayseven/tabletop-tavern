@@ -19,7 +19,7 @@ test('picks a difficulty and theme and starts a selection in Word Search', async
   const grid = await start(page, 'Easy', 'Fruit')
   const cells = grid.getByRole('button')
   await expect(cells).toHaveCount(64)
-  await expect(page.getByRole('listitem')).toHaveCount(6)
+  await expect(page.locator('.words').getByRole('listitem')).toHaveCount(6)
   await expect(page.getByText('Fruit — 0 of 6 found')).toBeVisible()
 
   const status = page.locator('.status')

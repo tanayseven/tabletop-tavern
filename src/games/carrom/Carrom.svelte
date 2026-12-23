@@ -19,6 +19,8 @@
   import { router } from '../../lib/router.svelte'
   import { DIFFICULTIES, makePlanner } from './ai'
   import HudLayout from '../shared/hud/HudLayout.svelte'
+  import { createHistory } from '../shared/hud/history.svelte'
+  import { boardText, strokeChanges } from './history'
   import type { Stat } from '../shared/hud/stat'
   import CarromBoard from './CarromBoard.svelte'
   import ShotControls from './ShotControls.svelte'
@@ -49,6 +51,14 @@
   /** After a stall (a hidden tab) catch up at most this much at once. */
   const MAX_CATCH_UP_S = 0.1
 
+  /**
+   * Above the board, the tiles and the History button take the window's width
+   * rather than the board's, to fit each name with its colour. Beside it
+   * `--hud-row` is 0px, and they stand against the board itself.
+   */
+  const TILES_ACROSS =
+    'min(90vw, 420px, calc(min(90vw, 55vh, 420px) + var(--hud-row) * 3))'
+
   // The shared setup flow speaks in marks. Here the mark the toss winner picks
   // is a colour: X stands for White, which breaks first.
   const MARK_OF: Record<Colour, Player> = { W: 'X', B: 'O' }
@@ -57,6 +67,7 @@
   // Raw: a game is immutable and replaced every frame, so deep reactivity
   // would only add proxies to the movement and the computer's trial strokes.
   let game = $state.raw<Game>(newMatch())
+  const history = createHistory()
   let shot = $state<Shot>({ x: CENTRE, angle: 0, power: 50 })
   let instant = $state(prefersReducedMotion())
   /** The computer is choosing its shot, or showing its aim before striking. */
@@ -142,6 +153,7 @@
 
   function startMatch(s: Setup) {
     game = newMatch(firstBreaker(s))
+    history.start()
     shot = { x: CENTRE, angle: 0, power: 50 }
   }
 
@@ -178,7 +190,25 @@
   function play(chosen: Shot) {
     const struck = strike(game, chosen)
     if (struck === game) return
-    game = instant ? runToRest(struck) : struck
+    if (instant) settle(runToRest(struck))
+    else game = struck
+  }
+
+  /** Every stroke ends here, once, when its last piece has stopped. */
+  function settle(next: Game) {
+    game = next
+    for (const { seat, kind, text } of strokeChanges(next, nameOf)) {
+      history.add(
+        kind,
+        text,
+        seat === null
+          ? undefined
+          : {
+              name: seatName(next, seat, nameOf),
+              side: seat === 0 ? 'left' : 'right',
+            },
+      )
+    }
   }
 
   function strikeNow() {
@@ -188,7 +218,10 @@
 
   function onNextBoard() {
     if (game.matchOver) startMatch(setup)
-    else game = nextBoard(game)
+    else {
+      game = nextBoard(game)
+      history.add('note', boardText(game))
+    }
     shot = { x: CENTRE, angle: 0, power: shot.power }
   }
 
@@ -208,8 +241,10 @@
         carry -= FRAME
         next = advance(next)
       }
-      if (next !== game) game = next
-      if (next.stroke) raf = requestAnimationFrame(tick)
+      if (next.stroke) {
+        game = next
+        raf = requestAnimationFrame(tick)
+      } else settle(next)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
@@ -316,7 +351,7 @@
       </button>
     </div>
   {:else}
-    <HudLayout {stats}>
+    <HudLayout {stats} {history} boardWidth={TILES_ACROSS}>
       {#snippet above()}
         <p class="status" aria-live="polite">{status}</p>
       {/snippet}
@@ -384,6 +419,12 @@
     gap: 6px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* "Board 1/8" needs less of a narrow row than two names with colours. */
+  .game :global(.bar > .hud > :last-child) {
+    flex-grow: 0;
+    flex-basis: 56px;
   }
 
   h2 {

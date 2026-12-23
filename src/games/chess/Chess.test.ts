@@ -245,6 +245,8 @@ describe('Chess', () => {
     it('moves with the arrows, acts on Enter and cancels on Escape', async () => {
       const user = await startHotSeat()
       // The cursor starts on e2.
+      // The History button comes before the board.
+      await user.tab()
       await user.tab()
       expect(document.activeElement).toBe(sq('e2'))
 
@@ -264,6 +266,8 @@ describe('Chess', () => {
 
     it('follows the orientation of the board', async () => {
       const user = await startHotSeat('Dark')
+      // The History button comes before the board.
+      await user.tab()
       await user.tab()
       expect(document.activeElement).toBe(sq('e7'))
       // From Dark's side, screen-left is towards the h-file.
@@ -320,5 +324,49 @@ describe('Chess', () => {
       })
       expect(squares().some((b) => b.classList.contains('last'))).toBe(true)
     })
+  })
+})
+
+describe('Chess history', () => {
+  beforeEach(() => {
+    location.hash = '#/game/chess'
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    // jsdom lays nothing out, so say the window has room beside the board.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const lines = () =>
+    screen.getAllByRole('listitem').map((li) => li.textContent?.trim())
+
+  it('logs both players, one result and the next game', async () => {
+    const user = await startHotSeat()
+    expect(lines()).toEqual(['New game'])
+    await moves(user, 'f2f3 e7e5 g2g4 d8h4')
+    const text = lines()
+    expect(text).toHaveLength(6)
+    expect(text[2]).toBe('Player 2 (Dark): Pawn e7–e5')
+    expect(text.at(-1)).toBe('Checkmate. Dark wins')
+
+    const ended = lines().length
+    await user.click(screen.getByRole('button', { name: 'Play Again' }))
+    expect(lines().at(-1)).toBe('New game')
+    expect(lines()).toHaveLength(ended + 1)
+  })
+
+  it("logs the computer's moves too", async () => {
+    const user = userEvent.setup()
+    render(Chess)
+    await user.click(screen.getByRole('button', { name: 'Player vs Computer' }))
+    await user.click(screen.getByRole('button', { name: /^Very Easy/ }))
+    await user.click(screen.getByRole('button', { name: 'Heads' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Light' }))
+    await moves(user, 'e2e4')
+    await waitFor(() => expect(lines()).toHaveLength(3), { timeout: 4000 })
+    expect(lines()[1]).toBe('Player (Light): Pawn e2–e4')
+    expect(lines()[2]).toMatch(/^Computer \(Dark\): /)
   })
 })
