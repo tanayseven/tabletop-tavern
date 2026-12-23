@@ -452,7 +452,10 @@
           <li>
             Highlighting of the last move played, with a written note of it.
           </li>
-          <li>A status line showing whose move it is, or the result.</li>
+          <li>
+            A status line showing whose move it is, or the result, and tiles
+            with each player's wins and the games played since setup.
+          </li>
           <li>
             "Play Again" (a fresh game, keeping the same setup) and "Back to
             Menu" buttons once the game ends.
@@ -672,7 +675,8 @@
             Once the game is won or drawn, the board accepts no more moves.
           </li>
           <li>
-            There are no points to tally: the game is simply won, or drawn.
+            There are no points: the game is simply won, or drawn. Each player's
+            tile counts their wins across Play Again.
           </li>
         </ul>
         <p>On screen:</p>
@@ -824,9 +828,12 @@
           is in them: a peg arriving, a dashed move marker or a ring for the
           last move must never nudge a row. The rows of the star are laid out on
           a fixed grid of equal rows and half-hole columns, and every marker is
-          drawn over its hole rather than sized into it. The note under the
-          board always keeps one line of space, and the end-of-game buttons keep
-          their space reserved throughout, as in the other games.
+          drawn over its hole rather than sized into it. The tiles sit beside
+          the board when the window has room for both, and directly above it
+          when it doesn't; in the smallest window the star gives up about 20
+          pixels of height to make room for them. The note under the board
+          always keeps one line of space, and the end-of-game buttons keep their
+          space reserved throughout, as in the other games.
         </p>
         <p>
           The pegs, holes and markers are blends of the existing palette — no

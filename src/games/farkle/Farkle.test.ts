@@ -141,7 +141,7 @@ describe('Farkle', () => {
     expect(dice()[0]).toBeDisabled()
     expect(dice()[0]).toHaveTextContent('aside')
     expect(dice()[1]).toHaveAccessibleName('Die 2: 5')
-    expect(screen.getByText(/^Turn total: 100/)).toBeInTheDocument()
+    expect(screen.getByLabelText('This turn: 100')).toBeInTheDocument()
   })
 
   it('banks the turn and passes it on', async () => {
@@ -154,10 +154,10 @@ describe('Farkle', () => {
 
     expect(status()).toBe('Player 1 banked 150. Player 2 to roll.')
     expect(
-      screen.getByRole('group', { name: 'Player 1: 150 points' }),
+      screen.getByRole('group', { name: 'Player 1: 150' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('group', { name: 'Player 2: 0 points, to roll' }),
+      screen.getByRole('group', { name: 'Player 2: 0, to play' }),
     ).toBeInTheDocument()
   })
 

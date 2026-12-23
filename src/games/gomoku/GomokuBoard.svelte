@@ -145,7 +145,8 @@
      minimum -- the smallest target in the app, accepted rather than solved by
      breaking the rule. */
   .board {
-    --board-size: min(90vw, 55vh, 420px);
+    /* The one-device screen gives up a little for its stats. */
+    --board-size: var(--gomoku-board-size, min(90vw, 55vh, 420px));
     display: grid;
     /* Both axes: implicit rows are content-sized, so a square's row would grow
        the moment a stone landed in it. */

@@ -14,6 +14,18 @@ import { deal } from './game'
 /** `() => 0` flips heads, so Player 1 wins the toss by calling heads. */
 const rng = () => 0
 
+/** Each player's points, from their tiles. */
+function points(): number[] {
+  return [1, 2].map((n) =>
+    Number(
+      screen
+        .getByLabelText(new RegExp(`^Player ${n}: `))
+        .getAttribute('aria-label')!
+        .match(/: (\d+) point/)![1],
+    ),
+  )
+}
+
 function status() {
   return screen.getByText(/guess a letter|solved it|out of guesses/i)
 }
@@ -161,7 +173,8 @@ describe('Hangman', () => {
       expect(
         screen.getByRole('img', { name: 'Drawing: 1 of 6 parts' }),
       ).toBeInTheDocument()
-      expect(screen.getByText('Wrong guesses (1 of 6): E')).toBeInTheDocument()
+      expect(screen.getByText('Wrong guesses: E')).toBeInTheDocument()
+      expect(screen.getByLabelText('Wrong: 1 of 6')).toBeInTheDocument()
       expect(status()).toHaveTextContent(
         'Player 2, guess a letter — 5 wrong guesses left.',
       )
@@ -215,7 +228,7 @@ describe('Hangman', () => {
       expect(status()).toHaveTextContent(
         'Player 2 solved it! The word was CAT. Point to Player 2.',
       )
-      expect(screen.getByText('Player 1: 0 · Player 2: 1')).toBeInTheDocument()
+      expect(points()).toEqual([0, 1])
     })
 
     it('gives the setter the point and shows the missed letters on a loss', async () => {
@@ -231,14 +244,14 @@ describe('Hangman', () => {
       expect(
         screen.getByRole('img', { name: 'Drawing: 6 of 6 parts' }),
       ).toBeInTheDocument()
-      expect(screen.getByText('Player 1: 1 · Player 2: 0')).toBeInTheDocument()
+      expect(points()).toEqual([1, 0])
 
       // Nothing more is accepted once the round is over.
       await user.keyboard('ct')
       expect(word()).toHaveAccessibleName(
         'Word, 3 letters: C, missed, A, T, missed',
       )
-      expect(screen.getByText('Player 1: 1 · Player 2: 0')).toBeInTheDocument()
+      expect(points()).toEqual([1, 0])
     })
 
     it('swaps who sets on Play Again, keeping the tally', async () => {
@@ -252,7 +265,7 @@ describe('Hangman', () => {
         }),
       ).toBeInTheDocument()
       await startRound(user, 'dog')
-      expect(screen.getByText('Player 1: 0 · Player 2: 1')).toBeInTheDocument()
+      expect(points()).toEqual([0, 1])
       expect(status()).toHaveTextContent('Player 1, guess a letter')
     })
 
@@ -297,7 +310,7 @@ describe('Hangman', () => {
       expect(status()).toHaveTextContent(
         'Guess a letter — 6 wrong guesses left.',
       )
-      expect(screen.getByText('Solved 0 of 0')).toBeInTheDocument()
+      expect(screen.getByLabelText('Solved: 0 of 0')).toBeInTheDocument()
     })
 
     it('counts the round, then deals a fresh word on Play Again', async () => {
@@ -307,7 +320,7 @@ describe('Hangman', () => {
       expect(status()).toHaveTextContent(
         `You solved it! The word was ${first.entry.word}.`,
       )
-      expect(screen.getByText('Solved 1 of 1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Solved: 1 of 1')).toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'Play Again' }))
       const second = deal(first.bag, 'medium', rng).entry
@@ -318,7 +331,7 @@ describe('Hangman', () => {
         screen.getByRole('img', { name: 'Drawing: 0 of 6 parts' }),
       ).toBeInTheDocument()
       expect(key('A')).toHaveAccessibleName('A')
-      expect(screen.getByText('Solved 1 of 1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Solved: 1 of 1')).toBeInTheDocument()
     })
   })
 })

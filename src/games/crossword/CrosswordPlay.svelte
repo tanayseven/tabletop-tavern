@@ -11,10 +11,13 @@
     currentIndex,
     isAnswerFilled,
     squareLabel,
+    statusKind,
     type Action,
     type Game,
   } from './game'
   import type { Direction } from './grid'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
 
   let {
     game,
@@ -25,6 +28,7 @@
     onclick,
     onclue,
     endgame,
+    stats,
   }: {
     game: Game
     status: string
@@ -36,6 +40,8 @@
     onclue: (index: number) => void
     /** Shares the letter keys' space, shown once they are hidden. */
     endgame?: Snippet
+    /** Drawn as tiles by the grid, where the screen has a HUD. */
+    stats?: Stat[]
   } = $props()
 
   /** Typewriter order, as on a phone: players already know where keys are. */
@@ -45,6 +51,9 @@
     { id: 'across', label: 'Across' },
     { id: 'down', label: 'Down' },
   ]
+
+  /** While squares are empty the status is only their count. */
+  const counting = $derived(statusKind(game) === 'filling')
 
   const squareEls: HTMLButtonElement[] = []
   let boardEl = $state<HTMLElement>()
@@ -103,133 +112,168 @@
 
 <svelte:window {onkeydown} />
 
-<p class="status" aria-live="polite">{status}</p>
+{#snippet above()}
+  <p class="status" aria-live="polite">
+    {#if stats && counting}<span class="sr-only">{status}</span
+      >{:else}{status}{/if}
+  </p>
 
-<!-- A fixed two-line height, so a long clue never pushes the grid down. -->
-<div class="clue-bar">
-  <button
-    class="step"
-    aria-label="Previous clue"
-    disabled={solved || locked}
-    onclick={() => act({ kind: 'clue', step: -1 })}>‹</button
-  >
-  <button
-    class="clue-text"
-    aria-label={solved || locked ? clueText : `${clueText}. Switch direction`}
-    disabled={solved || locked}
-    onclick={() => act({ kind: 'toggle' })}>{clueText}</button
-  >
-  <button
-    class="step"
-    aria-label="Next clue"
-    disabled={solved || locked}
-    onclick={() => act({ kind: 'clue', step: 1 })}>›</button
-  >
-</div>
+  <!-- A fixed two-line height, so a long clue never pushes the grid down. -->
+  <div class="clue-bar">
+    <button
+      class="step"
+      aria-label="Previous clue"
+      disabled={solved || locked}
+      onclick={() => act({ kind: 'clue', step: -1 })}>‹</button
+    >
+    <button
+      class="clue-text"
+      aria-label={solved || locked ? clueText : `${clueText}. Switch direction`}
+      disabled={solved || locked}
+      onclick={() => act({ kind: 'toggle' })}>{clueText}</button
+    >
+    <button
+      class="step"
+      aria-label="Next clue"
+      disabled={solved || locked}
+      onclick={() => act({ kind: 'clue', step: 1 })}>›</button
+    >
+  </div>
+{/snippet}
 
-<!-- `group` rather than `grid`: black squares are not cells a player can
+{#snippet surface()}
+  <div class="fit" class:sized={stats !== undefined}>
+    <!-- `group` rather than `grid`: black squares are not cells a player can
        reach, and each white square names its own row and column. One tab
        stop, on the selected square; the arrows move between squares. -->
-<div
-  class="board"
-  role="group"
-  aria-label="Crossword grid"
-  style:--n={game.puzzle.size}
-  bind:this={boardEl}
->
-  {#each game.puzzle.solution as letter, cell (cell)}
-    {#if letter === null}
-      <div class="square block" aria-hidden="true"></div>
-    {:else}
-      {@const isSelected = !solved && !locked && cell === game.selected}
-      <button
-        bind:this={squareEls[cell]}
-        class="square"
-        class:selected={isSelected}
-        class:word={!isSelected && currentCells.has(cell)}
-        aria-current={isSelected ? 'true' : undefined}
-        aria-label={squareLabel(game, cell)}
-        tabindex={cell === game.selected ? 0 : -1}
-        onclick={() => click(cell)}
-      >
-        <span class="number" aria-hidden="true"
-          >{game.puzzle.numbers[cell] ?? ''}</span
-        >
-        <span class="letter" aria-hidden="true">{game.entries[cell]}</span>
-      </button>
-    {/if}
-  {/each}
-</div>
+    <div
+      class="board"
+      role="group"
+      aria-label="Crossword grid"
+      style:--n={game.puzzle.size}
+      bind:this={boardEl}
+    >
+      {#each game.puzzle.solution as letter, cell (cell)}
+        {#if letter === null}
+          <div class="square block" aria-hidden="true"></div>
+        {:else}
+          {@const isSelected = !solved && !locked && cell === game.selected}
+          <button
+            bind:this={squareEls[cell]}
+            class="square"
+            class:selected={isSelected}
+            class:word={!isSelected && currentCells.has(cell)}
+            aria-current={isSelected ? 'true' : undefined}
+            aria-label={squareLabel(game, cell)}
+            tabindex={cell === game.selected ? 0 : -1}
+            onclick={() => click(cell)}
+          >
+            <span class="number" aria-hidden="true"
+              >{game.puzzle.numbers[cell] ?? ''}</span
+            >
+            <span class="letter" aria-hidden="true">{game.entries[cell]}</span>
+          </button>
+        {/if}
+      {/each}
+    </div>
+  </div>
+{/snippet}
 
-<!-- The keys and the end-of-puzzle buttons share one space, reserved from
+{#snippet below()}
+  <!-- The keys and the end-of-puzzle buttons share one space, reserved from
        the start, so the grid never moves when one gives way to the other.
        Each is hidden with visibility and `inert` rather than removed. -->
-<div class="controls">
-  <div
-    class="keyboard"
-    class:hidden={solved || locked}
-    inert={solved || locked}
-    role="group"
-    aria-label="Letter keys"
-  >
-    {#each KEY_ROWS as row, r (row)}
-      <div class="key-row">
-        {#each row as ch (ch)}
-          <button
-            class="key"
-            aria-label={`Letter ${ch}`}
-            onclick={() => act({ kind: 'letter', letter: ch })}>{ch}</button
-          >
-        {/each}
-        {#if r === KEY_ROWS.length - 1}
-          <!-- A symbol, because the word does not fit at the minimum
+  <div class="controls">
+    <div
+      class="keyboard"
+      class:hidden={solved || locked}
+      inert={solved || locked}
+      role="group"
+      aria-label="Letter keys"
+    >
+      {#each KEY_ROWS as row, r (row)}
+        <div class="key-row">
+          {#each row as ch (ch)}
+            <button
+              class="key"
+              aria-label={`Letter ${ch}`}
+              onclick={() => act({ kind: 'letter', letter: ch })}>{ch}</button
+            >
+          {/each}
+          {#if r === KEY_ROWS.length - 1}
+            <!-- A symbol, because the word does not fit at the minimum
                  window; the name lives in the label and the tooltip. -->
-          <button
-            class="key erase"
-            aria-label="Erase"
-            title="Erase"
-            onclick={() => act({ kind: 'erase' })}>⌫</button
-          >
-        {/if}
-      </div>
-    {/each}
+            <button
+              class="key erase"
+              aria-label="Erase"
+              title="Erase"
+              onclick={() => act({ kind: 'erase' })}>⌫</button
+            >
+          {/if}
+        </div>
+      {/each}
+    </div>
+
+    {@render endgame?.()}
   </div>
 
-  {@render endgame?.()}
-</div>
-
-<!-- Below the keys and reached by scrolling: the clue bar always shows the
+  <!-- Below the keys and reached by scrolling: the clue bar always shows the
        clue that matters, and the full lists are for browsing. -->
-<div class="lists">
-  {#each DIRECTIONS as direction (direction.id)}
-    <section aria-label={`${direction.label} clues`}>
-      <h3>{direction.label}</h3>
-      <ol>
-        {#each game.puzzle.answers as answer, index (index)}
-          {#if answer.direction === direction.id}
-            {@const filled = isAnswerFilled(game, answer)}
-            <li>
-              <button
-                class="clue"
-                class:current={index === current}
-                class:filled
-                aria-current={index === current ? 'true' : undefined}
-                aria-label={`${answerName(answer)}: ${answer.clue}` +
-                  (filled ? ', filled' : '')}
-                onclick={() => !locked && onclue(index)}
-              >
-                <span class="clue-number">{answer.number}</span>
-                <span class="clue-words">{answer.clue}</span>
-              </button>
-            </li>
-          {/if}
-        {/each}
-      </ol>
-    </section>
-  {/each}
-</div>
+  <div class="lists">
+    {#each DIRECTIONS as direction (direction.id)}
+      <section aria-label={`${direction.label} clues`}>
+        <h3>{direction.label}</h3>
+        <ol>
+          {#each game.puzzle.answers as answer, index (index)}
+            {#if answer.direction === direction.id}
+              {@const filled = isAnswerFilled(game, answer)}
+              <li>
+                <button
+                  class="clue"
+                  class:current={index === current}
+                  class:filled
+                  aria-current={index === current ? 'true' : undefined}
+                  aria-label={`${answerName(answer)}: ${answer.clue}` +
+                    (filled ? ', filled' : '')}
+                  onclick={() => !locked && onclue(index)}
+                >
+                  <span class="clue-number">{answer.number}</span>
+                  <span class="clue-words">{answer.clue}</span>
+                </button>
+              </li>
+            {/if}
+          {/each}
+        </ol>
+      </section>
+    {/each}
+  </div>
+{/snippet}
+
+{#if stats}
+  <HudLayout
+    {stats}
+    boardWidth="min(90vw, 55vh, 420px, calc(100vh - 268px - var(--hud-row)))"
+    {above}
+    {surface}
+    {below}
+  />
+{:else}
+  {@render above()}
+  {@render surface()}
+  {@render below()}
+{/if}
 
 <style>
+  /* In a short window with the tile above the board, the board gives up the
+     height the tile takes. */
+  .sized {
+    --board-size: var(--hud-board);
+  }
+
+  .fit {
+    display: contents;
+  }
+
   .status {
     margin: 0;
     font-size: 0.9375rem;

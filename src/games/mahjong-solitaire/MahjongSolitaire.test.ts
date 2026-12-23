@@ -16,7 +16,8 @@ import { seededRng } from '../shared/random'
  */
 
 const status = () => document.querySelector('.status')!.textContent!.trim()
-const info = () => document.querySelector('.info')!.textContent!.trim()
+const tilesLeft = () =>
+  screen.getByLabelText(/^Tiles left: \d+$/).getAttribute('aria-label')
 const tiles = () =>
   Array.from(
     screen
@@ -76,9 +77,11 @@ describe('MahjongSolitaire', () => {
 
     expect(tiles()).toHaveLength(72)
     expect(status()).toBe('Pick a free tile, then its match.')
-    expect(info()).toMatch(
-      /^Tiles left: 72 · Free pairs: \d+ · Shuffles left: 3$/,
-    )
+    expect(tilesLeft()).toBe('Tiles left: 72')
+    expect(screen.getByLabelText(/^Free pairs: \d+$/)).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Shuffle, 3 left' }),
+    ).toHaveTextContent('Shuffle (3)')
   })
 
   it('goes back a screen at a time', async () => {
@@ -113,7 +116,7 @@ describe('MahjongSolitaire', () => {
     await user.click(fives()[1])
     expect(status()).toBe('Removed a pair of 5 of Bamboo.')
     expect(tiles()).toHaveLength(34)
-    expect(info()).toMatch(/^Tiles left: 34 /)
+    expect(tilesLeft()).toBe('Tiles left: 34')
   })
 
   it('refuses a blocked tile and keeps the selection', async () => {
@@ -186,7 +189,9 @@ describe('MahjongSolitaire', () => {
 
     await user.click(screen.getByRole('button', { name: 'Deal Again' }))
     expect(tiles()).toHaveLength(36)
-    expect(info()).toMatch(/Shuffles left: 3$/)
+    expect(
+      screen.getByRole('button', { name: 'Shuffle, 3 left' }),
+    ).toBeInTheDocument()
     expect(screen.getByText('Deal Again').closest('.endgame')).toHaveClass(
       'hidden',
     )

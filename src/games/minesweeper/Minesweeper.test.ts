@@ -91,13 +91,13 @@ describe('Minesweeper', () => {
   it('deals a 9 by 9 board for Beginner', async () => {
     await startGame('Beginner')
     expect(cells()).toHaveLength(81)
-    expect(screen.getByText('Mines: 10')).toBeInTheDocument()
+    expect(screen.getByLabelText('Mines: 10')).toBeInTheDocument()
   })
 
   it('deals a 16 by 16 board for Intermediate', async () => {
     await startGame('Intermediate')
     expect(cells()).toHaveLength(256)
-    expect(screen.getByText('Mines: 40')).toBeInTheDocument()
+    expect(screen.getByLabelText('Mines: 40')).toBeInTheDocument()
   })
 
   it('gives every cell its row, column and what is known of it', async () => {
@@ -152,11 +152,11 @@ describe('Minesweeper', () => {
 
       await user.click(cells()[0])
       expect(label(0)).toMatch(/: flagged$/)
-      expect(screen.getByText('Mines: 9')).toBeInTheDocument()
+      expect(screen.getByLabelText('Mines: 9')).toBeInTheDocument()
 
       await user.click(cells()[0])
       expect(label(0)).toMatch(/: hidden$/)
-      expect(screen.getByText('Mines: 10')).toBeInTheDocument()
+      expect(screen.getByLabelText('Mines: 10')).toBeInTheDocument()
     })
   })
 
@@ -185,7 +185,7 @@ describe('Minesweeper', () => {
       await fireEvent.click(cell)
 
       expect(label(FIRST)).toMatch(/: flagged$/)
-      expect(screen.getByText('Mines: 9')).toBeInTheDocument()
+      expect(screen.getByLabelText('Mines: 9')).toBeInTheDocument()
     })
 
     it('ignores the context menu a touch long-press raises', async () => {
@@ -219,7 +219,7 @@ describe('Minesweeper', () => {
     it('lets the counter go below zero', async () => {
       await startGame()
       for (let i = 0; i < 12; i++) await fireEvent.contextMenu(cells()[i])
-      expect(screen.getByText('Mines: -2')).toBeInTheDocument()
+      expect(screen.getByLabelText('Mines: -2')).toBeInTheDocument()
     })
 
     it("can't flag a revealed cell", async () => {
@@ -239,11 +239,11 @@ describe('Minesweeper', () => {
 
       await fireEvent.contextMenu(cells()[0])
       vi.advanceTimersByTime(5000)
-      expect(screen.getByText('Time: 0')).toBeInTheDocument()
+      expect(screen.getByLabelText('Time: 0')).toBeInTheDocument()
 
       await user.click(cells()[FIRST])
       await vi.advanceTimersByTimeAsync(3100)
-      expect(screen.getByText('Time: 3')).toBeInTheDocument()
+      expect(screen.getByLabelText('Time: 3')).toBeInTheDocument()
     })
 
     it('stops when the game ends', async () => {
@@ -257,7 +257,7 @@ describe('Minesweeper', () => {
       const mine = minesAfterFirst().findIndex(Boolean)
       await user.click(cells()[mine])
       await vi.advanceTimersByTimeAsync(5000)
-      expect(screen.getByText('Time: 2')).toBeInTheDocument()
+      expect(screen.getByLabelText('Time: 2')).toBeInTheDocument()
     })
   })
 
@@ -315,7 +315,7 @@ describe('Minesweeper', () => {
       }
 
       expect(status()).toMatch(/you win!$/)
-      expect(screen.getByText('Mines: 0')).toBeInTheDocument()
+      expect(screen.getByLabelText('Mines: 0')).toBeInTheDocument()
       mine.forEach((m, i) => {
         if (m) expect(label(i)).toMatch(/: flagged$/)
       })
@@ -367,8 +367,8 @@ describe('Minesweeper', () => {
       await user.click(screen.getByRole('button', { name: 'Restart' }))
       expect(cells()).toHaveLength(256)
       expect(cells().every((_, i) => isHidden(i))).toBe(true)
-      expect(screen.getByText('Mines: 40')).toBeInTheDocument()
-      expect(screen.getByText('Time: 0')).toBeInTheDocument()
+      expect(screen.getByLabelText('Mines: 40')).toBeInTheDocument()
+      expect(screen.getByLabelText('Time: 0')).toBeInTheDocument()
       expect(status()).toMatch(/first one is always safe/)
     })
 

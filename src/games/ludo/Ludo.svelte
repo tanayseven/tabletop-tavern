@@ -2,12 +2,15 @@
   import PlayersIcon from '../shared/PlayersIcon.svelte'
   import { tick } from 'svelte'
   import Board from './Board.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { router } from '../../lib/router.svelte'
   import type { Rng } from '../shared/difficulty'
   import Die from '../shared/dice/Die.svelte'
   import { createRoller } from '../shared/dice/roll.svelte'
   import { chooseToken, DIFFICULTIES, type LudoDifficulty } from './ai'
   import {
+    homeCount,
     move,
     newGame,
     openingRoll,
@@ -88,6 +91,19 @@
   function who(seat: Seat): string {
     return seatName(seat) + (isComputerSeat(setup, seat) ? ' (computer)' : '')
   }
+
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(!over && (phase === 'roll' || computerTurn))
+
+  const stats = $derived<Stat[]>(
+    active.map((seat) => ({
+      label: seatName(seat),
+      value: homeCount(game, seat),
+      unit: 'home',
+      active: !over && game.turn === seat,
+      pulse: true,
+    })),
+  )
 
   const promptText = $derived.by(() => {
     if (game.winner !== null) return `${seatName(game.winner)} wins!`
@@ -297,45 +313,55 @@
       </div>
     {/if}
   {:else}
-    <div class="status" aria-live="polite">
-      <p class="prompt">{promptText}</p>
-      <p class="event">{eventLine}</p>
-    </div>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <div class="status" aria-live="polite">
+          <p class="prompt">
+            <span class:sr-only={plainTurn}>{promptText}</span>
+          </p>
+          <p class="event">{eventLine}</p>
+        </div>
+      {/snippet}
+      {#snippet actions()}
+        <div class="turn-bar">
+          <span
+            class="die"
+            role="img"
+            aria-label={roller.rolling
+              ? 'Die, rolling'
+              : dieValue === null
+                ? 'Die, not rolled yet'
+                : `Die shows ${dieValue}`}
+            ><Die value={dieValue} rolling={roller.rolling} /></span
+          >
+          <button
+            class="roll"
+            bind:this={rollButton}
+            disabled={!canRoll}
+            onclick={doRoll}
+          >
+            Roll
+          </button>
+        </div>
+      {/snippet}
 
-    <div class="turn-bar">
-      <span
-        class="die"
-        role="img"
-        aria-label={roller.rolling
-          ? 'Die, rolling'
-          : dieValue === null
-            ? 'Die, not rolled yet'
-            : `Die shows ${dieValue}`}
-        ><Die value={dieValue} rolling={roller.rolling} /></span
-      >
-      <button
-        class="roll"
-        bind:this={rollButton}
-        disabled={!canRoll}
-        onclick={doRoll}
-      >
-        Roll
-      </button>
-    </div>
-
-    <!-- `group` rather than `grid`: the squares are not rows and columns a
+      {#snippet surface()}
+        <!-- `group` rather than `grid`: the squares are not rows and columns a
          screen reader can walk, only places tokens sit. Every token names its
          own position instead. -->
-    <Board {game} interactive={!computerTurn} {who} onchoose={choose} />
-
-    <!-- Always rendered, only hidden, so the row keeps its space below the
+        <Board {game} interactive={!computerTurn} {who} onchoose={choose} />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space below the
          board. Inserting it at game over would grow the centred column and
          shunt the board upwards. `inert` keeps the hidden buttons out of the
          focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -355,6 +381,7 @@
     --seat-2: var(--game-win-highlight);
     --seat-3: color-mix(in srgb, var(--game-grid) 70%, var(--game-bg));
 
+    --hud-gap: 10px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -545,7 +572,7 @@
   .turn-bar {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 6px;
   }
 
   /* The 3D die with its number beneath, about as tall as Roll beside it. */
@@ -555,8 +582,8 @@
   }
 
   .roll {
-    min-width: 120px;
-    padding: 8px 16px;
+    min-width: 64px;
+    padding: 8px 10px;
   }
 
   .roll:disabled {

@@ -37,7 +37,9 @@ test('draws the opening lines of a hot-seat game', async ({ page }) => {
     'Line A1–B1, drawn, last line',
   )
   await expect(status).toHaveText(/'s turn \(O\)$/)
-  await expect(page.locator('.score')).toHaveText('X 0 · O 0 · last line A1–B1')
+  await expect(page.getByLabel(/\(X\): 0 boxes$/)).toBeVisible()
+  await expect(page.getByLabel(/\(O\): 0 boxes, to play$/)).toBeVisible()
+  await expect(page.getByLabel('Last line: A1–B1')).toBeVisible()
 
   // The endgame row is reserved but out of reach until the game ends.
   await expect(page.getByRole('button', { name: 'Play Again' })).toBeHidden()

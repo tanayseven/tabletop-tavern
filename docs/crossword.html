@@ -605,9 +605,10 @@
             Highlighting of the selected square and the rest of its answer, and
             of the matching clue in the lists.
           </li>
+          <li>A tile counting the squares left to fill.</li>
           <li>
-            A status line counting the squares left to fill, saying when the
-            grid is full but not right, and announcing the solve.
+            A status line saying when the grid is full but not right, and
+            announcing the solve.
           </li>
           <li>
             "New Puzzle" (same difficulty) and "Back to Menu" buttons once the
@@ -794,8 +795,11 @@
             grid with the answers once every white square is filled.
           </li>
           <li>
-            The status line shows how many white squares are still empty. When
-            the last square is filled:
+            A tile shows how many white squares are still empty. It sits to the
+            right of the board when the window has room for both, and directly
+            above it when it doesn't. The status line reads the same count out
+            to screen readers and is otherwise blank. When the last square is
+            filled:
             <ul>
               <li>
                 if every letter matches the answers, the puzzle is
@@ -1010,6 +1014,11 @@
         <ul>
           <li>the status line (one line);</li>
           <li>
+            the tile counting the squares left, when the window is too narrow to
+            put it beside the grid; at the minimum window the grid gives up
+            about 40 pixels for it;
+          </li>
+          <li>
             the clue bar: previous-clue button, the current clue, next-clue
             button. The clue gets a fixed height of two lines, so a long clue
             never pushes the grid down; clues are written to fit two lines at
@@ -1151,7 +1160,7 @@
         <h3>Status line</h3>
         <ul>
           <li>
-            While solving, the status counts the empty squares and updates on
+            While solving, the tile counts the empty squares and updates on
             every letter typed or erased.
           </li>
           <li>

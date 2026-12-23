@@ -618,9 +618,11 @@
             allowed guess is wrong, at which point the code is revealed.
           </li>
           <li>
-            Status line showing the guess number and what is left to do, or the
-            result.
+            A tile showing the guess number out of the guesses allowed. It sits
+            to the right of the board when the window has room for both, and
+            directly above it when it doesn't.
           </li>
+          <li>A status line showing what is left to do, or the result.</li>
           <li>
             "Play Again" (a new code at the same difficulty) and "Back to Menu"
             once the game ends; the game screen's "Menu" button leaves at any
@@ -993,11 +995,12 @@
             pixels.
           </li>
           <li>
-            <strong>Minimum window (400×600):</strong> the board is 330 pixels
-            (55% of the height). Medium's rows are about 30 pixels with pegs
-            about 25 pixels; Hard's rows are about 25 pixels with pegs about 21
-            pixels. Past rows are only read, never pressed, so small pegs there
-            are fine as long as their numbers stay legible.
+            <strong>Minimum window (400×600):</strong> the board is about 320
+            pixels, a little under 55% of the height so that the guess tile fits
+            above it. Medium's rows are about 30 pixels with pegs about 25
+            pixels; Hard's rows are about 25 pixels with pegs about 21 pixels.
+            Past rows are only read, never pressed, so small pegs there are fine
+            as long as their numbers stay legible.
           </li>
           <li>
             <strong>Touch targets.</strong> The main input is the palette below
@@ -1020,9 +1023,9 @@
           </li>
           <li>
             <strong>Height budget at 400×600:</strong> header, status line,
-            330-pixel board, palette and the action row come to roughly 560
-            pixels, so the screen fits without scrolling, but with little to
-            spare. This game
+            guess tile, 320-pixel board, palette and the action row come to
+            roughly 560 pixels, so the screen fits without scrolling, but with
+            little to spare. This game
             <strong>strains the minimum window a little</strong>
             on Hard: if the header or status line grows, the palette is what
             should shrink (down to about 36 pixels), never the board.
@@ -1107,7 +1110,9 @@
 
         <h3>Status line</h3>
         <ul>
-          <li>The status counts guesses and empty slots.</li>
+          <li>
+            The tile counts guesses and the status line counts empty slots.
+          </li>
           <li>A one-guess win says "1 guess", not "1 guesses".</li>
         </ul>
 

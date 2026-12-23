@@ -449,8 +449,8 @@
             hidden or loses focus.
           </li>
           <li>
-            A score line, and a status line that announces serves, goals, fouls
-            and the result.
+            A tile for each player's goals and one for the match length, and a
+            status line that announces serves, goals, fouls and the result.
           </li>
           <li>
             "Play Again" (same setup, score back to 0–0) and "Back to Menu" once
@@ -891,14 +891,14 @@
           difficulty depends on window size. Recorded as an open question.
         </p>
         <p>
-          The score line, the status line and the Pause button sit above the
-          table and the end-of-match row below it, all in one centred column.
-          The end-of-match row is always laid out and only hidden (and kept out
-          of the focus order) until the match ends, so the table never moves
-          when the result appears. Nothing here wraps onto a second line at 400
-          pixels wide: the score line shortens names to "P1"/"P2" or "You"/"CPU"
-          if it has to. The column fits in 600 pixels of height with the table
-          at its minimum.
+          The status line and the Pause button sit above the table and the
+          end-of-match row below it, all in one centred column. The end-of-match
+          row is always laid out and only hidden (and kept out of the focus
+          order) until the match ends, so the table never moves when the result
+          appears. Nothing here wraps onto a second line at 400 pixels wide:
+          above the table the tiles spread wider than the table itself so that
+          names stay whole; in a wider window they stand to its right. The
+          column fits in 600 pixels of height with the table at its minimum.
         </p>
         <h3>Two players on one device</h3>
         <p>
@@ -922,9 +922,9 @@
           </li>
           <li>
             Nothing depends on colour alone: each mallet carries its player's
-            number ("1", "2", or "C" for the computer), the score line names
-            each side with its number and colour word, and goals, fouls and the
-            result are spelled out on the status line.
+            number ("1", "2", or "C" for the computer), the score tiles name
+            each side with its colour word, and goals, fouls and the result are
+            spelled out on the status line.
           </li>
           <li>
             The game runs on a fixed rhythm of 120 small steps a second,

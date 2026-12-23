@@ -18,6 +18,8 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import { DIFFICULTIES, makePlanner } from './ai'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import CarromBoard from './CarromBoard.svelte'
   import ShotControls from './ShotControls.svelte'
   import {
@@ -26,8 +28,10 @@
     CENTRE,
     FRAME,
     isIdle,
+    MATCH_BOARDS,
     newMatch,
     nextBoard,
+    onBoard,
     runToRest,
     strike,
     type Colour,
@@ -35,7 +39,7 @@
     type Seat,
     type Shot,
   } from './game'
-  import { aimWords, matchText, piecesText, statusText } from './text'
+  import { aimWords, piecesText, queenText, seatName, statusText } from './text'
 
   /** Before the computer starts thinking, and how long it shows its aim. */
   const COMPUTER_PAUSE_MS = 250
@@ -83,8 +87,27 @@
       blocked: canAct && !placeOk,
     }),
   )
-  const matchLine = $derived(matchText(game, nameOf))
   const piecesLine = $derived(piecesText(game, nameOf))
+
+  const queenLine = $derived(queenText(game, nameOf))
+  const stats = $derived<Stat[]>([
+    ...([0, 1] as const).map((seat) => ({
+      label: seatName(game, seat, nameOf),
+      value: game.scores[seat],
+      unit: 'pts',
+      detail: `${onBoard(game, game.colour[seat])} left`,
+      active: !boardOver && game.turn === seat,
+      pulse: true,
+    })),
+    {
+      label: 'Board',
+      // A ninth board only ever settles a match level after eight.
+      value:
+        game.boardNo > MATCH_BOARDS
+          ? game.boardNo
+          : `${game.boardNo}/${MATCH_BOARDS}`,
+    },
+  ])
 
   const boardLabel = $derived(
     `Carrom board. ${piecesLine}. Striker on the ${
@@ -293,48 +316,55 @@
       </button>
     </div>
   {:else}
-    <CarromBoard
-      {game}
-      bind:shot
-      {canAct}
-      {placeOk}
-      showAim={!computerTurn || showingAim}
-      label={boardLabel}
-    />
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
+      {/snippet}
 
-    <p class="status" aria-live="polite">{status}</p>
+      {#snippet surface()}
+        <CarromBoard
+          {game}
+          bind:shot
+          {canAct}
+          {placeOk}
+          showAim={!computerTurn || showingAim}
+          label={boardLabel}
+        />
+      {/snippet}
 
-    <div class="score">
-      <p class="match">{matchLine}</p>
-      <p>{piecesLine}</p>
-    </div>
+      {#snippet below()}
+        <p class="queen">{queenLine}</p>
 
-    <!-- The shot controls and the end-of-board row share one grid cell, so
+        <!-- The shot controls and the end-of-board row share one grid cell, so
          the row's space is always reserved and the board never moves when it
          appears. Only one of them is ever visible; the other is inert. -->
-    <div class="dock">
-      <div class="controls" class:hidden={boardOver} inert={boardOver}>
-        <ShotControls bind:shot {canAct} {placeOk} onstrike={strikeNow}>
-          {#snippet extra()}
-            <label class="check">
-              <input type="checkbox" bind:checked={instant} />
-              <span>Instant result</span>
-            </label>
-          {/snippet}
-        </ShotControls>
-      </div>
+        <div class="dock">
+          <div class="controls" class:hidden={boardOver} inert={boardOver}>
+            <ShotControls bind:shot {canAct} {placeOk} onstrike={strikeNow}>
+              {#snippet extra()}
+                <label class="check">
+                  <input type="checkbox" bind:checked={instant} />
+                  <span>Instant result</span>
+                </label>
+              {/snippet}
+            </ShotControls>
+          </div>
 
-      <div
-        class="choices row endgame"
-        class:hidden={!boardOver}
-        inert={!boardOver}
-      >
-        <button onclick={onNextBoard}>
-          {game.matchOver ? 'Play Again' : 'Next board'}
-        </button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+          <div
+            class="choices row endgame"
+            class:hidden={!boardOver}
+            inert={!boardOver}
+          >
+            <button onclick={onNextBoard}>
+              {game.matchOver ? 'Play Again' : 'Next board'}
+            </button>
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -350,6 +380,7 @@
     flex-direction: column;
     align-items: center;
     --board-size: min(90vw, 55vh, 420px);
+    --hud-gap: 6px;
     gap: 6px;
     width: 100%;
     color: var(--game-text);
@@ -412,7 +443,7 @@
     color: var(--text-muted);
   }
 
-  /* Fixed heights below the board: the column is centred, so anything that
+  /* Fixed heights around the board: the column is centred, so anything that
      grows here would shunt the board upwards mid-board. */
   .status {
     margin: 0;
@@ -424,24 +455,17 @@
     text-align: center;
   }
 
-  .score {
+  .queen {
+    margin: 0;
     width: var(--board-size);
-    height: calc(2 * 1.3em);
     font-size: 0.75rem;
     line-height: 1.3;
+    min-height: 1.3em;
     color: var(--text-muted);
     text-align: center;
-  }
-
-  .score p {
-    margin: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .score .match {
-    font-weight: 600;
   }
 
   .dock {
@@ -484,6 +508,24 @@
     flex: 1;
     padding: 6px 12px;
     font-size: 1rem;
+  }
+
+  /* At the smallest windows the rows close up, to make room for the tiles. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 3px;
+    }
+
+    .status {
+      height: calc(3 * 1.15em);
+      font-size: 0.8125rem;
+      line-height: 1.15;
+    }
+
+    .queen {
+      min-height: 0;
+      line-height: 1.1;
+    }
   }
 
   .back {

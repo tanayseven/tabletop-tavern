@@ -34,7 +34,7 @@ test('right-click flags without opening the browser menu', async ({ page }) => {
     'aria-label',
     /: flagged$/,
   )
-  await expect(page.getByText('Mines: 9')).toBeVisible()
+  await expect(page.getByLabel('Mines: 9')).toBeVisible()
 })
 
 test('Intermediate stays square without wrapping at the minimum window', async ({

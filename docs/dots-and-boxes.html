@@ -459,9 +459,9 @@
             line after completing a box.
           </li>
           <li>
-            A running score, a status line showing whose turn it is or the
-            result, and the last line drawn named in words as well as
-            highlighted.
+            A tile for each player with the boxes they have claimed, marked when
+            it is their turn, a status line for completed boxes and the result,
+            and the last line drawn named in words as well as highlighted.
           </li>
           <li>
             "Play Again" (a fresh board, keeping the same setup) and "Back to
@@ -752,8 +752,10 @@
           square, centred, and the smallest of 90% of the window's width, 55% of
           its height, or 420 pixels — so it is 420 pixels across in the default
           600×900 window and 330 pixels at the 400×600 minimum. The status line
-          and a one-line score sit above it, and the end-of-game buttons keep
-          their space reserved below it throughout, as in the other games.
+          sits above it, and the tiles for the two scores and the last line sit
+          beside the board when the window has room for both, and directly above
+          it when it doesn't; and the end-of-game buttons keep their space
+          reserved below it throughout, as in the other games.
         </p>
         <p>
           Dots sit on narrow tracks and boxes on wide ones, and both axes of the
@@ -780,7 +782,7 @@
           Lines, boxes and highlights are blends of the existing palette — no
           new colours. An open line shows as a faint thin strip, a drawn line as
           a thicker solid one, and the last line drawn in the highlight colour
-          as well as being named in the score line. A claimed box is tinted and
+          as well as being named on its own tile. A claimed box is tinted and
           also shows its owner's letter, X or O, so nothing depends on colour
           alone.
         </p>
@@ -908,16 +910,17 @@
         <h3>Status line and score</h3>
         <ul>
           <li>
-            While the game is in progress, the status line names whose turn it
-            is and their mark.
+            While the game is in progress, the tile of the player whose turn it
+            is is marked and shows their mark, and screen readers hear the turn
+            named.
           </li>
           <li>
             After a box is completed, the status line says the same player draws
             again.
           </li>
           <li>
-            The score updates the moment a box is claimed, and the score line
-            names the last line drawn.
+            The score updates the moment a box is claimed, and a tile names the
+            last line drawn.
           </li>
           <li>
             Once the game ends, the status line names the winner and the score

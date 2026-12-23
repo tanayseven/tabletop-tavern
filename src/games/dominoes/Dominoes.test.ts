@@ -237,7 +237,8 @@ describe('Dominoes play', () => {
     expect(status()).toBe(
       'Blocked: Player 1 holds 15 pips, Player 2 48. Player 1 scores 48.',
     )
-    expect(screen.getByText(/Player 1: 48, Player 2: 0/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 1: 48')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 2: 0')).toBeInTheDocument()
   })
 
   it('does not hide the hand or pass the turn on a draw', async () => {
@@ -322,9 +323,10 @@ describe('Dominoes play', () => {
     const again = screen.getByRole('button', { name: 'Play Again' })
     expect((again.closest('.endgame') as HTMLElement).inert).toBe(false)
     await user.click(again)
-    expect(
-      screen.getByText(/Hand 1, first to 100\. Player 1: 0, Player 2: 0/),
-    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Hand: 1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 1: 0, to play')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 2: 0')).toBeInTheDocument()
+    expect(screen.getByText(/first to 100$/)).toBeInTheDocument()
     // The same first leader.
     expect(status()).toBe('Pass the device to Player 1.')
   })

@@ -19,6 +19,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import { newGame, play, type Game, type Move, type Side } from './game'
   import ShogiTable from './ShogiTable.svelte'
@@ -32,6 +35,7 @@
   const MARK_OF: Record<Side, Player> = { sente: 'X', gote: 'O' }
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
+  const tally = createTally()
   // Raw, not deeply proxied: a game is immutable and replaced whole, and the
   // rules compare pieces by reference, which a proxy would silently break.
   let game = $state.raw<Game>(newGame())
@@ -84,6 +88,20 @@
       ? `${why} ${lastText}`
       : why
   })
+
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(result.kind === 'in-progress' && !result.check)
+
+  // No tile for games played: a third one leaves no room for "Player 2
+  // (Sente)" above the board in the smallest window.
+  const stats = $derived<Stat[]>(
+    versusStats(
+      setup,
+      (mark) => (mark === MARK_OF.sente ? SIDE_LABEL.sente : SIDE_LABEL.gote),
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : MARK_OF[turn],
+    ),
+  )
 
   function choose(mode: Mode) {
     setup = { ...setup, mode }
@@ -149,6 +167,17 @@
     // Same mode, difficulty and sides — only the board is reset.
     resetBoard()
   }
+
+  // Tally each game exactly once, the moment it ends. A plain variable, not
+  // state: it is only a guard.
+  let recordedFor: Game | null = null
+  $effect(() => {
+    if (!over || recordedFor === game) return
+    recordedFor = game
+    tally.record(
+      result.kind === 'won' ? roleOf(setup, MARK_OF[result.winner]) : null,
+    )
+  })
 
   // Drive the computer's turn. The search runs *after* the delay, so its cost
   // is on top of it -- which is why Hard is bounded by a work budget.
@@ -238,28 +267,42 @@
       </button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">
-      <span class="headline">{headline}</span>
-      <span class="detail">{detail}</span>
-    </p>
+    <HudLayout
+      {stats}
+      boardWidth="min(90vw, 55vh, 420px, calc((100vh - 196px - var(--hud-row)) * 0.818))"
+    >
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class="headline"
+            ><span class:sr-only={plainTurn}>{headline}</span></span
+          >
+          <span class="detail">{detail}</span>
+        </p>
+      {/snippet}
 
-    <ShogiTable
-      bind:this={tableRef}
-      {game}
-      {bottom}
-      locked={over || awaitingComputer}
-      onmove={commit}
-      onnotice={(text) => (notice = text)}
-    />
+      {#snippet surface()}
+        <ShogiTable
+          --shogi-board-size="var(--hud-board)"
+          bind:this={tableRef}
+          {game}
+          {bottom}
+          locked={over || awaitingComputer}
+          onmove={commit}
+          onnotice={(text) => (notice = text)}
+        />
+      {/snippet}
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -271,6 +314,7 @@
   /* Same shape as the Chess screens; see Tic Tac Toe for why the pre-game
      screens stay on the shell tokens while the board takes the --game-* set. */
   .game {
+    --hud-gap: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -411,6 +455,14 @@
 
   .back:hover {
     color: var(--text);
+  }
+
+  /* Short windows put the stats above the board too: every row gives up a
+     little, so the endgame buttons still fit. */
+  @media (max-height: 700px) {
+    .game.playing {
+      --hud-gap: 6px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

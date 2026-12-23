@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import CodeBoard from './CodeBoard.svelte'
   import {
     DIFFICULTIES,
@@ -16,7 +17,7 @@
     isOver,
     newGame,
     press,
-    statusText,
+    statusParts,
     submit,
     type Game,
   } from './game'
@@ -33,7 +34,19 @@
   let playAgainButton = $state<HTMLButtonElement>()
 
   const over = $derived(game !== null && isOver(game))
-  const status = $derived(game ? statusText(game) : '')
+  const parts = $derived(game ? statusParts(game) : { count: '', note: '' })
+  const stats = $derived<Stat[]>(
+    game
+      ? [
+          {
+            label: 'Guess',
+            // Once the game is over, the guess that ended it.
+            value: over ? game.rows.length : game.rows.length + 1,
+            unit: `of ${game.preset.guesses}`,
+          },
+        ]
+      : [],
+  )
 
   /** Read out once per submitted guess, separately from the status line. */
   const announcement = $derived.by(() => {
@@ -126,17 +139,24 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-    <p class="sr-only" aria-live="polite">{announcement}</p>
-
     <CodeBoard
       {game}
+      {stats}
       bind:boardEl
       onpick={pick}
       onremove={remove}
       onclear={clearSlot}
       onsend={send}
     >
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class="sr-only">{parts.count}</span><span class="note"
+            >{parts.note}</span
+          >
+        </p>
+        <p class="sr-only" aria-live="polite">{announcement}</p>
+      {/snippet}
+
       {#snippet endgame()}
         <button
           class="endgame-button"
@@ -155,12 +175,20 @@
   /* Same shape as the other games' screens. The board (CodeBoard.svelte)
      takes the --game-* set; the buttons around it stay on the shell roles. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Room for the tile above the board at the 400x600 minimum. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 8px;
+    }
   }
 
   h2 {
@@ -226,23 +254,20 @@
     text-decoration: underline;
   }
 
+  /* Written to follow the count, which only screen readers hear here. */
+  .note {
+    display: inline-block;
+  }
+
+  .note::first-letter {
+    text-transform: uppercase;
+  }
+
   .status {
     margin: 0;
     font-size: var(--fs-button);
     min-height: 1.3em;
     text-align: center;
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
   }
 
   .endgame-button {

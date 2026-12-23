@@ -555,8 +555,9 @@
             moves.
           </li>
           <li>
-            A status line saying whose turn it is, what was just rolled and what
-            happened, and the result.
+            A tile for each player with the tokens they have brought home,
+            marked when it is their turn, and a status line saying what was just
+            rolled and what happened, when to choose a token, and the result.
           </li>
           <li>
             "Play Again" (same setup, fresh board) and "Back to Menu" once the
@@ -897,9 +898,12 @@
           The board is one grid of 15 by 15 equal squares, with both the rows
           and the columns fixed, so that no square grows when a token lands on
           it — the same lesson both Tic Tac Toe boards already learned. No
-          square may be pushed larger by what it contains. The die and Roll
-          button sit above the board, and the end-of-game buttons sit below it
-          and keep their space reserved throughout, so the board never moves.
+          square may be pushed larger by what it contains. The players' tiles
+          sit beside the board when the window has room for both, and directly
+          above it when it doesn't. The die and Roll button sit above the board,
+          sharing the tiles' row when those are there too, and the end-of-game
+          buttons sit below it and keep their space reserved throughout, so the
+          board never moves.
         </p>
         <p>
           Four players need four distinguishable colours, and the app's palette
@@ -1066,8 +1070,9 @@
         <h3>Status line and screen reader</h3>
         <ul>
           <li>
-            The status line always names whose turn it is, the last roll, and
-            what it did; a capture names the token sent back.
+            The tile of the player whose turn it is is always marked, and the
+            turn is read out to screen readers. The status line gives the last
+            roll, and what it did; a capture names the token sent back.
           </li>
           <li>
             Each token announces its owner, its number, where it is, and whether

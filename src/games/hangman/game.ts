@@ -285,12 +285,6 @@ export function score(
   return { ...tally, [winner]: tally[winner] + 1 }
 }
 
-export function tallyText(tally: Tally, solo: boolean): string {
-  return solo
-    ? `Solved ${tally.solved} of ${tally.played}`
-    : `Player 1: ${tally.p1} · Player 2: ${tally.p2}`
-}
-
 /**
  * The status line. `setter` is `null` in a solo round, where the player is
  * addressed as "you".

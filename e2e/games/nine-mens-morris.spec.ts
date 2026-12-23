@@ -34,9 +34,9 @@ test('places the opening pieces of hot-seat Nine Men’s Morris', async ({
   await point(page, 'd7').click()
   await expect(point(page, 'd7')).toHaveAccessibleName(/^d7, Light piece/)
   await expect(status).toHaveText(/\(Dark\) to place a piece/)
-  await expect(page.locator('.counts')).toContainText(
-    'Light: 8 in hand, 1 on board',
-  )
+  await expect(
+    page.getByLabel(/\(Light\): 1 on board, 8 in hand$/),
+  ).toBeVisible()
 
   // The endgame row is reserved but out of reach until the game ends.
   await expect(page.getByRole('button', { name: 'Play Again' })).toBeHidden()

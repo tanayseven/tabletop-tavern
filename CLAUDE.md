@@ -57,7 +57,11 @@ pushing; CI fails on unformatted code.
   geometry (`grid3.ts`), the strike-through drawn over a winning 3x3 line
   (`StrikeThrough.svelte`, used at both levels of Advanced Tic Tac Toe), the
   pre-game setup flow (`setup.ts`), and the difficulty vocabulary
-  (`difficulty.ts`). It sits under `src/games/` rather
+  (`difficulty.ts`). The in-game stat tiles are there too: `hud/HudLayout.svelte`
+  puts them beside the board when both fit and directly above it otherwise.
+  Every game's local screen uses it, a new game should too, and
+  `e2e/games/hud.spec.ts` fails without an entry for it; online screens still
+  draw their own readouts. It sits under `src/games/` rather
   than `src/lib/` because everything in `src/lib/` is shell infrastructure that
   knows nothing about game rules
 - `src-tauri/` — the Tauri shell

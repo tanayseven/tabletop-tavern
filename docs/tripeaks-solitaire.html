@@ -440,8 +440,11 @@
           <li>Cards turning face up on their own once nothing covers them.</li>
           <li>A stock that is gone through once, a card at a time.</li>
           <li>
-            Scoring for runs and cleared peaks within one game, with the score
-            on screen.
+            Scoring for runs and cleared peaks within one game. The score, the
+            current run and the peaks cleared are tiles beside the table when
+            the window has room for both, and directly above it when it doesn't;
+            the score pops briefly when it rises, unless reduced motion is asked
+            for. The deal number sits next to New Deal.
           </li>
           <li>
             Detecting the end of the game automatically: a win when the peaks
@@ -997,8 +1000,8 @@
             when there is nothing to undo and once the game is won.
           </li>
           <li>
-            At the 400 by 600 minimum both buttons fit on one row with the score
-            line; nothing moves the table.
+            At the 400 by 600 minimum both buttons fit on one row with the
+            tiles; nothing moves the table.
           </li>
           <li>
             It is a real button in the focus order, and is also reachable by a
@@ -1006,7 +1009,7 @@
             line says what was undone ("Took back the 8 of spades").
           </li>
           <li>
-            When undo has been used, the score line adds "(undo used)" in words.
+            When undo has been used, the score tile adds "(undo used)" in words.
           </li>
         </ul>
         <h4>What it depends on</h4>
@@ -1046,7 +1049,7 @@
             end-of-game buttons.
           </li>
           <li>New Deal clears the history; Undo is disabled afterwards.</li>
-          <li>A game where undo was used says so on the score line.</li>
+          <li>A game where undo was used says so on the score tile.</li>
         </ul>
         <h4>Open questions</h4>
         <ol>

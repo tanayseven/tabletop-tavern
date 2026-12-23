@@ -470,8 +470,16 @@
             by shape as well as colour.
           </li>
           <li>
-            A status line showing whose move it is, the last move, or the
+            A status line showing the last move and whose move it is, or the
             result.
+          </li>
+          <li>
+            Stat tiles: one for each player, naming their side and counting the
+            games they have won since setup, and one for games played. The tile
+            of the player to move carries a ring and a pointer, never colour
+            alone. They sit to the right of the board when the window has room
+            for both, and in a row directly above it when it doesn't. Nothing is
+            saved when the players leave.
           </li>
           <li>Full keyboard play, and every point named for screen readers.</li>
           <li>
@@ -686,8 +694,10 @@
             frame around each of its stones.
           </li>
           <li>
-            The status line always says whose move it is (and the last move
-            played), or the result once the game has ended.
+            The status line always says the last move played and whose move it
+            is, or the result once the game has ended. Before the first stone
+            there is no last move to report, so the line is only read out and
+            the marked tile shows who starts.
           </li>
         </ul>
 
@@ -819,6 +829,9 @@
           marks are laid over the squares rather than sized into them. The
           end-of-game buttons keep their space reserved throughout, as in the
           other games, and the one-line legend under the board is always shown.
+          In the smallest windows, where the stat tiles sit above the board, the
+          rows close up and the board gives up a few pixels so that everything
+          fits.
         </p>
         <p>
           The stones, the board, the centre and corner guide points, and the

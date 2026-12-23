@@ -500,10 +500,14 @@
             Legal squares marked on the board itself for whoever is to move, and
             the last disc placed marked too.
           </li>
-          <li>A running count of Dark discs, Light discs and empty squares.</li>
           <li>
-            A status line showing whose turn it is, a pass, or the result.
+            A running count of discs on a tile for each player, naming their
+            side, and a tile for empty squares. The tile of the player to move
+            carries a ring and a pointer. They sit to the right of the board
+            when the window has room for both, and in a row directly above it
+            when it doesn't.
           </li>
+          <li>A status line announcing a pass or the result.</li>
           <li>
             "Play Again" (a fresh game, keeping the same setup) and "Back to
             Menu" buttons once the game ends.
@@ -735,8 +739,10 @@
             played.
           </li>
           <li>
-            A count line under the board always reads "Dark n · Light n · Empty
-            n" and updates after every move.
+            The tiles always show each player's discs and the empty squares, and
+            update after every move. On an ordinary turn they also show whose
+            move it is and the line is only read out; its space stays reserved,
+            so the board never moves.
           </li>
         </ul>
         <p>Keyboard and screen readers:</p>
@@ -864,14 +870,12 @@
           Reversi does not strain the portrait window.
         </p>
         <p>
-          One thing does cost height: the disc-count line under the board, which
-          the other games do not have. It is a single short line, always present
-          (so it never appears mid-game and pushes the board), and it must fit
-          on one row at 400 pixels wide — "Dark 33 · Light 31 · Empty 0" does,
-          comfortably. The end-of-game buttons keep their space reserved
-          throughout, as in the other games, and the status line is sized for
-          its longest message (a pass followed by whose turn it is) so a pass
-          never makes the screen jump.
+          The disc-count tiles are always present, so they never appear mid-game
+          and push the board. At 400 pixels wide they must fit on one row above
+          it. The end-of-game buttons keep their space reserved throughout, as
+          in the other games, and the status line is sized for its longest
+          message (a pass followed by whose turn it is) so a pass never makes
+          the screen jump.
         </p>
         <p>
           All 64 squares must stay equally sized whatever is on them: a disc
@@ -1587,10 +1591,9 @@
             never shifts the board.
           </li>
           <li>
-            This is a second extra line under the board. At 400×600 it must fit
-            on one row with shortened labels if needed; if both lines together
-            make the screen overflow, the tally moves onto the end-of-game row
-            instead.
+            Each player's wins join their disc-count tile as a second, smaller
+            figure. At 400×600 the tiles must still fit on one row; if they do
+            not, the tally moves onto the end-of-game row instead.
           </li>
           <li>Plain text, not a control: nothing is added to the Tab order.</li>
         </ul>

@@ -187,6 +187,10 @@ describe('Shogi', () => {
     expect(label('7f')).toBe('7f, Sente pawn')
     expect(label('7g')).toBe('7g, empty')
     expect(headline()).toBe('Player 2 (Gote) to move')
+    expect(
+      screen.getByLabelText('Player 2 (Gote): 0 won, to play'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 1 (Sente): 0 won')).toBeInTheDocument()
     expect(detail()).toBe('Last move: Sente pawn 7g–7f.')
     // The last move is tinted on both of its squares.
     expect(sq('7g')).toHaveClass('last')

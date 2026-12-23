@@ -852,8 +852,11 @@
             so each card is a seventh of the table's width. Rows overlap by half
             a card, so seven rows are four cards tall. With cards in the usual
             5-by-7 shape, the pyramid is about four-fifths as tall as it is
-            wide. The stock, waste and a short info line sit in one row of card
-            height beneath it, which roughly fills the rest of the square.
+            wide. The stock and waste sit in one row of card height beneath it,
+            which roughly fills the rest of the square. The cards left in the
+            pyramid, the pass and the deal number are tiles beside the table
+            when the window has room for both, and directly above it when it
+            doesn't.
           </li>
           <li>
             <strong>At the default 600 by 900 window</strong> the table reaches
@@ -875,9 +878,10 @@
             stock and waste are full cards too.
           </li>
           <li>
-            <strong>Height.</strong> Status line, table, the Undo and New Deal
-            row, and the reserved end-of-game row fit in 600 pixels without
-            scrolling.
+            <strong>Height.</strong> Status line, tiles, table, the Undo and New
+            Deal row, and the reserved end-of-game row fit in 600 pixels without
+            scrolling. At the smallest window, where the tiles sit above the
+            table, the rows close up a little so the cards keep their size.
           </li>
         </ul>
         <p>
@@ -1040,19 +1044,19 @@
         </ul>
         <h4>Interface and layout</h4>
         <p>
-          The info line beside the waste gains "Score: N". The choose-the-passes
-          screen gains a "Statistics" button showing a small table for the three
-          levels, with a "Reset statistics" button that asks for confirmation.
-          Both fit the 400 by 600 window: the score is one short line, and the
-          statistics table is three rows of five numbers. All of it is ordinary
-          buttons and text, usable from touch and keyboard.
+          The tiles gain "Score: N". The choose-the-passes screen gains a
+          "Statistics" button showing a small table for the three levels, with a
+          "Reset statistics" button that asks for confirmation. Both fit the 400
+          by 600 window: the score is one short line, and the statistics table
+          is three rows of five numbers. All of it is ordinary buttons and text,
+          usable from touch and keyboard.
         </p>
         <h4>What it depends on</h4>
         <p>
           Saved data on the device (no accounts, no network). It changes the
-          info line and the choose-the-passes screen. The risk is a scoring
-          scheme players disagree with; the numbers above are a starting point,
-          and should be tuned by play.
+          tiles and the choose-the-passes screen. The risk is a scoring scheme
+          players disagree with; the numbers above are a starting point, and
+          should be tuned by play.
         </p>
         <h4>Testing</h4>
         <ul>
@@ -1243,9 +1247,9 @@
         <p>
           One switch on the choose-the-passes screen, with a short line under
           it: "Only deal games that can be won at this level." During play the
-          info line beside the waste shows "Winnable" next to the deal number;
-          at 400 pixels it fits on the same line. Nothing changes on the table,
-          and the switch is an ordinary control reachable by keyboard and touch.
+          tile with the deal number shows "Winnable" next to the deal number; at
+          400 pixels it fits on the same line. Nothing changes on the table, and
+          the switch is an ordinary control reachable by keyboard and touch.
         </p>
         <h4>What it depends on</h4>
         <p>
@@ -1346,21 +1350,21 @@
         <p>
           A "Rules" section on the choose-the-passes screen with one switch per
           variant, all off by default. A second waste pile takes the space of
-          the info line, which moves above the table; at 400 pixels there is
-          room for three card-width slots and a short info line, so nothing
-          scrolls. The face-up stock card looks like any available card. While
-          playing, the info line lists the variants in force, so the rules are
-          always visible. Both waste piles are reachable by keyboard and named
-          "left waste" and "right waste" for screen readers.
+          the empty space beside the waste; at 400 pixels there is room for
+          three card-width slots, so nothing scrolls. The face-up stock card
+          looks like any available card. While playing, a short line beside them
+          lists the variants in force, so the rules are always visible. Both
+          waste piles are reachable by keyboard and named "left waste" and
+          "right waste" for screen readers.
         </p>
         <h4>What it depends on</h4>
         <p>
           The first version's rules, written so that "which cards are available"
           and the loss check are each one place to change. It changes the
-          choose-the-passes screen and the info line. There is no licensing or
-          networking risk: these are traditional rules. The risk is a loss check
-          that misses a variant's new cards and ends a game that could still go
-          on, so each variant needs its own loss tests.
+          choose-the-passes screen and a short line beside the piles. There is
+          no licensing or networking risk: these are traditional rules. The risk
+          is a loss check that misses a variant's new cards and ends a game that
+          could still go on, so each variant needs its own loss tests.
         </p>
         <h4>Testing</h4>
         <ul>
@@ -1381,7 +1385,7 @@
             With each variant, the loss check never ends a game that could still
             make a removal.
           </li>
-          <li>The info line lists the variants in force.</li>
+          <li>The line beside the piles lists the variants in force.</li>
           <li>
             With every variant off, play is exactly as in the first version.
           </li>
@@ -1596,7 +1600,7 @@
           </li>
           <li>
             Should the deal number be shown to the player? Assumed yes, small,
-            in the info line, so a good deal can be shared or replayed.
+            in its own tile, so a good deal can be shared or replayed.
           </li>
         </ol>
       </article>

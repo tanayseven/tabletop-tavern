@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { CHAIN, chainGame, gameFor } from './fixtures'
 import { play, turnStock, type Game } from './game'
-import { describeOutcome, scoreText, statusText, stockLabel } from './text'
+import { describeStat } from '../shared/hud/stat'
+import { describeOutcome, statsOf, statusText, stockLabel } from './text'
 
 describe('statusText', () => {
   it('names the pile and the ranks that fit', () => {
@@ -88,9 +89,11 @@ describe('labels', () => {
     expect(stockLabel({ ...game, stock: [] })).toBe('Stock, empty')
   })
 
-  it('tallies score, run, peaks and deal', () => {
-    expect(scoreText(gameFor({ pile: '7H' }))).toBe(
-      'Score 0 · Run 0 · Peaks 0 of 3 · Deal 1',
-    )
+  it('tallies score, run and peaks', () => {
+    expect(statsOf(gameFor({ pile: '7H' })).map(describeStat)).toEqual([
+      'Score: 0',
+      'Run: 0',
+      'Peaks: 0 of 3',
+    ])
   })
 })

@@ -1,3 +1,4 @@
+import type { Stat } from '../shared/hud/stat'
 import { ACE, cardValue, totalText } from './cards'
 import {
   activeHand,
@@ -10,7 +11,6 @@ import {
   type Hand,
   type Note,
   type Result,
-  type Tally,
 } from './game'
 
 /**
@@ -36,14 +36,14 @@ export function resultText(hand: Hand): string {
   return hand.result === null ? '' : RESULT_WORDS[hand.result]
 }
 
-/** `Won 3 · Lost 2 · Tied 1`. */
-export function tallyText(tally: Tally): string {
-  return `Won ${tally.won} · Lost ${tally.lost} · Tied ${tally.tied}`
-}
-
-/** What a screen reader hears for the tally line. */
-export function tallyLabel(tally: Tally): string {
-  return `Hands won ${tally.won}, lost ${tally.lost}, tied ${tally.tied}`
+/** The tiles beside the table: the tally of hands, and the shoe. */
+export function statsOf(game: Game): Stat[] {
+  return [
+    { label: 'Won', value: game.tally.won, pulse: true },
+    { label: 'Lost', value: game.tally.lost },
+    { label: 'Tied', value: game.tally.tied },
+    { label: `Shoe of ${shoeSize(game)}`, value: game.shoe.length },
+  ]
 }
 
 /** What the dealer's upcard is worth, as the status line says it. */
@@ -112,8 +112,4 @@ const NOTE_TEXT: Record<Note, string> = {
 
 export function notesText(game: Game): string {
   return game.notes.map((note) => NOTE_TEXT[note]).join(' ')
-}
-
-export function shoeText(game: Game): string {
-  return `Cards left in the shoe: ${game.shoe.length} of ${shoeSize(game)}`
 }

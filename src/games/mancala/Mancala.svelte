@@ -18,6 +18,8 @@
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import MancalaBoard from './MancalaBoard.svelte'
   import {
     newGame,
@@ -166,8 +168,15 @@
     return `${capital(name(game.turn))}'s turn.`
   })
 
-  const statusText = $derived(
-    last ? `${summary(last)} ${outcomeText}` : outcomeText,
+  /** The bottom row's tile first: it belongs to Player 1 throughout. */
+  const stats = $derived<Stat[]>(
+    (['bottom', 'top'] as const).map((side) => ({
+      label: `${roleLabel(setup.mode, ROLE[side])} (${side})`,
+      value: store(game, side),
+      unit: store(game, side) === 1 ? 'seed' : 'seeds',
+      active: !over && game.turn === side,
+      pulse: true,
+    })),
   )
 
   function canPlay(hole: number): boolean {
@@ -353,26 +362,36 @@
       <button onclick={() => chooseOrder(false)}>Go second</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
-
-    <MancalaBoard
-      {game}
-      {canPlay}
-      {pitLabel}
-      {storeLabel}
-      {storeName}
-      {rowLabel}
-      onsow={sow}
-    />
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+    <HudLayout {stats} boardWidth="var(--board-size)">
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          {last ? `${summary(last)} ` : ''}<span class:sr-only={!over}
+            >{outcomeText}</span
+          >
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <MancalaBoard
+          {game}
+          {canPlay}
+          {pitLabel}
+          {storeLabel}
+          {storeName}
+          {rowLabel}
+          onsow={sow}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -385,6 +404,7 @@
      tokens while the board takes the --game-* set. */
   .game {
     /* The shared sizing rule, set here so the status line can match it. */
+    --hud-gap: var(--gap-grid);
     --board-size: min(90vw, 55vh, 420px);
     display: flex;
     flex-direction: column;

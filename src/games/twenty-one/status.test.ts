@@ -1,3 +1,4 @@
+import { describeStat } from '../shared/hud/stat'
 import { describe, expect, it } from 'vitest'
 import { rigged, riggedAndSettled } from './fixtures'
 import { newGame } from './game'
@@ -6,10 +7,8 @@ import {
   handTotalText,
   notesText,
   resultText,
-  shoeText,
+  statsOf,
   statusText,
-  tallyLabel,
-  tallyText,
 } from './status'
 import { seededRng } from '../shared/random'
 
@@ -76,14 +75,18 @@ describe('results', () => {
   })
 })
 
-describe('the tally line', () => {
-  it('shows hands won, lost and tied', () => {
-    expect(tallyText({ won: 3, lost: 2, tied: 1 })).toBe(
-      'Won 3 · Lost 2 · Tied 1',
-    )
-    expect(tallyLabel({ won: 3, lost: 2, tied: 1 })).toBe(
-      'Hands won 3, lost 2, tied 1',
-    )
+describe('the tiles', () => {
+  it('show hands won, lost and tied, and the cards left in the shoe', () => {
+    const game = {
+      ...newGame(1, seededRng(1)),
+      tally: { won: 3, lost: 2, tied: 1 },
+    }
+    expect(statsOf(game).map(describeStat)).toEqual([
+      'Won: 3',
+      'Lost: 2',
+      'Tied: 1',
+      'Shoe of 52: 52',
+    ])
   })
 })
 
@@ -150,7 +153,7 @@ describe('statusText', () => {
   })
 })
 
-describe('notes and the shoe counter', () => {
+describe('notes', () => {
   it('says the dealer checked under an ace', () => {
     const game = rigged({ deal: true, top: ['TS', 'AH', '7D', '5C'] })
     expect(notesText(game)).toBe(
@@ -162,12 +165,6 @@ describe('notes and the shoe counter', () => {
     const game = rigged({ deal: true, top: ['TS', 'KH', '9D', 'AC'] })
     expect(notesText(game)).toBe(
       'The dealer checked the face-down card: a natural.',
-    )
-  })
-
-  it('counts the cards left in the shoe', () => {
-    expect(shoeText(newGame(1, seededRng(1)))).toBe(
-      'Cards left in the shoe: 52 of 52',
     )
   })
 })

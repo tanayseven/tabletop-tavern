@@ -27,7 +27,11 @@ function status() {
 }
 
 function score() {
-  return document.querySelector('.score')?.textContent ?? ''
+  const tiles = screen.getByRole('group', { name: 'Game stats' })
+  const labels = within(tiles)
+    .getAllByRole('group')
+    .map((tile) => tile.getAttribute('aria-label'))
+  return [...labels, document.querySelector('.deal')?.textContent].join(' · ')
 }
 
 function endgame() {
@@ -64,7 +68,7 @@ describe('TriPeaksSolitaire options', () => {
     await user.type(input, '42')
     await user.click(screen.getByRole('button', { name: 'Deal' }))
 
-    expect(score()).toBe('Score 0 · Run 0 · Peaks 0 of 3 · Deal 42')
+    expect(score()).toBe('Score: 0 · Run: 0 · Peaks: 0 of 3 · Deal 42')
     // Ten face-up cards and the stock are the only buttons on the table.
     const buttons = within(table()).getAllByRole('button')
     expect(buttons).toHaveLength(11)
@@ -153,7 +157,7 @@ describe('TriPeaksSolitaire play', () => {
     expect(status()).toBe(
       'Played the 8 of spades for 1 point. Pile: 8 of spades. Play a 7 or a 9, or turn a card from the stock.',
     )
-    expect(score()).toMatch(/^Score 1 · Run 1 /)
+    expect(score()).toMatch(/^Score: 1 · Run: 1 /)
   })
 
   it('refuses a card that does not fit, with a reason', async () => {
@@ -166,7 +170,7 @@ describe('TriPeaksSolitaire play', () => {
     expect(status()).toMatch(
       /^The 7 of spades can't go on the 7 of hearts: it must be one rank higher or lower\./,
     )
-    expect(score()).toMatch(/^Score 0 /)
+    expect(score()).toMatch(/^Score: 0 /)
   })
 
   it('turns a stock card, ending the run', async () => {
@@ -178,7 +182,7 @@ describe('TriPeaksSolitaire play', () => {
     expect(
       screen.getByRole('button', { name: /^Stock, 22 cards/ }),
     ).toBeInTheDocument()
-    expect(score()).toMatch(/^Score 1 · Run 0 /)
+    expect(score()).toMatch(/^Score: 1 · Run: 0 /)
   })
 
   it('keeps the end-of-game buttons hidden and inert until the game ends', async () => {
@@ -209,7 +213,7 @@ describe('TriPeaksSolitaire play', () => {
     const user = openOn({ ...game, result: 'lost' })
 
     await user.click(screen.getByRole('button', { name: 'Deal Again' }))
-    expect(score()).toBe('Score 0 · Run 0 · Peaks 0 of 3 · Deal 42')
+    expect(score()).toBe('Score: 0 · Run: 0 · Peaks: 0 of 3 · Deal 42')
     expect(status()).toMatch(/^Pile: /)
     expect(endgame()).toHaveClass('hidden')
   })
@@ -219,7 +223,7 @@ describe('TriPeaksSolitaire play', () => {
     await user.click(screen.getByRole('button', { name: '8 of spades' }))
     await user.click(screen.getByRole('button', { name: 'New Deal' }))
 
-    expect(score()).toBe('Score 0 · Run 0 · Peaks 0 of 3 · Deal 8')
+    expect(score()).toBe('Score: 0 · Run: 0 · Peaks: 0 of 3 · Deal 8')
     expect(status()).not.toMatch(/^Played/)
   })
 

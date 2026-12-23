@@ -379,7 +379,7 @@
   .table {
     /* The shared sizing rule, so every board in the app shares one number:
        nine squares across 420px is about 46px each. */
-    --board-size: min(90vw, 55vh, 420px);
+    --board-size: var(--shogi-board-size, min(90vw, 55vh, 420px));
 
     /* Squares, tiles and highlights are blends of the game palette -- no new
        colours. The tiles take the board background and the squares a wash of

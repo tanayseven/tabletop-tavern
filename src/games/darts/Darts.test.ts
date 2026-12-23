@@ -49,8 +49,8 @@ function status() {
 }
 
 function seats() {
-  return Array.from(document.querySelectorAll('.seat')).map((el) =>
-    el.textContent?.replace(/\s+/g, ' ').trim(),
+  return Array.from(document.querySelectorAll('.tile')).map((el) =>
+    el.getAttribute('aria-label'),
   )
 }
 
@@ -78,8 +78,8 @@ describe('Darts', () => {
     await setUp('Player vs Player')
     expect(status()).toBe('Player 1 to throw — 501 left, 3 darts to throw.')
     expect(seats()).toEqual([
-      'Player 1 501 Legs 0 Throwing',
-      'Player 2 501 Legs 0',
+      'Player 1: 501, Legs 0, to play',
+      'Player 2: 501, Legs 0',
     ])
   })
 

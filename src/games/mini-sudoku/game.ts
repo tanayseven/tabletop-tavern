@@ -105,17 +105,27 @@ function write(game: Game, index: number, value: Cell): Game {
   return { ...game, cells }
 }
 
-/** The status line, in the words the doc gives it. */
-export function statusText(game: Game): string {
-  if (isSolved(game)) return 'Solved!'
+/**
+ * The status line in two halves: the count, which a screen may draw as a tile
+ * instead, and what is worth saying besides. They join up as `statusText`.
+ */
+export function statusParts(game: Game): { count: string; note: string } {
+  if (isSolved(game)) return { count: '', note: 'Solved!' }
   const left = cellsLeft(game)
-  const clash = conflicts(game).size > 0
   // A full grid that clashes says so, rather than counting zero cells left.
-  if (left === 0) return 'The grid is full, but some numbers clash.'
-  return (
-    `${left} ${left === 1 ? 'cell' : 'cells'} left` +
-    (clash ? ' — some numbers clash' : '')
-  )
+  if (left === 0) {
+    return { count: '', note: 'The grid is full, but some numbers clash.' }
+  }
+  const count = `${left} ${left === 1 ? 'cell' : 'cells'} left`
+  return conflicts(game).size > 0
+    ? { count: `${count} — `, note: 'some numbers clash' }
+    : { count, note: '' }
+}
+
+/** The status line, in the same words at every difficulty. */
+export function statusText(game: Game): string {
+  const { count, note } = statusParts(game)
+  return count + note
 }
 
 /**

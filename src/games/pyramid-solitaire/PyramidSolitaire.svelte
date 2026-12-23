@@ -13,11 +13,15 @@
   import { tick } from 'svelte'
   import type { Rng } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import PyramidTable from './PyramidTable.svelte'
   import {
     deal,
     outcome,
     PASS_OPTIONS,
+    passLimit,
+    pyramidLeft,
     randomDealNumber,
     type Game,
   } from './game'
@@ -53,6 +57,22 @@
   const result = $derived(game ? outcome(game) : 'playing')
   const over = $derived(result !== 'playing')
   const status = $derived(table ? statusText(table) : '')
+
+  const stats = $derived.by((): Stat[] => {
+    if (!game) return []
+    const limit = passLimit(game.passes)
+    return [
+      { label: 'Cards left', value: pyramidLeft(game) },
+      {
+        label: 'Pass',
+        value: game.pass,
+        unit: limit === null ? 'no limit' : `of ${limit}`,
+      },
+      ...(game.dealNumber === null
+        ? []
+        : [{ label: 'Deal', value: game.dealNumber }]),
+    ]
+  })
 
   function begin(passes: Passes) {
     lastPasses = passes
@@ -126,35 +146,46 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <PyramidTable
-      {game}
-      selected={table.selected}
-      bind:pyramidEl
-      bind:stockEl
-      oncard={(ref, event) => act((t) => clickCard(t, ref), event)}
-      onstock={(event) => act(clickStock, event)}
-    />
-
-    <div class="toolbar">
-      <!-- Undo stays offered after a loss, so the player can step back and try
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = table}
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
+      {/snippet}
+      {#snippet surface()}
+        <PyramidTable
+          {game}
+          selected={current.selected}
+          info={false}
+          bind:pyramidEl
+          bind:stockEl
+          oncard={(ref, event) => act((t) => clickCard(t, ref), event)}
+          onstock={(event) => act(clickStock, event)}
+        />
+      {/snippet}
+      {#snippet below()}
+        <div class="toolbar">
+          <!-- Undo stays offered after a loss, so the player can step back and try
            a different line; after a win the table is frozen. -->
-      <button disabled={!canUndo(table)} onclick={(event) => act(undo, event)}
-        >Undo</button
-      >
-      <!-- Leaving mid-game is allowed: a game of patience can stall, and
+          <button
+            disabled={!canUndo(current)}
+            onclick={(event) => act(undo, event)}>Undo</button
+          >
+          <!-- Leaving mid-game is allowed: a game of patience can stall, and
            making the player finish it first would trap them. -->
-      <button onclick={newDeal}>New Deal</button>
-    </div>
+          <button onclick={newDeal}>New Deal</button>
+        </div>
 
-    <!-- Always rendered, only hidden, so the row keeps its space and the table
+        <!-- Always rendered, only hidden, so the row keeps its space and the table
          doesn't jump at the end. `inert` keeps the hidden buttons out of the
          focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={replayDeal}>Replay This Deal</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={replayDeal}>Replay This Deal</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -165,8 +196,17 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
+    --hud-gap: 8px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* The tiles add a row above the table; closing the gaps pays for it, so the
+     cards keep their full size at 400 by 600. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 4px;
+    }
   }
 
   h2 {

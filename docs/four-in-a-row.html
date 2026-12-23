@@ -430,7 +430,15 @@
             with no line.
           </li>
           <li>Highlighting every disc of the winning line or lines.</li>
-          <li>A status line showing whose turn it is, or the result.</li>
+          <li>A status line for the result.</li>
+          <li>
+            Stat tiles: one for each player, naming their side and counting the
+            games they have won since setup, and one for games played. The tile
+            of the player to move carries a ring and a pointer, never colour
+            alone. They sit to the right of the board when the window has room
+            for both, and in a row directly above it when it doesn't. Nothing is
+            saved when the players leave.
+          </li>
           <li>
             "Play Again" (same setup, empty board) and "Back to Menu" buttons
             once the game ends.
@@ -590,8 +598,11 @@
             no score beyond win, loss or draw.
           </li>
           <li>
-            The status line always reflects the state: whose turn it is (by name
-            and side) while the game runs, or the result once it ends.
+            The current state is always visible: the tile of the player whose
+            turn it is is marked while the game runs, and the status line gives
+            the result once it ends. Whose turn it is, by name and side, is also
+            announced to screen readers after every move. The status line keeps
+            its space while empty, so the board never moves.
           </li>
           <li>
             "Play Again" empties the board and starts again with the same mode,
@@ -883,9 +894,12 @@
         <h4>Summary</h4>
         <p>
           A running tally of results for as long as the players keep pressing
-          "Play Again" with the same setup. Left out so the first version could
-          prove a single game end to end, and because Tic Tac Toe's own tally
-          plan should settle the shared behaviour first, so the two games agree.
+          "Play Again" with the same setup. The game now shows wins for each
+          player and games played on its stat tiles; what remains of this plan
+          is counting draws and the choices below. Left out so the first version
+          could prove a single game end to end, and because Tic Tac Toe's own
+          tally plan should settle the shared behaviour first, so the two games
+          agree.
         </p>
         <h4>Behaviour and rules</h4>
         <ul>
@@ -922,10 +936,7 @@
         </ul>
         <h4>Interface and layout</h4>
         <ul>
-          <li>
-            One line under the board, above the endgame buttons, such as "Played
-            3 — You 1, Computer 1, Draws 1".
-          </li>
+          <li>Draws join the existing stat tiles beside or above the board.</li>
           <li>
             Always shown, reading zeros at first, so it never shifts the board
             when it first changes.

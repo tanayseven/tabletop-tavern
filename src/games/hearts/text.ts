@@ -11,6 +11,7 @@ import {
   type PassDirection,
   type Seat,
 } from './game'
+import type { Stat } from '../shared/hud/stat'
 import { plural } from '../shared/text'
 
 /**
@@ -117,13 +118,24 @@ function playingText(game: Game): string {
   return `${prefix}Your turn: ${SUIT_NAMES[suitOf(game.trick[0].card)]} were led.`
 }
 
-/** The line under the table: the hand, its passing and whether hearts broke. */
-export function infoText(game: Game): string {
-  const direction = passDirection(game.handNumber)
-  const passing =
-    direction === 'none'
-      ? 'no passing'
-      : `passing ${DIRECTION_WORDS[direction]}`
-  const hearts = game.heartsBroken ? 'hearts broken' : 'hearts not broken'
-  return `Hand ${game.handNumber} · ${passing} · ${hearts}`
+const DIRECTION_LABELS: Record<PassDirection, string> = {
+  left: 'Left',
+  right: 'Right',
+  across: 'Across',
+  none: 'None',
+}
+
+/**
+ * The tiles beside the table: the hand, its passing and whether hearts broke.
+ * The scores are on the table, in each player's own box.
+ */
+export function statsOf(game: Game): Stat[] {
+  return [
+    { label: 'Hand', value: game.handNumber },
+    {
+      label: 'Passing',
+      value: DIRECTION_LABELS[passDirection(game.handNumber)],
+    },
+    { label: '♥ broken', value: game.heartsBroken ? 'Yes' : 'No' },
+  ]
 }

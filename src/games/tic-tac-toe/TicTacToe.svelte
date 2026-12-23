@@ -27,6 +27,9 @@
     type Setup,
   } from '../shared/setup'
   import BoardGrid from './BoardGrid.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import { router } from '../../lib/router.svelte'
 
   /** How long the computer "thinks", so its move doesn't appear instantly. */
@@ -34,7 +37,7 @@
 
   let setup = $state<Setup>({ ...EMPTY_SETUP })
   let board = $state<Board>(emptyBoard())
-  let session = $state({ gamesPlayed: 0, firstWins: 0, secondWins: 0 })
+  const tally = createTally()
 
   /** Set between calling the coin and acknowledging the result. */
   let pendingToss = $state<{ call: Coin; flip: Coin } | null>(null)
@@ -53,11 +56,15 @@
         : `${turn}'s turn`,
   )
 
-  const scoreText = $derived(
-    `Games played: ${session.gamesPlayed} — ` +
-      `${roleLabel(setup.mode, 'first')}: ${session.firstWins}, ` +
-      `${roleLabel(setup.mode, 'second')}: ${session.secondWins}`,
-  )
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => mark,
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : turn,
+    ),
+    { label: 'Played', value: tally.played },
+  ])
 
   const awaitingComputer = $derived(
     step === 'play' && !over && isComputer(setup, turn),
@@ -124,11 +131,7 @@
     if (!over || recordedFor === board) return
     recordedFor = board
 
-    session.gamesPlayed += 1
-    if (result.kind === 'won') {
-      if (roleOf(setup, result.winner) === 'first') session.firstWins += 1
-      else session.secondWins += 1
-    }
+    tally.record(result.kind === 'won' ? roleOf(setup, result.winner) : null)
   })
 
   // Drive the computer's turn.
@@ -196,26 +199,36 @@
       <button class="mark" onclick={() => chooseMark('O')}>O</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <!-- The tiles show whose turn it is, so that sentence is only read
+             out. The line stays, empty, so a result never moves the board. -->
+        <p class="status" aria-live="polite">
+          <span class:sr-only={!over}>{statusText}</span>
+        </p>
+      {/snippet}
 
-    <BoardGrid
-      cells={board.cells}
-      {line}
-      disabled={(index) =>
-        board.cells[index] !== null || over || awaitingComputer}
-      ontake={take}
-    />
+      {#snippet surface()}
+        <BoardGrid
+          cells={board.cells}
+          {line}
+          disabled={(index) =>
+            board.cells[index] !== null || over || awaitingComputer}
+          ontake={take}
+        />
+      {/snippet}
 
-    <p class="score">{scoreText}</p>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
-         Inserting it at game over grew the centred column and shunted the board
-         upwards mid-game. `inert` keeps the hidden buttons out of the focus
-         order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the
+             column. Inserting it at game over grew the centred column and
+             shunted the board upwards mid-game. `inert` keeps the hidden
+             buttons out of the focus order and the accessibility tree. -->
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -229,6 +242,7 @@
      The pre-game screens are chrome, so their buttons stay on the shell tokens;
      only the labels and the board itself are the game's own. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -313,15 +327,6 @@
     margin: 0;
     font-size: var(--fs-button);
     min-height: 1.3em;
-  }
-
-  /* Muted caption text, so it takes the shell's secondary rather than a game
-     token -- the --game-* set is deliberately only the board and its labels. */
-  .score {
-    margin: 0;
-    font-size: 18px;
-    color: var(--text-muted);
-    text-align: center;
   }
 
   .back {

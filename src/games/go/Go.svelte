@@ -20,6 +20,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { versusStats } from '../shared/hud/versus.svelte'
   import { acceptsMarking, chooseMove, DIFFICULTIES } from './ai'
   import { coordinate, KOMI, STONE_NAME, type Size, type Stone } from './board'
   import GoBoard from './GoBoard.svelte'
@@ -138,15 +141,26 @@
     return before + toMove
   })
 
-  const capturesText = $derived(
-    `Stones captured — by Black: ${game.captures.black}, ` +
-      `by White: ${game.captures.white}`,
-  )
-
   const legendText = $derived(
     marking || over
       ? `Small stone: dead · Square: territory · Komi ${KOMI}`
       : 'Solid stone: Black · Outlined: White · Dot: last move',
+  )
+
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(game.phase === 'play' && !notice && !game.last)
+
+  const stats = $derived<Stat[]>(
+    versusStats(
+      setup,
+      (mark) => STONE_NAME[mark === MARK.black ? 'black' : 'white'],
+      (mark) => ({
+        value: game.captures[mark === MARK.black ? 'black' : 'white'],
+        unit: 'captured',
+        pulse: true,
+      }),
+      game.phase === 'play' ? MARK[game.turn] : null,
+    ),
   )
 
   function choose(mode: Mode) {
@@ -383,45 +397,57 @@
       </button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+      {/snippet}
 
-    <GoBoard bind:this={boardRef} {game} {idle} onpoint={pointClicked} />
+      {#snippet surface()}
+        <GoBoard bind:this={boardRef} {game} {idle} onpoint={pointClicked} />
+      {/snippet}
 
-    <p class="line">{capturesText}</p>
-
-    <!-- The same two buttons throughout; only their words change, so the row
+      {#snippet below()}
+        <!-- The same two buttons throughout; only their words change, so the row
          never reflows between play and marking. -->
-    <div class="choices row actions">
-      <button
-        disabled={!marking && idle}
-        aria-label={marking
-          ? 'Accept score'
-          : `Pass (${STONE_NAME[game.turn]})`}
-        onclick={passOrAccept}
-      >
-        {marking ? 'Accept score' : 'Pass'}
-      </button>
-      <button
-        disabled={!marking && idle}
-        aria-label={marking
-          ? 'Resume play'
-          : `${resignArmed ? 'Confirm resign' : 'Resign'} (${STONE_NAME[game.turn]})`}
-        onclick={resumeOrResign}
-      >
-        {marking ? 'Resume play' : resignArmed ? 'Confirm resign' : 'Resign'}
-      </button>
-    </div>
+        <div class="choices row actions">
+          <button
+            disabled={!marking && idle}
+            aria-label={marking
+              ? 'Accept score'
+              : `Pass (${STONE_NAME[game.turn]})`}
+            onclick={passOrAccept}
+          >
+            {marking ? 'Accept score' : 'Pass'}
+          </button>
+          <button
+            disabled={!marking && idle}
+            aria-label={marking
+              ? 'Resume play'
+              : `${resignArmed ? 'Confirm resign' : 'Resign'} (${STONE_NAME[game.turn]})`}
+            onclick={resumeOrResign}
+          >
+            {marking
+              ? 'Resume play'
+              : resignArmed
+                ? 'Confirm resign'
+                : 'Resign'}
+          </button>
+        </div>
 
-    <p class="line legend">{legendText}</p>
+        <p class="line legend">{legendText}</p>
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over would grow the centred column and shunt the
          board upwards. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -436,6 +462,7 @@
      fit five rows around a 330px board, so its gaps and button rows are
      compact and its type scales with the window's height. */
   .game {
+    --hud-gap: 6px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -557,6 +584,13 @@
 
   .back:hover {
     color: var(--text);
+  }
+
+  /* Short windows put the stats above the board too, so the rows close up. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 4px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

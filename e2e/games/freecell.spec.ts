@@ -5,7 +5,7 @@ async function dealNumber(page: Page, n: number) {
   await page.goto('/#/game/freecell')
   await page.getByLabel('Deal number').fill(String(n))
   await page.getByRole('button', { name: 'Deal', exact: true }).click()
-  await expect(page.getByText(`Deal ${n}`, { exact: true })).toBeVisible()
+  await expect(page.getByLabel(`Deal: ${n}`, { exact: true })).toBeVisible()
 }
 
 test('plays a card into a free cell', async ({ page }) => {
@@ -13,7 +13,7 @@ test('plays a card into a free cell', async ({ page }) => {
 
   const status = page.locator('.status')
   await expect(status).toHaveText(/^Deal 1\./)
-  await expect(page.getByText('Moves: 0')).toBeVisible()
+  await expect(page.getByLabel('Moves: 0')).toBeVisible()
 
   // The endgame row is reserved but out of reach until the deal is won.
   await expect(page.getByRole('button', { name: 'Deal Again' })).toBeHidden()
@@ -28,14 +28,14 @@ test('plays a card into a free cell', async ({ page }) => {
   await page.getByRole('button', { name: 'Free cell 1, empty' }).click()
 
   await expect(status).toHaveText(/went to free cell 1\./)
-  await expect(page.getByText('Moves: 1')).toBeVisible()
+  await expect(page.getByLabel('Moves: 1')).toBeVisible()
   const card = name!.replace(/, column 1, at the foot$/, '')
   await expect(
     page.getByRole('button', { name: `${card}, free cell 1` }),
   ).toBeVisible()
 
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByText('Moves: 0')).toBeVisible()
+  await expect(page.getByLabel('Moves: 0')).toBeVisible()
 })
 
 for (const size of [

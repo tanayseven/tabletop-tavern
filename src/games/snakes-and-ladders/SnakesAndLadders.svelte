@@ -20,9 +20,10 @@
   import { createRoller } from '../shared/dice/roll.svelte'
   import { chooseDie, LEVELS } from './ai'
   import Board from './Board.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import {
     choose,
-    hasFinished,
     newGame,
     roll,
     rollDice,
@@ -53,14 +54,7 @@
     type Setup,
   } from './seats'
   import { sound } from './sound.svelte'
-  import {
-    movingText,
-    ordinal,
-    placesText,
-    seatLabel,
-    statusText,
-    where,
-  } from './text'
+  import { movingText, placesText, seatLabel, statusText } from './text'
 
   const DELAYS: Delays = { step: 160, jump: 350, computer: 800, choose: 600 }
 
@@ -69,8 +63,6 @@
   // delays above.
   let { rng = Math.random, delays = DELAYS }: { rng?: Rng; delays?: Delays } =
     $props()
-
-  const SEATS = [0, 1, 2, 3]
 
   let setup = $state<Setup>(emptySetup(newSeed()))
   let game = $state<Game>(newGame(2))
@@ -304,13 +296,24 @@
 
   // --- Players ---
 
-  function seatSummary(seat: number): string {
-    const kind = kinds[seat] === 'computer' ? 'Computer' : 'Person'
-    const place = hasFinished(game, seat)
-      ? ` · ${ordinal(game.places.indexOf(seat) + 1)}`
-      : ''
-    return `${kind} · ${where(positions[seat])} · wins: ${tally[seat]}${place}`
+  /**
+   * A square padded to three digits' width with spaces as wide as a digit.
+   * Otherwise a token passing 10, or reaching 100, could push the words beside
+   * it onto another line and move the board.
+   */
+  function padded(square: number): string {
+    return String(square).padEnd(2, '\u2007').padStart(3, '\u2007')
   }
+
+  const stats = $derived<Stat[]>(
+    kinds.map((kind, seat) => ({
+      label: kind === 'computer' ? `Computer ${seat + 1}` : seatLabel(seat),
+      value: padded(positions[seat]),
+      unit: 'sq.',
+      detail: `${tally[seat]} won`,
+      active: seat === game.turn && !game.over,
+    })),
+  )
 </script>
 
 <div class="game" bind:this={root}>
@@ -493,103 +496,97 @@
       </div>
     </form>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={!game.last}>{status}</span>
+        </p>
 
-    <div class="controls">
-      <span class="die"
-        ><span class="sr">First die: {game.lastRoll[0] ?? '–'}</span><Die
-          value={game.lastRoll[0] ?? null}
-          rolling={roller.rolling}
-        /></span
-      >
-      <!-- Always rendered, so turning on "choose your die" never shifts
+        <div class="controls">
+          <span class="die"
+            ><span class="sr">First die: {game.lastRoll[0] ?? '–'}</span><Die
+              value={game.lastRoll[0] ?? null}
+              rolling={roller.rolling}
+            /></span
+          >
+          <!-- Always rendered, so turning on "choose your die" never shifts
            anything beside or below it. -->
-      <span
-        class="die"
-        class:hidden={!rules.chooseDie}
-        aria-hidden={!rules.chooseDie}
-        ><span class="sr">Second die: {game.lastRoll[1] ?? '–'}</span><Die
-          value={game.lastRoll[1] ?? null}
-          rolling={roller.rolling && rules.chooseDie}
-        /></span
-      >
-      <button
-        class="roll"
-        disabled={!canRoll}
-        aria-label={rules.chooseDie ? 'Roll both dice' : 'Roll the die'}
-        onclick={() =>
-          press(() => {
-            if (canRoll) doRoll()
-          })}>Roll</button
-      >
-      <!-- One row, as in the design doc's mockup, so the play screen fits the
-           default window. The pick buttons keep their place when hidden. -->
-      <span
-        class="picks"
-        class:hidden={!picking}
-        inert={!picking}
-        role="group"
-        aria-label="Choose a die"
-      >
-        {#each [0, 1] as const as index (index)}
-          {@const value = game.pending?.[index]}
+          <span
+            class="die"
+            class:hidden={!rules.chooseDie}
+            aria-hidden={!rules.chooseDie}
+            ><span class="sr">Second die: {game.lastRoll[1] ?? '–'}</span><Die
+              value={game.lastRoll[1] ?? null}
+              rolling={roller.rolling && rules.chooseDie}
+            /></span
+          >
           <button
-            aria-label={value === undefined
-              ? 'No die to choose'
-              : `Move by ${value}, the ${index === 0 ? 'first' : 'second'} die`}
-            onclick={() => press(() => pick(index))}>Move {value ?? '–'}</button
+            class="roll"
+            disabled={!canRoll}
+            aria-label={rules.chooseDie ? 'Roll both dice' : 'Roll the die'}
+            onclick={() =>
+              press(() => {
+                if (canRoll) doRoll()
+              })}>Roll</button
           >
-        {/each}
-      </span>
-      <button
-        class="sound"
-        aria-pressed={!sound.muted}
-        aria-label="Sound: {sound.muted ? 'off' : 'on'}"
-        title="Sound: {sound.muted ? 'off' : 'on'}"
-        onclick={() => press(() => sound.setMuted(!sound.muted))}
-        ><span aria-hidden="true">{sound.muted ? '🔇' : '🔊'}</span></button
-      >
-    </div>
-
-    <Board {layout} {positions} won={game.over} />
-
-    <p class="layout-line">
-      Board: {layoutLabel}{options.layout === 'random'
-        ? ` · seed ${options.seed}`
-        : ''}
-    </p>
-
-    <ul class="players" aria-label="Players">
-      {#each SEATS as seat (seat)}
-        {#if seat < kinds.length}
-          <li
-            class:current={seat === game.turn && !game.over}
-            aria-current={seat === game.turn && !game.over ? 'true' : undefined}
+          <!-- One row, as in the design doc's mockup, so the play screen fits the
+           default window. The pick buttons keep their place when hidden. -->
+          <span
+            class="picks"
+            class:hidden={!picking}
+            inert={!picking}
+            role="group"
+            aria-label="Choose a die"
           >
-            <span class="token p{seat + 1}" aria-hidden="true">{seat + 1}</span>
-            <span class="player-name">{seatLabel(seat)}</span>
-            <span class="player-info">{seatSummary(seat)}</span>
-          </li>
-        {/if}
-      {/each}
-    </ul>
+            {#each [0, 1] as const as index (index)}
+              {@const value = game.pending?.[index]}
+              <button
+                aria-label={value === undefined
+                  ? 'No die to choose'
+                  : `Move by ${value}, the ${index === 0 ? 'first' : 'second'} die`}
+                onclick={() => press(() => pick(index))}
+                >Move {value ?? '–'}</button
+              >
+            {/each}
+          </span>
+          <button
+            class="sound"
+            aria-pressed={!sound.muted}
+            aria-label="Sound: {sound.muted ? 'off' : 'on'}"
+            title="Sound: {sound.muted ? 'off' : 'on'}"
+            onclick={() => press(() => sound.setMuted(!sound.muted))}
+            ><span aria-hidden="true">{sound.muted ? '🔇' : '🔊'}</span></button
+          >
+        </div>
+      {/snippet}
+      {#snippet surface()}
+        <Board {layout} {positions} won={game.over} />
+      {/snippet}
+      {#snippet below()}
+        <p class="layout-line">
+          Board: {layoutLabel}{options.layout === 'random'
+            ? ` · seed ${options.seed}`
+            : ''}
+        </p>
 
-    <!-- A line kept even before anyone has finished, so it never appears and
+        <!-- A line kept even before anyone has finished, so it never appears and
          pushes things about. -->
-    <p class="places">
-      {game.places.length > 0 ? `Places: ${placesText(game.places)}` : ' '}
-    </p>
+        <p class="places">
+          {game.places.length > 0 ? `Places: ${placesText(game.places)}` : ' '}
+        </p>
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the
+        <!-- Always rendered, only hidden, so the row keeps its space in the
          column. `inert` keeps the hidden buttons out of the focus order. -->
-    <div
-      class="choices row endgame"
-      class:hidden={!game.over}
-      inert={!game.over}
-    >
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div
+          class="choices row endgame"
+          class:hidden={!game.over}
+          inert={!game.over}
+        >
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -599,6 +596,7 @@
 
 <style>
   .game {
+    --hud-gap: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -900,41 +898,6 @@
     margin: 0;
     font-size: 0.875rem;
     color: var(--text-muted);
-  }
-
-  .players {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 100%;
-    max-width: 420px;
-  }
-
-  .players li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 6px;
-    border-left: 4px solid transparent;
-  }
-
-  .players .token {
-    width: 1.3rem;
-    height: 1.3rem;
-    font-size: 0.8125rem;
-  }
-
-  .players li.current {
-    border-left-color: var(--game-win-highlight);
-    font-weight: 600;
-  }
-
-  .player-info {
-    color: var(--text-muted);
-    font-size: 0.875rem;
   }
 
   .places {

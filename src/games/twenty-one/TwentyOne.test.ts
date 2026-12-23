@@ -20,8 +20,15 @@ function felt() {
   return screen.getByRole('group', { name: 'Cards in play' })
 }
 
+/** The hands won, lost and tied, as their tiles are read out. */
 function tally() {
-  return document.querySelector('.tally') as HTMLElement
+  return ['Won', 'Lost', 'Tied']
+    .map((name) =>
+      screen
+        .getByLabelText(new RegExp(`^${name}: \\d+$`))
+        .getAttribute('aria-label'),
+    )
+    .join(' · ')
 }
 
 function button(name: string) {
@@ -58,11 +65,8 @@ describe('Twenty-One', () => {
       await user.click(screen.getByRole('button', { name: 'Start' }))
 
       expect(status()).toHaveTextContent('Press Deal to start.')
-      expect(tally()).toHaveTextContent('Won 0 · Lost 0 · Tied 0')
-      expect(tally()).toHaveAccessibleName('Hands won 0, lost 0, tied 0')
-      expect(
-        screen.getByText('Cards left in the shoe: 312 of 312'),
-      ).toBeInTheDocument()
+      expect(tally()).toBe('Won: 0 · Lost: 0 · Tied: 0')
+      expect(screen.getByLabelText('Shoe of 312: 312')).toBeInTheDocument()
     })
 
     it('starts a one-deck shoe when one deck is chosen', async () => {
@@ -74,9 +78,7 @@ describe('Twenty-One', () => {
         'true',
       )
       await user.click(screen.getByRole('button', { name: 'Start' }))
-      expect(
-        screen.getByText('Cards left in the shoe: 52 of 52'),
-      ).toBeInTheDocument()
+      expect(screen.getByLabelText('Shoe of 52: 52')).toBeInTheDocument()
     })
 
     it('goes back to the menu', async () => {
@@ -132,7 +134,7 @@ describe('Twenty-One', () => {
       'You won this hand. Press Deal to play again.',
     )
     expect(felt()).toHaveTextContent('Win')
-    expect(tally()).toHaveTextContent('Won 1 · Lost 0 · Tied 0')
+    expect(tally()).toBe('Won: 1 · Lost: 0 · Tied: 0')
     expect(button('Deal')).toBeEnabled()
   })
 
@@ -179,7 +181,7 @@ describe('Twenty-One', () => {
     await user.click(button('Stand'))
     await settled()
     expect(status()).toHaveTextContent('This round: 1 won, 1 lost.')
-    expect(tally()).toHaveTextContent('Won 1 · Lost 1 · Tied 0')
+    expect(tally()).toBe('Won: 1 · Lost: 1 · Tied: 0')
   })
 
   it('settles a natural at once as a win', async () => {
@@ -187,7 +189,7 @@ describe('Twenty-One', () => {
     await user.click(button('Deal'))
     expect(felt()).toHaveTextContent('Natural 21')
     expect(felt()).toHaveTextContent('Win')
-    expect(tally()).toHaveTextContent('Won 1 · Lost 0 · Tied 0')
+    expect(tally()).toBe('Won: 1 · Lost: 0 · Tied: 0')
   })
 
   it('says the dealer checked under an ace', async () => {
@@ -204,10 +206,10 @@ describe('Twenty-One', () => {
       deal: true,
       top: ['TS', '9H', '7D', 'TC'],
     })
-    expect(tally()).toHaveTextContent('Won 2 · Lost 1 · Tied 0')
+    expect(tally()).toBe('Won: 2 · Lost: 1 · Tied: 0')
     await user.click(button('Stand'))
     await settled()
-    expect(tally()).toHaveTextContent('Won 2 · Lost 2 · Tied 0')
+    expect(tally()).toBe('Won: 2 · Lost: 2 · Tied: 0')
   })
 
   it('moves focus to the live row when the pressed button is hidden', async () => {

@@ -97,7 +97,7 @@ test('plays a hot-seat round of Tic Tac Toe', async ({ page }) => {
   expect(drawn.y + drawn.height / 2).toBeCloseTo(first.y + first.height / 2, -1)
 
   // The session scoreboard counts the round.
-  await expect(page.getByText(/Games played: 1/)).toBeVisible()
+  await expect(page.getByLabel('Played: 1', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Back to Menu' }).click()
   await expect(page).toHaveURL(/#\/menu$/)
@@ -307,7 +307,8 @@ test('the Advanced Tic Tac Toe board plays out to a match win', async ({
   }
 
   await expect(page.getByText('X wins the match!')).toBeVisible()
-  await expect(page.getByText('Boards won — X: 3, O: 0')).toBeVisible()
+  await expect(page.getByLabel(/\(X\): 1 won$/)).toBeVisible()
+  await expect(page.getByLabel(/^Boards (X–O: 3–0|O–X: 0–3)$/)).toBeVisible()
   // One strike-through on each of the three boards X won, and one over the
   // three boards that won the match.
   await expect(

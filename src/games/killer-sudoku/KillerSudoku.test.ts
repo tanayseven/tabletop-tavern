@@ -108,6 +108,7 @@ describe('KillerSudoku', () => {
 
     expect(board().querySelectorAll('button')).toHaveLength(81)
     expect(status()).toBe('81 cells left')
+    expect(screen.getByLabelText('Cells left: 81')).toBeInTheDocument()
     expect(board().getAttribute('aria-busy')).toBe('false')
     for (const b of board().querySelectorAll('button')) {
       expect(digitIn(b as HTMLElement)).toBe('')
@@ -178,6 +179,7 @@ describe('KillerSudoku', () => {
       /^row 1, column 1, 5(, conflicts)?, cage of /,
     )
     expect(status()).toMatch(/^80 cells left/)
+    expect(screen.getByLabelText('Cells left: 80')).toBeInTheDocument()
   })
 
   it('places a digit with the number pad alone, and replaces it', async () => {

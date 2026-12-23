@@ -14,14 +14,14 @@ test('plays a card of Solitaire', async ({ page }) => {
 
   const table = page.getByRole('group', { name: 'Solitaire table' })
   await expect(table).toBeVisible()
-  await expect(page.getByText('Moves: 0')).toBeVisible()
+  await expect(page.getByLabel('Moves: 0')).toBeVisible()
 
   const status = page.locator('.status')
   await expect(status).toHaveText('Select a card, then where it should go.')
 
   // Drawing always works on a fresh deal, whatever the shuffle.
   await table.getByRole('button', { name: /^Stock, 24 cards/ }).click()
-  await expect(page.getByText('Moves: 1')).toBeVisible()
+  await expect(page.getByLabel('Moves: 1')).toBeVisible()
   await expect(
     table.getByRole('button', { name: /^Stock, 23 cards/ }),
   ).toBeVisible()
@@ -32,7 +32,7 @@ test('plays a card of Solitaire', async ({ page }) => {
 
   // Undo takes the draw back.
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByText('Moves: 0')).toBeVisible()
+  await expect(page.getByLabel('Moves: 0')).toBeVisible()
   await expect(status).toHaveText('Undone.')
 })
 

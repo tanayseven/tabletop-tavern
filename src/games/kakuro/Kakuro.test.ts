@@ -155,6 +155,9 @@ describe('Kakuro', () => {
         `down total ${runs[down[target]].total}.`,
     )
     expect(status()).toMatch(new RegExp(`^${WHITES.length - 1} squares left`))
+    expect(
+      screen.getByLabelText(`Squares left: ${WHITES.length - 1}`),
+    ).toBeInTheDocument()
   })
 
   it('places and replaces a digit with the number pad alone', async () => {

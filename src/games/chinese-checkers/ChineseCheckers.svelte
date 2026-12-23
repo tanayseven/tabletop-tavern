@@ -18,6 +18,9 @@
   import { router } from '../../lib/router.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import { COLOUR_NAME, SHAPE, type Colour } from './colours'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { createTally, versusStats } from '../shared/hud/versus.svelte'
   import Star from './Star.svelte'
   import {
     holeName,
@@ -111,6 +114,30 @@
       ? 'You win'
       : `${who(side)} wins`
   }
+
+  const tally = createTally()
+
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (colour) => COLOUR_NAME[colour],
+      (_, role) => ({ value: tally.won[role], unit: 'won', pulse: true }),
+      over ? null : colourOf(turn),
+    ),
+    { label: 'Played', value: tally.played },
+  ])
+
+  // Tally each game exactly once, the moment it ends. A plain variable, not
+  // state: it is only a guard.
+  let recordedFor: Game | null = null
+  $effect(() => {
+    const ended = game.status
+    if (ended.kind === 'in-progress' || recordedFor === game) return
+    recordedFor = game
+    tally.record(
+      ended.kind === 'won' ? roleOf(setup, colourOf(ended.winner)) : null,
+    )
+  })
 
   const statusText = $derived.by(() => {
     if (result.kind === 'draw') {
@@ -321,28 +348,38 @@
       {/each}
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
-
-    <Star
-      {game}
-      {colourOf}
-      {selected}
-      {offered}
-      onpick={clickHole}
-      bind:focused
-    />
-
-    <!-- Announced too: the status line only says whose turn it is, so
+    <HudLayout
+      {stats}
+      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 249px - var(--hud-row)))"
+    >
+      {#snippet above()}
+        <p class="status" aria-live="polite">{statusText}</p>
+      {/snippet}
+      {#snippet surface()}
+        <Star
+          --star-size="var(--hud-board)"
+          {game}
+          {colourOf}
+          {selected}
+          {offered}
+          onpick={clickHole}
+          bind:focused
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Announced too: the status line only says whose turn it is, so
          without this a screen reader never hears what the other side did. -->
-    <p class="note" aria-live="polite">{noteText}</p>
+        <p class="note" aria-live="polite">{noteText}</p>
 
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          `inert` keeps the hidden buttons out of the focus order and the
          accessibility tree until the game ends. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -354,6 +391,7 @@
   /* Same shape as the Tic Tac Toe games' screen: the pre-game screens stay on
      the shell tokens while the board takes the --game-* set. */
   .game {
+    --hud-gap: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;

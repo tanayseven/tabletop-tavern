@@ -526,8 +526,11 @@
             with dice wins.
           </li>
           <li>
-            A status line that always says whose turn it is, the bid to beat,
-            and after each challenge what the count was and who lost a die.
+            Two tiles, one counting the dice still in play and one naming the
+            current bid, to the right of the table when the window has room for
+            both, and in a row directly above it when it doesn't, and a status
+            line that always says whose turn it is, the bid to beat, and after
+            each challenge what the count was and who lost a die.
           </li>
           <li>
             "Play Again" (same setup, everyone back to five dice) and "Back to
@@ -931,12 +934,13 @@
           There is no board here, so the game borrows the app's one board sizing
           rule — the smallest of 90% of the window's width, 55% of its height,
           and 420 pixels — as the width of a single centred column: the status
-          line, then one row per seat, then your bid controls, then the
-          end-of-game row. Each seat row is a fixed name column beside a row of
-          five dice slots. A lost die leaves an empty, dashed slot rather than
-          closing the gap, so rows never change size as dice are lost, and the
-          end-of-game row is always present (just invisible and unreachable) so
-          the column never grows when the game ends.
+          line, the tiles when they aren't beside the seats, then one row per
+          seat, then your bid controls, then the end-of-game row. Each seat row
+          is a fixed name column beside a row of five dice slots. A lost die
+          leaves an empty, dashed slot rather than closing the gap, so rows
+          never change size as dice are lost, and the end-of-game row is always
+          present (just invisible and unreachable) so the column never grows
+          when the game ends.
         </p>
         <p>
           At the default 600 by 900 window the column is 420 pixels wide; dice

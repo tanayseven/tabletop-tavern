@@ -14,6 +14,8 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import CardGrid, { type GridCard } from './CardGrid.svelte'
   import { chooseCard, DIFFICULTIES, type Rng } from './ai'
   import {
@@ -24,8 +26,8 @@
     faceOf,
     isOver,
     newGame,
+    pairCount,
     resolve,
-    scoreText,
     statusText,
     turnCard,
     type Game,
@@ -73,6 +75,41 @@
   const computerTurn = $derived(
     game !== null && mode === 'pvc' && game.turn === 1 && !over,
   )
+
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(
+    game !== null &&
+      !over &&
+      game.players === 2 &&
+      !game.pending &&
+      !(game.up.length === 0 && game.last?.match),
+  )
+
+  const stats = $derived.by<Stat[]>(() => {
+    const g = game
+    if (g === null) return []
+    if (g.players === 1) {
+      return [
+        {
+          label: 'Pairs',
+          value: g.scores[0],
+          unit: `of ${pairCount(g)}`,
+          pulse: true,
+        },
+        { label: 'Turns', value: g.turns },
+      ]
+    }
+    return ([0, 1] as const).map((seat) => ({
+      label:
+        mode === 'pvc' && seat === 0
+          ? 'You'
+          : roleLabel(setup.mode, seat === 0 ? 'first' : 'second'),
+      value: g.scores[seat],
+      unit: g.scores[seat] === 1 ? 'pair' : 'pairs',
+      active: !over && g.turn === seat,
+      pulse: true,
+    }))
+  })
 
   /**
    * Seat 0 is always Player 1 (or "You"), which the shared setup calls the
@@ -251,23 +288,31 @@
       oncontinue={acknowledgeToss}
     />
   {:else if game}
-    <p class="status" aria-live="polite">{statusText(game, mode)}</p>
-    <p class="score">{scoreText(game, mode)}</p>
-
-    <CardGrid
-      size={game.size}
-      cards={gridCards(game)}
-      onpick={onCard}
-      onboard={onBoard}
-    />
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+    {@const current = game}
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText(current, mode)}</span>
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <CardGrid
+          size={current.size}
+          cards={gridCards(current)}
+          onpick={onCard}
+          onboard={onBoard}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          `inert` keeps the hidden buttons out of the focus order and the
          accessibility tree until the game ends. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={dealFresh}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={dealFresh}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -279,6 +324,8 @@
   /* Setup screens are chrome and stay on the shell's tokens; the board is the
      playing surface and uses the --game-* set, as in Tic Tac Toe. */
   .game {
+    /* A step tighter than the setup screens, so the tiles fit 400x600. */
+    --hud-gap: 13px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -364,14 +411,6 @@
     min-height: 2.6em;
     display: flex;
     align-items: center;
-    text-align: center;
-  }
-
-  .score {
-    margin: 0;
-    font-size: 18px;
-    min-height: 1.3em;
-    color: var(--text-muted);
     text-align: center;
   }
 

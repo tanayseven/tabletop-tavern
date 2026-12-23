@@ -92,9 +92,13 @@ export function releasedText(board: number): string {
   return `Released from ${side(board, 'boards')}.`
 }
 
+/** "Standing: 7, 10", for a screen that counts them elsewhere. */
+export function standingList(ids: readonly PinId[]): string {
+  return `Standing: ${ids.length ? listPins(ids) : 'none'}`
+}
+
 export function standingText(ids: readonly PinId[]): string {
-  const list = ids.length ? listPins(ids) : 'none'
-  return `Standing: ${list} (${ids.length} of 10)`
+  return `${standingList(ids)} (${ids.length} of 10)`
 }
 
 /** The words a screen reader hears for one frame box. */

@@ -139,12 +139,17 @@ describe('Gomoku', () => {
     const user = await startHotSeat('White')
     await playAll(user, `${ACROSS} J8`)
     expect(status()).toBe('Player 2 (Black) wins with five in a row.')
+    expect(screen.getByLabelText('Player 2 (Black): 1 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Played: 1')).toBeInTheDocument()
 
     const row = document.querySelector('.endgame') as HTMLElement
     expect(row.inert).toBe(false)
     await user.click(screen.getByRole('button', { name: 'Play Again' }))
 
     expect(status()).toBe('Player 2 (Black) to move.')
+    expect(
+      screen.getByLabelText('Player 2 (Black): 1 won, to play'),
+    ).toBeInTheDocument()
     expect(
       points().every((p) => p.getAttribute('aria-label')?.endsWith('empty')),
     ).toBe(true)

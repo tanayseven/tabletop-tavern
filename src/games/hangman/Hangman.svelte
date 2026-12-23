@@ -2,6 +2,8 @@
   import ModeIcon from '../shared/ModeIcon.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
   import { tick } from 'svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import Gallows from './Gallows.svelte'
   import LetterKeys from './LetterKeys.svelte'
   import WordSlots from './WordSlots.svelte'
@@ -24,7 +26,6 @@
     slots,
     spokenWord,
     statusText,
-    tallyText,
     toLetter,
     type Difficulty,
     type Rng,
@@ -82,6 +83,26 @@
   const over = $derived(result !== null)
   const missed = $derived(round ? misses(round) : [])
   const guesser = $derived(setter ? otherSeat(setter) : null)
+
+  const stats = $derived<Stat[]>([
+    ...(solo
+      ? [
+          {
+            label: 'Solved',
+            value: tally.solved,
+            unit: `of ${tally.played}`,
+            pulse: true,
+          },
+        ]
+      : (['p1', 'p2'] as const).map((seat) => ({
+          label: SEAT_NAMES[seat],
+          value: tally[seat],
+          unit: tally[seat] === 1 ? 'point' : 'points',
+          active: !over && guesser === seat,
+          pulse: true,
+        }))),
+    { label: 'Wrong', value: missed.length, unit: `of ${MAX_MISSES}` },
+  ])
 
   const tossWinnerLabel = $derived(
     pendingToss
@@ -302,39 +323,44 @@
       <button onclick={ready}>Ready</button>
     </div>
   {:else if round}
-    <div class="play">
-      <p class="status" aria-live="polite">{statusText(round, setter)}</p>
-      <p class="tally">{tallyText(tally, solo)}</p>
-      <p class="category">
-        {round.category ? `Category: ${round.category}` : 'No category'}
-      </p>
+    {@const current = round}
+    <HudLayout {stats} boardWidth="min(90vw, 420px)">
+      {#snippet above()}
+        <p class="status" aria-live="polite">{statusText(current, setter)}</p>
+        <p class="category">
+          {current.category ? `Category: ${current.category}` : 'No category'}
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <div class="play">
+          <Gallows misses={missed.length} />
 
-      <Gallows misses={missed.length} />
+          <p class="misses">
+            {missed.length
+              ? `Wrong guesses: ${missed.join(', ')}`
+              : 'Wrong guesses: none yet'}
+          </p>
+          <WordSlots slots={slots(current)} label={spokenWord(current)} />
 
-      <p class="misses">
-        {missed.length
-          ? `Wrong guesses (${missed.length} of ${MAX_MISSES}): ${missed.join(', ')}`
-          : `Wrong guesses: none yet (0 of ${MAX_MISSES})`}
-      </p>
-
-      <WordSlots slots={slots(round)} label={spokenWord(round)} />
-
-      <LetterKeys
-        stateOf={(letter) => keyState(round!, letter)}
-        locked={over}
-        onpress={press}
-        bind:keyboard
-      />
-
-      <!-- Always rendered, only hidden, so the row keeps its space and the
+          <LetterKeys
+            stateOf={(letter) => keyState(current, letter)}
+            locked={over}
+            onpress={press}
+            bind:keyboard
+          />
+        </div>
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space and the
            keyboard never jumps as the player reads the result. `inert` keeps
            the hidden buttons out of the focus order and the accessibility
            tree. -->
-      <div class="choices row endgame" class:hidden={!over} inert={!over}>
-        <button onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play' || phase !== 'play'}
@@ -346,6 +372,7 @@
   /* The playing surface draws from the --game-* set; the pre-game screens are
      chrome, so their buttons stay on the shell tokens. */
   .game {
+    --hud-gap: 5px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -474,7 +501,6 @@
   }
 
   .status,
-  .tally,
   .category,
   .misses {
     margin: 0;
@@ -487,7 +513,6 @@
     min-height: 2.6em;
   }
 
-  .tally,
   .category,
   .misses {
     font-size: 0.9375rem;

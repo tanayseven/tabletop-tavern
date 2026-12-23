@@ -28,8 +28,8 @@ test('deals a row of Spider Solitaire', async ({ page }) => {
 
   const table = page.getByRole('group', { name: 'Spider Solitaire table' })
   await expect(table).toBeVisible()
-  await expect(page.getByText('Moves: 0')).toBeVisible()
-  await expect(page.getByText('Runs: 0 of 8')).toBeVisible()
+  await expect(page.getByLabel('Moves: 0')).toBeVisible()
+  await expect(page.getByLabel('Runs: 0 of 8')).toBeVisible()
 
   const status = page.locator('.status')
   await expect(status).toHaveText(
@@ -38,7 +38,7 @@ test('deals a row of Spider Solitaire', async ({ page }) => {
 
   // Dealing always works on a fresh deal: no column starts empty.
   await table.getByRole('button', { name: 'Stock, 5 deals left' }).click()
-  await expect(page.getByText('Moves: 1')).toBeVisible()
+  await expect(page.getByLabel('Moves: 1')).toBeVisible()
   await expect(status).toHaveText('Dealt a row of ten. 4 deals left.')
 
   // Selecting the card just dealt onto column 1 changes the status line.
@@ -51,7 +51,7 @@ test('deals a row of Spider Solitaire', async ({ page }) => {
 
   // Undo takes the deal back.
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByText('Moves: 0')).toBeVisible()
+  await expect(page.getByLabel('Moves: 0')).toBeVisible()
   await expect(status).toHaveText('Took back the last move.')
 })
 

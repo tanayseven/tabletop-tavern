@@ -471,8 +471,10 @@
             once it is reached.
           </li>
           <li>
-            A score panel for both players, the running turn total, and a status
-            line that always says what just happened and whose turn it is.
+            A tile for each player's score and one for this turn's total, to the
+            right of the dice when the window has room for both, and in a row
+            directly above it when it doesn't, and a status line that always
+            says what just happened and whose turn it is.
           </li>
           <li>
             "Play Again" (new game, same setup) and "Back to Menu" once the game
@@ -695,9 +697,9 @@
             the draw.
           </li>
           <li>
-            Below it, a turn line shows the turn total, the value of the dice
-            currently chosen (or that the choice is not a scoring set), and how
-            many dice the next roll would use.
+            Below it, a line shows the value of the dice currently chosen (or
+            that the choice is not a scoring set), and how many dice the next
+            roll would use.
           </li>
         </ul>
 
@@ -789,14 +791,14 @@
           Farkle has no board, so it fits the portrait window comfortably. The
           play area uses the same width as both Tic Tac Toe boards — the
           smallest of 90% of the window's width, 55% of its height, and 420
-          pixels — and stacks the two score panels, the status line, the turn
-          line, the tray of six dice, and the Roll and Bank buttons in one
-          centred column. At the default 600 by 900 window it reaches the full
-          420 pixels and each die is about 60 pixels across. At the 400 by 600
-          minimum the column is limited by height to about 330 pixels, and a die
-          is about 45 pixels — still a comfortable thing to tap. Nothing here
-          strains the portrait window; the stack is shorter than the Tic Tac Toe
-          board screen.
+          pixels — and stacks the status line, the line about the chosen dice,
+          the tiles (beside the dice instead when they fit there), the tray of
+          six dice, and the Roll and Bank buttons in one centred column. At the
+          default 600 by 900 window it reaches the full 420 pixels and each die
+          is about 60 pixels across. At the 400 by 600 minimum the column is
+          limited by height to about 330 pixels, and a die is about 45 pixels —
+          still a comfortable thing to tap. Nothing here strains the portrait
+          window; the stack is shorter than the Tic Tac Toe board screen.
         </p>
         <p>
           The tray is one row of six equal slots with both its rows and columns
@@ -809,8 +811,8 @@
           A chosen die is never shown by colour alone: it carries the word
           "kept" and a stronger border, and a die set aside from an earlier roll
           carries the word "aside" and a dashed border. The player whose turn it
-          is has a highlighted panel that also reads "to roll". None of this
-          depends on hovering. Check both palettes.
+          is has a tile with a heavier ring and a pointer, and screen readers
+          hear it named. None of this depends on hovering. Check both palettes.
         </p>
 
         <h2>Online play</h2>

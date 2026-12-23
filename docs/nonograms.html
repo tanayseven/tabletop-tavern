@@ -525,10 +525,9 @@
         <p>
           It sits beside Sudoku and Minesweeper as a solo puzzle, and borrows
           their habits where it can: a difficulty screen instead of the
-          two-player setup, a status line that counts progress, and New Puzzle
-          and Back to Menu buttons in a space reserved from the start. Where it
-          behaves differently from those pages, the difference is called out
-          below.
+          two-player setup, a running count of progress, and New Puzzle and Back
+          to Menu buttons in a space reserved from the start. Where it behaves
+          differently from those pages, the difference is called out below.
         </p>
 
         <h2>Scope</h2>
@@ -563,8 +562,12 @@
             a line holding more shaded cells than its clue allows is flagged.
           </li>
           <li>
-            A status line that counts how many rows and columns match their
-            clues, warns about over-full lines, and announces "Solved!".
+            Two tiles counting how many rows and how many columns match their
+            clues.
+          </li>
+          <li>
+            A status line that warns about over-full lines, and announces
+            "Solved!".
           </li>
           <li>
             "New Puzzle" and "Back to Menu" once the puzzle is solved, in the
@@ -731,10 +734,13 @@
             so the player can see which two clues govern it.
           </li>
           <li>
-            The status line reads, for example, "3 of 5 rows and 1 of 5 columns
-            match their clues." If any line has too many shaded cells, it adds
-            "A line has too many shaded cells." When the puzzle is solved it
-            reads "Solved!" alone.
+            Two tiles count progress, for example "3 of 5, Rows done" and "1 of
+            5, Columns done". They sit to the right of the board when the window
+            has room for both, and directly above it when it doesn't. Screen
+            readers hear the same in the status line: "3 of 5 rows and 1 of 5
+            columns match their clues." If any line has too many shaded cells,
+            the status line shows "A line has too many shaded cells." When the
+            puzzle is solved it reads "Solved!" alone.
           </li>
         </ul>
         <p>
@@ -1072,7 +1078,7 @@
 
         <h3>Status line</h3>
         <ul>
-          <li>The status counts matched rows and columns after every mark.</li>
+          <li>The tiles count matched rows and columns after every mark.</li>
           <li>
             The over-full warning appears while a line has too many shaded
             cells, and goes once it is fixed.

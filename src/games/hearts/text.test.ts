@@ -3,7 +3,8 @@ import { cards } from './cards'
 import { BASE_DEAL, LEAD_DEAL, plays, position } from './fixtures'
 import { collectTrick, passCards, playCard, startHand, type Game } from './game'
 import { back, EMPTY_SETUP, stepFor } from './setup'
-import { handSummary, infoText, resultText, statusText } from './text'
+import { describeStat } from '../shared/hud/stat'
+import { handSummary, resultText, statsOf, statusText } from './text'
 
 describe('the status line', () => {
   it('counts your picks while passing, naming who receives them', () => {
@@ -97,20 +98,22 @@ describe('the hand and game summaries', () => {
   })
 })
 
-describe('the line under the table', () => {
+describe('the tiles', () => {
   it('says which hand, the passing and whether hearts are broken', () => {
     const game = startHand({ hands: BASE_DEAL, handNumber: 2 })
-    expect(infoText(game)).toBe(
-      'Hand 2 · passing to the right · hearts not broken',
-    )
+    expect(statsOf(game).map(describeStat)).toEqual([
+      'Hand: 2',
+      'Passing: Right',
+      '♥ broken: No',
+    ])
     expect(
-      infoText({
+      statsOf({
         ...game,
         handNumber: 4,
         heartsBroken: true,
         trick: plays(''),
-      }),
-    ).toBe('Hand 4 · no passing · hearts broken')
+      }).map(describeStat),
+    ).toEqual(['Hand: 4', 'Passing: None', '♥ broken: Yes'])
   })
 })
 

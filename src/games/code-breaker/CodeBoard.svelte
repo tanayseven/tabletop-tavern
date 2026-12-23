@@ -5,6 +5,8 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { marks, type Colour } from './code'
   import { canSubmit, describeRow, isOver, type Game } from './game'
 
@@ -17,6 +19,8 @@
     onclear,
     onsend,
     endgame,
+    stats,
+    above,
   }: {
     game: Game
     /** Hides the input without ending the game, as for a watcher. */
@@ -28,6 +32,9 @@
     onsend: () => void
     /** Shown in the input's place once the game is over. */
     endgame?: Snippet
+    /** Drawn as tiles by the board, with `above` over both. */
+    stats?: Stat[]
+    above?: Snippet
   } = $props()
 
   const over = $derived(isOver(game))
@@ -51,139 +58,172 @@
 <!-- display: contents, so the board and controls stay items of the screen's
      column while the sizes and peg colours below reach both. -->
 <div class="code-board">
-  <!-- Every row is drawn from the start, empty until used, so the board
+  {#snippet surface()}
+    <div class="fit" class:sized={stats !== undefined}>
+      <!-- Every row is drawn from the start, empty until used, so the board
        never grows or reflows during a game. The number keys work from
        anywhere on the screen; tabindex -1 lets a new game park focus here
        once the button that started it has gone. -->
-  <div
-    class="board"
-    role="group"
-    aria-label="Code Breaker board"
-    tabindex="-1"
-    bind:this={boardEl}
-    style:--rows={game.preset.guesses + 1}
-    style:--pegs={game.preset.pegs}
-    style:--mark-rows={Math.ceil(game.preset.pegs / 2)}
-  >
-    <div
-      class="row code"
-      role="group"
-      aria-label={over
-        ? `The code: ${game.code.join(' ')}`
-        : 'The code, hidden'}
-    >
-      <span class="label" aria-hidden="true">Code</span>
-      {#each slotNumbers as i (i)}
-        <span class="slot">
-          {#if over}
-            <span class="peg c{game.code[i]}" aria-hidden="true"
-              >{game.code[i]}</span
-            >
-          {:else}
-            <span class="peg secret" aria-hidden="true">?</span>
-          {/if}
-        </span>
-      {/each}
-      <span></span>
-    </div>
-
-    {#each guessNumbers as n (n)}
-      {@const row = game.rows[n]}
-      {@const isCurrent = !over && n === game.rows.length}
-      {#if row}
-        <div class="row" role="group" aria-label={describeRow(row, n + 1)}>
-          <span class="label" aria-hidden="true">{n + 1}</span>
-          {#each row.guess as colour, i (i)}
-            <span class="slot">
-              <span class="peg c{colour}" aria-hidden="true">{colour}</span>
-            </span>
-          {/each}
-          <span class="feedback" aria-hidden="true">
-            {#each marks(row.feedback, game.preset.pegs) as mark, i (i)}
-              <span class="mark {mark}"></span>
-            {/each}
-          </span>
-        </div>
-      {:else if isCurrent}
+      <div
+        class="board"
+        role="group"
+        aria-label="Code Breaker board"
+        tabindex="-1"
+        bind:this={boardEl}
+        style:--rows={game.preset.guesses + 1}
+        style:--pegs={game.preset.pegs}
+        style:--mark-rows={Math.ceil(game.preset.pegs / 2)}
+      >
         <div
-          class="row current"
+          class="row code"
           role="group"
-          aria-label={`Guess ${n + 1}, being entered`}
+          aria-label={over
+            ? `The code: ${game.code.join(' ')}`
+            : 'The code, hidden'}
         >
-          <span class="label" aria-hidden="true">{n + 1}</span>
-          {#each game.current as colour, i (i)}
-            <span class="slot">
-              <!-- Pressing a filled slot empties it. A convenience only:
-                   Delete does the same for the last slot, and is the bigger
-                   target at the minimum window. -->
-              <button
-                class="peg {colour === null ? 'empty' : `c${colour}`}"
-                disabled={colour === null || locked}
-                aria-label={colour === null
-                  ? `Slot ${i + 1}: empty`
-                  : `Slot ${i + 1}: colour ${colour}, press to empty`}
-                onclick={() => onclear(i)}>{colour ?? ''}</button
-              >
-            </span>
-          {/each}
-          <span></span>
-        </div>
-      {:else}
-        <div class="row" role="group" aria-label={`Guess ${n + 1}: not used`}>
-          <span class="label" aria-hidden="true">{n + 1}</span>
+          <span class="label" aria-hidden="true">Code</span>
           {#each slotNumbers as i (i)}
             <span class="slot">
-              <span class="peg empty" aria-hidden="true"></span>
+              {#if over}
+                <span class="peg c{game.code[i]}" aria-hidden="true"
+                  >{game.code[i]}</span
+                >
+              {:else}
+                <span class="peg secret" aria-hidden="true">?</span>
+              {/if}
             </span>
           {/each}
           <span></span>
         </div>
-      {/if}
-    {/each}
-  </div>
 
-  <!-- The input rows and the end-of-game buttons share one space, reserved
-       from the start, so nothing below the board moves when one gives way to
-       the other. Each is hidden with visibility and `inert`, not removed. -->
-  <div class="controls">
-    <div class="input" class:hidden={inputOff} inert={inputOff}>
-      <div
-        class="palette"
-        role="group"
-        aria-label="Colours"
-        style:--colours={game.preset.colours}
-      >
-        {#each colours as colour (colour)}
-          <button
-            class="swatch c{colour}"
-            aria-label={`Colour ${colour}`}
-            onclick={() => onpick(colour)}>{colour}</button
-          >
+        {#each guessNumbers as n (n)}
+          {@const row = game.rows[n]}
+          {@const isCurrent = !over && n === game.rows.length}
+          {#if row}
+            <div class="row" role="group" aria-label={describeRow(row, n + 1)}>
+              <span class="label" aria-hidden="true">{n + 1}</span>
+              {#each row.guess as colour, i (i)}
+                <span class="slot">
+                  <span class="peg c{colour}" aria-hidden="true">{colour}</span>
+                </span>
+              {/each}
+              <span class="feedback" aria-hidden="true">
+                {#each marks(row.feedback, game.preset.pegs) as mark, i (i)}
+                  <span class="mark {mark}"></span>
+                {/each}
+              </span>
+            </div>
+          {:else if isCurrent}
+            <div
+              class="row current"
+              role="group"
+              aria-label={`Guess ${n + 1}, being entered`}
+            >
+              <span class="label" aria-hidden="true">{n + 1}</span>
+              {#each game.current as colour, i (i)}
+                <span class="slot">
+                  <!-- Pressing a filled slot empties it. A convenience only:
+                   Delete does the same for the last slot, and is the bigger
+                   target at the minimum window. -->
+                  <button
+                    class="peg {colour === null ? 'empty' : `c${colour}`}"
+                    disabled={colour === null || locked}
+                    aria-label={colour === null
+                      ? `Slot ${i + 1}: empty`
+                      : `Slot ${i + 1}: colour ${colour}, press to empty`}
+                    onclick={() => onclear(i)}>{colour ?? ''}</button
+                  >
+                </span>
+              {/each}
+              <span></span>
+            </div>
+          {:else}
+            <div
+              class="row"
+              role="group"
+              aria-label={`Guess ${n + 1}: not used`}
+            >
+              <span class="label" aria-hidden="true">{n + 1}</span>
+              {#each slotNumbers as i (i)}
+                <span class="slot">
+                  <span class="peg empty" aria-hidden="true"></span>
+                </span>
+              {/each}
+              <span></span>
+            </div>
+          {/if}
         {/each}
       </div>
-      <div class="actions">
-        <!-- Always enabled: with nothing filled it simply does nothing, and
+    </div>
+  {/snippet}
+
+  {#snippet below()}
+    <!-- The input rows and the end-of-game buttons share one space, reserved
+       from the start, so nothing below the board moves when one gives way to
+       the other. Each is hidden with visibility and `inert`, not removed. -->
+    <div class="controls">
+      <div class="input" class:hidden={inputOff} inert={inputOff}>
+        <div
+          class="palette"
+          role="group"
+          aria-label="Colours"
+          style:--colours={game.preset.colours}
+        >
+          {#each colours as colour (colour)}
+            <button
+              class="swatch c{colour}"
+              aria-label={`Colour ${colour}`}
+              onclick={() => onpick(colour)}>{colour}</button
+            >
+          {/each}
+        </div>
+        <div class="actions">
+          <!-- Always enabled: with nothing filled it simply does nothing, and
              disabling it under the focus would drop the focus on the page. -->
-        <button class="action" onclick={onremove}>Delete</button>
-        <!-- aria-disabled rather than disabled: Submit is pressed and then
+          <button class="action" onclick={onremove}>Delete</button>
+          <!-- aria-disabled rather than disabled: Submit is pressed and then
              immediately unavailable again, and a disabled button would drop
              the focus on the page each time. -->
-        <button
-          class="action"
-          aria-disabled={!ready}
-          class:unavailable={!ready}
-          onclick={onsend}>Submit</button
-        >
+          <button
+            class="action"
+            aria-disabled={!ready}
+            class:unavailable={!ready}
+            onclick={onsend}>Submit</button
+          >
+        </div>
+      </div>
+
+      <div class="endgame" class:hidden={!over} inert={!over}>
+        {@render endgame?.()}
       </div>
     </div>
+  {/snippet}
 
-    <div class="endgame" class:hidden={!over} inert={!over}>
-      {@render endgame?.()}
-    </div>
-  </div>
+  {#if stats}
+    <HudLayout
+      {stats}
+      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 238px - var(--hud-row)))"
+      {above}
+      {surface}
+      {below}
+    />
+  {:else}
+    {@render surface()}
+    {@render below()}
+  {/if}
 </div>
 
 <style>
+  /* In a short window with the tile above the board, the board gives up the
+     height the tile takes. */
+  .sized {
+    --board-size: var(--hud-board);
+  }
+
+  .fit {
+    display: contents;
+  }
+
   .code-board {
     display: contents;
     /* The one sizing rule every board in the app shares. The rows divide its

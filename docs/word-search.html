@@ -457,10 +457,10 @@
             Found words stay marked in the grid and are crossed off and ticked
             in the word list.
           </li>
+          <li>A tile counting the words found, and the theme.</li>
           <li>
-            A status line that says what is happening: how many words are left,
-            where a selection started, and whether the last attempt found a
-            word.
+            A status line that says what is happening: where a selection started
+            and whether the last attempt found a word.
           </li>
           <li>
             "New Puzzle" (same difficulty and theme) and "Back to Menu" once the
@@ -816,18 +816,21 @@
           and the reason Hard stops at 11 by 11.
         </p>
         <p>
-          <strong>Hard at the minimum window strains the height.</strong> Below
-          the grid sit the theme name and the word list, and the end-of-puzzle
-          buttons. Ten words in four columns take three short rows; with the
-          header, the status line, the grid and the reserved button row, the
-          screen needs roughly 570 of the 600 pixels. That fits, but with little
-          to spare: the word list must use four columns, not three, at the
-          minimum width, and must never wrap a word onto a second line (a word
-          too long for its column is shortened with an ellipsis, and read in
-          full by screen readers). The portrait window shape suits this game —
-          it is a square board plus a list underneath — but it is one of the
-          tightest screens in the app at the minimum size, and a fourth row of
-          words would not fit.
+          <strong>Hard at the minimum window strains the height.</strong> The
+          tile counting the words found sits to the right of the board when the
+          window has room for both, and directly above it when it doesn't; above
+          the grid it shares its row with the theme name, and at the minimum
+          window the grid gives up about 15 pixels to make room. Below the grid
+          sit the word list and the end-of-puzzle buttons. Ten words in four
+          columns take three short rows; with the header, the status line, the
+          grid and the reserved button row, the screen needs roughly 570 of the
+          600 pixels. That fits, but with little to spare: the word list must
+          use four columns, not three, at the minimum width, and must never wrap
+          a word onto a second line (a word too long for its column is shortened
+          with an ellipsis, and read in full by screen readers). The portrait
+          window shape suits this game — it is a square board plus a list
+          underneath — but it is one of the tightest screens in the app at the
+          minimum size, and a fourth row of words would not fit.
         </p>
         <p>
           The "New Puzzle" and "Back to Menu" row is always present and hidden
@@ -942,8 +945,8 @@
         <h3>Layout/resizing</h3>
         <ul>
           <li>
-            At 400 by 600 on Hard, letters stay about 29 pixels, the ten words
-            fit in three rows, and nothing scrolls sideways.
+            At 400 by 600 on Hard, letters stay at least 27 pixels, the ten
+            words fit in three rows, and nothing scrolls sideways.
           </li>
           <li>Finding the last word does not move the grid.</li>
           <li>
@@ -2434,7 +2437,7 @@
             group: 'Layout/resizing',
             items: [
               {
-                text: 'At 400 by 600 on Hard, letters stay about 29 pixels, the ten words fit in three rows, and nothing scrolls sideways',
+                text: 'At 400 by 600 on Hard, letters stay at least 27 pixels, the ten words fit in three rows, and nothing scrolls sideways',
                 manual: 'this page is not the real screen — ' + MANUAL_APP,
               },
               {

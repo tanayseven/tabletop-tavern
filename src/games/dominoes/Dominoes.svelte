@@ -39,6 +39,8 @@
     type Tile,
     type Variant,
   } from './game'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import DominoTable from './DominoTable.svelte'
   import TileFace from './TileFace.svelte'
   import { numberName, show, speak } from './tiles'
@@ -233,21 +235,28 @@
     return describe(round.last)
   })
 
-  const scoreText = $derived(
-    match
-      ? `Hand ${match.roundNumber}, first to ${match.target}. ` +
-          `${roleLabel(setup.mode, 'first')}: ${match.scores[0]}, ` +
-          `${roleLabel(setup.mode, 'second')}: ${match.scores[1]}`
-      : '',
-  )
+  /** Only whose turn it is, which the tiles already show. */
+  const plainTurn = $derived(awaitingComputer && notice === null)
 
-  const boneyardText = $derived(
-    round
-      ? round.variant === 'block'
-        ? `Boneyard: ${round.boneyard.length}, not used`
-        : `Boneyard: ${round.boneyard.length}`
-      : '',
-  )
+  const stats = $derived.by((): Stat[] => {
+    if (!match || !round) return []
+    const { scores } = match
+    const toPlay = result === null ? round.turn : null
+    return [
+      ...([0, 1] as const).map((seat) => ({
+        label: roleLabel(setup.mode, seat === 0 ? 'first' : 'second'),
+        value: scores[seat],
+        active: seat === toPlay,
+        pulse: true,
+      })),
+      { label: 'Hand', value: match.roundNumber },
+      {
+        // The Block game deals from it once and never touches it again.
+        label: round.variant === 'block' ? 'Unused tiles' : 'Boneyard',
+        value: round.boneyard.length,
+      },
+    ]
+  })
 
   function tileLabel(tile: Tile): string {
     let text = speak(tile)
@@ -517,113 +526,137 @@
       >
     </div>
   {:else if match && round}
-    <p class="status" aria-live="polite">{statusText}</p>
-    <p class="caption">{scoreText}</p>
-
-    <p class="caption">
-      <!-- No ", face down" here: the backs show it, the row's spoken name
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = round}
+    {@const target = match.target}
+    <HudLayout {stats} boardWidth="min(90vw, 55vh, 420px)">
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <p class="caption">
+          <!-- No ", face down" here: the backs show it, the row's spoken name
            says it, and the line was cut off at 400px with it. -->
-      {handLabel(top)}: {round.hands[top].length} · {boneyardText}
-    </p>
-    <div
-      class="opponent"
-      role="group"
-      aria-label={result
-        ? `${handLabel(top)}: ${round.hands[top].map(speak).join(', ') || 'none'}`
-        : `${handLabel(top)}: ${round.hands[top].length}, face down`}
-    >
-      {#each round.hands[top] as tile (tileKey(tile))}
-        {#if result}
-          <span class="tile upright small">
-            <TileFace a={tile[0]} b={tile[1]} />
-          </span>
-        {:else}
-          <span class="tile upright small facedown" aria-hidden="true"></span>
-        {/if}
-      {/each}
-    </div>
+          {handLabel(top)}: {current.hands[top].length} · first to {target}
+        </p>
+        <div
+          class="opponent"
+          role="group"
+          aria-label={result
+            ? `${handLabel(top)}: ${current.hands[top].map(speak).join(', ') || 'none'}`
+            : `${handLabel(top)}: ${current.hands[top].length}, face down`}
+        >
+          {#each current.hands[top] as tile (tileKey(tile))}
+            {#if result}
+              <span class="tile upright small">
+                <TileFace a={tile[0]} b={tile[1]} />
+              </span>
+            {:else}
+              <span class="tile upright small facedown" aria-hidden="true"
+              ></span>
+            {/if}
+          {/each}
+        </div>
 
-    <DominoTable line={round.line} laidLeft={round.laidLeft} />
-
-    <!-- No caption over your own row: it cost a line the 400x600 minimum
+        <DominoTable line={current.line} laidLeft={current.laidLeft} />
+      {/snippet}
+      {#snippet below()}
+        <!-- No caption over your own row: it cost a line the 400x600 minimum
          doesn't have, the tiles show their own count, and the status line
          already says whose turn (and so whose tiles) it is. -->
-    <p class="caption log" aria-live="polite">{logText}</p>
+        <p class="caption log" aria-live="polite">{logText}</p>
 
-    {#if covered}
-      <div class="hand cover">
-        <button class="uncover" bind:this={uncoverButton} onclick={uncover}>
-          Show {name(turn)}'s tiles
-        </button>
-      </div>
-    {:else}
-      <div class="hand" role="group" aria-label={handLabel(bottom)}>
-        {#each round.hands[bottom] as tile, index (tileKey(tile))}
-          {@const key = tileKey(tile)}
-          <button
-            class="tile upright mine"
-            class:playable={humanTurn && bottom === turn && playable.has(key)}
-            class:nofit={humanTurn && bottom === turn && !playable.has(key)}
-            class:selected={selected === key}
-            aria-label={tileLabel(tile)}
-            aria-pressed={selected === key}
-            tabindex={index === focusIndex ? 0 : -1}
-            bind:this={tileButtons[index]}
-            onclick={() => chooseTile(tile, index)}
-            onkeydown={onTileKeydown}
-          >
-            <TileFace a={tile[0]} b={tile[1]} />
-          </button>
-        {/each}
-      </div>
-    {/if}
+        {#if covered}
+          <div class="hand cover">
+            <button class="uncover" bind:this={uncoverButton} onclick={uncover}>
+              Show {name(turn)}'s tiles
+            </button>
+          </div>
+        {:else}
+          <div class="hand" role="group" aria-label={handLabel(bottom)}>
+            {#each current.hands[bottom] as tile, index (tileKey(tile))}
+              {@const key = tileKey(tile)}
+              <button
+                class="tile upright mine"
+                class:playable={humanTurn &&
+                  bottom === turn &&
+                  playable.has(key)}
+                class:nofit={humanTurn && bottom === turn && !playable.has(key)}
+                class:selected={selected === key}
+                aria-label={tileLabel(tile)}
+                aria-pressed={selected === key}
+                tabindex={index === focusIndex ? 0 : -1}
+                bind:this={tileButtons[index]}
+                onclick={() => chooseTile(tile, index)}
+                onkeydown={onTileKeydown}
+              >
+                <TileFace a={tile[0]} b={tile[1]} />
+              </button>
+            {/each}
+          </div>
+        {/if}
 
-    <!-- One reserved slot, shared by the in-hand controls and the end-of-hand
+        <!-- One reserved slot, shared by the in-hand controls and the end-of-hand
          buttons, which are never needed at the same moment. Every group is
          always rendered and only hidden, so nothing moves when a hand ends;
          `inert` keeps the hidden buttons out of the focus order. -->
-    <div class="controls">
-      <div
-        class="choices row"
-        class:hidden={result !== null}
-        inert={result !== null}
-      >
-        <button
-          class="end"
-          bind:this={leftEndButton}
-          disabled={!selectedEnds.includes('left')}
-          aria-label={endLabel('left')}
-          onclick={() => chooseEnd('left')}
-        >
-          ◀ {selectedEnds.includes('left') ? 'Play here' : open ? open[0] : '–'}
-        </button>
-        <button disabled={!mayDraw} onclick={draw}>Draw</button>
-        <button disabled={!mayPass} onclick={pass}>Pass</button>
-        <button
-          class="end"
-          disabled={!selectedEnds.includes('right')}
-          aria-label={endLabel('right')}
-          onclick={() => chooseEnd('right')}
-        >
-          {selectedEnds.includes('right') ? 'Play here' : open ? open[1] : '–'} ▶
-        </button>
-      </div>
-      <div
-        class="choices row endgame"
-        class:hidden={!roundOver}
-        inert={!roundOver}
-      >
-        <button onclick={nextHand}>Next Hand</button>
-      </div>
-      <div
-        class="choices row endgame"
-        class:hidden={!matchOver}
-        inert={!matchOver}
-      >
-        <button onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+        <div class="controls">
+          <div
+            class="choices row"
+            class:hidden={result !== null}
+            inert={result !== null}
+          >
+            <button
+              class="end"
+              bind:this={leftEndButton}
+              disabled={!selectedEnds.includes('left')}
+              aria-label={endLabel('left')}
+              onclick={() => chooseEnd('left')}
+            >
+              ◀ {selectedEnds.includes('left')
+                ? 'Play here'
+                : open
+                  ? open[0]
+                  : '–'}
+            </button>
+            <button disabled={!mayDraw} onclick={draw}>Draw</button>
+            <button disabled={!mayPass} onclick={pass}>Pass</button>
+            <button
+              class="end"
+              disabled={!selectedEnds.includes('right')}
+              aria-label={endLabel('right')}
+              onclick={() => chooseEnd('right')}
+            >
+              {selectedEnds.includes('right')
+                ? 'Play here'
+                : open
+                  ? open[1]
+                  : '–'} ▶
+            </button>
+          </div>
+          <div
+            class="choices row endgame"
+            class:hidden={!roundOver}
+            inert={!roundOver}
+          >
+            <button onclick={nextHand}>Next Hand</button>
+          </div>
+          <div
+            class="choices row endgame"
+            class:hidden={!matchOver}
+            inert={!matchOver}
+          >
+            <button onclick={playAgain}>Play Again</button>
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -641,6 +674,7 @@
     align-items: center;
     /* Tight: the Play screen has to fit the 400x600 minimum. */
     gap: 4px;
+    --hud-gap: 4px;
     width: 100%;
     color: var(--game-text);
     /* The shared board rule. The table takes the width and two thirds of it

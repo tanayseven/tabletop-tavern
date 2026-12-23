@@ -158,10 +158,8 @@ export function matchText(game: Game, nameOf: NameOf): string {
   return `${board} · ${nameOf(0)} ${game.scores[0]}, ${nameOf(1)} ${game.scores[1]}`
 }
 
-/** Every set counted in words, the queen, and any penalties owed. */
-export function piecesText(game: Game, nameOf: NameOf): string {
-  const set = (c: Colour) =>
-    `${COLOUR_NAME[c]} ${onBoard(game, c)} (${nameOf(seatOf(game, c))})`
+/** Where the queen is, and any penalties owed. */
+function queenAndDebts(game: Game, nameOf: NameOf): [string, ...string[]] {
   const q = game.queen
   const queen =
     q.state === 'board'
@@ -172,6 +170,20 @@ export function piecesText(game: Game, nameOf: NameOf): string {
   const owed = ([0, 1] as const)
     .filter((s) => game.due[s] > 0)
     .map((s) => `${nameOf(s)} owes ${plural(game.due[s], 'penalty coin')}`)
+  return [queen, ...owed]
+}
+
+/** The same without the coin counts, for a screen that has them elsewhere. */
+export function queenText(game: Game, nameOf: NameOf): string {
+  const [queen, ...owed] = queenAndDebts(game, nameOf)
+  return [queen[0].toUpperCase() + queen.slice(1), ...owed].join(' · ')
+}
+
+/** Every set counted in words, the queen, and any penalties owed. */
+export function piecesText(game: Game, nameOf: NameOf): string {
+  const set = (c: Colour) =>
+    `${COLOUR_NAME[c]} ${onBoard(game, c)} (${nameOf(seatOf(game, c))})`
+  const [queen, ...owed] = queenAndDebts(game, nameOf)
   return [`On the board: ${set('W')}, ${set('B')}, ${queen}`, ...owed].join(
     ' · ',
   )

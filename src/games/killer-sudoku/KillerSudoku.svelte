@@ -1,4 +1,6 @@
 <script lang="ts">
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import BoardGrid from './BoardGrid.svelte'
@@ -8,7 +10,8 @@
     erase,
     isSolved,
     newGame,
-    statusText,
+    cellsLeft,
+    statusParts,
     type Game,
   } from './game'
   import type { Digit } from './grid'
@@ -37,9 +40,17 @@
   let newPuzzleButton = $state<HTMLButtonElement>()
 
   const solved = $derived(game !== null && isSolved(game))
-  const status = $derived(
-    building ? 'Building a puzzle…' : game ? statusText(game) : '',
+  const parts = $derived(
+    building
+      ? { count: '', note: 'Building a puzzle…' }
+      : game
+        ? statusParts(game)
+        : { count: '', note: '' },
   )
+  // The tile is there while a puzzle is built, so the board never moves.
+  const stats = $derived<Stat[]>([
+    { label: 'Cells left', value: game ? cellsLeft(game) : '–' },
+  ])
 
   /** Bumped by every build and on leaving, so a stale build is dropped. */
   let build = 0
@@ -138,25 +149,42 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <!-- The board is always there, empty while a puzzle is built, so its
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class="sr-only">{parts.count}</span><span class="note"
+            >{parts.note}</span
+          >
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <!-- The board is always there, empty while a puzzle is built, so its
          space never moves. -->
-    <BoardGrid {game} {building} bind:selected bind:boardEl />
-
-    <!-- The pad and the end-of-puzzle buttons share one space, reserved from
+        <BoardGrid {game} {building} bind:selected bind:boardEl />
+      {/snippet}
+      {#snippet below()}
+        <!-- The pad and the end-of-puzzle buttons share one space, reserved from
          the start, so the board never moves when one gives way to the other.
          Each is hidden with visibility and `inert` rather than removed. -->
-    <div class="controls">
-      <NumberPad onplace={place} onerase={clear} hidden={solved} {building} />
+        <div class="controls">
+          <NumberPad
+            onplace={place}
+            onerase={clear}
+            hidden={solved}
+            {building}
+          />
 
-      <div class="endgame" class:hidden={!solved} inert={!solved}>
-        <button bind:this={newPuzzleButton} onclick={newPuzzle}
-          >New Puzzle</button
-        >
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+          <div class="endgame" class:hidden={!solved} inert={!solved}>
+            <button bind:this={newPuzzleButton} onclick={newPuzzle}
+              >New Puzzle</button
+            >
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -164,6 +192,7 @@
   /* Same shape as the Sudoku screens. The board takes the --game-* set; the
      buttons around it stay on the shell roles. */
   .game {
+    --hud-gap: var(--gap-grid);
     /* The one sizing rule every square board in the app shares: cells come
        out at about 44px in the default window and 35px at the minimum. */
     --board-size: min(90vw, 55vh, 420px);
@@ -173,6 +202,13 @@
     gap: var(--gap-grid);
     width: 100%;
     color: var(--game-text);
+  }
+
+  /* Room for the tile above the board at the 400x600 minimum. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 12px;
+    }
   }
 
   h2 {
@@ -233,6 +269,15 @@
     font-size: 1rem;
     cursor: pointer;
     text-decoration: underline;
+  }
+
+  /* Written to follow the count, which only screen readers hear here. */
+  .note {
+    display: inline-block;
+  }
+
+  .note::first-letter {
+    text-transform: uppercase;
   }
 
   .status {

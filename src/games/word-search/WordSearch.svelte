@@ -1,4 +1,6 @@
 <script lang="ts">
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { tick } from 'svelte'
   import { router } from '../../lib/router.svelte'
   import {
@@ -6,7 +8,7 @@
     isSolved,
     newGame,
     select,
-    statusText,
+    statusParts,
     tap,
     type Game,
   } from './game'
@@ -35,7 +37,19 @@
   let newPuzzleButton = $state<HTMLButtonElement>()
 
   const solved = $derived(game !== null && isSolved(game))
-  const status = $derived(game ? statusText(game) : '')
+  const parts = $derived(game ? statusParts(game) : { count: '', note: '' })
+  const stats = $derived<Stat[]>(
+    game
+      ? [
+          {
+            label: 'Words found',
+            value: game.found.length,
+            unit: `of ${game.puzzle.placements.length}`,
+            pulse: true,
+          },
+        ]
+      : [],
+  )
 
   function chooseDifficulty(level: PuzzleDifficulty) {
     difficulty = level
@@ -107,44 +121,74 @@
     </div>
     <button class="back" onclick={goBack}>Back</button>
   {:else}
-    <!-- Keyed on the game, which is a new object after every action that
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout
+      {stats}
+      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 246px - var(--hud-row)))"
+    >
+      {#snippet above()}
+        <!-- Keyed on the game, which is a new object after every action that
          changes anything: the text is re-inserted even when it repeats (the
          same rejected selection twice), so it is announced again. -->
-    <p class="status" aria-live="polite">
-      {#key game}<span>{status}</span>{/key}
-    </p>
-
-    <!-- Keyed on the puzzle, so a new one starts with focus on its first
+        <p class="status" aria-live="polite">
+          {#key game}<span
+              >{parts.note}<span class="sr-only">{parts.count}</span></span
+            >{/key}
+        </p>
+      {/snippet}
+      <!-- Beside the tile when it is above the grid, so the pair takes one
+           row. Hidden here because the word list's heading reads it out. -->
+      {#snippet actions()}
+        <span class="theme" aria-hidden="true">{current.puzzle.theme}</span>
+      {/snippet}
+      {#snippet surface()}
+        <div class="sized">
+          <!-- Keyed on the puzzle, so a new one starts with focus on its first
          letter. -->
-    {#key game.puzzle}
-      <LetterGrid
-        bind:this={grid}
-        {game}
-        disabled={solved}
-        ontap={(cell) => game && (game = tap(game, cell))}
-        onselect={(from, to) => game && (game = select(game, from, to))}
-        oncancel={() => game && (game = cancel(game))}
-      />
-    {/key}
+          {#key current.puzzle}
+            <LetterGrid
+              bind:this={grid}
+              game={current}
+              disabled={solved}
+              ontap={(cell) => game && (game = tap(game, cell))}
+              onselect={(from, to) => game && (game = select(game, from, to))}
+              oncancel={() => game && (game = cancel(game))}
+            />
+          {/key}
+        </div>
+      {/snippet}
+      {#snippet below()}
+        <WordList game={current} titled={false} />
 
-    <WordList {game} />
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column
+        <!-- Always rendered, only hidden, so the row keeps its space in the column
          and the grid never moves when the last word is found. `inert` keeps
          the hidden buttons out of the focus order and the accessibility tree. -->
-    <div class="endgame" class:hidden={!solved} inert={!solved}>
-      <button bind:this={newPuzzleButton} onclick={newPuzzle}>New Puzzle</button
-      >
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="endgame" class:hidden={!solved} inert={!solved}>
+          <button bind:this={newPuzzleButton} onclick={newPuzzle}
+            >New Puzzle</button
+          >
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
 <style>
+  /* In a short window with the tile above the board, the board gives up the
+     height the tile takes. */
+  .sized {
+    --board-size: var(--hud-board);
+    display: contents;
+  }
+
   /* Same shape as the other solo puzzles. The grid and word list take the
      --game-* set; the buttons around them stay on the shell roles. */
   .game {
     /* The one sizing rule every square board in the app shares. */
+    --hud-gap: 6px;
     --board-size: min(90vw, 55vh, 420px);
     display: flex;
     flex-direction: column;
@@ -251,6 +295,12 @@
     min-height: 2.5em;
     max-width: 440px;
     text-align: center;
+  }
+
+  .theme {
+    font-size: 0.9rem;
+    line-height: 1.2;
+    font-weight: 600;
   }
 
   /* --- Under the list ---------------------------------------------------- */

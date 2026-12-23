@@ -450,9 +450,11 @@
             respects the system setting.
           </li>
           <li>
-            A scoreboard showing each side's remaining score and legs won, a
-            line listing this turn's darts, and a status line describing every
-            dart, bust and result.
+            A tile for each side showing its remaining score large and its legs
+            won small, to the right of the board when the window has room for
+            both, and in a row directly above it when it doesn't, a line listing
+            this turn's darts, and a status line describing every dart, bust and
+            result.
           </li>
           <li>"Play Again" and "Back to Menu" once the match ends.</li>
           <li>
@@ -723,9 +725,9 @@
             winner and the legs score.
           </li>
           <li>
-            The scoreboard shows both sides' names, remaining scores and legs
-            won, with the side to throw marked by the word "Throwing" as well as
-            a highlighted border, so the turn is never shown by colour alone.
+            The tiles show both sides' names, remaining scores and legs won,
+            with the side to throw marked by a pointer as well as a heavier
+            ring, so the turn is never shown by colour alone.
           </li>
           <li>
             A line under the board lists the darts of the current visit, and
@@ -889,7 +891,7 @@
           large as fits in nine-tenths of the window's width and a little over
           half its height, and never more than the shared maximum. In the
           default portrait window (600×900) that is the maximum, 420 pixels; at
-          the 400×600 minimum it is about 210 pixels, not the 330 the shared
+          the 400×600 minimum it is about 235 pixels, not the 330 the shared
           rule would give, because Darts carries more below its board than any
           other game (the aim and visit lines and the aim row) and at the shared
           size the column would overflow and scroll the board away as the player
@@ -913,11 +915,11 @@
           and 8 at the minimum, which stays legible.
         </p>
         <p>
-          Below the status line sits the scoreboard (one short row of two
-          boxes), then the board, then the aim and visit lines, the aim row
-          (target list and Throw) and the end-of-match row. In the default
-          window this all fits without scrolling. At 400×600 the column is
-          tight: the app should place the end-of-match buttons in the same
+          Below the status line sit the two score tiles (beside the board
+          instead, when they fit), then the board, then the aim and visit lines,
+          the aim row (target list and Throw) and the end-of-match row. In the
+          default window this all fits without scrolling. At 400×600 the column
+          is tight: the app should place the end-of-match buttons in the same
           reserved space as the aim row, with one of the two hidden at any time,
           rather than stacking both. Nothing is ever inserted into the column
           during play, so the board never moves while a player is aiming. The

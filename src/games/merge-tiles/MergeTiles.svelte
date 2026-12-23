@@ -10,6 +10,7 @@
     type Game,
   } from './game'
   import Board from './Board.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import Directions from './Directions.svelte'
   import { tick } from 'svelte'
   import type { Rng } from '../shared/difficulty'
@@ -40,6 +41,11 @@
         ? `Keep going. Score ${game.score}.`
         : report(game),
   )
+
+  const stats = $derived([
+    { label: 'Score', value: game.score, pulse: true },
+    { label: 'Moves', value: game.moves },
+  ])
 
   /** Every input -- key, swipe or button -- ends up here. */
   function slide(direction: Direction) {
@@ -97,37 +103,41 @@
 <svelte:window {onkeydown} />
 
 <div class="game">
-  <p class="status" aria-live="polite">{statusText}</p>
+  <HudLayout {stats}>
+    {#snippet above()}
+      <p class="status" aria-live="polite">{statusText}</p>
+    {/snippet}
+    {#snippet actions()}
+      <button class="tool" onclick={deal}>Restart</button>
+    {/snippet}
+    {#snippet surface()}
+      <Board
+        cells={game.cells}
+        spawned={game.spawned}
+        merged={game.merged}
+        onswipe={slide}
+      />
+    {/snippet}
+    {#snippet below()}
+      <Directions disabled={ended} onslide={slide} bind:el={directionsEl} />
 
-  <div class="toolbar">
-    <span class="readout">Score {game.score} · Moves {game.moves}</span>
-    <button class="tool" onclick={deal}>Restart</button>
-  </div>
-
-  <Board
-    cells={game.cells}
-    spawned={game.spawned}
-    merged={game.merged}
-    onswipe={slide}
-  />
-
-  <Directions disabled={ended} onslide={slide} bind:el={directionsEl} />
-
-  <!-- Always rendered, only hidden, so the row keeps its space in the column
+      <!-- Always rendered, only hidden, so the row keeps its space in the column
        and the board doesn't move when the game is won or lost. `inert` keeps
        the hidden buttons out of the focus order and the accessibility tree. -->
-  <div
-    class="endgame"
-    class:hidden={!ended}
-    inert={!ended}
-    bind:this={endgameEl}
-  >
-    {#if game.phase === 'won'}
-      <button onclick={resume}>Keep Going</button>
-    {/if}
-    <button onclick={deal}>Play Again</button>
-    <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-  </div>
+      <div
+        class="endgame"
+        class:hidden={!ended}
+        inert={!ended}
+        bind:this={endgameEl}
+      >
+        {#if game.phase === 'won'}
+          <button onclick={resume}>Keep Going</button>
+        {/if}
+        <button onclick={deal}>Play Again</button>
+        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+      </div>
+    {/snippet}
+  </HudLayout>
 </div>
 
 <style>
@@ -154,23 +164,6 @@
     min-height: 2.6em;
     max-width: var(--board-size);
     text-align: center;
-  }
-
-  .toolbar {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: var(--board-size);
-    white-space: nowrap;
-  }
-
-  .readout {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .tool,

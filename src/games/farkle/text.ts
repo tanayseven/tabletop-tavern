@@ -77,21 +77,28 @@ export function statusLine(game: Game, names: Names): string {
 }
 
 /**
- * The turn line: the turn total, what the chosen dice are worth (or that they
- * aren't a scoring set), and how many dice the next roll would use.
+ * What the chosen dice are worth (or that they aren't a scoring set), and how
+ * many dice the next roll would use.
  */
-export function turnLine(game: Game): string {
+export function choiceLine(game: Game): string {
   if (game.phase === 'over') return 'Game over.'
-  if (game.phase === 'roll') return 'Turn total: 0 · Next roll: 6 dice'
-
-  const total = `Turn total: ${points(game.turnTotal)}`
-  if (chosenIndices(game).length === 0) {
-    return `${total} · Choose scoring dice`
-  }
+  if (game.phase === 'roll') return 'Next roll: 6 dice'
+  if (chosenIndices(game).length === 0) return 'Choose scoring dice'
   const score = choiceScore(game)
-  if (score === null) return `${total} · Chosen: not a scoring set`
+  if (score === null) return 'Chosen: not a scoring set'
   const next = isHotDice(game)
-    ? 'hot dice, next roll: 6 dice'
-    : `next roll: ${nextRollSize(game)} ${nextRollSize(game) === 1 ? 'die' : 'dice'}`
-  return `${total} · Chosen: ${points(score)} · ${next[0].toUpperCase()}${next.slice(1)}`
+    ? 'Hot dice, next roll: 6 dice'
+    : `Next roll: ${nextRollSize(game)} ${nextRollSize(game) === 1 ? 'die' : 'dice'}`
+  return `Chosen: ${points(score)} · ${next}`
+}
+
+/** The turn total: nothing until the turn's first roll. */
+export function turnPoints(game: Game): number {
+  return game.phase === 'choose' ? game.turnTotal : 0
+}
+
+/** The turn total and the choice, for a screen that says both on one line. */
+export function turnLine(game: Game): string {
+  if (game.phase === 'over') return choiceLine(game)
+  return `Turn total: ${points(turnPoints(game))} · ${choiceLine(game)}`
 }

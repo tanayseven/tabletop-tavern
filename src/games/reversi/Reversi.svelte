@@ -19,6 +19,9 @@
   } from '../shared/setup'
   import type { Difficulty } from '../shared/difficulty'
   import { router } from '../../lib/router.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import { versusStats } from '../shared/hud/versus.svelte'
   import { chooseMove, DIFFICULTIES } from './ai'
   import Board from './Board.svelte'
   import {
@@ -98,9 +101,21 @@
     return mover
   })
 
-  const countText = $derived(
-    `Dark ${tally.dark} · Light ${tally.light} · Empty ${tally.empty}`,
-  )
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(!over && !game.passed)
+
+  const stats = $derived<Stat[]>([
+    ...versusStats(
+      setup,
+      (mark) => SIDE_LABEL[mark === MARK_OF.dark ? 'dark' : 'light'],
+      (mark) => {
+        const value = tally[mark === MARK_OF.dark ? 'dark' : 'light']
+        return { value, unit: value === 1 ? 'disc' : 'discs' }
+      },
+      over ? null : MARK_OF[turn],
+    ),
+    { label: 'Empty', value: tally.empty },
+  ])
 
   function choose(mode: Mode) {
     setup = { ...setup, mode }
@@ -257,27 +272,34 @@
       </button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          <span class:sr-only={plainTurn}>{statusText}</span>
+        </p>
+      {/snippet}
 
-    <Board
-      board={game.board}
-      lastMove={game.lastMove}
-      {targets}
-      bind:cursor
-      onactivate={activate}
-    />
+      {#snippet surface()}
+        <Board
+          board={game.board}
+          lastMove={game.lastMove}
+          {targets}
+          bind:cursor
+          onactivate={activate}
+        />
+      {/snippet}
 
-    <!-- Always present, so it never appears mid-game and pushes the board. -->
-    <p class="count">{countText}</p>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          Inserting it at game over grew the centred column and shunted the board
          upwards mid-game. `inert` keeps the hidden buttons out of the focus
          order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -290,6 +312,7 @@
      pre-game screens stay on the shell tokens while the board takes the
      --game-* set. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -387,16 +410,6 @@
     text-align: center;
   }
 
-  /* Muted caption text, so it takes the shell's secondary rather than a game
-     token. One short line that fits at 400px wide. */
-  .count {
-    margin: 0;
-    font-size: var(--fs-note);
-    color: var(--text-muted);
-    text-align: center;
-    white-space: nowrap;
-  }
-
   .back {
     padding: 8px 16px;
     border: none;
@@ -409,6 +422,14 @@
 
   .back:hover {
     color: var(--text);
+  }
+
+  /* Short windows put the stats above the board too: every row gives up a
+     little, so the endgame buttons still fit. */
+  @media (max-height: 700px) {
+    .game {
+      --hud-gap: 12px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -18,6 +18,8 @@
     type Point,
     type TargetId,
   } from './board'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import DartboardFace from './DartboardFace.svelte'
   import { HALF } from './drawing'
   import {
@@ -94,6 +96,17 @@
   const statusText = $derived(game ? statusLine(game, names, paused) : '')
   const visitText = $derived(game ? visitLine(game) : '')
   const aimText = $derived(game ? aimLine(game, names) : '')
+
+  const stats = $derived<Stat[]>(
+    game
+      ? SEATS.map((seat) => ({
+          label: names[seat],
+          value: game!.match.leg.remaining[seat],
+          detail: `Legs ${game!.match.legsWon[seat]}`,
+          active: !over && game!.match.leg.toThrow === seat,
+        }))
+      : [],
+  )
 
   const darts = $derived(game?.match.leg.darts ?? [])
   const sight = $derived<Point | null>(
@@ -363,69 +376,77 @@
       <button onclick={() => order(false)}>Throw second</button>
     </div>
   {:else if game}
-    <p class="status" aria-live="polite">{statusText}</p>
-
-    <div class="scoreboard">
-      {#each SEATS as seat (seat)}
-        {@const throwing = !over && game.match.leg.toThrow === seat}
-        <div class="seat" class:throwing>
-          <span class="seat-name">{names[seat]}</span>
-          <span class="seat-score">{game.match.leg.remaining[seat]}</span>
-          <span class="seat-legs">Legs {game.match.legsWon[seat]}</span>
-          <span class="seat-turn">{throwing ? 'Throwing' : ''}</span>
-        </div>
-      {/each}
-    </div>
-
-    <button
-      bind:this={boardEl}
-      class="board"
-      aria-label={`Dartboard. ${aimText} Tap or click to move the aim, arrow keys to nudge it, Enter or Space to throw.`}
-      onclick={aimAt}
-      onkeydown={nudge}
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <!-- Darts carries more below its board than the other games (two readout
+         lines, the aim row), so 55vh alone overflows the stage below ~900px
+         tall. 326px is the game header plus everything else in this column;
+         the tiles add their own height when they sit above the board. -->
+    <HudLayout
+      {stats}
+      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 326px - var(--hud-row)))"
     >
-      <DartboardFace
-        {darts}
-        flight={game.phase === 'flight' && game.flight
-          ? { at: game.flight, left: game.wait / FLIGHT_STEPS }
-          : null}
-        {sight}
-        {aimPoint}
-      />
-    </button>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{statusText}</p>
+      {/snippet}
 
-    <p class="line">{aimText}</p>
-    <p class="line">{visitText}</p>
+      {#snippet surface()}
+        <button
+          bind:this={boardEl}
+          class="board"
+          aria-label={`Dartboard. ${aimText} Tap or click to move the aim, arrow keys to nudge it, Enter or Space to throw.`}
+          onclick={aimAt}
+          onkeydown={nudge}
+        >
+          <DartboardFace
+            {darts}
+            flight={current.phase === 'flight' && current.flight
+              ? { at: current.flight, left: current.wait / FLIGHT_STEPS }
+              : null}
+            {sight}
+            {aimPoint}
+          />
+        </button>
+      {/snippet}
 
-    <!-- The aim row and the end-of-match row share one reserved slot, one of
+      {#snippet below()}
+        <p class="line">{aimText}</p>
+        <p class="line">{visitText}</p>
+
+        <!-- The aim row and the end-of-match row share one reserved slot, one of
          them hidden at any time, so nothing is ever inserted into the column
          and the board never moves. Hidden rows are inert, so they stay out of
          the focus order and the accessibility tree. -->
-    <div class="slot">
-      <div class="aim-row" class:hidden={over} inert={over}>
-        <select
-          aria-label="Aim at"
-          value={chosen}
-          disabled={!canAim}
-          onchange={pickTarget}
-        >
-          <option value="">Choose a target…</option>
-          {#each TARGETS as id (id)}
-            <option value={id}>{targetName(id)}</option>
-          {/each}
-        </select>
-        <button class="primary" disabled={!canAim} onclick={throwNow}
-          >Throw</button
-        >
-        <button aria-pressed={paused} onclick={togglePause}
-          >{paused ? 'Resume' : 'Pause'}</button
-        >
-      </div>
-      <div class="choices row endgame" class:hidden={!over} inert={!over}>
-        <button onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+        <div class="slot">
+          <div class="aim-row" class:hidden={over} inert={over}>
+            <select
+              aria-label="Aim at"
+              value={chosen}
+              disabled={!canAim}
+              onchange={pickTarget}
+            >
+              <option value="">Choose a target…</option>
+              {#each TARGETS as id (id)}
+                <option value={id}>{targetName(id)}</option>
+              {/each}
+            </select>
+            <button class="primary" disabled={!canAim} onclick={throwNow}
+              >Throw</button
+            >
+            <button aria-pressed={paused} onclick={togglePause}
+              >{paused ? 'Resume' : 'Pause'}</button
+            >
+          </div>
+          <div class="choices row endgame" class:hidden={!over} inert={!over}>
+            <button onclick={playAgain}>Play Again</button>
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -437,6 +458,7 @@
   /* The playing surface draws from the --game-* set; the pre-game screens are
      chrome, so their buttons stay on the shell's roles. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -559,71 +581,12 @@
     min-height: 2.6em;
     max-width: min(90vw, 420px);
   }
-
-  .scoreboard {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto;
-    gap: 8px;
-    width: min(90vw, 420px);
-  }
-
-  .seat {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-rows: auto auto;
-    align-items: baseline;
-    min-width: 0;
-    min-height: 0;
-    padding: 4px 10px;
-    border: 2px solid var(--border);
-    background: var(--game-bg);
-  }
-
-  /* The thrower is marked by the word "Throwing" and a heavier border, so the
-     turn is never shown by colour alone. */
-  .seat.throwing {
-    border-color: var(--game-win-highlight);
-    box-shadow: inset 0 0 0 2px var(--game-win-highlight);
-  }
-
-  .seat-name {
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .seat-score {
-    font-size: 1.5rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .seat-legs,
-  .seat-turn {
-    font-size: 0.875rem;
-    color: var(--text-muted);
-    min-height: 1.2em;
-  }
-
-  .seat-turn {
-    text-align: right;
-    font-weight: 600;
-    color: var(--game-text);
-  }
-
   .board {
     display: block;
     padding: 0;
     border: none;
     background: none;
-    /* The shared square-board rule, plus one more cap: Darts carries more
-       below its board than the other games (two readout lines, the aim row),
-       so 55vh alone overflows the stage below ~900px tall -- by 111px at the
-       400x600 minimum -- and clicking Throw scrolled the board away. 392px is
-       the game header plus everything else in this column. */
-    width: min(90vw, 55vh, calc(100vh - 392px), 420px);
+    width: var(--hud-board);
     aspect-ratio: 1;
     flex: none;
     cursor: crosshair;

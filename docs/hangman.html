@@ -526,7 +526,8 @@
           </li>
           <li>
             A six-part drawing (head, body, two arms, two legs) that grows with
-            each wrong guess, and a written count of wrong guesses beside it.
+            each wrong guess, with the wrong letters listed under it and a tile
+            counting them.
           </li>
           <li>
             In Player vs Player: a coin toss, a screen for typing the secret
@@ -861,11 +862,11 @@
           nine-tenths of the window width, a little over half its height, or 420
           pixels) sets the <em>width</em> of the playing column instead: the
           drawing, the word and the keyboard all share it. From top to bottom
-          the game screen holds the status line, the tally, the category, the
-          drawing, the wrong-guess count, the row of blanks, the on-screen
-          keyboard, and the end-of-round buttons. The column is centred with
-          automatic side margins, and nothing is centred vertically in a way
-          that could push content off the top.
+          the game screen holds the status line, the category, the tiles for the
+          tally and the wrong guesses, the drawing, the wrong letters, the row
+          of blanks, the on-screen keyboard, and the end-of-round buttons. The
+          column is centred with automatic side margins, and nothing is centred
+          vertically in a way that could push content off the top.
         </p>
         <p>
           <strong>The keyboard</strong> is a grid of 7 columns and 4 rows (A–G,
@@ -889,8 +890,8 @@
           one thing that shrinks first. At the default size it is about 200
           pixels tall; at 400 by 600 it comes down to roughly 120, which still
           shows all six parts clearly. Adding up the fixed parts at the minimum
-          — header, status, tally, category, wrong-guess count, word, four key
-          rows, and the button row — leaves about that much, so the screen fits
+          — header, status, category, tiles, wrong letters, word, four key rows,
+          and the button row — leaves about that much, so the screen fits
           without scrolling, but only just. Hangman therefore sits comfortably
           in the portrait window and does not strain it; if the drawing ever
           needs to be bigger, it is the tally line that should move, not the

@@ -460,7 +460,10 @@
           </li>
           <li>
             A scorecard with every player's strokes per hole, the running totals
-            and par, and a status line for every event.
+            and par, a status line for every event, and tiles for the hole, the
+            stroke and par, the aim and the power, to the right of the course
+            when the window has room for both, and in a row directly above it
+            when it doesn't.
           </li>
           <li>
             "Play Again" and "Back to Menu" once the last hole is finished, and
@@ -971,17 +974,16 @@
             minimum.
           </li>
           <li>
-            Under the course sit one line of readout (hole, par, stroke, aim and
-            power), the row of five aim-and-putt buttons, the scorecard and the
-            end-of-round buttons. The scorecard for nine holes and four players
-            is about 380 pixels wide at the 14-pixel text size, so at 400 wide
-            it switches to short labels ("H1", "P1") rather than scrolling
-            sideways. The end-of-round row is always present and hidden until
-            the round ends, so the column never jumps.
+            Under the course sit the row of five aim-and-putt buttons, the
+            scorecard and the end-of-round buttons. The scorecard for nine holes
+            and four players is about 380 pixels wide at the 14-pixel text size,
+            so at 400 wide it switches to short labels ("H1", "P1") rather than
+            scrolling sideways. The end-of-round row is always present and
+            hidden until the round ends, so the column never jumps.
           </li>
           <li>
             <strong>This game strains the 400×600 minimum, by height.</strong>
-            Course, status, readout, buttons and scorecard add up to about 600
+            Course, status, tiles, buttons and scorecard add up to about 600
             pixels with four players. At the minimum, the scorecard is folded
             into a "Scorecard" button that shows it over the course while held
             open, and the aim buttons shrink to icons with labels kept for

@@ -22,6 +22,7 @@
     undo,
     type Table,
   } from './table'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import KlondikeTable from './KlondikeTable.svelte'
 
   /**
@@ -114,34 +115,47 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <div class="toolbar">
-      <!-- Leaving mid-game is allowed: a game of patience can stall with no
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = table}
+    <HudLayout
+      stats={[{ label: 'Moves', value: game.moves }]}
+      boardWidth="100%"
+      column={682}
+    >
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
+      {/snippet}
+      {#snippet actions()}
+        <!-- Leaving mid-game is allowed: a game of patience can stall with no
            way forward, and making the player finish it would trap them. -->
-      <button onclick={newDeal}>New Deal</button>
-      <button disabled={!canUndo(table)} onclick={(event) => act(undo, event)}
-        >Undo</button
-      >
-      <span class="moves">Moves: {game.moves}</span>
-    </div>
-
-    <KlondikeTable
-      {table}
-      onstock={(event) => act(clickStock, event)}
-      onwaste={(event) => act(clickWaste, event)}
-      onfoundation={(suit, event) =>
-        act((t) => clickFoundation(t, suit), event)}
-      oncolumn={(c, i, event) => act((t) => clickColumn(t, c, i), event)}
-    />
-
-    <!-- Always rendered, only hidden, so the row keeps its space and the table
+        <button class="tool" onclick={newDeal}>New Deal</button>
+        <button
+          class="tool"
+          disabled={!canUndo(current)}
+          onclick={(event) => act(undo, event)}>Undo</button
+        >
+      {/snippet}
+      {#snippet surface()}
+        <KlondikeTable
+          table={current}
+          onstock={(event) => act(clickStock, event)}
+          onwaste={(event) => act(clickWaste, event)}
+          onfoundation={(suit, event) =>
+            act((t) => clickFoundation(t, suit), event)}
+          oncolumn={(c, i, event) => act((t) => clickColumn(t, c, i), event)}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space and the table
          doesn't jump at the win. `inert` keeps the hidden buttons out of the
          focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!won} inert={!won}>
-      <button onclick={newDeal}>Deal Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!won} inert={!won}>
+          <button onclick={newDeal}>Deal Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -179,7 +193,7 @@
   }
 
   .choices button,
-  .toolbar button {
+  .tool {
     padding: var(--pad-btn);
     border: 1px solid var(--border);
     background: var(--btn);
@@ -203,17 +217,17 @@
   }
 
   .choices button:hover,
-  .toolbar button:hover:not(:disabled) {
+  .tool:hover:not(:disabled) {
     background: var(--btn-hover);
   }
 
   .choices button:active,
-  .toolbar button:active:not(:disabled) {
+  .tool:active:not(:disabled) {
     background: var(--btn-active);
     color: var(--btn-active-text);
   }
 
-  .toolbar button:disabled {
+  .tool:disabled {
     color: var(--text-muted);
     cursor: default;
   }
@@ -258,25 +272,14 @@
     text-align: center;
   }
 
-  .toolbar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .toolbar button {
+  .tool {
     padding: 6px 14px;
     font-size: 1rem;
   }
 
-  .moves {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-muted);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .choices button,
-    .toolbar button {
+    .tool {
       transition: none;
     }
   }

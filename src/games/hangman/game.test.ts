@@ -18,7 +18,6 @@ import {
   slots,
   spokenWord,
   statusText,
-  tallyText,
   toLetter,
   UNCOMMON,
   wordsAt,
@@ -321,7 +320,7 @@ describe('score', () => {
     let tally = score(EMPTY_TALLY, 'won', null)
     tally = score(tally, 'lost', null)
     tally = score(tally, 'won', null)
-    expect(tallyText(tally, true)).toBe('Solved 2 of 3')
+    expect(tally).toMatchObject({ solved: 2, played: 3 })
   })
 
   it('gives a solved word to the guesser', () => {
@@ -330,12 +329,6 @@ describe('score', () => {
 
   it('gives an unsolved word to the setter', () => {
     expect(score(EMPTY_TALLY, 'lost', 'p1')).toMatchObject({ p1: 1, p2: 0 })
-  })
-
-  it('shows both players in the two-player tally', () => {
-    expect(tallyText({ ...EMPTY_TALLY, p1: 2, p2: 1 }, false)).toBe(
-      'Player 1: 2 · Player 2: 1',
-    )
   })
 })
 

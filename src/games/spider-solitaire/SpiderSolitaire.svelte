@@ -15,6 +15,7 @@
     undo,
     type Table,
   } from './table'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import SpiderTable from './SpiderTable.svelte'
 
   /**
@@ -36,6 +37,16 @@
   const won = $derived(game ? isWon(game) : false)
   const status = $derived(table ? statusText(table) : '')
   const remembered = lastSuits()
+
+  const stats = $derived([
+    { label: 'Moves', value: game?.moves ?? 0 },
+    {
+      label: 'Runs',
+      value: game?.completed.length ?? 0,
+      unit: `of ${RUNS_TO_WIN}`,
+      pulse: true,
+    },
+  ])
 
   function begin(suits: SuitCount) {
     rememberSuits(suits)
@@ -104,33 +115,41 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{status}</p>
-
-    <div class="toolbar">
-      <!-- Leaving mid-game is allowed: a game of patience can stall with no
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = table}
+    <HudLayout {stats} column={612} boardWidth="100%">
+      {#snippet above()}
+        <p class="status" aria-live="polite">{status}</p>
+      {/snippet}
+      {#snippet actions()}
+        <!-- Leaving mid-game is allowed: a game of patience can stall with no
            way forward, and making the player finish it would trap them. -->
-      <button onclick={newDeal}>New Deal</button>
-      <button disabled={!canUndo(table)} onclick={(event) => act(undo, event)}
-        >Undo</button
-      >
-      <span class="count">Moves: {game.moves}</span>
-      <span class="count">Runs: {game.completed.length} of {RUNS_TO_WIN}</span>
-    </div>
-
-    <SpiderTable
-      {table}
-      onstock={(event) => act(clickStock, event)}
-      oncard={(c, i, event) => act((t) => clickCard(t, c, i), event)}
-      onempty={(c, event) => act((t) => clickEmpty(t, c), event)}
-    />
-
-    <!-- Always rendered, only hidden, so the row keeps its space and the table
+        <button class="tool" onclick={newDeal}>New Deal</button>
+        <button
+          class="tool"
+          disabled={!canUndo(current)}
+          onclick={(event) => act(undo, event)}>Undo</button
+        >
+      {/snippet}
+      {#snippet surface()}
+        <SpiderTable
+          table={current}
+          onstock={(event) => act(clickStock, event)}
+          oncard={(c, i, event) => act((t) => clickCard(t, c, i), event)}
+          onempty={(c, event) => act((t) => clickEmpty(t, c), event)}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space and the table
          doesn't jump at the win. `inert` keeps the hidden buttons out of the
          focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!won} inert={!won}>
-      <button onclick={newDeal}>Deal Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!won} inert={!won}>
+          <button onclick={newDeal}>Deal Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -142,6 +161,7 @@
     align-items: center;
     /* Tighter than the other games: every pixel of height goes to the columns. */
     gap: 8px;
+    --hud-gap: 8px;
     width: 100%;
     color: var(--game-text);
   }
@@ -169,7 +189,7 @@
   }
 
   .choices button,
-  .toolbar button {
+  .tool {
     padding: var(--pad-btn);
     border: 1px solid var(--border);
     background: var(--btn);
@@ -203,17 +223,17 @@
   }
 
   .choices button:hover,
-  .toolbar button:hover:not(:disabled) {
+  .tool:hover:not(:disabled) {
     background: var(--btn-hover);
   }
 
   .choices button:active,
-  .toolbar button:active:not(:disabled) {
+  .tool:active:not(:disabled) {
     background: var(--btn-active);
     color: var(--btn-active-text);
   }
 
-  .toolbar button:disabled {
+  .tool:disabled {
     color: var(--text-muted);
     cursor: default;
   }
@@ -258,27 +278,14 @@
     text-align: center;
   }
 
-  /* One line at the 400px minimum: two short buttons and two counters. */
-  .toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .toolbar button {
+  .tool {
     padding: 6px 12px;
     font-size: 1rem;
   }
 
-  .count {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .choices button,
-    .toolbar button {
+    .tool {
       transition: none;
     }
   }

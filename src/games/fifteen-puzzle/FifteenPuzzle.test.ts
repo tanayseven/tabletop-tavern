@@ -174,6 +174,7 @@ describe('FifteenPuzzle', () => {
       expect(tiles()[before]).toBe(tile)
       expect(space()).toBe(target)
       expect(status()).toBe('Easy · Moves: 1')
+      expect(screen.getByLabelText('Moves: 1')).toBeInTheDocument()
     })
 
     it('slides two tiles along the row and adds two moves', async () => {

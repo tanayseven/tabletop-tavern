@@ -5,11 +5,19 @@
 <script lang="ts">
   import { progressText, type Game } from './game'
 
-  let { game }: { game: Game } = $props()
+  let {
+    game,
+    titled = true,
+  }: {
+    game: Game
+    /** False where the screen shows the theme and count itself; they are
+        still read out as the list's heading. */
+    titled?: boolean
+  } = $props()
 </script>
 
 <section class="list" aria-label="Words to find">
-  <h3 class="theme">{progressText(game)}</h3>
+  <h3 class="theme" class:visually-hidden={!titled}>{progressText(game)}</h3>
   <ul class="words">
     {#each game.puzzle.placements as { word } (word)}
       {@const done = game.found.includes(word)}
@@ -72,6 +80,7 @@
   }
 
   .visually-hidden {
+    margin: 0;
     position: absolute;
     width: 1px;
     height: 1px;

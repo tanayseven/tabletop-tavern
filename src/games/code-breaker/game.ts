@@ -131,17 +131,35 @@ export function submit(game: Game): Game {
   }
 }
 
-export function statusText(game: Game): string {
+/**
+ * The status line in two halves: the count, which a screen may draw as a tile
+ * instead, and what is worth saying besides. They join up as `statusText`.
+ */
+export function statusParts(game: Game): { count: string; note: string } {
   const s = status(game)
   if (s.kind === 'won') {
-    return `Code cracked in ${plural(s.guesses, 'guess', 'guesses')}!`
+    return {
+      count: '',
+      note: `Code cracked in ${plural(s.guesses, 'guess', 'guesses')}!`,
+    }
   }
   if (s.kind === 'lost') {
-    return `Out of guesses — the code was ${game.code.join(' ')}.`
+    return {
+      count: '',
+      note: `Out of guesses — the code was ${game.code.join(' ')}.`,
+    }
   }
   const left = slotsLeft(game)
-  const what = left ? `${plural(left, 'slot')} to fill` : 'ready to submit'
-  return `Guess ${game.rows.length + 1} of ${game.preset.guesses} — ${what}`
+  return {
+    count: `Guess ${game.rows.length + 1} of ${game.preset.guesses} — `,
+    note: left ? `${plural(left, 'slot')} to fill` : 'ready to submit',
+  }
+}
+
+/** The status line, in the same words at every difficulty. */
+export function statusText(game: Game): string {
+  const { count, note } = statusParts(game)
+  return count + note
 }
 
 /** A submitted row as one line of text, for screen readers. */

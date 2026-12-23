@@ -164,12 +164,15 @@ describe('Go', () => {
   })
 
   describe('capture and refusals', () => {
-    it('counts captures in the line below the board', async () => {
+    it('counts captures on each player tile', async () => {
       const user = await startHotSeat()
       await playMoves(user, 'D5 E5 F5 E6 E4 J9 D6 J8 F6 J7 E7')
       expect(point('E5')).toHaveAccessibleName('E5, empty')
       expect(
-        screen.getByText('Stones captured — by Black: 2, by White: 0'),
+        screen.getByLabelText(/^Player 1 \(Black\): 2 captured/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText(/^Player 2 \(White\): 0 captured/),
       ).toBeInTheDocument()
     })
 
@@ -289,7 +292,10 @@ describe('Go', () => {
         points().every((p) => p.getAttribute('aria-label')?.endsWith('empty')),
       ).toBe(true)
       expect(
-        screen.getByText('Stones captured — by Black: 0, by White: 0'),
+        screen.getByLabelText(/\(Black\): 0 captured, to play$/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText(/\(White\): 0 captured$/),
       ).toBeInTheDocument()
     })
   })

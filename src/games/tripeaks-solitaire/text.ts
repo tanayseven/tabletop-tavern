@@ -1,3 +1,4 @@
+import type { Stat } from '../shared/hud/stat'
 import { longName, withArticle } from './cards'
 import {
   fittingRanks,
@@ -74,12 +75,13 @@ export function statusText(game: Game, note = ''): string {
   return note ? `${note} ${hint}` : hint
 }
 
-/** The always-visible tally under the status line. */
-export function scoreText(game: Game): string {
-  return (
-    `Score ${game.score} · Run ${game.run} · ` +
-    `Peaks ${game.peaksCleared} of ${PEAK_COUNT} · Deal ${game.deal}`
-  )
+/** The tiles beside the table. The deal number is shown with "New Deal". */
+export function statsOf(game: Game): Stat[] {
+  return [
+    { label: 'Score', value: game.score, pulse: true },
+    { label: 'Run', value: game.run },
+    { label: 'Peaks', value: game.peaksCleared, unit: `of ${PEAK_COUNT}` },
+  ]
 }
 
 export function stockLabel(game: Game): string {

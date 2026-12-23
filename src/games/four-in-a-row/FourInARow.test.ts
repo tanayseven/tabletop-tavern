@@ -189,6 +189,9 @@ describe('FourInARow', () => {
     const user = await startHotSeat({ call: 'Tails', side: 'Ring' })
     await playColumns(user, [0, 0, 1, 1, 2, 2, 3])
     expect(statusLine()).toHaveTextContent('Player 2 wins (Ring)')
+    expect(screen.getByLabelText('Player 2 (Ring): 1 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 1 (Solid): 0 won')).toBeInTheDocument()
+    expect(screen.getByLabelText('Played: 1')).toBeInTheDocument()
 
     const row = document.querySelector('.endgame') as HTMLElement
     expect(row.inert).toBe(false)
@@ -197,6 +200,11 @@ describe('FourInARow', () => {
     expect(board().querySelectorAll('.disc')).toHaveLength(0)
     expect(board().querySelectorAll('.slot.winning')).toHaveLength(0)
     expect(statusLine()).toHaveTextContent("Player 2's turn (Ring)")
+    // The win is kept, and the tile takes over saying whose turn it is.
+    expect(
+      screen.getByLabelText('Player 2 (Ring): 1 won, to play'),
+    ).toBeInTheDocument()
+    expect(statusLine()!.querySelector('.sr-only')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'Heads' })).toBeNull()
   })
 

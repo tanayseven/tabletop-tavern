@@ -80,6 +80,7 @@ describe('Sudoku', () => {
     expect(board().querySelectorAll('button')).toHaveLength(81)
     const left = expectedPuzzle().givens.filter((v) => v === null).length
     expect(status()).toBe(`${left} cells left`)
+    expect(screen.getByLabelText(`Cells left: ${left}`)).toBeInTheDocument()
   })
 
   it('selects nothing at the start, and makes the board one tab stop', async () => {
@@ -107,6 +108,7 @@ describe('Sudoku', () => {
       new RegExp(`^row ${r}, column ${c}, 5(, conflicts)?$`),
     )
     expect(status()).toMatch(new RegExp(`^${left - 1} cells left`))
+    expect(screen.getByLabelText(`Cells left: ${left - 1}`)).toBeInTheDocument()
   })
 
   it('places a digit with the number pad alone', async () => {

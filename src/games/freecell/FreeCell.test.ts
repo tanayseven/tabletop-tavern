@@ -13,7 +13,8 @@ import FreeCell from './FreeCell.svelte'
  */
 
 const status = () => document.querySelector('.status')!.textContent!.trim()
-const moves = () => screen.getByText(/^Moves: \d+$/).textContent
+const moves = () =>
+  screen.getByLabelText(/^Moves: \d+$/).getAttribute('aria-label')
 const card = (name: string | RegExp) => screen.getByRole('button', { name })
 
 function column(n: number) {
@@ -47,7 +48,7 @@ describe('FreeCell', () => {
     const { unmount } = render(FreeCell)
     await user.type(screen.getByLabelText('Deal number'), '617')
     await user.click(screen.getByRole('button', { name: 'Deal' }))
-    expect(screen.getByText('Deal 617')).toBeInTheDocument()
+    expect(screen.getByLabelText('Deal: 617')).toBeInTheDocument()
     const first = column(1).getAttribute('aria-label')
     const labels = within(column(1))
       .getAllByRole('button')
@@ -79,7 +80,7 @@ describe('FreeCell', () => {
     const user = userEvent.setup()
     render(FreeCell, { rng: () => 0 })
     await user.click(screen.getByRole('button', { name: 'Random Deal' }))
-    expect(screen.getByText('Deal 1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Deal: 1')).toBeInTheDocument()
     expect(moves()).toBe('Moves: 0')
   })
 

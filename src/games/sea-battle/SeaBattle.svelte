@@ -1,4 +1,7 @@
 <script lang="ts">
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
+  import type { Snippet } from 'svelte'
   import ModeIcon from '../shared/ModeIcon.svelte'
   import SeaGrid, { markLook, WORD, type CellView } from './SeaGrid.svelte'
   import CoinToss from '../shared/coin/CoinToss.svelte'
@@ -71,6 +74,9 @@
    * still shows both.
    */
   const FOLD_BELOW_PX = 890
+  /** In a window too narrow for the tiles beside the board they take a row. */
+  const NARROW_FOLD_BELOW_PX = 905
+  const NARROW_PX = 584
 
   // The shared setup flow speaks in X and O. Here the toss winner's "mark" is
   // whether they fire first: X fires first, O second. Seat 0 is always the
@@ -113,9 +119,13 @@
   let focusIndex = $state(0)
 
   let innerHeight = $state(900)
+  let innerWidth = $state(600)
   /** Only meaningful while folded: the main board shows your own fleet. */
   let showOwn = $state(false)
-  const folded = $derived(innerHeight < FOLD_BELOW_PX)
+  const folded = $derived(
+    innerHeight <
+      (innerWidth < NARROW_PX ? NARROW_FOLD_BELOW_PX : FOLD_BELOW_PX),
+  )
 
   const step = $derived(stepFor(setup))
   const over = $derived(game !== null && isOver(game))
@@ -181,12 +191,6 @@
     }
   }
 
-  function describeAfloat(seat: Seat): string {
-    if (game === null) return ''
-    const left = afloat(game, seat)
-    return `${left.length} of ${FLEET.length}`
-  }
-
   /**
    * Under a cover the status line still says what just happened, so the
    * shot (or the handover) is announced by the live region, not only drawn
@@ -196,30 +200,41 @@
     return `${c.lead} Pass the device to ${c.next}.`
   }
 
+  /** While placing; in battle the line is `news` and `prompt`. */
   const statusText = $derived.by(() => {
-    if (phase === 'place') {
-      if (cover) return coverStatus(cover)
-      const lead = notice ? `${notice} ` : ''
-      const prefix = setup.mode === 'pvp' ? `${who(placer)}: ` : ''
-      if (selected === null) {
-        return `${lead}${whose(placer)} fleet is placed — press Ready.`
-      }
-      const type = SHIP_TYPES[FLEET[selected]]
-      const verb = prefix ? 'place' : 'Place'
-      return `${lead}${prefix}${verb} the ${type.name} (${type.size}), ${orientation}.`
-    }
-    if (game === null) return ''
     if (cover) return coverStatus(cover)
-    const shot = game.lastShot ? describeShot(game.lastShot) : ''
-    if (over) return shot
-    return `${shot ? `${shot} ` : ''}${whose(game.turn)} shot.`
+    const lead = notice ? `${notice} ` : ''
+    const prefix = setup.mode === 'pvp' ? `${who(placer)}: ` : ''
+    if (selected === null) {
+      return `${lead}${whose(placer)} fleet is placed — press Ready.`
+    }
+    const type = SHIP_TYPES[FLEET[selected]]
+    const verb = prefix ? 'place' : 'Place'
+    return `${lead}${prefix}${verb} the ${type.name} (${type.size}), ${orientation}.`
   })
 
-  const tallyText = $derived(
-    game === null
-      ? ''
-      : `Enemy afloat: ${describeAfloat(opponent(viewer))} · ${whose(viewer)} fleet afloat: ${describeAfloat(viewer)}`,
+  const news = $derived.by(() => {
+    if (game === null) return ''
+    if (cover) return coverStatus(cover)
+    return game.lastShot ? describeShot(game.lastShot) : ''
+  })
+
+  /** Whose shot it is, which the tiles already show: only read out. */
+  const prompt = $derived(
+    game === null || cover || over ? '' : `${whose(game.turn)} shot.`,
   )
+
+  /** Ships afloat, one tile per fleet: the same two whoever is looking. */
+  const stats = $derived.by<Stat[]>(() => {
+    const battle = game
+    if (battle === null) return []
+    return ([0, 1] as const).map((seat) => ({
+      label: `${setup.mode === 'pvc' && seat === 1 ? 'Enemy' : whose(seat)} fleet`,
+      value: afloat(battle, seat).length,
+      unit: 'afloat',
+      active: !over && battle.turn === seat,
+    }))
+  })
 
   // --- Setup ----------------------------------------------------------------
 
@@ -545,7 +560,77 @@
   )
 </script>
 
-<svelte:window bind:innerHeight />
+<svelte:window bind:innerHeight bind:innerWidth />
+
+{#snippet field(under: Snippet)}
+  <div class="field">
+    <div class="boards" class:covered={cover !== null} inert={cover !== null}>
+      <SeaGrid
+        cells={mainCells}
+        label={mainLabel}
+        bind:focusIndex
+        {actionable}
+        oncell={onCell}
+        onkey={keyDown}
+      />
+
+      {@render under()}
+    </div>
+
+    {#if cover}
+      <!-- Laid over the grids rather than in place of them, so it takes
+             exactly their space and handing over doesn't move anything. -->
+      <div class="cover" role="dialog" aria-label="Pass the device">
+        <p>{cover.lead}</p>
+        <p>Pass the device to {cover.next}.</p>
+        <div class="choices">
+          <button onclick={uncover}>{cover.button}</button>
+        </div>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet shipControls()}
+  <div class="ships" role="group" aria-label="Ships to place">
+    {#each KINDS as kind (kind)}
+      {@const left = unplacedCount(draft, kind)}
+      {@const type = SHIP_TYPES[kind]}
+      <button
+        class="tool"
+        aria-label={`${type.name}, ${type.size} ${type.size === 1 ? 'cell' : 'cells'}, ${left} to place`}
+        aria-pressed={selected !== null && FLEET[selected] === kind}
+        disabled={left === 0}
+        onclick={() => selectKind(kind)}>{type.name} ×{left}</button
+      >
+    {/each}
+  </div>
+  <div class="tools">
+    <button class="tool" onclick={rotate}>Rotate: {orientation}</button>
+    <button class="tool" onclick={randomise}>Random fleet</button>
+    <button class="tool" onclick={clear}>Clear</button>
+    <button class="tool ready" disabled={!ready} onclick={pressReady}
+      >Ready</button
+    >
+  </div>
+{/snippet}
+
+{#snippet ownGrid()}
+  {#if !folded}
+    <SeaGrid cells={smallCells} label={`${whose(viewer)} fleet`} size="small" />
+  {/if}
+{/snippet}
+
+{#snippet fleetSwitch()}
+  <button
+    class="tool"
+    class:covered={cover !== null}
+    inert={cover !== null}
+    aria-pressed={showOwn}
+    onclick={() => (showOwn = !showOwn)}
+    >{showOwn ? 'Show enemy sea' : 'Show my fleet'}</button
+  >
+{/snippet}
 
 <div class="game">
   {#if step === 'mode'}
@@ -589,85 +674,38 @@
       <button onclick={() => chooseOrder(false)}>Fire second</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
-
-    <div class="field">
-      <div class="boards" class:covered={cover !== null} inert={cover !== null}>
-        <SeaGrid
-          cells={mainCells}
-          label={mainLabel}
-          bind:focusIndex
-          {actionable}
-          oncell={onCell}
-          onkey={keyDown}
-        />
-
-        {#if phase === 'place'}
-          <div class="ships" role="group" aria-label="Ships to place">
-            {#each KINDS as kind (kind)}
-              {@const left = unplacedCount(draft, kind)}
-              {@const type = SHIP_TYPES[kind]}
-              <button
-                class="tool"
-                aria-label={`${type.name}, ${type.size} ${type.size === 1 ? 'cell' : 'cells'}, ${left} to place`}
-                aria-pressed={selected !== null && FLEET[selected] === kind}
-                disabled={left === 0}
-                onclick={() => selectKind(kind)}>{type.name} ×{left}</button
-              >
-            {/each}
-          </div>
-          <div class="tools">
-            <button class="tool" onclick={rotate}>Rotate: {orientation}</button>
-            <button class="tool" onclick={randomise}>Random fleet</button>
-            <button class="tool" onclick={clear}>Clear</button>
-            <button class="tool ready" disabled={!ready} onclick={pressReady}
-              >Ready</button
-            >
-          </div>
-        {:else}
-          <div class="tally">
-            <span>{tallyText}</span>
-            {#if folded}
-              <button
-                class="tool"
-                aria-pressed={showOwn}
-                onclick={() => (showOwn = !showOwn)}
-                >{showOwn ? 'Show enemy sea' : 'Show my fleet'}</button
-              >
-            {/if}
-          </div>
-          {#if !folded}
-            <SeaGrid
-              cells={smallCells}
-              label={`${whose(viewer)} fleet`}
-              size="small"
-            />
-          {/if}
-        {/if}
-      </div>
-
-      {#if cover}
-        <!-- Laid over the grids rather than in place of them, so it takes
-             exactly their space and handing over doesn't move anything. -->
-        <div class="cover" role="dialog" aria-label="Pass the device">
-          <p>{cover.lead}</p>
-          <p>Pass the device to {cover.next}.</p>
-          <div class="choices">
-            <button onclick={uncover}>{cover.button}</button>
-          </div>
-        </div>
-      {/if}
-    </div>
-
-    {#if phase === 'battle'}
-      <!-- Always rendered in battle, only hidden, so the row keeps its space
+    {#if phase === 'place'}
+      <p class="status" aria-live="polite">{statusText}</p>
+      {@render field(shipControls)}
+    {:else}
+      <HudLayout
+        {stats}
+        boardWidth="min(90vw, 55vh, 420px, calc(100vh - 285px))"
+        actions={folded ? fleetSwitch : undefined}
+      >
+        {#snippet above()}
+          <p class="status" aria-live="polite">
+            {news && prompt ? `${news} ` : news}{#if prompt}<span
+                class="sr-only">{prompt}</span
+              >{/if}
+          </p>
+        {/snippet}
+        {#snippet surface()}
+          {@render field(ownGrid)}
+        {/snippet}
+        {#snippet below()}
+          <!-- Always rendered in battle, only hidden, so the row keeps its space
            in the column and the grids don't move when the game ends. `inert`
            keeps the hidden buttons out of the focus order and the
            accessibility tree. -->
-      <div class="choices row endgame" class:hidden={!over} inert={!over}>
-        <button onclick={startPlacement}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
+          <div class="choices row endgame" class:hidden={!over} inert={!over}>
+            <button onclick={startPlacement}>Play Again</button>
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        {/snippet}
+      </HudLayout>
     {/if}
   {/if}
 
@@ -683,6 +721,7 @@
      pre-game screens stay on the shell tokens while the board takes the
      --game-* set. */
   .game {
+    --hud-gap: 6px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -792,7 +831,8 @@
   }
 
   /* Hidden but still laid out, so the cover sits over exactly their space. */
-  .boards.covered {
+  .boards.covered,
+  .tool.covered {
     visibility: hidden;
   }
 
@@ -816,17 +856,7 @@
   }
 
   .ships,
-  .tools,
-  .tally {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-    gap: 6px;
-    width: min(90vw, 420px);
-  }
-
-  .tally {
+  .tools {
     font-size: 0.875rem;
     color: var(--text-muted);
     min-height: 2em;

@@ -83,12 +83,11 @@ describe('AirHockey', () => {
     expect(mallet(1).el).toHaveClass('rust')
   })
 
-  it('names each side by name, number and colour in the score', async () => {
+  it('names each side by name, number and colour in the score tiles', async () => {
     await startHotSeat()
-    const score = document.querySelector('.score .long') as HTMLElement
-    expect(score).toHaveTextContent(
-      'Player 1 (1, Rust) 0 – 0 Player 2 (2, Teal) · first to 7',
-    )
+    expect(screen.getByLabelText('Player 1 (Rust): 0')).toBeInTheDocument()
+    expect(screen.getByLabelText('Player 2 (Teal): 0')).toBeInTheDocument()
+    expect(screen.getByLabelText('First to: 7')).toBeInTheDocument()
   })
 
   it('carries the chosen match length into the match', async () => {
@@ -99,9 +98,7 @@ describe('AirHockey', () => {
     await user.click(screen.getByRole('button', { name: 'Heads' }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.click(screen.getByRole('button', { name: 'Rust' }))
-    expect(document.querySelector('.score .long')).toHaveTextContent(
-      'first to 3',
-    )
+    expect(screen.getByLabelText('First to: 3')).toBeInTheDocument()
   })
 
   it('labels the computer’s mallet C', async () => {

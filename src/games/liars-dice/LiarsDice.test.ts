@@ -185,6 +185,8 @@ describe("Liar's Dice", () => {
       await bidFor(user, 2, 2)
 
       expect(status()).toMatch(/You bid 2 twos\. Computer A is thinking…/)
+      expect(screen.getByLabelText('Current bid: 2 twos')).toBeInTheDocument()
+      expect(screen.getByLabelText('Dice in play: 10')).toBeInTheDocument()
       expect(bidButton()).toBeDisabled()
       await waitFor(
         () => expect(status()).toMatch(/^Computer A bid /),

@@ -557,9 +557,13 @@
             tile that fits both open ends asks which end it goes on.
           </li>
           <li>
-            A status line (whose turn, or the result), a line describing the
-            last action, the score, and the number of tiles left in the boneyard
-            and in the opponent's hand.
+            A status line (what the player to move can do, or the result), a
+            line describing the last action, and the number of tiles left in the
+            opponent's hand. Tiles show each player's score, with the player to
+            move marked, the hand number and the boneyard; they sit beside the
+            table when the window has room for both, and directly above it when
+            it doesn't. When it is simply the computer's turn, the mark shows it
+            and the status line only says so to screen readers.
           </li>
           <li>
             "Next Hand" after each hand, and "Play Again" (a fresh match,

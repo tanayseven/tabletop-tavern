@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DotsAndBoxes from './DotsAndBoxes.svelte'
@@ -45,8 +45,21 @@ function status() {
   return document.querySelector('.status')?.textContent ?? ''
 }
 
-function score() {
-  return document.querySelector('.score')?.textContent ?? ''
+/** The stat tiles, as a screen reader hears them. */
+function tiles(): string[] {
+  const hud = screen.getByRole('group', { name: 'Game stats' })
+  return within(hud)
+    .getAllByRole('group')
+    .map((tile) => tile.getAttribute('aria-label')!)
+}
+
+/** "X 0 · O 1 · Last line: A2–B2", whichever player holds which mark. */
+function score(): string {
+  const boxes = (mark: string) =>
+    tiles()
+      .find((label) => label.includes(`(${mark}): `))
+      ?.match(/: (\d+) box/)?.[1]
+  return `X ${boxes('X')} · O ${boxes('O')} · ${tiles()[2]}`
 }
 
 /** Draws lines in order, by name. */
@@ -133,8 +146,9 @@ describe('DotsAndBoxes play', () => {
     expect(
       lines().every((l) => /, open$/.test(l.getAttribute('aria-label')!)),
     ).toBe(true)
-    expect(score()).toBe('X 0 · O 0')
+    expect(score()).toBe('X 0 · O 0 · Last line: –')
     expect(status()).toBe("Player 1's turn (X)")
+    expect(tiles()[0]).toBe('Player 1 (X): 0 boxes, to play')
   })
 
   it('passes the turn after a line that completes nothing', async () => {
@@ -142,7 +156,7 @@ describe('DotsAndBoxes play', () => {
     await user.click(line('A1–B1'))
     expect(status()).toBe("Player 2's turn (O)")
     expect(line('A1–B1')).toHaveAccessibleName('Line A1–B1, drawn, last line')
-    expect(score()).toContain('last line A1–B1')
+    expect(score()).toContain('Last line: A1–B1')
   })
 
   it('does nothing for a line already drawn, a dot or a box', async () => {
@@ -165,7 +179,7 @@ describe('DotsAndBoxes play', () => {
       screen.getByRole('img', { name: 'Box A1, claimed by O' }),
     ).toHaveTextContent('O')
     expect(status()).toBe('Box! Player 2 draws again (O)')
-    expect(score()).toBe('X 0 · O 1 · last line A2–B2')
+    expect(score()).toBe('X 0 · O 1 · Last line: A2–B2')
 
     // The extra line completes nothing, so the turn passes.
     await user.click(line('C3–D3'))
@@ -244,7 +258,7 @@ describe('DotsAndBoxes play', () => {
 
       await user.click(screen.getByRole('button', { name: 'Play Again' }))
       expect(lines()).toHaveLength(24)
-      expect(score()).toBe('X 0 · O 0')
+      expect(score()).toBe('X 0 · O 0 · Last line: –')
       // Same first mark as before.
       expect(status()).toBe("Player 1's turn (X)")
     },

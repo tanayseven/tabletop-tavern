@@ -97,18 +97,38 @@ export function mark(game: Game, cell: number, action: Action): Game {
   return { ...game, marks }
 }
 
-export function statusText(game: Game): string {
-  const { size } = game.puzzle
+/** How many rows and columns match their clues. */
+export function matchedLines(game: Game): { rows: number; columns: number } {
   const { rows, columns } = lineStates(game)
-  const matchedRows = rows.filter((s) => s === 'matched').length
-  const matchedColumns = columns.filter((s) => s === 'matched').length
-  if (matchedRows === size && matchedColumns === size) return 'Solved!'
+  return {
+    rows: rows.filter((s) => s === 'matched').length,
+    columns: columns.filter((s) => s === 'matched').length,
+  }
+}
 
-  const text =
-    `${matchedRows} of ${size} rows and ${matchedColumns} of ${size} ` +
+/**
+ * The status line in two halves: the count, which a screen may draw as a tile
+ * instead, and what is worth saying besides. They join up as `statusText`.
+ */
+export function statusParts(game: Game): { count: string; note: string } {
+  const { size } = game.puzzle
+  const matched = matchedLines(game)
+  if (matched.rows === size && matched.columns === size) {
+    return { count: '', note: 'Solved!' }
+  }
+
+  const count =
+    `${matched.rows} of ${size} rows and ${matched.columns} of ${size} ` +
     'columns match their clues.'
-  const over = rows.includes('over') || columns.includes('over')
-  return over ? `${text} A line has too many shaded cells.` : text
+  const { rows, columns } = lineStates(game)
+  return rows.includes('over') || columns.includes('over')
+    ? { count: `${count} `, note: 'A line has too many shaded cells.' }
+    : { count, note: '' }
+}
+
+export function statusText(game: Game): string {
+  const { count, note } = statusParts(game)
+  return count + note
 }
 
 // --- Screen-reader labels --------------------------------------------------

@@ -6,6 +6,7 @@
   import { cardName, type Card } from './cards'
   import HeartsHand from './HeartsHand.svelte'
   import HeartsTable from './HeartsTable.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import {
     collectTrick,
     legalCards,
@@ -31,7 +32,7 @@
     stepFor,
     type HeartsSetup,
   } from './setup'
-  import { infoText, statusText } from './text'
+  import { statsOf, statusText } from './text'
 
   /**
    * Both props exist for tests only; the game host passes neither. `rng` makes
@@ -257,59 +258,78 @@
       {/each}
     </div>
   {:else}
-    <p class="status" role="status" aria-live="polite">{status}</p>
-
-    <HeartsTable
-      seats={SEATS.map((seat) => ({
-        seat,
-        name: SEAT_NAMES[seat],
-        cards: game!.hands[seat].length,
-        total: game!.totals[seat],
-        points: points[seat],
-        toMove: game!.phase === 'playing' && game!.turn === seat,
-      }))}
-      trick={game.trick}
-      winner={winningSeat}
-      side={(seat) => seat}
-    />
-
-    <p class="info">{infoText(game)}</p>
-
-    <HeartsHand
-      cards={game.hands[YOU]}
-      chosen={(card) => selected.includes(card)}
-      unplayable={(card) => yourTurn && !legal.includes(card)}
-      fresh={(card) => fresh.includes(card)}
-      disabled={() => !passing && !yourTurn}
-      pressable={passing}
-      label={cardLabel}
-      onclick={clickCard}
-      bind:element={handGroup}
-    />
-
-    <!-- One reserved row: the pass button, "Next hand" and the end-of-game
+    <!-- Snippets are closures, so the null check above has to be kept in a
+         constant to reach inside them. -->
+    {@const current = game}
+    <HudLayout
+      stats={statsOf(current)}
+      boardWidth="min(90vw, 420px, calc((100vh - 226px - var(--hud-row)) / 1.37))"
+    >
+      {#snippet above()}
+        <p class="status" role="status" aria-live="polite">{status}</p>
+      {/snippet}
+      {#snippet surface()}
+        <div class="sized">
+          <HeartsTable
+            seats={SEATS.map((seat) => ({
+              seat,
+              name: SEAT_NAMES[seat],
+              cards: current.hands[seat].length,
+              total: current.totals[seat],
+              points: points[seat],
+              toMove: current.phase === 'playing' && current.turn === seat,
+            }))}
+            trick={current.trick}
+            winner={winningSeat}
+            side={(seat) => seat}
+          />
+        </div>
+      {/snippet}
+      {#snippet below()}
+        <div class="sized">
+          <HeartsHand
+            cards={current.hands[YOU]}
+            chosen={(card) => selected.includes(card)}
+            unplayable={(card) => yourTurn && !legal.includes(card)}
+            fresh={(card) => fresh.includes(card)}
+            disabled={() => !passing && !yourTurn}
+            pressable={passing}
+            label={cardLabel}
+            onclick={clickCard}
+            bind:element={handGroup}
+          />
+        </div>
+        <!-- One reserved row: the pass button, "Next hand" and the end-of-game
          buttons take turns in the same grid cell. Each is always rendered and
          only hidden, so the column never grows and the table never moves;
          `inert` keeps the hidden ones out of the focus order. -->
-    <div class="actions">
-      <div
-        class="choices row step"
-        class:hidden={!passing && game.phase !== 'hand-over'}
-        inert={!passing && game.phase !== 'hand-over'}
-      >
-        {#if game.phase === 'hand-over'}
-          <button bind:this={nextButton} onclick={dealNext}>Next hand</button>
-        {:else}
-          <button disabled={selected.length !== 3} onclick={pass}
-            >Pass 3 cards</button
+        <div class="actions">
+          <div
+            class="choices row step"
+            class:hidden={!passing && current.phase !== 'hand-over'}
+            inert={!passing && current.phase !== 'hand-over'}
           >
-        {/if}
-      </div>
-      <div class="choices row endgame" class:hidden={!over} inert={!over}>
-        <button bind:this={againButton} onclick={playAgain}>Play Again</button>
-        <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-      </div>
-    </div>
+            {#if current.phase === 'hand-over'}
+              <button bind:this={nextButton} onclick={dealNext}
+                >Next hand</button
+              >
+            {:else}
+              <button disabled={selected.length !== 3} onclick={pass}
+                >Pass 3 cards</button
+              >
+            {/if}
+          </div>
+          <div class="choices row endgame" class:hidden={!over} inert={!over}>
+            <button bind:this={againButton} onclick={playAgain}
+              >Play Again</button
+            >
+            <button onclick={() => router.navigate('/menu')}
+              >Back to Menu</button
+            >
+          </div>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -321,23 +341,29 @@
   /* Same shape as the Tic Tac Toe screens: the pre-game screens stay on the
      shell tokens while the table takes the --game-* set. */
   .game {
-    /*
-     * Not the shared min(90vw, 55vh, 420px) square, deliberately (see the
-     * design doc's layout notes): the same 420px cap and 90% width limit, but
-     * the height limit leaves room for your hand under the table, which is
-     * about 0.37 of the table's size, plus ~240px of header, status, info line
-     * and button row. The table reaches 420px from about 820px tall.
-     */
-    --table-size: min(90vw, 420px, calc((100vh - 240px) / 1.37));
-    --hand-gap: 4px;
-    --hand-card-w: calc((var(--table-size) - 6 * var(--hand-gap)) / 7);
-    --hand-card-h: calc(var(--hand-card-w) * 1.3);
+    --hud-gap: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
     width: 100%;
     color: var(--game-text);
+  }
+
+  /*
+   * Not the shared min(90vw, 55vh, 420px) square, deliberately (see the
+   * design doc's layout notes): the same 420px cap and 90% width limit, but
+   * the height limit leaves room for your hand under the table, which is
+   * about 0.37 of the table's size, plus ~226px of header, status and button
+   * row, and the tiles when they are above it. The layout works that out;
+   * these pass it on to the table and the hand.
+   */
+  .sized {
+    --table-size: var(--hud-board);
+    --hand-gap: 4px;
+    --hand-card-w: calc((var(--table-size) - 6 * var(--hand-gap)) / 7);
+    --hand-card-h: calc(var(--hand-card-w) * 1.3);
+    display: contents;
   }
 
   h2 {
@@ -427,15 +453,6 @@
     width: 100%;
     max-width: 420px;
     text-align: center;
-  }
-
-  .info {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.3;
-    color: var(--text-muted);
-    text-align: center;
-    white-space: nowrap;
   }
 
   .actions {
