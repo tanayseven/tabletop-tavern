@@ -65,7 +65,8 @@ describe('MergeTiles', () => {
     start()
     expect(cells()).toHaveLength(16)
     expect(cells().filter((c) => c.textContent?.trim())).toHaveLength(2)
-    expect(screen.getByText('Score 0 · Moves 0')).toBeTruthy()
+    expect(screen.getByLabelText('Score: 0')).toBeTruthy()
+    expect(screen.getByLabelText('Moves: 0')).toBeTruthy()
     expect(status()).toMatch(/^New game\./)
   })
 
@@ -75,7 +76,8 @@ describe('MergeTiles', () => {
     expect(row(0)).toBe('4 . . .')
     expect(row(3)).toBe('. . . 2')
     expect(status()).toBe('Slid left. 1 merge, +4. New 2 at row 4, column 4.')
-    expect(screen.getByText('Score 8 · Moves 3')).toBeTruthy()
+    expect(screen.getByLabelText('Score: 8')).toBeTruthy()
+    expect(screen.getByLabelText('Moves: 3')).toBeTruthy()
   })
 
   it('slides with the arrow keys, and stops them scrolling the page', async () => {
@@ -126,7 +128,8 @@ describe('MergeTiles', () => {
     await user.click(screen.getByRole('button', { name: 'Up' }))
     expect(status()).toBe('Nothing can slide up. No new tile.')
     expect(row(0)).toBe('. 2 . 2')
-    expect(screen.getByText('Score 4 · Moves 2')).toBeTruthy()
+    expect(screen.getByLabelText('Score: 4')).toBeTruthy()
+    expect(screen.getByLabelText('Moves: 2')).toBeTruthy()
   })
 
   it('labels every cell with its row, column and value', async () => {
@@ -143,7 +146,8 @@ describe('MergeTiles', () => {
   it('resets the score and moves on Restart', async () => {
     const user = start(SIMPLE)
     await user.click(screen.getByRole('button', { name: 'Restart' }))
-    expect(screen.getByText('Score 0 · Moves 0')).toBeTruthy()
+    expect(screen.getByLabelText('Score: 0')).toBeTruthy()
+    expect(screen.getByLabelText('Moves: 0')).toBeTruthy()
     expect(cells().filter((c) => c.textContent?.trim())).toHaveLength(2)
   })
 
@@ -170,7 +174,8 @@ describe('MergeTiles', () => {
 
     await user.click(screen.getByRole('button', { name: 'Keep Going' }))
     expect(endgame().classList.contains('hidden')).toBe(true)
-    expect(screen.getByText('Score 2058 · Moves 1')).toBeTruthy()
+    expect(screen.getByLabelText('Score: 2058')).toBeTruthy()
+    expect(screen.getByLabelText('Moves: 1')).toBeTruthy()
     expect(status()).toBe('Keep going. Score 2058.')
     // The pressed button went inert; focus moves on rather than dropping.
     expect(document.activeElement).toBe(
@@ -212,7 +217,8 @@ describe('MergeTiles', () => {
     expect(row(0)).toBe('2 4 8 2')
 
     await user.click(screen.getByRole('button', { name: 'Play Again' }))
-    expect(screen.getByText('Score 0 · Moves 0')).toBeTruthy()
+    expect(screen.getByLabelText('Score: 0')).toBeTruthy()
+    expect(screen.getByLabelText('Moves: 0')).toBeTruthy()
     expect(cells().filter((c) => c.textContent?.trim())).toHaveLength(2)
     expect(endgame().classList.contains('hidden')).toBe(true)
   })

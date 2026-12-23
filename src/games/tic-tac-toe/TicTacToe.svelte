@@ -27,6 +27,8 @@
     type Setup,
   } from '../shared/setup'
   import BoardGrid from './BoardGrid.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import { router } from '../../lib/router.svelte'
 
   /** How long the computer "thinks", so its move doesn't appear instantly. */
@@ -53,11 +55,27 @@
         : `${turn}'s turn`,
   )
 
-  const scoreText = $derived(
-    `Games played: ${session.gamesPlayed} — ` +
-      `${roleLabel(setup.mode, 'first')}: ${session.firstWins}, ` +
-      `${roleLabel(setup.mode, 'second')}: ${session.secondWins}`,
-  )
+  /** Each player keeps their mark for the whole session. */
+  const firstMark = $derived<Player>(roleOf(setup, 'X') === 'first' ? 'X' : 'O')
+  const secondMark = $derived<Player>(firstMark === 'X' ? 'O' : 'X')
+
+  const stats = $derived<Stat[]>([
+    {
+      label: `${roleLabel(setup.mode, 'first')} (${firstMark})`,
+      value: session.firstWins,
+      unit: 'won',
+      active: !over && turn === firstMark,
+      pulse: true,
+    },
+    {
+      label: `${roleLabel(setup.mode, 'second')} (${secondMark})`,
+      value: session.secondWins,
+      unit: 'won',
+      active: !over && turn === secondMark,
+      pulse: true,
+    },
+    { label: 'Played', value: session.gamesPlayed },
+  ])
 
   const awaitingComputer = $derived(
     step === 'play' && !over && isComputer(setup, turn),
@@ -196,26 +214,36 @@
       <button class="mark" onclick={() => chooseMark('O')}>O</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout {stats}>
+      {#snippet above()}
+        <!-- The tiles show whose turn it is, so that sentence is only read
+             out. The line stays, empty, so a result never moves the board. -->
+        <p class="status" aria-live="polite">
+          <span class:sr-only={!over}>{statusText}</span>
+        </p>
+      {/snippet}
 
-    <BoardGrid
-      cells={board.cells}
-      {line}
-      disabled={(index) =>
-        board.cells[index] !== null || over || awaitingComputer}
-      ontake={take}
-    />
+      {#snippet surface()}
+        <BoardGrid
+          cells={board.cells}
+          {line}
+          disabled={(index) =>
+            board.cells[index] !== null || over || awaitingComputer}
+          ontake={take}
+        />
+      {/snippet}
 
-    <p class="score">{scoreText}</p>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
-         Inserting it at game over grew the centred column and shunted the board
-         upwards mid-game. `inert` keeps the hidden buttons out of the focus
-         order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the
+             column. Inserting it at game over grew the centred column and
+             shunted the board upwards mid-game. `inert` keeps the hidden
+             buttons out of the focus order and the accessibility tree. -->
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -229,6 +257,7 @@
      The pre-game screens are chrome, so their buttons stay on the shell tokens;
      only the labels and the board itself are the game's own. */
   .game {
+    --hud-gap: var(--gap-grid);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -313,15 +342,6 @@
     margin: 0;
     font-size: var(--fs-button);
     min-height: 1.3em;
-  }
-
-  /* Muted caption text, so it takes the shell's secondary rather than a game
-     token -- the --game-* set is deliberately only the board and its labels. */
-  .score {
-    margin: 0;
-    font-size: 18px;
-    color: var(--text-muted);
-    text-align: center;
   }
 
   .back {

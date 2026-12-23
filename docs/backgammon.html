@@ -560,8 +560,11 @@
           </li>
           <li>Undo for the moves made so far in the current turn.</li>
           <li>
-            A status line naming whose turn it is, what was just played, and the
-            result; a line showing both pip counts and the points tally.
+            A status line saying what was just played, what to do when it isn't
+            obvious, and the result; and a tile for each side with its pip count
+            large and its points small, marked when it is that side's turn. The
+            tiles sit to the right of the board when the window has room for
+            both, and in a row directly above it when it doesn't.
           </li>
           <li>
             Points kept across "Play Again" for as long as the same setup is
@@ -985,11 +988,12 @@
             than grow this board past the shared maximum.
           </li>
           <li>
-            Height is the other pressure: the screen stacks the status line, the
-            board, a row with the dice and the Roll and Undo buttons, the pips
-            and points line, and the reserved end-of-game row. At 400 by 600
-            that leaves under 100 pixels to spare. Nothing else may be added to
-            this screen without moving something off it.
+            Height is the other pressure: in a narrow window the screen stacks
+            the status line, the two tiles, the board, a row with the dice and
+            the Roll and Undo buttons, and the reserved end-of-game row. At 400
+            by 600 the board gives up about 20 pixels so that it all fits.
+            Nothing else may be added to this screen without moving something
+            off it.
           </li>
           <li>
             A point shows at most five checkers; from the sixth on, the fifth
@@ -1407,7 +1411,7 @@
             Setup gains one screen after the difficulty: "Doubling cube: on or
             off". At 400 by 600 the dice row already holds the dice and two
             buttons, so the cube label and "Double" must fit beside them; if
-            they don't, the pips line gives way to the cube.
+            they don't, the points on the tiles give way to the cube.
           </li>
           <li>
             Keyboard and touch: "Double", "Take" and "Pass" are ordinary

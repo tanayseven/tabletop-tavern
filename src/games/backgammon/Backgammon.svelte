@@ -23,6 +23,8 @@
   import { choosePlay, DIFFICULTIES } from './ai'
   import Board from './Board.svelte'
   import Dice from './Dice.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
+  import type { Stat } from '../shared/hud/stat'
   import {
     BAR,
     currentSteps,
@@ -157,6 +159,14 @@
     }
   }
 
+  /** Whose turn it is and nothing more, which the tiles already show. */
+  const plainTurn = $derived(
+    game.phase === 'roll' ||
+      (game.phase === 'move' &&
+        game.turn !== null &&
+        (computerTurn || !game.position[game.turn][BAR])),
+  )
+
   function prompt(): string {
     const side = game.turn
     if (game.phase === 'opening') {
@@ -175,18 +185,25 @@
     return `${named(side)} to move.`
   }
 
-  const statusText = $derived.by(() => {
+  const news = $derived.by(() => {
     if (game.result) {
       const { winner, points: won } = game.result
       return `${named(winner)} wins ${RESULT_NAME[won]} — ${plural(won, 'point')}.`
     }
-    return [describe(game.last), prompt()].filter(Boolean).join(' ')
+    return describe(game.last)
   })
 
-  const infoText = $derived(
-    `Pips: Light ${pips(game.position, 'light')}, ` +
-      `Dark ${pips(game.position, 'dark')} · ` +
-      `Points: Light ${points.light}, Dark ${points.dark}`,
+  /** Player 1's tile first, whichever colour they chose. */
+  const stats = $derived<Stat[]>(
+    [bottom, bottom === 'light' ? ('dark' as const) : ('light' as const)].map(
+      (side) => ({
+        label: named(side),
+        value: pips(game.position, side),
+        unit: 'pips',
+        detail: `${points[side]} pts`,
+        active: !over && game.turn === side,
+      }),
+    ),
   )
 
   const canRoll = $derived(
@@ -379,37 +396,48 @@
       <button onclick={() => chooseSide('dark')}>Dark</button>
     </div>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
+    <HudLayout
+      {stats}
+      boardWidth="min(90vw, 55vh, 420px, calc(100vh - 276px - var(--hud-row)))"
+    >
+      {#snippet above()}
+        <p class="status" aria-live="polite">
+          {news}
+          {#if prompt()}<span class:sr-only={plainTurn}>{prompt()}</span>{/if}
+        </p>
+      {/snippet}
+      {#snippet surface()}
+        <Board
+          --backgammon-board-size="var(--hud-board)"
+          position={game.position}
+          {bottom}
+          mover={game.turn}
+          {selected}
+          {targets}
+          onpress={press}
+          oncancel={() => (selected = null)}
+        />
+      {/snippet}
+      {#snippet below()}
+        <div class="dice-row">
+          <Dice {game} rolling={roller.rolling} />
+          <button class="action" disabled={!canRoll} onclick={pressRoll}
+            >{game.phase === 'opening' ? 'Opening roll' : 'Roll'}</button
+          >
+          <button class="action" disabled={!canUndo} onclick={pressUndo}
+            >Undo</button
+          >
+        </div>
 
-    <Board
-      position={game.position}
-      {bottom}
-      mover={game.turn}
-      {selected}
-      {targets}
-      onpress={press}
-      oncancel={() => (selected = null)}
-    />
-
-    <div class="dice-row">
-      <Dice {game} rolling={roller.rolling} />
-      <button class="action" disabled={!canRoll} onclick={pressRoll}
-        >{game.phase === 'opening' ? 'Opening roll' : 'Roll'}</button
-      >
-      <button class="action" disabled={!canUndo} onclick={pressUndo}
-        >Undo</button
-      >
-    </div>
-
-    <p class="info">{infoText}</p>
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column.
+        <!-- Always rendered, only hidden, so the row keeps its space in the column.
          `inert` keeps the hidden buttons out of the focus order and the
          accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={playAgain}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={playAgain}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 
   {#if step !== 'play'}
@@ -419,6 +447,7 @@
 
 <style>
   .game {
+    --hud-gap: 6px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -542,14 +571,6 @@
   .action:disabled {
     cursor: default;
     color: var(--text-muted);
-  }
-
-  .info {
-    margin: 0;
-    font-size: clamp(0.75rem, 2.1vh, 0.9375rem);
-    line-height: 1.25;
-    color: var(--text-muted);
-    text-align: center;
   }
 
   .back {

@@ -831,9 +831,12 @@
           cell stays visible, equally sized, square and non-overlapping across
           the whole range of supported window sizes, at both difficulties. No
           cell changes size when a number or flag appears in it, and the board
-          does not move when the end-of-game buttons appear. The counter, mode
-          button, Restart and timer sit in one row above the board and must not
-          wrap onto a second line at the smallest window.
+          does not move when the end-of-game buttons appear. The counter and
+          timer are tiles, to the right of the board when the window has room
+          for both, and in a row directly above it when it doesn't. The mode
+          button and Restart sit above the board, in the same row as the tiles
+          when those are there too, and that row must not wrap onto a second
+          line at the smallest window.
         </p>
         <p>
           Nothing in this game may depend on hovering: hidden and revealed cells

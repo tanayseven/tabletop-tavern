@@ -91,7 +91,12 @@ describe('Backgammon', () => {
     expect(point(17)).toHaveAccessibleName('Point 17: 3 Dark checkers')
     expect(point(19)).toHaveAccessibleName('Point 19: 5 Dark checkers')
 
-    expect(screen.getByText(/Pips: Light 167, Dark 167/)).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Light (Player 1): 167 pips, 0 pts'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Dark (Player 2): 167 pips, 0 pts'),
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Opening roll' }),
     ).toBeInTheDocument()

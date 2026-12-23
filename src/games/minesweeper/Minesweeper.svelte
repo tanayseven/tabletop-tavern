@@ -1,5 +1,6 @@
 <script lang="ts">
   import BoardGrid from './BoardGrid.svelte'
+  import HudLayout from '../shared/hud/HudLayout.svelte'
   import {
     isOver,
     LEVELS,
@@ -44,6 +45,11 @@
   const seconds = $derived(
     startedAt === null ? 0 : timerSeconds((endedAt ?? now) - startedAt),
   )
+
+  const stats = $derived([
+    { label: 'Mines', value: remaining },
+    { label: 'Time', value: seconds },
+  ])
 
   const statusText = $derived.by(() => {
     if (game.status === 'won') return `Cleared in ${seconds} seconds — you win!`
@@ -120,36 +126,39 @@
     </div>
     <button class="back" onclick={() => router.navigate('/menu')}>Back</button>
   {:else}
-    <p class="status" aria-live="polite">{statusText}</p>
-
-    <div class="toolbar">
-      <span class="readout">Mines: {remaining}</span>
-      <button
-        class="tool mode"
-        aria-pressed={mode === 'flag'}
-        onclick={() => (mode = mode === 'flag' ? 'reveal' : 'flag')}
-        >⚑ Flag mode</button
-      >
-      <button class="tool" onclick={deal}>Restart</button>
-      <span class="readout time">Time: {seconds}</span>
-    </div>
-
-    <BoardGrid
-      width={game.width}
-      height={game.height}
-      {views}
-      bind:focusIndex
-      ontap={act}
-      onflag={flag}
-    />
-
-    <!-- Always rendered, only hidden, so the row keeps its space in the column
+    <HudLayout {stats}>
+      {#snippet above()}
+        <p class="status" aria-live="polite">{statusText}</p>
+      {/snippet}
+      {#snippet actions()}
+        <button
+          class="tool mode"
+          aria-pressed={mode === 'flag'}
+          onclick={() => (mode = mode === 'flag' ? 'reveal' : 'flag')}
+          >⚑ Flag mode</button
+        >
+        <button class="tool" onclick={deal}>Restart</button>
+      {/snippet}
+      {#snippet surface()}
+        <BoardGrid
+          width={game.width}
+          height={game.height}
+          {views}
+          bind:focusIndex
+          ontap={act}
+          onflag={flag}
+        />
+      {/snippet}
+      {#snippet below()}
+        <!-- Always rendered, only hidden, so the row keeps its space in the column
          and the board doesn't move when the game ends. `inert` keeps the hidden
          buttons out of the focus order and the accessibility tree. -->
-    <div class="choices row endgame" class:hidden={!over} inert={!over}>
-      <button onclick={deal}>Play Again</button>
-      <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
-    </div>
+        <div class="choices row endgame" class:hidden={!over} inert={!over}>
+          <button onclick={deal}>Play Again</button>
+          <button onclick={() => router.navigate('/menu')}>Back to Menu</button>
+        </div>
+      {/snippet}
+    </HudLayout>
   {/if}
 </div>
 
@@ -252,36 +261,9 @@
     text-align: center;
   }
 
-  /* One row, never wrapping, at the 400x600 minimum: the four items fit in the
-     board's width with the type a step down from the endgame buttons. */
-  .toolbar {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: space-between;
-    /* Tight on purpose: at the 330px minimum the row has only a few pixels to
-       spare, and with a wider system font (Linux's DejaVu Sans) more generous
-       gaps and padding pushed it past the board's edge. */
-    gap: 4px;
-    width: min(90vw, 55vh, 420px);
-    font-size: 0.875rem;
-    white-space: nowrap;
-  }
-
-  .readout {
-    font-variant-numeric: tabular-nums;
-    /* Room for "Mines: -10" and "Time: 999", so the row doesn't shuffle as
-       the numbers change width. */
-    min-width: 5.1em;
-  }
-
-  .readout.time {
-    text-align: right;
-  }
-
   .tool {
     padding: 6px;
-    font-size: inherit;
+    font-size: 0.875rem;
   }
 
   /* The pressed state carries a ring as well as a fill, so "on" doesn't rest

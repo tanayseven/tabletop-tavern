@@ -359,7 +359,12 @@
             Detect win (3 in a row/column/diagonal) or draw (board full, no
             winner).
           </li>
-          <li>Status line showing whose turn it is, or the result.</li>
+          <li>
+            Stat tiles showing each player's wins, the rounds played and whose
+            turn it is. They sit to the right of the board when the window has
+            room for both, and in a row directly above it when it doesn't.
+          </li>
+          <li>Status line showing the result.</li>
           <li>
             "Play Again" (reset the board, keeping the same setup) and "Back to
             Menu" buttons once the round ends.
@@ -462,8 +467,11 @@
             If the board fills up with no winning line, the round is a draw.
           </li>
           <li>
-            A status line always reflects the current state: whose turn it is
-            while the round is in progress, or the result once it ends.
+            The current state is always visible: during a round, the tile of the
+            player whose turn it is carries a ring and a pointer; once the round
+            ends, the status line names the result. Whose turn it is is also
+            announced to screen readers after every move. The status line keeps
+            its space while it is empty, so a result never moves the board.
           </li>
           <li>
             Once the round ends, two options appear: start a new round on a
@@ -683,8 +691,9 @@
         <h3>Status line</h3>
         <ul>
           <li>
-            While the round is in progress, the status line always names the
-            player whose turn it is, and updates immediately after each move.
+            While the round is in progress, the tile of the player whose turn it
+            is is always marked, by more than colour alone, and the mark moves
+            immediately after each move. Screen readers hear the turn named.
           </li>
           <li>
             Once a player wins, the status line names the winner and no longer
@@ -747,8 +756,9 @@
           version set out to prove a single round end to end, and because the
           Goal promises that each match starts from a fresh setup with no score
           carried across. Since this plan was written, the shipped game has
-          gained a simple one-line tally on the Play screen; this plan describes
-          the full intended behaviour, which that tally should grow into.
+          gained a simple tally on the Play screen, one tile per player and one
+          for rounds played; this plan describes the full intended behaviour,
+          which that tally should grow into.
         </p>
         <h4>Behaviour and rules</h4>
         <ul>
@@ -790,12 +800,12 @@
         <h4>Interface and layout</h4>
         <ul>
           <li>
-            One short line sits directly under the board, above the endgame
-            buttons, for example "Played 4 — You 1, Computer 2, Draws 1".
+            Draws join the existing stat tiles beside or above the board, for
+            example 1 for You, 2 for Computer, 1 for Draws and 4 for Played.
           </li>
           <li>
-            The line is always shown, reading zeros before the first round ends,
-            so its appearance never shifts the board — the same reason the
+            The tiles are always shown, reading zeros before the first round
+            ends, so its appearance never shifts the board — the same reason the
             endgame buttons reserve their space.
           </li>
           <li>

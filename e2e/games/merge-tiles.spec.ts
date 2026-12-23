@@ -26,12 +26,13 @@ test('opens on a fresh board and slides with the keyboard', async ({
 
   const status = page.locator('.status')
   await expect(status).toHaveText(/^New game\./)
-  await expect(page.getByText('Score 0 · Moves 0')).toBeVisible()
+  await expect(page.getByLabel('Score: 0')).toBeVisible()
+  await expect(page.getByLabel('Moves: 0')).toBeVisible()
 
   // Two tiles on an empty board can always slide at least one way.
   await slideSomewhere(page)
   await expect(status).toHaveText(/^Slid (up|down|left|right)\./)
-  await expect(page.getByText(/Moves 1$/)).toBeVisible()
+  await expect(page.getByLabel('Moves: 1')).toBeVisible()
 
   // The arrow keys must not have scrolled the page.
   expect(await page.evaluate(() => window.scrollY)).toBe(0)

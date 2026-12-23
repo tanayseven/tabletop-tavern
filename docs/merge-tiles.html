@@ -889,14 +889,18 @@
           below its text.
         </p>
         <p>
-          The screen stacks, top to bottom: the status line and score with
-          Restart, the board, the four direction buttons in a single row, and
-          the end row. At 400 by 600 that is about 50 pixels of header, 60 of
-          status and score, 330 of board, 44 of direction buttons and 44 of end
-          row, which fits with a little to spare. The end row is always
-          reserved, hidden until it is needed, so the board does not move when
-          the game is won or lost. The four direction buttons share the board's
-          width and must not wrap onto a second line.
+          Score and moves are shown as tiles, to the right of the board when the
+          window has room for both, and in a row directly above it when it
+          doesn't, sharing that row with Restart. The score pops briefly when it
+          goes up, unless the player has asked for reduced motion. The screen
+          stacks, top to bottom: the status line, the tiles and Restart, the
+          board, the four direction buttons in a single row, and the end row. At
+          400 by 600 that is about 50 pixels of header, 60 of status and score,
+          330 of board, 44 of direction buttons and 44 of end row, which fits
+          with a little to spare. The end row is always reserved, hidden until
+          it is needed, so the board does not move when the game is won or lost.
+          The four direction buttons share the board's width and must not wrap
+          onto a second line.
         </p>
         <p>
           Nothing depends on hovering or on colour alone. Tiles deepen in shade

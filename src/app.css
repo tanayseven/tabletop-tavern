@@ -196,6 +196,17 @@ body {
   height: 100%;
 }
 
+/* Read out by screen readers, never drawn. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Text selection and the native long-press callout make a game board feel like
    a document rather than an app. Re-enable per element where it makes sense. */
 button {
